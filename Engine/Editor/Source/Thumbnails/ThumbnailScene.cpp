@@ -141,7 +141,7 @@ namespace Lumina
 
     void FThumbnailScene::PublishCameraView()
     {
-        const SCameraComponent& Camera = World->GetComponent<SCameraComponent>(CameraEntity);
+        const SCameraComponent& Camera = World->GetComponent<ECS::Read<SCameraComponent>>(CameraEntity);
         FResolvedSceneView& Resolved   = World->GetEntityRegistry().Ctx().Get<FResolvedSceneView>();
         Resolved.ViewVolume      = Camera.GetViewVolume();
         Resolved.bHasView        = true;

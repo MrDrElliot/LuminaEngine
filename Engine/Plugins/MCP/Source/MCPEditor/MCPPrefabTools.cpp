@@ -51,7 +51,7 @@ namespace Lumina::MCP
             {
                 return Error;
             }
-            const SPrefabInstanceComponent* Instance = Registry->TryGet<SPrefabInstanceComponent>(Root);
+            const SPrefabInstanceComponent* Instance = Registry->TryGet<ECS::Read<SPrefabInstanceComponent>>(Root);
             if (Instance == nullptr || !Instance->bIsRoot)
             {
                 return Lumina::Format("{} is not the root of a placed prefab instance.", In.Entity);
@@ -252,7 +252,7 @@ namespace Lumina
 
         auto StableIDOf = [&Registry](ECS::FEntity Entity)
         {
-            const SPrefabComponent* Node = Registry.IsValid(Entity) ? Registry.TryGet<SPrefabComponent>(Entity) : nullptr;
+            const SPrefabComponent* Node = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SPrefabComponent>>(Entity) : nullptr;
             return Node != nullptr ? FString(*Node->StableID) : FString();
         };
 
@@ -263,12 +263,12 @@ namespace Lumina
             SPrefabNodeInfo& Node = Out.Nodes.EmplaceGetRef();
             Node.StableID = StableIDOf(Entity);
             Node.ParentStableID = StableIDOf(Registry.GetHierarchy().GetParent(Entity));
-            if (const SPrefabInstanceComponent* Link = Registry.TryGet<SPrefabInstanceComponent>(Entity); Link != nullptr && Link->SourcePrefab != nullptr)
+            if (const SPrefabInstanceComponent* Link = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity); Link != nullptr && Link->SourcePrefab != nullptr)
             {
                 Node.NestedPrefab = FString(*Link->SourcePrefab->GetGUID().ToString());
                 Node.bNestedRoot = Link->bIsRoot;
             }
-            if (const SNameComponent* Named = Registry.TryGet<SNameComponent>(Entity))
+            if (const SNameComponent* Named = Registry.TryGet<ECS::Read<SNameComponent>>(Entity))
             {
                 Node.Name = FString(*Named->Name.ToString());
             }
@@ -279,7 +279,7 @@ namespace Lumina
                     Node.Components.Emplace(*Reflected->GetName().ToString());
                 }
             });
-            if (const SEntityScriptComponent* Scripts = Registry.TryGet<SEntityScriptComponent>(Entity))
+            if (const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity))
             {
                 for (const TStrongObjectPtr<CEntityScript>& Script : Scripts->Scripts)
                 {
@@ -297,7 +297,7 @@ namespace Lumina
             }
 
             SPrefabEntityInfo Info;
-            if (const SNameComponent* Named = Registry.TryGet<SNameComponent>(Entity))
+            if (const SNameComponent* Named = Registry.TryGet<ECS::Read<SNameComponent>>(Entity))
             {
                 Info.Name = FString(*Named->Name.ToString());
             }
@@ -383,7 +383,7 @@ namespace Lumina
         }
 
         Out.Entity = Agent::FEntityTokens::Mint(Registry, Root);
-        if (const SNameComponent* Named = Registry.TryGet<SNameComponent>(Root))
+        if (const SNameComponent* Named = Registry.TryGet<ECS::Read<SNameComponent>>(Root))
         {
             Out.Name = FString(*Named->Name.ToString());
         }
@@ -418,7 +418,7 @@ namespace Lumina
 
         CWorld* World = SessionOps::GetSceneWorld(SceneError);
 
-        const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Root);
+        const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Root);
         const bool bPushingInstanceBack = Instance != nullptr && Instance->bIsRoot && Instance->SourcePrefab.Get() == Prefab;
 
         // A plain source becomes the prefab's first instance, so a later capture from it still matches the others.

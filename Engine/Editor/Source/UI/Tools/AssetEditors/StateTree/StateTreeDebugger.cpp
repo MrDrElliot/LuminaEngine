@@ -81,7 +81,7 @@ namespace Lumina
 
         FFixedString EntityLabel(CWorld& World, ECS::FEntity Entity)
         {
-            const SNameComponent* Name = World.TryGetComponent<SNameComponent>(Entity);
+            const SNameComponent* Name = World.TryGetComponent<ECS::Read<SNameComponent>>(Entity);
             return FFixedString(*Format("{} ({})", Name != nullptr ? Name->Name.ToString() : FString("Entity"), World.GetName().ToString()));
         }
     }

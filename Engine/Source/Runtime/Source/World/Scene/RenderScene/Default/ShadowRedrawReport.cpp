@@ -69,7 +69,7 @@ namespace Lumina
             {
                 return Format("Destroyed entity {}", Entity.GetIndex());
             }
-            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Entity);
             return Name != nullptr && !Name->Name.IsNone() ? Name->Name.ToString() : Format("Entity {}", Entity.GetIndex());
         }
     }

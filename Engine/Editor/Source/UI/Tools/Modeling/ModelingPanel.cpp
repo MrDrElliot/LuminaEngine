@@ -1057,7 +1057,7 @@ namespace Lumina
 
     void FModelingEditMode::ConvertStaticMesh(ECS::FEntity Entity)
     {
-        const SStaticMeshComponent* Source = World->TryGetComponent<SStaticMeshComponent>(Entity);
+        const SStaticMeshComponent* Source = World->TryGetComponent<ECS::Read<SStaticMeshComponent>>(Entity);
         if (Source == nullptr || Context == nullptr)
         {
             return;

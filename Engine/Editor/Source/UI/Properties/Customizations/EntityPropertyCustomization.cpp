@@ -23,7 +23,7 @@ namespace Lumina
         FFixedString MakeEntityLabel(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
             FFixedString Label;
-            if (const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity))
+            if (const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Entity))
             {
                 Label.Append(*Name->Name);
             }

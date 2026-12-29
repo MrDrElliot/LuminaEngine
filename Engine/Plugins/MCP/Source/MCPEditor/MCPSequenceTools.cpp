@@ -594,7 +594,7 @@ namespace Lumina::MCP
         {
             ForEachSequencePlayer(World, nullptr, [World, &Out](ECS::FEntity Entity)
             {
-                const SSequencePlayerComponent& Player = World->GetComponent<SSequencePlayerComponent>(Entity);
+                const SSequencePlayerComponent& Player = World->GetComponent<ECS::Read<SSequencePlayerComponent>>(Entity);
                 SSequencePlayerInfo Info;
                 Info.Player = Agent::FEntityTokens::Mint(World->GetEntityRegistry(), Entity);
                 Info.Time = Player.Time;

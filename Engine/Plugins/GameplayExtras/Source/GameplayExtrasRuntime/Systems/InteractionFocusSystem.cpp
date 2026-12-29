@@ -59,7 +59,7 @@ namespace Lumina
     void CInteractionFocusSystem::UpdateFocus(CWorld& World, ECS::FEntity Viewer)
     {
         SInteractionFocusComponent& Focus = Players.Get<SInteractionFocusComponent>(Viewer);
-        const SInputComponent* Listening = std::as_const(World).TryGetComponent<SInputComponent>(Viewer);
+        const SInputComponent* Listening = World.TryGetComponent<ECS::Read<SInputComponent>>(Viewer);
         const bool bLooking = Focus.bEnabled && (Listening == nullptr || Listening->bEnabled);
         const ECS::FEntity Found = bLooking ? FindTarget(World, Viewer, Focus) : ECS::NullEntity;
 

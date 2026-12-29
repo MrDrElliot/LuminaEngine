@@ -521,7 +521,7 @@ namespace Lumina
         }
 
         // Attach appends, so a second drop of the same file would stack a duplicate script.
-        const SEntityScriptComponent* Scripts = Registry.TryGet<SEntityScriptComponent>(DropTarget);
+        const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(DropTarget);
         const bool bAlreadyAttached = Scripts != nullptr && Algo::AnyOf(Scripts->Scripts, [ScriptClass](const TStrongObjectPtr<CEntityScript>& Script)
         {
             return Script.Get() != nullptr && Script->GetClass() == ScriptClass;
@@ -1181,7 +1181,7 @@ namespace Lumina
             WorldCtx.FocusEntity = Entity;
 
             // Lets a parameter picker on a component list the graph that entity actually runs.
-            const SAnimationGraphComponent* AnimGraph = GetSceneRegistry().TryGet<SAnimationGraphComponent>(Entity);
+            const SAnimationGraphComponent* AnimGraph = GetSceneRegistry().TryGet<ECS::Read<SAnimationGraphComponent>>(Entity);
             AnimGraphCtx.Graph = (AnimGraph != nullptr) ? AnimGraph->Graph.Get() : nullptr;
 
             Entry.Table->SetContext(&PropertyContext);
@@ -1913,7 +1913,7 @@ namespace Lumina
         }
 
         SNameComponent& NameComponent = Registry.Get<SNameComponent>(Entity);
-        const SPrefabInstanceComponent* PrefabInstance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        const SPrefabInstanceComponent* PrefabInstance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
         const bool bIsPrefabInstanceRoot = PrefabInstance != nullptr && PrefabInstance->bIsRoot;
         const bool bIsLockedPrefabChild = PrefabInstance != nullptr && !PrefabInstance->bIsRoot;
 
@@ -1963,8 +1963,8 @@ namespace Lumina
             return;
         }
 
-        const SNameComponent& NameComponent = Registry.Get<SNameComponent>(Entity);
-        const SPrefabInstanceComponent* PrefabInstance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        const SNameComponent& NameComponent = Registry.Get<ECS::Read<SNameComponent>>(Entity);
+        const SPrefabInstanceComponent* PrefabInstance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
         const bool bIsPrefabInstanceRoot = PrefabInstance != nullptr && PrefabInstance->bIsRoot;
         const bool bIsLockedPrefabChild = PrefabInstance != nullptr && !PrefabInstance->bIsRoot;
 
@@ -2660,7 +2660,7 @@ namespace Lumina
                 continue;
             }
 
-            const SPrefabInstanceComponent* PrefabInstance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+            const SPrefabInstanceComponent* PrefabInstance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
             if (PrefabInstance != nullptr && !PrefabInstance->bIsRoot)
             {
                 continue;
@@ -2960,7 +2960,7 @@ namespace Lumina
         }
 
         // Refresh mirrors a moved inherited node back, but a plain entity added beneath one stays and capture records it.
-        const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
         if (Instance != nullptr && !Instance->bIsRoot)
         {
             return "Cannot reparent prefab-instance children. Edit the source prefab instead.";
@@ -3844,7 +3844,7 @@ namespace Lumina
         }
 
         // A non-active camera has no resolved ViewVolume, so the view is built from its transform.
-        const SCameraComponent& Camera = Registry.Get<SCameraComponent>(Selected);
+        const SCameraComponent& Camera = Registry.Get<ECS::Read<SCameraComponent>>(Selected);
         const FTransform CameraWorld = World->GetEntityTransform(Selected);
         const FVector3 Position = CameraWorld.GetLocation();
         const FVector3 Forward  = CameraWorld.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
@@ -4233,7 +4233,7 @@ namespace Lumina
 
     FName FSceneEditorTool::MakeDetailsWindowName(const FDetails& Panel) const
     {
-        const SNameComponent* Name = GetSceneRegistry().TryGet<SNameComponent>(Panel.Entity);
+        const SNameComponent* Name = GetSceneRegistry().TryGet<ECS::Read<SNameComponent>>(Panel.Entity);
         // What follows the marks is the window's identity, so its place survives a change of entity.
         return FName(*Format("{}###Details{}", Name != nullptr ? Name->Name : FName("Entity"), Panel.WindowNumber));
     }

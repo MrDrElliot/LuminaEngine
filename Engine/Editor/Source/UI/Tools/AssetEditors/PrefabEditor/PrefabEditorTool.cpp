@@ -699,7 +699,7 @@ namespace Lumina
     {
         const CPrefab* Edited = GetPrefab();
         CPrefab* Parent = Edited != nullptr ? Edited->ParentPrefab.Get() : nullptr;
-        const SPrefabComponent* Node = GetSceneRegistry().TryGet<SPrefabComponent>(InstanceRoot);
+        const SPrefabComponent* Node = GetSceneRegistry().TryGet<ECS::Read<SPrefabComponent>>(InstanceRoot);
         if (Parent == nullptr || Node == nullptr || Parent->FindEntityByStableID(Node->StableID) == ECS::NullEntity)
         {
             return FString();

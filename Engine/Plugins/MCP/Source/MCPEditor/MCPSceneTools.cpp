@@ -36,7 +36,7 @@ namespace Lumina::MCP
 
         FString SceneEntityName(const ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Entity);
             return Name != nullptr ? FString(*Name->Name.ToString()) : FString("Entity");
         }
 
@@ -94,7 +94,7 @@ namespace Lumina::MCP
                     : FJsonValue::MakeObject());
             });
 
-            if (const SEntityScriptComponent* Scripts = Registry.TryGet<SEntityScriptComponent>(Entity))
+            if (const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity))
             {
                 for (const TStrongObjectPtr<CEntityScript>& Held : Scripts->Scripts)
                 {
@@ -147,7 +147,7 @@ namespace Lumina::MCP
 
         CEntityScript* FindEntityScriptByName(ECS::FRegistry& Registry, ECS::FEntity Entity, FStringView Name)
         {
-            const SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity);
+            const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
             if (Component == nullptr || Name.IsEmpty())
             {
                 return nullptr;
@@ -185,7 +185,7 @@ namespace Lumina::MCP
             {
                 Info.Parent = Agent::FEntityTokens::Mint(Registry, Parent);
             }
-            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity))
+            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity))
             {
                 Info.Prefab      = Instance->SourcePrefab ? FString(*Instance->SourcePrefab->GetName()) : FString("<missing>");
                 Info.bPrefabRoot = Instance->bIsRoot;
@@ -519,7 +519,7 @@ namespace Lumina::MCP
             const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(CameraWorld.GetRotation()));
             FVector3 Forward = CameraWorld.TransformDirection(FVector3(0.0f, 0.0f, -1.0f));
             Out.FOV = 90.0f;
-            if (const SCameraComponent* Component = World->TryGetComponent<SCameraComponent>(Camera))
+            if (const SCameraComponent* Component = World->TryGetComponent<ECS::Read<SCameraComponent>>(Camera))
             {
                 Forward = Component->GetForwardVector();
                 Out.FOV = Component->FOV;
@@ -878,7 +878,7 @@ namespace Lumina::MCP
             ECS::FRegistry& Registry = *ScenePtr;
 
             // The editor refuses the same, since a copy of one member would sit half inside the instance.
-            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Source);
+            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Source);
                 Instance != nullptr && !Instance->bIsRoot)
             {
                 return "That entity is part of a prefab instance; duplicate the instance root instead.";

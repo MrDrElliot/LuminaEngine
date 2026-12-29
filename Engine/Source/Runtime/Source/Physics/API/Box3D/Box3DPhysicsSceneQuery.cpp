@@ -307,7 +307,7 @@ namespace Lumina::Physics
         }
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const SRagdollComponent* RagdollComp = Registry.TryGet<SRagdollComponent>(Entity);
+        const SRagdollComponent* RagdollComp = Registry.TryGet<ECS::Read<SRagdollComponent>>(Entity);
         if (RagdollComp == nullptr || !RagdollComp->Ragdoll)
         {
             return Constants::kIndexNone;

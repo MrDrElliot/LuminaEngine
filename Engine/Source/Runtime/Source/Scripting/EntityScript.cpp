@@ -838,7 +838,7 @@ namespace Lumina
                 return false;
             }
 
-            const SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity);
+            const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
             if (Component == nullptr)
             {
                 return false;
@@ -972,7 +972,7 @@ namespace Lumina
             bool bOrdered = false;
             for (const ECS::FEntity Entity : Scratch)
             {
-                const SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity);
+                const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
                 if (Component == nullptr)
                 {
                     continue;
@@ -1622,7 +1622,7 @@ namespace Lumina
                 {
                     return false;
                 }
-                const SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity);
+                const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
                 if (Component == nullptr)
                 {
                     return false;
@@ -1897,7 +1897,7 @@ namespace Lumina
             for (const ECS::FEntity Entity : Entities)
             {
                 // Read in place first, since most entities hold nothing that runs paused and a snapshot copies strong references.
-                const SEntityScriptComponent* Component = Registry.IsValid(Entity) ? Registry.TryGet<SEntityScriptComponent>(Entity) : nullptr;
+                const SEntityScriptComponent* Component = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity) : nullptr;
                 if (Component == nullptr || !Algo::AnyOf(Component->Scripts, [&](const TStrongObjectPtr<CEntityScript>& Held) { return UpdatesWhilePaused(Held.Get()); }))
                 {
                     continue;

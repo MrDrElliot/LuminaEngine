@@ -1325,14 +1325,14 @@ namespace Lumina
         if (FloorBodyEntity != ECS::NullEntity)
         {
             const STransformComponent& FloorTransform = World->GetComponent<ECS::Read<STransformComponent>>(FloorBodyEntity);
-            if (const SBoxColliderComponent* FloorBox = World->TryGetComponent<SBoxColliderComponent>(FloorBodyEntity))
+            if (const SBoxColliderComponent* FloorBox = World->TryGetComponent<ECS::Read<SBoxColliderComponent>>(FloorBodyEntity))
             {
                 World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(FloorTransform.GetLocation(), FloorBox->HalfExtent, FloorTransform.GetRotation(),
                     FVector4(0.25f, 1.0f, 0.45f, 1.0f), 2.0f, false);
             }
 
             // The body is built from a deferred queue, so report what landed rather than what was asked.
-            const SRigidBodyComponent* FloorBody = World->TryGetComponent<SRigidBodyComponent>(FloorBodyEntity);
+            const SRigidBodyComponent* FloorBody = World->TryGetComponent<ECS::Read<SRigidBodyComponent>>(FloorBodyEntity);
             if (!bFloorBodyReported && FloorBody != nullptr && World->GetPhysicsScene()->GetBodyStatus(FloorBodyEntity) == Physics::EPhysicsBodyStatus::Ready)
             {
                 bFloorBodyReported = true;

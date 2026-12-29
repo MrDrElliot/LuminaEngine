@@ -180,7 +180,7 @@ namespace Lumina
         for (int32 Index = 0; Index < Frame.Extracts.TerrainExtracts.Num(); ++Index)
         {
             const FFrameData::FTerrainExtract& Item = Frame.Extracts.TerrainExtracts[Index];
-            const STerrainComponent* Terrain = Registry.TryGet<STerrainComponent>(Item.Entity);
+            const STerrainComponent* Terrain = Registry.TryGet<ECS::Read<STerrainComponent>>(Item.Entity);
             if (Terrain == nullptr || !Item.VirtualTextureShader)
             {
                 continue;

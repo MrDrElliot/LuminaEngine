@@ -57,7 +57,7 @@ namespace Lumina
         TVector<FGround> Ground;
         for (ECS::FEntity Entity : World->View<STerrainComponent, ECS::Read<STransformComponent>>())
         {
-            const STerrainComponent& Terrain = World->GetComponent<STerrainComponent>(Entity);
+            const STerrainComponent& Terrain = World->GetComponent<ECS::Read<STerrainComponent>>(Entity);
             Ground.Add({ &Terrain, World->GetEntityTransform(Entity).GetLocation(), Terrain.TileWorldSize / (float)Math::Max(Terrain.Resolution - 1, 1) });
         }
         Algo::Sort(Ground, [](const FGround& A, const FGround& B) { return A.Spacing < B.Spacing; });
@@ -262,7 +262,7 @@ namespace Lumina
     {
         RunModeTransaction("Move Foliage Into Forest", [&]
         {
-            const SFoliageComponent& Foliage = World->GetComponent<SFoliageComponent>(Legacy);
+            const SFoliageComponent& Foliage = World->GetComponent<ECS::Read<SFoliageComponent>>(Legacy);
             FTarget Target = FindForest(World, Foliage.Instances.IsEmpty() ? FVector3(0.0f) : Foliage.Instances[0].Position);
             if (Target.Forest == nullptr)
             {

@@ -480,7 +480,7 @@ namespace Lumina
 
         FName GuidOf(const ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            const SEntityGuidComponent* Guid = Registry.TryGet<SEntityGuidComponent>(Entity);
+            const SEntityGuidComponent* Guid = Registry.TryGet<ECS::Read<SEntityGuidComponent>>(Entity);
             return Guid != nullptr ? Guid->Guid : FName();
         }
 

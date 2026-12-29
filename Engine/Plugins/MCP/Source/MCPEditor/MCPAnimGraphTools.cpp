@@ -152,7 +152,7 @@ namespace Lumina::MCP
                 return Error;
             }
 
-            const SAnimationGraphComponent* Component = World->GetEntityRegistry().TryGet<SAnimationGraphComponent>(Entity);
+            const SAnimationGraphComponent* Component = World->GetEntityRegistry().TryGet<ECS::Read<SAnimationGraphComponent>>(Entity);
             const CAnimationGraph* Graph = Component != nullptr ? Component->Graph.Get() : nullptr;
             if (Graph == nullptr)
             {

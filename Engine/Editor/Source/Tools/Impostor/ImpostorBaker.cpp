@@ -362,7 +362,7 @@ namespace Lumina
     {
         for (ECS::FEntity Entity : World.View<SStaticMeshComponent>())
         {
-            const SStaticMeshComponent& Component = World.GetComponent<SStaticMeshComponent>(Entity);
+            const SStaticMeshComponent& Component = World.GetComponent<ECS::Read<SStaticMeshComponent>>(Entity);
             CStaticMesh*    Mesh    = Component.GetStaticMesh();
             const CPackage* Package = Mesh != nullptr ? Mesh->GetPackage() : nullptr;
             if (!Component.bAllowImpostor || Package == nullptr)
@@ -591,7 +591,7 @@ namespace Lumina
         RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
         Job.CopyValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{ &CL, 1 });
 
-        const SCameraComponent& Camera = Scene->GetWorld()->GetComponent<SCameraComponent>(Scene->GetCameraEntity());
+        const SCameraComponent& Camera = Scene->GetWorld()->GetComponent<ECS::Read<SCameraComponent>>(Scene->GetCameraEntity());
         Job.ViewProjection = Camera.GetViewVolume().GetProjectionMatrix() * Camera.GetViewVolume().GetViewMatrix();
         Building.Add(Move(Active));
     }

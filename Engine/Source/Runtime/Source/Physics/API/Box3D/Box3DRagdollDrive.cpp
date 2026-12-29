@@ -800,7 +800,7 @@ namespace Lumina::Physics
             }
 
             UpdateRagdollSoftLimits(Ragdoll);
-            const SRagdollComponent* Component = Registry.TryGet<SRagdollComponent>(Owned.Owner);
+            const SRagdollComponent* Component = Registry.TryGet<ECS::Read<SRagdollComponent>>(Owned.Owner);
             if (Component == nullptr || Component->State != ERagdollState::Powered)
             {
                 if (Ragdoll.bMusclesLive)

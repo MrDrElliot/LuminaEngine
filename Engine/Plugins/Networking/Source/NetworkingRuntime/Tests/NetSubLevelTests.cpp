@@ -123,7 +123,7 @@ namespace
         {
             for (ECS::FEntity Entity : Streaming->GetLevelEntities(Of))
             {
-                const STransformComponent* Transform = Registry().IsValid(Entity) ? Registry().TryGet<STransformComponent>(Entity) : nullptr;
+                const STransformComponent* Transform = Registry().IsValid(Entity) ? Registry().TryGet<ECS::Read<STransformComponent>>(Entity) : nullptr;
                 if (Transform != nullptr && Transform->Transform.GetLocation() == Location)
                 {
                     return Entity;
@@ -517,7 +517,7 @@ TEST(NetSubLevel, APrefabInALevelGetsTheSameIdsOnBothPeersForTheNodesItGainedSin
         {
             for (ECS::FEntity Entity : Peer.Streaming->GetLevelEntities(Peer.Instance))
             {
-                const SPrefabInstanceComponent* Node = Peer.Registry().IsValid(Entity) ? Peer.Registry().TryGet<SPrefabInstanceComponent>(Entity) : nullptr;
+                const SPrefabInstanceComponent* Node = Peer.Registry().IsValid(Entity) ? Peer.Registry().TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity) : nullptr;
                 if (Node != nullptr && Node->StableID == FName(StableID))
                 {
                     const SNetworkComponent* Net = Peer.Registry().TryGet<ECS::Read<SNetworkComponent>>(Entity);

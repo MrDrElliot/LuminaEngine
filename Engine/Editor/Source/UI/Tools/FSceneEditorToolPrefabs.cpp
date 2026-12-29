@@ -20,7 +20,7 @@ namespace Lumina
 
         CPrefab* GetSource(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot)
         {
-            const SPrefabInstanceComponent* Instance = Registry.IsValid(InstanceRoot) ? Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+            const SPrefabInstanceComponent* Instance = Registry.IsValid(InstanceRoot) ? Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(InstanceRoot) : nullptr;
             return Instance != nullptr && Instance->bIsRoot ? Instance->SourcePrefab.Get() : nullptr;
         }
     }

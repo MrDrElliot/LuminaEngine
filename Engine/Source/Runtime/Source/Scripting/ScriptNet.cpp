@@ -726,7 +726,7 @@ namespace Lumina
 
     CEntityScript* ScriptNet::ScriptAt(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Index)
     {
-        const SEntityScriptComponent* Scripts = Registry.IsValid(Entity) ? Registry.TryGet<SEntityScriptComponent>(Entity) : nullptr;
+        const SEntityScriptComponent* Scripts = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity) : nullptr;
         return Scripts != nullptr && Index < static_cast<uint32>(Scripts->Scripts.Num()) ? Scripts->Scripts[Index].Get() : nullptr;
     }
 

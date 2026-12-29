@@ -388,7 +388,7 @@ namespace Lumina
         TVector<ECS::FEntity> Stale;
         World->View<ECS::Read<SFoliageComponent>>().ForEach([&](ECS::FEntity Entity, const SFoliageComponent&)
         {
-            const SNameComponent* Name = World->TryGetComponent<SNameComponent>(Entity);
+            const SNameComponent* Name = World->TryGetComponent<ECS::Read<SNameComponent>>(Entity);
             if (Name != nullptr && Name->Name == EntityName)
             {
                 Stale.Add(Entity);
@@ -424,7 +424,7 @@ namespace Lumina
             return SceneError.IsEmpty() ? FString("The world refused to create the foliage.") : SceneError;
         }
 
-        const SFoliageComponent& Foliage = World->GetComponent<SFoliageComponent>(Created);
+        const SFoliageComponent& Foliage = World->GetComponent<ECS::Read<SFoliageComponent>>(Created);
         Out.Entity    = Agent::FEntityTokens::Mint(*Registry, Created);
         Out.Types     = Foliage.Types.Num();
         Out.Instances = Foliage.Instances.Num();

@@ -349,7 +349,7 @@ namespace Lumina
             return Error;
         }
 
-        const SStateTreeComponent* Component = Registry->TryGet<SStateTreeComponent>(Entity);
+        const SStateTreeComponent* Component = Registry->TryGet<ECS::Read<SStateTreeComponent>>(Entity);
         if (Component == nullptr)
         {
             return "That entity has no state tree component.";

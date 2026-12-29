@@ -600,8 +600,8 @@ namespace Lumina::Physics
             }
 
             // Look input steers the capsule rather than being simulated, so it shows the frame it arrives instead of a step later.
-            const SCharacterMovementComponent* Movement = Registry.TryGet<SCharacterMovementComponent>(Entity);
-            const SCharacterControllerComponent* Controller = Registry.TryGet<SCharacterControllerComponent>(Entity);
+            const SCharacterMovementComponent* Movement = Registry.TryGet<ECS::Read<SCharacterMovementComponent>>(Entity);
+            const SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Read<SCharacterControllerComponent>>(Entity);
             if (Movement != nullptr && Controller != nullptr && Movement->bUseControllerRotation)
             {
                 CurrentRotation = FQuat(FVector3(0.0f, Math::Radians(Controller->LookInput.x), 0.0f));

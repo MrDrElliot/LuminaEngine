@@ -157,7 +157,7 @@ namespace Lumina::SaveGame
 
         bool IsRespawnable(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
+            const SSaveGameComponent* Marker = Registry.TryGet<ECS::Read<SSaveGameComponent>>(Entity);
             return Marker != nullptr && Marker->bRespawn && Marker->SaveKey.IsNone() && !IsLevelEntity(Registry, Entity) && !IsTransient(Registry, Entity);
         }
 
@@ -215,7 +215,7 @@ namespace Lumina::SaveGame
 
         FName EntityName(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Entity);
             return Name != nullptr ? Name->Name : FName();
         }
 
@@ -515,7 +515,7 @@ namespace Lumina::SaveGame
                     return;
                 }
 
-                const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
+                const SSaveGameComponent* Marker = Registry.TryGet<ECS::Read<SSaveGameComponent>>(Entity);
                 FRecord Record;
                 Record.Saved = Entity;
                 if (Marker != nullptr && !Marker->SaveKey.IsNone())
@@ -613,7 +613,7 @@ namespace Lumina::SaveGame
                         return;
                     }
 
-                    const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
+                    const SSaveGameComponent* Marker = Registry.TryGet<ECS::Read<SSaveGameComponent>>(Entity);
                     const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
                     bool bTransform = Marker != nullptr && Marker->bSaveTransform && Transform != nullptr;
                     Ar << bTransform;
@@ -909,7 +909,7 @@ namespace Lumina::SaveGame
                 {
                     WriteSized(Ar, [&]
                     {
-                        const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
+                        const SSaveGameComponent* Marker = Registry.TryGet<ECS::Read<SSaveGameComponent>>(Entity);
                         const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
                         bool bTransform = Marker != nullptr && Marker->bSaveTransform && Transform != nullptr;
                         Ar << bTransform;

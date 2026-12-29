@@ -328,7 +328,7 @@ namespace Lumina
     void FSimulation::Destroy(ECS::FEntity Entity)
     {
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const SSimEntity* Sim = Registry.IsValid(Entity) ? Registry.TryGet<SSimEntity>(Entity) : nullptr;
+        const SSimEntity* Sim = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SSimEntity>>(Entity) : nullptr;
         if (Sim == nullptr || Registry.TryGet<SSimPendingDestroy>(Entity) != nullptr)
         {
             return;
@@ -573,7 +573,7 @@ namespace Lumina
         TVector<ECS::FEntity> Revived;
         Registry.View<SSimEntity>().ForEach([&](ECS::FEntity Entity, const SSimEntity& Sim)
         {
-            const SSimPendingDestroy* Pending = Registry.TryGet<SSimPendingDestroy>(Entity);
+            const SSimPendingDestroy* Pending = Registry.TryGet<ECS::Read<SSimPendingDestroy>>(Entity);
             if (!AliveThen.Contains(Sim.SimId))
             {
                 if (Pending == nullptr || Pending->Tick >= (uint32)Snapshot.Tick)
@@ -660,7 +660,7 @@ namespace Lumina
         });
         for (ECS::FEntity Entity : Final)
         {
-            if (const SSimEntity* Sim = Registry.TryGet<SSimEntity>(Entity))
+            if (const SSimEntity* Sim = Registry.TryGet<ECS::Read<SSimEntity>>(Entity))
             {
                 EntitiesBySimId.Remove(Sim->SimId);
             }

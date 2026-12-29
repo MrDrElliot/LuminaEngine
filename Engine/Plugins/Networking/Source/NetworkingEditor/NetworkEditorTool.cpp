@@ -370,7 +370,7 @@ namespace Lumina
             int MoveRepl = 0, RoleAuth = 0, RoleSim = 0, RoleAuto = 0, RoleNone = 0;
             for (ECS::FEntity E : Registry.View<SNetworkComponent>())
             {
-                const SNetworkComponent& N = Registry.Get<SNetworkComponent>(E);
+                const SNetworkComponent& N = Registry.Get<ECS::Read<SNetworkComponent>>(E);
                 if (N.bReplicates && N.bReplicatesMovement && N.bNetLoadOnClient) { ++MoveRepl; }
                 switch (N.LocalRole)
                 {
@@ -546,10 +546,10 @@ namespace Lumina
                 for (ECS::FEntity E : Registry.View<SNetworkComponent>())
                 {
                     ++Total;
-                    const SNetworkComponent& N = Registry.Get<SNetworkComponent>(E);
+                    const SNetworkComponent& N = Registry.Get<ECS::Read<SNetworkComponent>>(E);
 
                     const char* Name = "";
-                    if (const SNameComponent* NC = Registry.TryGet<SNameComponent>(E)) { Name = *NC->Name; }
+                    if (const SNameComponent* NC = Registry.TryGet<ECS::Read<SNameComponent>>(E)) { Name = *NC->Name; }
                     if (!ImGuiX::PassSearchFilter(Filter, Name)) { continue; }
                     if (Shown >= MaxRows) { continue; }
                     ++Shown;

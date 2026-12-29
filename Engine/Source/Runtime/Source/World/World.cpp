@@ -1189,7 +1189,7 @@ namespace Lumina
         THashMap<ECS::FEntity, ECS::FEntity> SourceToDuplicate;
 
         // A level instance in the copy streams its own level, so the contents the original streamed in stay behind.
-        const SStreamedEntityComponent* FromStreamed = EntityRegistry.TryGet<SStreamedEntityComponent>(From);
+        const SStreamedEntityComponent* FromStreamed = EntityRegistry.TryGet<ECS::Read<SStreamedEntityComponent>>(From);
         const ECS::FEntity FromLevel = FromStreamed != nullptr ? FromStreamed->Instance : ECS::NullEntity;
         const bool bCopyTransient = ECS::Utils::IsMarkedTransient(EntityRegistry, From);
 
@@ -1234,7 +1234,7 @@ namespace Lumina
             }
 
             // Remove auto-emplaced default first; emplace_or_replace would fire on_update (no-op), not on_construct.
-            if (const SRigidBodyComponent* SourceBody = EntityRegistry.TryGet<SRigidBodyComponent>(Source))
+            if (const SRigidBodyComponent* SourceBody = EntityRegistry.TryGet<ECS::Read<SRigidBodyComponent>>(Source))
             {
                 SRigidBodyComponent NewBody = *SourceBody;
 
@@ -1261,7 +1261,7 @@ namespace Lumina
             // Attaching appends, so walking the children in order keeps the copy's sibling order.
             EntityRegistry.GetHierarchy().ForEachChild(Source, [&](ECS::FEntity Child)
             {
-                const SStreamedEntityComponent* Streamed = EntityRegistry.TryGet<SStreamedEntityComponent>(Child);
+                const SStreamedEntityComponent* Streamed = EntityRegistry.TryGet<ECS::Read<SStreamedEntityComponent>>(Child);
                 const bool bLeftOut = !bCopyTransient && ECS::Utils::IsMarkedTransient(EntityRegistry, Child);
                 if (!bLeftOut && (Streamed == nullptr || Streamed->Instance == FromLevel))
                 {
@@ -1342,7 +1342,7 @@ namespace Lumina
     {
         return GetHierarchy().FindDescendant(Entity, [&](ECS::FEntity Child)
         {
-            const SNameComponent* ChildName = EntityRegistry.TryGet<SNameComponent>(Child);
+            const SNameComponent* ChildName = EntityRegistry.TryGet<ECS::Read<SNameComponent>>(Child);
             return ChildName != nullptr && ChildName->Name == Name;
         });
     }
@@ -1471,7 +1471,7 @@ namespace Lumina
 
     float CWorld::GetTimeDilation() const
     {
-        const SDefaultWorldSettings* Settings = EntityRegistry.IsValid(SingletonEntity) ? EntityRegistry.TryGet<SDefaultWorldSettings>(SingletonEntity) : nullptr;
+        const SDefaultWorldSettings* Settings = EntityRegistry.IsValid(SingletonEntity) ? EntityRegistry.TryGet<ECS::Read<SDefaultWorldSettings>>(SingletonEntity) : nullptr;
         return Settings != nullptr ? Settings->DeltaTimeScale : 1.0f;
     }
 
@@ -2565,7 +2565,7 @@ namespace Lumina
 
     FName CWorld::GetEntityName(ECS::FEntity Entity)
     {
-        const SNameComponent* Name = EntityRegistry.TryGet<SNameComponent>(Entity);
+        const SNameComponent* Name = EntityRegistry.TryGet<ECS::Read<SNameComponent>>(Entity);
         return Name ? Name->Name : FName();
     }
 

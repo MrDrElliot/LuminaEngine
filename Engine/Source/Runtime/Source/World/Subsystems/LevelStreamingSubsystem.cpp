@@ -322,7 +322,7 @@ namespace Lumina
             {
                 return;
             }
-            if (const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Entity); Streamed != nullptr && Dropping.Contains(Streamed->Instance))
+            if (const SStreamedEntityComponent* Streamed = Registry.TryGet<ECS::Read<SStreamedEntityComponent>>(Entity); Streamed != nullptr && Dropping.Contains(Streamed->Instance))
             {
                 return;
             }

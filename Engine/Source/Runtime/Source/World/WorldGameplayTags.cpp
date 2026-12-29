@@ -26,7 +26,7 @@ namespace Lumina
     }
     void CWorld::GetGameplayTags(ECS::FEntity Entity, TVector<uint32>& Out)
     {
-        const SHierarchicalTagComponent* Tags = TryGetComponent<SHierarchicalTagComponent>(Entity);
+        const SHierarchicalTagComponent* Tags = TryGetComponent<ECS::Read<SHierarchicalTagComponent>>(Entity);
         if (Tags == nullptr)
         {
             return;

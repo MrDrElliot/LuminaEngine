@@ -999,11 +999,11 @@ namespace Lumina::ECS::Utils
 
     void ForEachOwnedDescendant(const ECS::FRegistry& Registry, ECS::FEntity Root, TFunctionRef<void(ECS::FEntity)> Func)
     {
-        const SStreamedEntityComponent* RootStreamed = Registry.TryGet<SStreamedEntityComponent>(Root);
+        const SStreamedEntityComponent* RootStreamed = Registry.TryGet<ECS::Read<SStreamedEntityComponent>>(Root);
         const ECS::FEntity RootLevel = RootStreamed != nullptr ? RootStreamed->Instance : ECS::NullEntity;
         Registry.GetHierarchy().ForEachDescendantPruned(Root, [&](ECS::FEntity Entity)
         {
-            const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Entity);
+            const SStreamedEntityComponent* Streamed = Registry.TryGet<ECS::Read<SStreamedEntityComponent>>(Entity);
             if (Streamed != nullptr && Streamed->Instance != RootLevel)
             {
                 return false;

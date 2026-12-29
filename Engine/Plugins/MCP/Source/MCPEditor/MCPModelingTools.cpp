@@ -288,7 +288,7 @@ namespace Lumina
         {
             return Error;
         }
-        const SStaticMeshComponent* Source = World->TryGetComponent<SStaticMeshComponent>(Entity);
+        const SStaticMeshComponent* Source = World->TryGetComponent<ECS::Read<SStaticMeshComponent>>(Entity);
         if (Source == nullptr || Source->StaticMesh == nullptr)
         {
             return Format("Entity {} has no static mesh.", Token);

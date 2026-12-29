@@ -578,7 +578,7 @@ namespace Lumina
     // Collider offsets are scaled by the entity, as physics builds them, so a scaled body draws its shape where it collides.
     void CComponentVisualizer_SphereCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SSphereColliderComponent& Sphere = Registry.Get<SSphereColliderComponent>(Entity);
+        const SSphereColliderComponent& Sphere = Registry.Get<ECS::Read<SSphereColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const FVector3 Center = Transform.TransformPosition(Sphere.TranslationOffset);
@@ -619,7 +619,7 @@ namespace Lumina
 
     void CComponentVisualizer_BoxCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SBoxColliderComponent& Box = Registry.Get<SBoxColliderComponent>(Entity);
+        const SBoxColliderComponent& Box = Registry.Get<ECS::Read<SBoxColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const FVector3 Center  = Transform.TransformPosition(Box.TranslationOffset);
@@ -741,7 +741,7 @@ namespace Lumina
 
     void CComponentVisualizer_CapsuleCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SCapsuleColliderComponent& Capsule = Registry.Get<SCapsuleColliderComponent>(Entity);
+        const SCapsuleColliderComponent& Capsule = Registry.Get<ECS::Read<SCapsuleColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform     = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         // DrawCapsule wants the two cylinder-axis endpoints (caps tangent there), Y-aligned in local space.
@@ -822,7 +822,7 @@ namespace Lumina
 
     void CComponentVisualizer_CylinderCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SCylinderColliderComponent& Cyl = Registry.Get<SCylinderColliderComponent>(Entity);
+        const SCylinderColliderComponent& Cyl = Registry.Get<ECS::Read<SCylinderColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform  = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const float Scale     = Transform.GetMaxScale();
@@ -840,7 +840,7 @@ namespace Lumina
 
     void CComponentVisualizer_CharacterPhysics::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SCharacterPhysicsComponent& Character = Registry.Get<SCharacterPhysicsComponent>(Entity);
+        const SCharacterPhysicsComponent& Character = Registry.Get<ECS::Read<SCharacterPhysicsComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         // The mover's own capsule, unscaled and lowered while crouched, rather than the authored standing one.
@@ -1042,7 +1042,7 @@ namespace Lumina
 
     void CComponentVisualizer_TaperedCapsuleCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const STaperedCapsuleColliderComponent& TC = Registry.Get<STaperedCapsuleColliderComponent>(Entity);
+        const STaperedCapsuleColliderComponent& TC = Registry.Get<ECS::Read<STaperedCapsuleColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const float Scale     = Transform.GetMaxScale();
@@ -1066,7 +1066,7 @@ namespace Lumina
 
     void CComponentVisualizer_TaperedCylinderCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const STaperedCylinderColliderComponent& TC = Registry.Get<STaperedCylinderColliderComponent>(Entity);
+        const STaperedCylinderColliderComponent& TC = Registry.Get<ECS::Read<STaperedCylinderColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const float Scale     = Transform.GetMaxScale();
@@ -1083,7 +1083,7 @@ namespace Lumina
 
     void CComponentVisualizer_PlaneCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SPlaneColliderComponent& Plane = Registry.Get<SPlaneColliderComponent>(Entity);
+        const SPlaneColliderComponent& Plane = Registry.Get<ECS::Read<SPlaneColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const FVector3 Center = Transform.GetLocation();
@@ -1118,7 +1118,7 @@ namespace Lumina
 
     void CComponentVisualizer_CompoundCollider::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SCompoundColliderComponent& Comp = Registry.Get<SCompoundColliderComponent>(Entity);
+        const SCompoundColliderComponent& Comp = Registry.Get<ECS::Read<SCompoundColliderComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const FVector3 WorldLoc = Transform.GetLocation();
@@ -1180,7 +1180,7 @@ namespace Lumina
 
     void CComponentVisualizer_PhysicsConstraint::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SPhysicsConstraintComponent& Con = Registry.Get<SPhysicsConstraintComponent>(Entity);
+        const SPhysicsConstraintComponent& Con = Registry.Get<ECS::Read<SPhysicsConstraintComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const FVector3 WorldLoc = Transform.GetLocation();
@@ -1224,7 +1224,7 @@ namespace Lumina
 
     void CComponentVisualizer_AIPerception::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SPerceptionComponent& Perception = Registry.Get<SPerceptionComponent>(Entity);
+        const SPerceptionComponent& Perception = Registry.Get<ECS::Read<SPerceptionComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         const FVector3 Location = Transform.GetLocation();
@@ -1621,7 +1621,7 @@ namespace Lumina
 
     void CComponentVisualizer_AudioSource::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SAudioSourceComponent& Source = Registry.Get<SAudioSourceComponent>(Entity);
+        const SAudioSourceComponent& Source = Registry.Get<ECS::Read<SAudioSourceComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         DrawAudioAttenuation(PDI, Transform.GetLocation(), Transform.GetRotation(),
@@ -1651,7 +1651,7 @@ namespace Lumina
     {
         constexpr FVector4 kWindBlockerColor(0.55f, 0.85f, 1.0f, 1.0f);
 
-        const SWindBlockerComponent& Blocker = Registry.Get<SWindBlockerComponent>(Entity);
+        const SWindBlockerComponent& Blocker = Registry.Get<ECS::Read<SWindBlockerComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
         const FVector3 Half  = Math::Abs(Blocker.Extent * Transform.Transform.GetScale());
         const FVector4 Color = Blocker.bEnabled ? kWindBlockerColor : kWindBlockerColor * 0.4f;
@@ -1672,7 +1672,7 @@ namespace Lumina
 
     void CComponentVisualizer_AudioVolume::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SAudioVolumeComponent& Volume = Registry.Get<SAudioVolumeComponent>(Entity);
+        const SAudioVolumeComponent& Volume = Registry.Get<ECS::Read<SAudioVolumeComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
         const FVector3 Scale = Math::Abs(Transform.Transform.GetScale());
         const FVector4 Color = Volume.bListenerInside ? kAudioActive : kAudioFlat;
@@ -1712,7 +1712,7 @@ namespace Lumina
 
     void CComponentVisualizer_ProceduralAudio::Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const SProceduralAudioComponent& Source = Registry.Get<SProceduralAudioComponent>(Entity);
+        const SProceduralAudioComponent& Source = Registry.Get<ECS::Read<SProceduralAudioComponent>>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
 
         DrawAudioAttenuation(PDI, Transform.GetLocation(), Transform.GetRotation(),

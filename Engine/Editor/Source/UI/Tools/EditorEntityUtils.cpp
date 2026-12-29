@@ -58,7 +58,7 @@ namespace Lumina::EditorEntityUtils
         {
             return false;
         }
-        const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
         return (Instance != nullptr && !Instance->bIsRoot) || Registry.HasAll<SStreamedEntityComponent>(Entity);
     }
 

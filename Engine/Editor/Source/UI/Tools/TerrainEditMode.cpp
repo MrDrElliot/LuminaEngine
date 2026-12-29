@@ -859,7 +859,7 @@ namespace Lumina
                 return;
             }
             FTerrainModifierLayer& Layer = Store->GetModifierLayer();
-            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Entity);
             ImGui::PushID((int)Entity.GetPacked());
             ImGui::Text(LE_ICON_TERRAIN " %s", Name != nullptr ? *Name->Name.ToString() : "Terrain");
             ImGui::SameLine();
@@ -913,7 +913,7 @@ namespace Lumina
                 ImGui::Text("%s %s", Row.Icon, Row.Kind);
 
                 ImGui::TableNextColumn();
-                const SNameComponent* Name = Registry.TryGet<SNameComponent>(Row.Entity);
+                const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Row.Entity);
                 if (ImGui::Selectable(Name != nullptr ? *Name->Name.ToString() : "Entity", Focus == Row.Entity) && Context)
                 {
                     Context->SetModeSelection(Row.Entity);

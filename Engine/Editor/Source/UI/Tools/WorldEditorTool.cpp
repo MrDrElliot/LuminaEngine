@@ -132,7 +132,7 @@ namespace Lumina
             {
                 return Entity;
             }
-            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity))
+            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity))
             {
                 if (Instance->bIsRoot)
                 {
@@ -147,7 +147,7 @@ namespace Lumina
                 {
                     return Parent;
                 }
-                if (const SPrefabInstanceComponent* ParentInstance = Registry.TryGet<SPrefabInstanceComponent>(Parent))
+                if (const SPrefabInstanceComponent* ParentInstance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Parent))
                 {
                     if (ParentInstance->bIsRoot)
                     {
@@ -386,7 +386,7 @@ namespace Lumina
 
         // A header of entity name and id, matching the viewport menu.
         {
-            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(Entity);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
             ImGui::TextUnformatted(Name ? *Name->Name : "<unnamed>");
             ImGui::PopStyleColor();
@@ -457,7 +457,7 @@ namespace Lumina
             // Attach to a socket on the parent's mesh (one click; adds/retargets the attachment component).
             FSocketEditContext SocketData;
             BuildSocketPickerData(Entity, SocketData);
-            const SSocketAttachmentComponent* Attachment = Registry.TryGet<SSocketAttachmentComponent>(Entity);
+            const SSocketAttachmentComponent* Attachment = Registry.TryGet<ECS::Read<SSocketAttachmentComponent>>(Entity);
 
             if (!SocketData.Sockets.IsEmpty() && ImGui::BeginMenu(LE_ICON_LINK " Attach to Socket"))
             {
@@ -956,7 +956,7 @@ namespace Lumina
         const auto IsDynamic = [this](const SRayResult& Hit)
         {
             const ECS::FEntity Entity = static_cast<ECS::FEntity>(Hit.Entity);
-            const SRigidBodyComponent* RigidBody = World->IsValidEntity(Entity) ? World->TryGetComponent<SRigidBodyComponent>(Entity) : nullptr;
+            const SRigidBodyComponent* RigidBody = World->IsValidEntity(Entity) ? World->TryGetComponent<ECS::Read<SRigidBodyComponent>>(Entity) : nullptr;
             return RigidBody != nullptr && RigidBody->BodyType == EBodyType::Dynamic;
         };
 
@@ -1180,7 +1180,7 @@ namespace Lumina
 
                 // A header of name and ID for the focal entity, with a more badge for a wider selection.
                 {
-                    const SNameComponent* HeaderName = Registry.TryGet<SNameComponent>(LastSelected);
+                    const SNameComponent* HeaderName = Registry.TryGet<ECS::Read<SNameComponent>>(LastSelected);
                     FStringView HeaderText = HeaderName ? FStringView(*HeaderName->Name) : FStringView("<unnamed>");
 
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
@@ -2223,7 +2223,7 @@ namespace Lumina
             Out.DefaultName = "NewPrefab";
             if (Out.Roots.Num() == 1)
             {
-                if (const SNameComponent* NameComp = Registry.TryGet<SNameComponent>(Out.Roots[0]))
+                if (const SNameComponent* NameComp = Registry.TryGet<ECS::Read<SNameComponent>>(Out.Roots[0]))
                 {
                     Out.DefaultName = *NameComp->Name;
                 }
@@ -2453,7 +2453,7 @@ namespace Lumina
 
     void FWorldEditorTool::DrawLevelInstanceMenuItems(ECS::FEntity Entity)
     {
-        const SLevelInstanceComponent* Instance = World->GetEntityRegistry().TryGet<SLevelInstanceComponent>(Entity);
+        const SLevelInstanceComponent* Instance = World->GetEntityRegistry().TryGet<ECS::Read<SLevelInstanceComponent>>(Entity);
         CLevelStreamingSubsystem* Streaming = World->GetLevelStreaming();
         if (Instance == nullptr || Streaming == nullptr)
         {
@@ -4794,7 +4794,7 @@ namespace Lumina
 
         for (const FCandidate& C : Candidates)
         {
-            const SNameComponent* NameComp = Registry.TryGet<SNameComponent>(C.Entity);
+            const SNameComponent* NameComp = Registry.TryGet<ECS::Read<SNameComponent>>(C.Entity);
             const FVector3 P = World->GetEntityTransform(C.Entity).GetLocation();
 
             char Line0[96];

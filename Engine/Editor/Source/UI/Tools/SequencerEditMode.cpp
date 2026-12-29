@@ -1918,7 +1918,7 @@ namespace Lumina
         }
 
         FName EntityName = "Entity";
-        if (const SNameComponent* NameComponent = World->TryGetComponent<SNameComponent>(Entity))
+        if (const SNameComponent* NameComponent = World->TryGetComponent<ECS::Read<SNameComponent>>(Entity))
         {
             EntityName = NameComponent->Name;
         }

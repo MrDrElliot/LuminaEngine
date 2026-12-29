@@ -227,7 +227,7 @@ namespace Lumina
                 }
 
                 CClass* Class = PrefabScript->GetClass();
-                const SEntityScriptComponent* Current = Registry.TryGet<SEntityScriptComponent>(Entity);
+                const SEntityScriptComponent* Current = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
                 CEntityScript* InstanceScript = Current != nullptr ? FindScriptOfClass(*Current, Class) : nullptr;
                 if (InstanceScript == nullptr)
                 {
@@ -304,7 +304,7 @@ namespace Lumina
         // The level instance that streamed Entity in, or null for one the world holds itself.
         ECS::FEntity StreamedLevelOf(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Entity);
+            const SStreamedEntityComponent* Streamed = Registry.TryGet<ECS::Read<SStreamedEntityComponent>>(Entity);
             return Streamed != nullptr ? Streamed->Instance : ECS::NullEntity;
         }
 
@@ -345,7 +345,7 @@ namespace Lumina
                     {
                         continue;
                     }
-                    const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Child);
+                    const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Child);
                     if (Inst == nullptr || !Inst->bIsRoot)
                     {
                         Pending.Add(Child);
@@ -480,7 +480,7 @@ namespace Lumina
             THashMap<ECS::FEntity, ECS::FEntity> Map;
             auto Add = [&](ECS::FEntity Entity)
             {
-                const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+                const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
                 if (Inst == nullptr || Inst->SourcePrefab.Get() != &Prefab)
                 {
                     return;
@@ -626,7 +626,7 @@ namespace Lumina
             for (auto& [SrcE, DestE] : Map)
             {
                 FName StableID;
-                if (const SPrefabComponent* PrefabComp = WorldRegistry.TryGet<SPrefabComponent>(DestE))
+                if (const SPrefabComponent* PrefabComp = WorldRegistry.TryGet<ECS::Read<SPrefabComponent>>(DestE))
                 {
                     StableID = PrefabComp->StableID;
                 }
@@ -748,7 +748,7 @@ namespace Lumina
         InstanceByStableID[RootInstance->StableID] = InstanceRoot;
         ForEachOwnInstanceNode(WorldRegistry, InstanceRoot, [&](ECS::FEntity Descendant)
         {
-            if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(Descendant))
+            if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Descendant))
             {
                 if (Inst->SourcePrefab == this && !Inst->StableID.IsNone())
                 {
@@ -872,7 +872,7 @@ namespace Lumina
         {
             for (ECS::FEntity Cur = PrefabE; Registry.IsValid(Cur);)
             {
-                if (const SPrefabComponent* Tag = Registry.TryGet<SPrefabComponent>(Cur); Tag && RemovedNodes.Contains(Tag->StableID))
+                if (const SPrefabComponent* Tag = Registry.TryGet<ECS::Read<SPrefabComponent>>(Cur); Tag && RemovedNodes.Contains(Tag->StableID))
                 {
                     return true;
                 }
@@ -882,7 +882,7 @@ namespace Lumina
         };
 
         // Spawn instance entities for new prefab entries.
-        const SPrefabComponent* OuterNode = WorldRegistry.TryGet<SPrefabComponent>(InstanceRoot);
+        const SPrefabComponent* OuterNode = WorldRegistry.TryGet<ECS::Read<SPrefabComponent>>(InstanceRoot);
         const FName NestedCopyID = OuterNode != nullptr ? OuterNode->StableID : FName();
         THashSet<ECS::FEntity> Spawned;
         for (auto& [StableID, PrefabE] : PrefabByStableID)
@@ -929,7 +929,7 @@ namespace Lumina
         THashMap<FName, THashMap<FName, THashSet<FName>>> OverriddenLeaves; // node StableID -> comp name -> leaf paths
         THashMap<FName, THashSet<FName>> AddedComponents;                   // node StableID -> comp names
         THashMap<FName, THashSet<FName>> RemovedComponents;                 // node StableID -> comp names
-        if (const SPrefabOverrideComponent* Ledger = WorldRegistry.TryGet<SPrefabOverrideComponent>(InstanceRoot))
+        if (const SPrefabOverrideComponent* Ledger = WorldRegistry.TryGet<ECS::Read<SPrefabOverrideComponent>>(InstanceRoot))
         {
             for (const SPrefabPropertyOverride& O : Ledger->PropertyOverrides)
             {
@@ -1201,7 +1201,7 @@ namespace Lumina
             ECS::FEntity DesiredWorldParent = InstanceRoot;
             if (PrefabParent != ECS::NullEntity)
             {
-                if (const SPrefabComponent* ParentTag = Registry.TryGet<SPrefabComponent>(PrefabParent))
+                if (const SPrefabComponent* ParentTag = Registry.TryGet<ECS::Read<SPrefabComponent>>(PrefabParent))
                 {
                     auto ParentIt = InstanceByStableID.Find(ParentTag->StableID);
                     if (ParentIt != nullptr)
@@ -1294,7 +1294,7 @@ namespace Lumina
 
         for (ECS::FEntity Root : Roots)
         {
-            if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(Root); Inst != nullptr && Inst->SourcePrefab != nullptr)
+            if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Root); Inst != nullptr && Inst->SourcePrefab != nullptr)
             {
                 Inst->SourcePrefab->RefreshInstance(World, Root);
             }
@@ -1425,7 +1425,7 @@ namespace Lumina
             return false;
         }
 
-        const SPrefabInstanceComponent* RootInstance = WorldRegistry.TryGet<SPrefabInstanceComponent>(InstanceRoot);
+        const SPrefabInstanceComponent* RootInstance = WorldRegistry.TryGet<ECS::Read<SPrefabInstanceComponent>>(InstanceRoot);
         if (RootInstance == nullptr || !RootInstance->bIsRoot)
         {
             return false;
@@ -1438,7 +1438,7 @@ namespace Lumina
         Nodes[InstanceRoot] = RootInstance->StableID;
         ForEachOwnInstanceNode(WorldRegistry, InstanceRoot, [&](ECS::FEntity Desc)
         {
-            const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(Desc);
+            const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Desc);
             if (Inst != nullptr && Inst->SourcePrefab.Get() == Source)
             {
                 Nodes[Desc] = Inst->StableID;
@@ -1486,12 +1486,12 @@ namespace Lumina
             if (Registry.GetHierarchy().GetParent(PrefabE) == ECS::NullEntity && PreviousRootID.IsNone())
             {
                 PreviousRootID = PrefabComp.StableID;
-                const SNameComponent* Name = Registry.TryGet<SNameComponent>(PrefabE);
+                const SNameComponent* Name = Registry.TryGet<ECS::Read<SNameComponent>>(PrefabE);
                 PreviousRootName = Name != nullptr ? Name->Name : FName();
             }
         });
 
-        const SPrefabInstanceComponent* RootInst = WorldRegistry.TryGet<SPrefabInstanceComponent>(RootEntity);
+        const SPrefabInstanceComponent* RootInst = WorldRegistry.TryGet<ECS::Read<SPrefabInstanceComponent>>(RootEntity);
         const TStrongObjectPtr<CPrefab> PlacedFrom = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab : nullptr;
 
         // Its nodes all name the prefab they were placed from, which alone knows what those are linked to in turn.
@@ -1503,7 +1503,7 @@ namespace Lumina
             PlacedIDs[RootEntity] = RootInst->StableID;
             ForEachOwnInstanceNode(WorldRegistry, RootEntity, [&](ECS::FEntity E)
             {
-                if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(E); Inst != nullptr && Inst->SourcePrefab == PlacedFrom)
+                if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<ECS::Read<SPrefabInstanceComponent>>(E); Inst != nullptr && Inst->SourcePrefab == PlacedFrom)
                 {
                     PlacedIDs[E] = Inst->StableID;
                 }
@@ -1609,7 +1609,7 @@ namespace Lumina
 
         FName StableIDOf(ECS::FRegistry& Registry, ECS::FEntity E)
         {
-            const SPrefabComponent* Comp = Registry.IsValid(E) ? Registry.TryGet<SPrefabComponent>(E) : nullptr;
+            const SPrefabComponent* Comp = Registry.IsValid(E) ? Registry.TryGet<ECS::Read<SPrefabComponent>>(E) : nullptr;
             return Comp != nullptr ? Comp->StableID : FName();
         }
 
@@ -1714,10 +1714,10 @@ namespace Lumina
                 });
             }
 
-            const SPrefabOverrideComponent* Ledger = Registry.TryGet<SPrefabOverrideComponent>(Root);
+            const SPrefabOverrideComponent* Ledger = Registry.TryGet<ECS::Read<SPrefabOverrideComponent>>(Root);
             auto Add = [&](ECS::FEntity Entity)
             {
-                const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+                const SPrefabInstanceComponent* Instance = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
                 const ECS::FEntity* Node = Instance != nullptr && Instance->SourcePrefab.Get() == Source ? Nodes.Find(Instance->StableID) : nullptr;
                 if (Node == nullptr)
                 {
@@ -1984,7 +1984,7 @@ namespace Lumina
         MarkRegistryChanged();
         for (ECS::FEntity Copy : Copies)
         {
-            const SPrefabInstanceComponent* Link = Registry.TryGet<SPrefabInstanceComponent>(Copy);
+            const SPrefabInstanceComponent* Link = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Copy);
             const TStrongObjectPtr<CPrefab> Source = Link != nullptr ? Link->SourcePrefab : nullptr;
             if (!Source)
             {
@@ -2536,7 +2536,7 @@ namespace Lumina
             return ECS::NullEntity;
         }
 
-        const SPrefabComponent* Comp = Registry.TryGet<SPrefabComponent>(Cached);
+        const SPrefabComponent* Comp = Registry.TryGet<ECS::Read<SPrefabComponent>>(Cached);
         return (Comp != nullptr && Comp->StableID == StableID) ? Cached : ECS::NullEntity;
     }
 
@@ -2561,7 +2561,7 @@ namespace Lumina
         ECS::FEntity Cur = Entity;
         while (Registry.IsValid(Cur))
         {
-            const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Cur);
+            const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Cur);
             if (Inst == nullptr)
             {
                 return ECS::NullEntity;
@@ -2598,7 +2598,7 @@ namespace Lumina
             // A script field edit names the script's class, but the override belongs to the component holding the script.
             Out.ComponentType = AsScriptClass(ComponentType) != nullptr ? SEntityScriptComponent::StaticStruct() : ComponentType;
 
-            const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+            const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
             Out.Source = Inst != nullptr ? Inst->SourcePrefab.Get() : nullptr;
             Out.Root = Out.Source != nullptr ? CPrefab::FindInstanceRoot(Registry, Entity) : ECS::NullEntity;
             if (Out.Root == ECS::NullEntity)
@@ -2663,7 +2663,7 @@ namespace Lumina
         FOverrideTarget Target;
         if (ResolveOverrideTarget(Registry, Entity, ComponentType, Target))
         {
-            if (const SPrefabOverrideComponent* Ledger = Registry.TryGet<SPrefabOverrideComponent>(Target.Root))
+            if (const SPrefabOverrideComponent* Ledger = Registry.TryGet<ECS::Read<SPrefabOverrideComponent>>(Target.Root))
             {
                 for (const SPrefabPropertyOverride& Override : Ledger->PropertyOverrides)
                 {
@@ -2721,7 +2721,7 @@ namespace Lumina
             return;
         }
 
-        const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
         if (Inst == nullptr)
         {
             return;
@@ -2768,7 +2768,7 @@ namespace Lumina
             return;
         }
 
-        const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
         if (Inst == nullptr)
         {
             return;
@@ -2822,7 +2822,7 @@ namespace Lumina
                 {
                     continue;
                 }
-                const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+                const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
                 if (Inst == nullptr || Inst->bIsRoot || Inst->StableID.IsNone())
                 {
                     continue;
@@ -2962,7 +2962,7 @@ namespace Lumina
     TVector<FPrefabInstanceChange> CPrefab::CollectInstanceChanges(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot)
     {
         TVector<FPrefabInstanceChange> Changes;
-        const SPrefabInstanceComponent* RootInst = Registry.IsValid(InstanceRoot) ? Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+        const SPrefabInstanceComponent* RootInst = Registry.IsValid(InstanceRoot) ? Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(InstanceRoot) : nullptr;
         CPrefab* Source = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab.Get() : nullptr;
         if (Source == nullptr)
         {
@@ -2970,10 +2970,10 @@ namespace Lumina
         }
 
         const ECS::FEntity RootLevel = StreamedLevelOf(Registry, InstanceRoot);
-        const SPrefabOverrideComponent* Ledger = Registry.TryGet<SPrefabOverrideComponent>(InstanceRoot);
+        const SPrefabOverrideComponent* Ledger = Registry.TryGet<ECS::Read<SPrefabOverrideComponent>>(InstanceRoot);
         auto IsOwnNode = [&](ECS::FEntity Entity)
         {
-            const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+            const SPrefabInstanceComponent* Inst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Entity);
             return Inst != nullptr && Inst->SourcePrefab.Get() == Source && (Entity == InstanceRoot || !Inst->bIsRoot);
         };
 
@@ -3036,7 +3036,7 @@ namespace Lumina
 
             Registry.GetHierarchy().ForEachChild(Entity, [&](ECS::FEntity Child)
             {
-                const SPrefabInstanceComponent* ChildInst = Registry.TryGet<SPrefabInstanceComponent>(Child);
+                const SPrefabInstanceComponent* ChildInst = Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(Child);
                 const CPrefab* Linked = ChildInst != nullptr && ChildInst->bIsRoot ? ChildInst->SourcePrefab.Get() : nullptr;
                 const bool bCannotNest = Linked != nullptr && Linked->DependsOn(Source);
                 if (!IsOwnNode(Child) && !bCannotNest && !ECS::Utils::IsMarkedTransient(Registry, Child) && StreamedLevelOf(Registry, Child) == RootLevel)
@@ -3123,7 +3123,7 @@ namespace Lumina
             else if (Change.Kind == EPrefabInstanceChange::Property && IsScriptMarker(FStringView(*Change.PropertyPath), ScriptAddedMarker))
             {
                 // A refresh keeps any script it cannot tell the prefab once shipped, so an added one goes here.
-                const SEntityScriptComponent* Scripts = WorldRegistry->TryGet<SEntityScriptComponent>(Change.Entity);
+                const SEntityScriptComponent* Scripts = WorldRegistry->TryGet<ECS::Read<SEntityScriptComponent>>(Change.Entity);
                 CEntityScript* Added = Scripts != nullptr ? FindScriptOfClass(*Scripts, ScriptClassOfPath(Change.PropertyPath)) : nullptr;
                 EntityScripts::Remove(*WorldRegistry, Change.Entity, Added);
             }
@@ -3262,7 +3262,7 @@ namespace Lumina
 
     void CPrefab::RebuildInstanceOverrides(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot)
     {
-        const SPrefabInstanceComponent* RootInst = Registry.IsValid(InstanceRoot) ? Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+        const SPrefabInstanceComponent* RootInst = Registry.IsValid(InstanceRoot) ? Registry.TryGet<ECS::Read<SPrefabInstanceComponent>>(InstanceRoot) : nullptr;
         CPrefab* Source = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab.Get() : nullptr;
         if (Source == nullptr)
         {

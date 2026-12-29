@@ -1488,8 +1488,8 @@ namespace Lumina::Physics
     bool FBox3DPhysicsScene::GetCharacterNetState(ECS::FEntity Entity, FCharacterNetState& Out) const
     {
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const SCharacterPhysicsComponent* Physics = Registry.TryGet<SCharacterPhysicsComponent>(Entity);
-        const SCharacterMovementComponent* Movement = Registry.TryGet<SCharacterMovementComponent>(Entity);
+        const SCharacterPhysicsComponent* Physics = Registry.TryGet<ECS::Read<SCharacterPhysicsComponent>>(Entity);
+        const SCharacterMovementComponent* Movement = Registry.TryGet<ECS::Read<SCharacterMovementComponent>>(Entity);
         if (Physics == nullptr || !Physics->Character || Movement == nullptr)
         {
             return false;

@@ -728,15 +728,15 @@ namespace Lumina
         const FTransform Transform = World->GetEntityTransform(Entity);
 
         SAABB Bounds;
-        if (const SStaticMeshComponent* Mesh = Registry.TryGet<SStaticMeshComponent>(Entity))
+        if (const SStaticMeshComponent* Mesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity))
         {
             Bounds = Mesh->GetAABB();
         }
-        else if (const SSkeletalMeshComponent* Skinned = Registry.TryGet<SSkeletalMeshComponent>(Entity))
+        else if (const SSkeletalMeshComponent* Skinned = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity))
         {
             Bounds = Skinned->GetAABB();
         }
-        else if (const SDynamicMeshComponent* Dynamic = Registry.TryGet<SDynamicMeshComponent>(Entity))
+        else if (const SDynamicMeshComponent* Dynamic = Registry.TryGet<ECS::Read<SDynamicMeshComponent>>(Entity))
         {
             Bounds = Dynamic->GetAABB();
         }
@@ -750,7 +750,7 @@ namespace Lumina
             });
         }
 
-        const SVelocityComponent* Velocity = Registry.TryGet<SVelocityComponent>(Entity);
+        const SVelocityComponent* Velocity = Registry.TryGet<ECS::Read<SVelocityComponent>>(Entity);
         const FString Name = EnumHasAnyFlags(Parts, EDebugEntityParts::Name) ? World->GetEntityName(Entity).ToString() : FString();
 
         FDebugEntityView View;

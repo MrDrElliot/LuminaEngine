@@ -22,7 +22,7 @@ namespace Lumina
         Registry.View<ECS::Read<SEntityScriptComponent>, ECS::Read<FScriptSyncState>>().ForEachEntity([&](ECS::FEntity Entity) { Entities.Add(Entity); });
         for (ECS::FEntity Entity : Entities)
         {
-            const SEntityScriptComponent* Scripts = Registry.TryGet<SEntityScriptComponent>(Entity);
+            const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
             FScriptSyncState* State = Registry.TryGet<FScriptSyncState>(Entity);
             if (Scripts != nullptr && State != nullptr)
             {

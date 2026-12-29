@@ -1397,7 +1397,7 @@ namespace Lumina
         {
             if (CurWorld->IsValidEntity(DebugTargetEntity))
             {
-                const SNameComponent* Name = CurWorld->TryGetComponent<SNameComponent>(DebugTargetEntity);
+                const SNameComponent* Name = CurWorld->TryGetComponent<ECS::Read<SNameComponent>>(DebugTargetEntity);
                 CurrentLabel = Name ? Name->Name.ToString() : FString("Entity");
             }
             else
@@ -1433,7 +1433,7 @@ namespace Lumina
                         continue;
                     }
 
-                    const SNameComponent* Name = CandidateWorld->TryGetComponent<SNameComponent>(Entity);
+                    const SNameComponent* Name = CandidateWorld->TryGetComponent<ECS::Read<SNameComponent>>(Entity);
                     Labels.Add((Name ? Name->Name.ToString() : FString("Entity"))
                         + "  (" + AnimationGraphEditorToolInternal::WorldTypeLabel(Ctx->Type) + ")");
                     Targets.Add({ CandidateWorld, Entity });

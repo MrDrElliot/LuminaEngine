@@ -129,7 +129,7 @@ namespace Lumina
             // How a client finds the same instance, written once and sent to every client that joins while the level is in.
             bool WriteLoadMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Instance, const FNetSubLevel& Level, TVector<uint8>& Out)
             {
-                const SLevelInstanceComponent* Component = Registry.TryGet<SLevelInstanceComponent>(Instance);
+                const SLevelInstanceComponent* Component = Registry.TryGet<ECS::Read<SLevelInstanceComponent>>(Instance);
                 if (Component == nullptr)
                 {
                     return false;
@@ -143,7 +143,7 @@ namespace Lumina
                 FGuid Asset = Component->Level.GetGUID();
                 Writer << Asset;
 
-                if (const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Instance))
+                if (const SStreamedEntityComponent* Streamed = Registry.TryGet<ECS::Read<SStreamedEntityComponent>>(Instance))
                 {
                     const FNetSubLevel* Outer = FindSubLevelByInstance(State, Streamed->Instance);
                     if (Outer == nullptr)
@@ -248,7 +248,7 @@ namespace Lumina
                 }
                 }
 
-                const SLevelInstanceComponent* Component = Registry.IsValid(Instance) ? Registry.TryGet<SLevelInstanceComponent>(Instance) : nullptr;
+                const SLevelInstanceComponent* Component = Registry.IsValid(Instance) ? Registry.TryGet<ECS::Read<SLevelInstanceComponent>>(Instance) : nullptr;
                 if (Component == nullptr || Component->Level.GetGUID() != Request.Level)
                 {
                     LOG_ERROR("[Net][Client] The host streamed a level into an instance this world does not have, so it stays out here.");

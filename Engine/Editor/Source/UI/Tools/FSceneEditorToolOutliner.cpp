@@ -660,8 +660,8 @@ namespace Lumina
     bool FSceneEditorTool::IsEntityListedBefore(ECS::FEntity A, ECS::FEntity B) const
     {
         const ECS::FRegistry& Registry = GetSceneRegistry();
-        const SNameComponent* NameA = Registry.TryGet<SNameComponent>(A);
-        const SNameComponent* NameB = Registry.TryGet<SNameComponent>(B);
+        const SNameComponent* NameA = Registry.TryGet<ECS::Read<SNameComponent>>(A);
+        const SNameComponent* NameB = Registry.TryGet<ECS::Read<SNameComponent>>(B);
         const int32 Order = NameA != nullptr && NameB != nullptr ? SceneOutlinerInternal::CompareNames(NameA->Name, NameB->Name) : 0;
         return Order != 0 ? Order < 0 : A < B;
     }

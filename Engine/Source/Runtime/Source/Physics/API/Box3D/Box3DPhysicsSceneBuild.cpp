@@ -86,7 +86,7 @@ namespace Lumina::Physics
         Out.TriangleMaterials.Reset();
         Out.Geometry = {};
 
-        const SRigidBodyComponent* RigidBody = Registry.TryGet<SRigidBodyComponent>(Entity);
+        const SRigidBodyComponent* RigidBody = Registry.TryGet<ECS::Read<SRigidBodyComponent>>(Entity);
         if (RigidBody == nullptr)
         {
             return EBodyBuildStatus::Error;
@@ -119,7 +119,7 @@ namespace Lumina::Physics
             return EBodyBuildStatus::Error;
         }
 
-        if (const SBoxColliderComponent* BC = Registry.TryGet<SBoxColliderComponent>(Entity))
+        if (const SBoxColliderComponent* BC = Registry.TryGet<ECS::Read<SBoxColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = BC->TranslationOffset;
             ColliderRotationOffset = BC->RotationOffset;
@@ -140,7 +140,7 @@ namespace Lumina::Physics
             *Out.BoxHull = b3MakeBoxHull(HalfExtent.x, HalfExtent.y, HalfExtent.z);
             Out.Shapes.Add(MakeHullShape(&Out.BoxHull->base, FVector3(0.0f), FQuat::Identity()));
         }
-        else if (const SSphereColliderComponent* SC = Registry.TryGet<SSphereColliderComponent>(Entity))
+        else if (const SSphereColliderComponent* SC = Registry.TryGet<ECS::Read<SSphereColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = SC->TranslationOffset;
             bColliderIsTrigger = SC->bIsTrigger;
@@ -148,7 +148,7 @@ namespace Lumina::Physics
 
             Out.Shapes.Add(MakeSphereShape(FVector3(0.0f), SC->Radius * UniformScale));
         }
-        else if (const SCapsuleColliderComponent* CC = Registry.TryGet<SCapsuleColliderComponent>(Entity))
+        else if (const SCapsuleColliderComponent* CC = Registry.TryGet<ECS::Read<SCapsuleColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = CC->TranslationOffset;
             ColliderRotationOffset = CC->RotationOffset;
@@ -157,7 +157,7 @@ namespace Lumina::Physics
 
             Out.Shapes.Add(MakeCapsuleShape(FVector3(0.0f), FQuat::Identity(), CC->Radius * UniformScale, CC->HalfHeight * UniformScale));
         }
-        else if (const SCylinderColliderComponent* CyC = Registry.TryGet<SCylinderColliderComponent>(Entity))
+        else if (const SCylinderColliderComponent* CyC = Registry.TryGet<ECS::Read<SCylinderColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = CyC->TranslationOffset;
             ColliderRotationOffset = CyC->RotationOffset;
@@ -173,7 +173,7 @@ namespace Lumina::Physics
             }
             Out.Shapes.Add(MakeHullShape(Hull, FVector3(0.0f), FQuat::Identity()));
         }
-        else if (const STaperedCapsuleColliderComponent* TCC = Registry.TryGet<STaperedCapsuleColliderComponent>(Entity))
+        else if (const STaperedCapsuleColliderComponent* TCC = Registry.TryGet<ECS::Read<STaperedCapsuleColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = TCC->TranslationOffset;
             ColliderRotationOffset = TCC->RotationOffset;
@@ -190,7 +190,7 @@ namespace Lumina::Physics
             }
             Out.Shapes.Add(MakeHullShape(Hull, FVector3(0.0f), FQuat::Identity()));
         }
-        else if (const STaperedCylinderColliderComponent* TCyC = Registry.TryGet<STaperedCylinderColliderComponent>(Entity))
+        else if (const STaperedCylinderColliderComponent* TCyC = Registry.TryGet<ECS::Read<STaperedCylinderColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = TCyC->TranslationOffset;
             ColliderRotationOffset = TCyC->RotationOffset;
@@ -205,7 +205,7 @@ namespace Lumina::Physics
             }
             Out.Shapes.Add(MakeHullShape(Hull, FVector3(0.0f), FQuat::Identity()));
         }
-        else if (const SPlaneColliderComponent* PC = Registry.TryGet<SPlaneColliderComponent>(Entity))
+        else if (const SPlaneColliderComponent* PC = Registry.TryGet<ECS::Read<SPlaneColliderComponent>>(Entity))
         {
             bColliderIsTrigger = PC->bIsTrigger;
             ResolvedMaterial = PC->PhysicsMaterial.Get();
@@ -222,7 +222,7 @@ namespace Lumina::Physics
             Out.Shapes.Add(MakeHullShape(Hull, FVector3(0.0f, -PlaneThickness, 0.0f), FQuat::Identity()));
             bMustBeStatic = true;
         }
-        else if (const SCompoundColliderComponent* CompC = Registry.TryGet<SCompoundColliderComponent>(Entity))
+        else if (const SCompoundColliderComponent* CompC = Registry.TryGet<ECS::Read<SCompoundColliderComponent>>(Entity))
         {
             bColliderIsTrigger = CompC->bIsTrigger;
             ResolvedMaterial = CompC->PhysicsMaterial.Get();
@@ -233,7 +233,7 @@ namespace Lumina::Physics
                 return EBodyBuildStatus::Error;
             }
         }
-        else if (const SMeshColliderComponent* MC = Registry.TryGet<SMeshColliderComponent>(Entity))
+        else if (const SMeshColliderComponent* MC = Registry.TryGet<ECS::Read<SMeshColliderComponent>>(Entity))
         {
             ColliderTranslationOffset = MC->TranslationOffset;
             ColliderRotationOffset = MC->RotationOffset;
@@ -405,7 +405,7 @@ namespace Lumina::Physics
             Out.ShapeDef.baseMaterial.restitution = RigidBody->RestitutionOverride;
         }
 
-        if (const SConveyorComponent* Conveyor = Registry.TryGet<SConveyorComponent>(Entity))
+        if (const SConveyorComponent* Conveyor = Registry.TryGet<ECS::Read<SConveyorComponent>>(Entity))
         {
             Out.SurfaceLinearVelocity = Conveyor->SurfaceVelocity;
             Out.SurfaceAngularVelocity = Conveyor->AngularSurfaceVelocity;
