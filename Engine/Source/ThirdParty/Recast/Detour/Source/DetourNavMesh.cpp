@@ -670,7 +670,22 @@ namespace
 			}
 		}
 
-		dtVlerp(closest, pmin, pmax, tmin);
+		// A tile baked with no detail triangles for this polygon still has the polygon's own outline.
+		for (int k = 0, j = poly->vertCount - 1; pmax == 0 && k < poly->vertCount; j = k++)
+		{
+			const float* vj = &tile->verts[poly->verts[j] * 3];
+			const float* vk = &tile->verts[poly->verts[k] * 3];
+			float t;
+			const float d = dtDistancePtSegSqr2D(pos, vj, vk, t);
+			if (d < dmin)
+			{
+				dmin = d;
+				dtVlerp(closest, vj, vk, t);
+			}
+		}
+
+		if (pmax != 0)
+			dtVlerp(closest, pmin, pmax, tmin);
 	}
 }
 

@@ -866,6 +866,13 @@ static bool buildPolyDetail(rcContext* ctx, const float* in, const int nin,
 			edges.clear();
 			tris.clear();
 			delaunayHull(ctx, nverts, verts, nhull, hull, tris, edges);
+			if (tris.size() == 0)
+			{
+				// A polygon wound backwards has no Delaunay faces, so it keeps the plain hull.
+				nverts--;
+				triangulateHull(nverts, verts, nhull, hull, nin, tris);
+				break;
+			}
 		}
 	}
 	
