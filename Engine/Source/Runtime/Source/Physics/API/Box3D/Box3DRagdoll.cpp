@@ -77,6 +77,7 @@ namespace Lumina::Physics
             int32           ParentBodyIndex = -1;
             FVector3        WorldPos;
             FQuat           WorldRot;
+            FVector3        WorldScale = FVector3(1.0f);
             FPendingShape   Shape;
             bool            bOverrideMass = false;
             float           Mass = 1.0f;
@@ -144,6 +145,7 @@ namespace Lumina::Physics
         {
             FVector3 Scale;
             AnimPose::DecomposeTRS(Desc.EntityToWorld * Globals[BoneIndex], OutPos, OutRot, Scale);
+            return Scale;
         };
 
         // Bodies are placed through the entity's scale, so shapes authored in skeleton units scale with it like other physics shapes.
@@ -175,7 +177,7 @@ namespace Lumina::Physics
                 Def.BoneIndex = BoneIndex;
                 Def.bOverrideMass = Setup.bOverrideMass;
                 Def.Mass = Setup.Mass;
-                DecomposeWorld(BoneIndex, Def.WorldPos, Def.WorldRot);
+                Def.WorldScale = DecomposeWorld(BoneIndex, Def.WorldPos, Def.WorldRot);
 
                 const FQuat OffsetRot(Math::Radians(Setup.RotationOffset));
 
@@ -213,7 +215,7 @@ namespace Lumina::Physics
             {
                 FRagdollBodyDef Def;
                 Def.BoneIndex = BoneIndex;
-                DecomposeWorld(BoneIndex, Def.WorldPos, Def.WorldRot);
+                Def.WorldScale = DecomposeWorld(BoneIndex, Def.WorldPos, Def.WorldRot);
 
                 const FVector3 BonePos(Globals[BoneIndex][3]);
                 FQuat BoneRotC;
@@ -335,6 +337,7 @@ namespace Lumina::Physics
             Handle->Bodies.Add(BodyId);
             Handle->BodyHandles.Add(BodyHandle);
             Handle->JointToBone.Add(Def.BoneIndex);
+            Handle->BoneScale.Add(Def.WorldScale);
         }
 
         if (Handle->Bodies.IsEmpty())
@@ -459,7 +462,8 @@ namespace Lumina::Physics
         }
 
         // Limbs that are not directly jointed still must not collide, which is what a filter joint is for.
-        for (int32 i = 0; i < Handle->Bodies.Num(); ++i)
+        const bool bLimbsCollide = Profile.ShouldCollide(Profile);
+        for (int32 i = 0; bLimbsCollide && i < Handle->Bodies.Num(); ++i)
         {
             for (int32 j = i + 1; j < Handle->Bodies.Num(); ++j)
             {
@@ -588,7 +592,7 @@ namespace Lumina::Physics
 
             const FVector3 Pos = Box3DUtils::FromB3Vec3(b3Body_GetPosition(BodyId));
             const FQuat Rot = Box3DUtils::FromB3Quat(b3Body_GetRotation(BodyId));
-            OutBoneTransforms[BoneIndex] = WorldToEntity * AnimPose::ComposeTRS(Pos, Rot, FVector3(1.0f));
+            OutBoneTransforms[BoneIndex] = WorldToEntity * AnimPose::ComposeTRS(Pos, Rot, Handle.BoneScale[j]);
             Mapped[BoneIndex] = 1;
         }
 

@@ -68,7 +68,7 @@ namespace Lumina
     }
 
     template<ECS::CComponent T>
-    auto& CWorld::ComponentStorage()
+    auto CWorld::ComponentStorage()
     {
         return EntityRegistry.GetStorage<T>();
     }

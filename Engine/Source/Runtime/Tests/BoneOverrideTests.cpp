@@ -96,6 +96,33 @@ namespace
     }
 }
 
+// A clip's clock runs every frame, and telling each peer of that would resend everything that moves.
+TEST(AnimationChanges, OnlyAClipComingToItsEndCountsAsAChange)
+{
+    FOverrideWorld Test;
+    TStrongObjectPtr<CAnimation> Walk = MakeWalk();
+    Test.Animate().PlayAnimation(Walk.Get(), false);
+    ECS::FSparseSet* Pool = Test.Registry().FindStorage(static_cast<uint32>(ECS::GetComponentTypeID<SSimpleAnimationComponent>()));
+    ASSERT_NE(Pool, nullptr);
+    Pool->TrackChanges();
+    const auto Changed = [Pool](uint32 Since)
+    {
+        int32 Count = 0;
+        Pool->ForEachChangedSince(Since, [&Count](ECS::FEntity, uint32) { ++Count; });
+        return Count;
+    };
+    Test.Tick();
+
+    uint32 Since = ECS::FSparseSet::AdvanceChangeTick();
+    Test.Tick();
+    EXPECT_EQ(Changed(Since), 0);
+    EXPECT_GT(Test.Registry().Get<ECS::Read<SSimpleAnimationComponent>>(Test.Entity).CurrentTime, kTick);
+
+    Since = ECS::FSparseSet::AdvanceChangeTick();
+    Test.Tick(1.0);
+    EXPECT_EQ(Changed(Since), 1);
+}
+
 TEST(BoneOverrides, AMeshNothingAnimatesIsPosedFromItsRestPose)
 {
     FOverrideWorld Test;

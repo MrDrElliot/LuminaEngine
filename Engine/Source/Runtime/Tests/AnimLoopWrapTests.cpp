@@ -176,3 +176,95 @@ TEST(AnimLoopWrap, AnimationSystemCreditsEveryWholeLoopInOneUpdate)
     ASSERT_EQ(Anim.NotifyEvents.Num(), 3) << "2.5 loops crosses the 0.5 notify three times, not once";
     EXPECT_NEAR(Anim.PendingRootMotion.Translation.x, 2.5f, 1e-3f) << "2.5 loops of 1 unit each must move 2.5 units, not 0.5";
 }
+
+namespace
+{
+    // A client is only told which clip plays and how the host's own play stands, never where its playhead is.
+    class RemotePlay : public testing::Test
+    {
+    protected:
+
+        void SetUp() override
+        {
+            TUniquePtr<FSkeletonResource> Resource = MakeUnique<FSkeletonResource>();
+            MakeRootSkeleton(*Resource);
+            Skeleton = NewObject<CSkeleton>();
+            Skeleton->SetSkeletonResource(std::move(Resource));
+            Mesh = NewObject<CSkeletalMesh>();
+            Mesh->Skeleton = Skeleton;
+            Walk = MakeRootClip(FVector3(1.0f, 0.0f, 0.0f), 0.0f);
+            Fall = MakeRootClip(FVector3(0.0f), 40.0f);
+
+            RegisterPendingTypes();
+            World = NewObject<CWorld>(nullptr, FName("RemotePlayTestWorld"), FGuid::New(), OF_Transient);
+            World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World.Get());
+            FWorldTestAccess::KeepOnlySystems(*World, { "CAnimationSystem" });
+
+            ECS::FRegistry& Registry = World->GetEntityRegistry();
+            Entity = Registry.Create();
+            SSkeletalMeshComponent& Drawn = Registry.Emplace<SSkeletalMeshComponent>(Entity);
+            Drawn.SkeletalMesh = Mesh;
+            Drawn.VisibilityBasedAnimTick = EAnimUpdateMode::AlwaysTickPose;
+            Registry.Emplace<SSimpleAnimationComponent>(Entity);
+        }
+
+        SSimpleAnimationComponent& Shown() { return World->GetEntityRegistry().Get<SSimpleAnimationComponent>(Entity); }
+
+        void Tick(float Seconds) { FWorldTestAccess::TickStage(*World, EUpdateStage::PrePhysics, Seconds); }
+
+        // What arrives when the host plays Clip once, over already if it has got to the end.
+        void Hear(CAnimation* Clip, bool bLoop, bool bOver)
+        {
+            SSimpleAnimationComponent& Anim = Shown();
+            Anim.Animation = Clip;
+            Anim.bLooping  = bLoop;
+            Anim.bPlaying  = !bOver;
+            Anim.bFinished = bOver;
+            Anim.PlaySerial++;
+        }
+
+        void HearItEnd()
+        {
+            Shown().bPlaying  = false;
+            Shown().bFinished = true;
+        }
+
+        TStrongObjectPtr<CSkeleton>     Skeleton;
+        TStrongObjectPtr<CSkeletalMesh> Mesh;
+        TStrongObjectPtr<CAnimation>    Walk;
+        TStrongObjectPtr<CAnimation>    Fall;
+        TStrongObjectPtr<CWorld>        World;
+        ECS::FEntity                    Entity;
+    };
+}
+
+TEST_F(RemotePlay, AClipStartsFromItsBeginningHoweverFarTheLastOneHadGot)
+{
+    Hear(Walk.Get(), true, false);
+    Tick(0.7f);
+    Hear(Fall.Get(), false, false);
+    Tick(0.1f);
+    EXPECT_NEAR(Shown().CurrentTime, 0.1f, 1e-3f);
+}
+
+TEST_F(RemotePlay, AClipPlaysToItsEndThoughTheHostGotThereFirst)
+{
+    Hear(Walk.Get(), true, false);
+    Tick(0.2f);
+    Hear(Fall.Get(), false, false);
+    Tick(0.4f);
+    HearItEnd();
+    Tick(0.4f);
+    EXPECT_NEAR(Shown().CurrentTime, 0.8f, 1e-3f);
+    Tick(0.4f);
+    EXPECT_NEAR(Shown().CurrentTime, LoopDuration, 1e-3f);
+    EXPECT_FALSE(Shown().IsAdvancing());
+}
+
+TEST_F(RemotePlay, AClipThatEndedBeforeAnybodySawItIsShownAtItsEnd)
+{
+    Hear(Fall.Get(), false, true);
+    Tick(0.1f);
+    EXPECT_NEAR(Shown().CurrentTime, LoopDuration, 1e-3f);
+    EXPECT_FALSE(Shown().IsAdvancing());
+}

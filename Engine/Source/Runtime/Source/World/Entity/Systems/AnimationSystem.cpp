@@ -43,6 +43,8 @@ namespace Lumina
 {
     // Slack so brief occlusion or culling flicker does not stutter the pose.
     static constexpr double kAnimVisibilityGrace = 0.25;
+    // Seconds a play started on another peer takes to blend in, whose own blend time is not sent.
+    constexpr float kRemotePlayBlend = 0.15f;
 
     namespace AnimationSystemInternal
     {
@@ -508,7 +510,7 @@ namespace Lumina
             }
 
             // A clip at rest is recorded again only to lay the overrides over it.
-            const bool bAtRest = !Anim.bPlaying && !Anim.bDirty && !Anim.IsFading();
+            const bool bAtRest = !Anim.IsAdvancing() && !Anim.bDirty && !Anim.IsFading();
             if (bAtRest && !LaysOverrides(Mesh))
             {
                 Anim.bAdvancedThisFrame = false;
@@ -527,7 +529,7 @@ namespace Lumina
 
             int32 WholeLoops = 0;
 
-            if (Anim.bPlaying)
+            if (Anim.IsAdvancing())
             {
                 // Record the pre-advance time so the notify pass can find crossings.
                 Anim.PreviousTime = Anim.CurrentTime;
@@ -568,6 +570,12 @@ namespace Lumina
                 }
 
                 const TVector<FAnimationNotifyState>& States = Asset->GetNotifyStates();
+            if (Anim.ShownSerial != Anim.PlaySerial)
+            {
+                Anim.ShowRemotePlay(kRemotePlayBlend);
+            }
+            Anim.ShownClip = Anim.Animation;
+
 
                 thread_local TVector<int32> NowActive;
                 NowActive.Reset();
@@ -606,6 +614,7 @@ namespace Lumina
                     EmitState(Idx, EAnimNotifyEventType::Tick);
                 }
                 for (int32 Idx : Anim.ActiveNotifyStates)
+                        Anim.bReachedEnd = true;
                 {
                     if (Idx >= 0 && Idx < States.Num() &&
                         !Algo::Contains(NowActive, Idx))
@@ -1349,7 +1358,9 @@ namespace Lumina
             {
                 // Pose and LOD state is runtime bookkeeping with its own upload path, so it never reads as a Changed mesh.
                 SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
-                SSimpleAnimationComponent& Anim = AnimMut.GetMut();
+                // Its clock runs every frame, so only starting and stopping count as a change to it.
+                SSimpleAnimationComponent& Anim = AnimMut.BypassChangeDetection();
+                const bool bWasPlaying = Anim.bPlaying;
                 UpdateSimple(Anim, Mesh, Entity, DeltaTime, Now);
                 if (bFuseExecute && !GraphView.Contains(Entity))
                 {
@@ -1378,7 +1389,8 @@ namespace Lumina
             GraphAnimators.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SAnimationGraphComponent> AnimGraphMut, ECS::TMut<SSkeletalMeshComponent> MeshMut)
             {
                 SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
-                SAnimationGraphComponent& AnimGraph = AnimGraphMut.GetMut();
+                SAnimationGraphComponent& AnimGraph = AnimGraphMut.BypassChangeDetection();
+                const bool bWasPlaying = AnimGraph.bPlaying;
                 const FSpringLayer Springs = SpringLayerFor(Entity);
                 UpdateGraph(Context, Entity, AnimGraph, Mesh, DeltaTime, Now, SharedKinematics, *this, *WorldSettings, Springs.IsActive());
                 SendMontageEvents(MontageStarted, MontageBlendingOut, MontageEnded, Entity, AnimGraph.Montages);
@@ -1414,6 +1426,10 @@ namespace Lumina
 
         // Each mesh has at most one recipe, so no entity is touched twice by the execute pass.
         Meshes.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SSkeletalMeshComponent> MeshMut)
+                if (Anim.bPlaying != bWasPlaying)
+                {
+                    (void)AnimMut.GetMut();
+                }
         {
             SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
             if (!Mesh.AnimTasks.HasWork() && LaysOverrides(Mesh) && !IsAnimated(Entity) && !IsPoseHeldOffscreen(Mesh, Now))
@@ -1444,6 +1460,10 @@ namespace Lumina
                 const ECS::FEntity LeaderEntity = SkeletalUtils::ResolvePoseLeader(PoseLinks, LeaderMeshes, Context.GetHierarchy(), [&Context](ECS::FEntity Candidate) { return Context.IsValidEntity(Candidate); }, Entity);
                 if (LeaderEntity == ECS::NullEntity)
                 {
+                if (AnimGraph.bPlaying != bWasPlaying)
+                {
+                    (void)AnimGraphMut.GetMut();
+                }
                     return;
                 }
 
@@ -1562,7 +1582,7 @@ namespace Lumina
         {
             SimpleAnimators.ForEach([&](ECS::FEntity Entity, ECS::TMut<SSimpleAnimationComponent> AnimMut, ECS::TMut<SSkeletalMeshComponent>)
             {
-                SSimpleAnimationComponent& Anim = AnimMut.GetMut();
+                SSimpleAnimationComponent& Anim = AnimMut.BypassChangeDetection();
                 ApplyRootMotion(Entity, Anim.PendingRootMotion);
             });
         }
@@ -1571,7 +1591,7 @@ namespace Lumina
         {
             GraphAnimators.ForEach([&](ECS::FEntity Entity, ECS::TMut<SAnimationGraphComponent> AnimGraphMut, ECS::TMut<SSkeletalMeshComponent>)
             {
-                SAnimationGraphComponent& AnimGraph = AnimGraphMut.GetMut();
+                SAnimationGraphComponent& AnimGraph = AnimGraphMut.BypassChangeDetection();
                 ApplyRootMotion(Entity, AnimGraph.PendingRootMotion);
             });
         }

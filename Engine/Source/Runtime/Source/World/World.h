@@ -511,7 +511,7 @@ namespace Lumina
         NODISCARD auto& ComponentStorages() const { return EntityRegistry.GetActiveStorages(); }
 
         template<ECS::CComponent T>
-        NODISCARD auto& ComponentStorage();
+        NODISCARD auto ComponentStorage();
 
         // The entity holding T, for a component that only one is meant to hold, such as a level's own settings. The first found when several do, null when none does.
         template<ECS::CComponent T>

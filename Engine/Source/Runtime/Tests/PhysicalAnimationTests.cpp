@@ -94,6 +94,10 @@ namespace
 
         void SetUp() override
         {
+            if (Physics::GetPhysicsContext() == nullptr)
+            {
+                Physics::Initialize();
+            }
             RegisterPendingTypes();
             World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             WorldOwner = World;
@@ -408,6 +412,47 @@ TEST_F(PhysicalAnimation, ReadRagdollPoseReturnsTheBindPoseWithoutReallocating)
     Scene->ReadRagdollPose(*Ragdoll().Ragdoll, WorldToEntity, &Skeleton, Pose);
     EXPECT_EQ(Pose.GetData(), PoseData);
     EXPECT_EQ(Ragdoll().Ragdoll->PoseBoneMapped.GetData(), MappedData);
+}
+
+// A character drawn at another size, by its entity or by its own bones, keeps that size as a ragdoll.
+TEST_F(PhysicalAnimation, ReadRagdollPoseKeepsTheScaleOfTheBones)
+{
+    constexpr float EntityScale = 1.6f;
+    constexpr float BoneScale = 0.5f;
+
+    TVector<FMatrix4> Scaled;
+    for (const FMatrix4& Global : BindGlobals)
+    {
+        Scaled.Add(Math::Scale(FMatrix4(1.0f), FVector3(BoneScale)) * Global);
+    }
+    Owner = Registry->Create();
+    STransformComponent& Transform = Registry->Emplace<STransformComponent>(Owner);
+    Transform.SetLocation(FVector3(0.0f, 3.0f, 0.0f));
+    Transform.SetScale(FVector3(EntityScale));
+    SRagdollComponent& Limp = Registry->Emplace<SRagdollComponent>(Owner);
+    Limp.State = ERagdollState::Simulated;
+
+    Physics::FRagdollDesc Desc;
+    Desc.Entity               = Owner;
+    Desc.Asset                = Asset;
+    Desc.Skeleton             = &Skeleton;
+    Desc.ComponentBoneGlobals = &Scaled;
+    Desc.EntityToWorld        = ECS::Utils::ComputeWorldTransform(*Registry, Owner).GetMatrix();
+    Limp.Ragdoll = Scene->CreateRagdoll(Desc);
+    ASSERT_TRUE(Limp.Ragdoll);
+    Scene->Update(0.0);
+    ASSERT_TRUE(Scene->IsRagdollReady(*Limp.Ragdoll));
+
+    TVector<FMatrix4> Pose;
+    Scene->ReadRagdollPose(*Limp.Ragdoll, Math::Inverse(Desc.EntityToWorld), &Skeleton, Pose);
+    ASSERT_EQ(Pose.Num(), Skeleton.GetNumBones());
+    for (int32 Bone = 0; Bone < Pose.Num(); ++Bone)
+    {
+        for (int32 Axis = 0; Axis < 3; ++Axis)
+        {
+            EXPECT_NEAR(Math::Length(FVector3(Pose[Bone][Axis])), BoneScale, 1e-3f) << "bone " << Bone;
+        }
+    }
 }
 
 // Standing and walking, the torso stays steady instead of buzzing, and a body left alone stands still instead of fidgeting.

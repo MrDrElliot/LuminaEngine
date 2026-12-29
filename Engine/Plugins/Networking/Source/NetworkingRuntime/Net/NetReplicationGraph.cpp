@@ -65,7 +65,7 @@ namespace Lumina::NetGraph
                 for (uint32 i = Range.Start; i < Range.End; ++i)
                 {
                     const ECS::FEntity E = DenseSlots.GetData()[i];
-                    SNetworkComponent& Net = NetStorage.Get(E);
+                    const SNetworkComponent& Net = NetStorage.Read(E);
 
                     // A static-but-stateful or purely logical entity must still spawn and replicate.
                     if (!Net.bReplicates || !Net.bNetLoadOnClient)

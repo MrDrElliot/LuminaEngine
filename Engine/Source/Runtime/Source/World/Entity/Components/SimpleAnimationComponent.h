@@ -49,8 +49,17 @@ namespace Lumina
          * completes. Stays true until the next PlayAnimation() call. Lets game
          * code react to "the punch finished" without manually polling time.
          */
-        PROPERTY(Hidden, Category = "Animation")
+        PROPERTY(Hidden, Sync, Category = "Animation")
         bool bFinished = false;
+
+        // Counts the plays, so a peer that is only told about them starts each one from its beginning.
+        PROPERTY(Hidden, Sync, NoSerialize, Category = "Animation")
+        uint8 PlaySerial = 0;
+
+        // The play this peer is showing and whether it has got to the end of it, which another peer finishing first does not cut short.
+        uint8 ShownSerial = 0;
+        bool bReachedEnd = false;
+        TStrongObjectPtr<CAnimation> ShownClip;
 
         // Forces a fresh pose sample even when not playing, cleared by the system after sampling.
         bool bDirty = true;
@@ -129,9 +138,17 @@ namespace Lumina
         /** Stop playback and freeze the pose at the current time. */
         FUNCTION()
         void Pause()
+            bReachedEnd     = false;
+            ShownSerial     = ++PlaySerial;
         {
             bPlaying = false;
         }
+
+        // Takes up a play that another peer started, blended in from whatever was showing, or already over when it ended before this peer saw any of it.
+        void ShowRemotePlay(float BlendTime);
+
+        // Still has some of the clip to go, though the peer that started it may be done with it.
+        bool IsAdvancing() const { return bPlaying || (bFinished && !bReachedEnd); }
 
         /** Resume playback from the current time without resetting it. */
         FUNCTION()

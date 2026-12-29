@@ -34,6 +34,10 @@ namespace
 
         void SetUp() override
         {
+            if (Physics::GetPhysicsContext() == nullptr)
+            {
+                Physics::Initialize();
+            }
             RegisterPendingTypes();
             World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             WorldOwner = World;
