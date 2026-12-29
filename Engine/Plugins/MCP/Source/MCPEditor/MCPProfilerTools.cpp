@@ -402,7 +402,7 @@ namespace Lumina::MCP
                 }
 
                 const bool bRan = RunTracyTool(TracyToolPath("tracy-capture"),
-                    Lumina::Format("-o \"{}\" -a 127.0.0.1 -p {} -f -s {}", Running->File, ListenPort, CaptureSeconds),
+                    Lumina::Format("-o \"{}\" -a localhost -p {} -f -s {}", Running->File, ListenPort, CaptureSeconds),
                     [Running](FStringView Line)
                     {
                         if (ContainsTextFold(Line, "error") || ContainsTextFold(Line, "cannot"))
