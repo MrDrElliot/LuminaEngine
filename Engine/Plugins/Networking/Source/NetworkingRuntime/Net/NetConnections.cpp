@@ -310,10 +310,7 @@ namespace Lumina
             State.ConnectedClients = Math::Max(State.ConnectedClients - 1, 0);
             State.OwnershipJoiners.Remove(Id);
             State.PendingUnreliable.Remove(Id);
-            {
-                TScopeLock Scope(State.MessageLock);
-                State.PendingMessages.Remove(Id);
-            }
+            State.PendingMessages.Remove(Id);
             State.PendingJoins.Remove(Id);
 
             // Only a client that finished joining was ever told to gameplay, so only that one is told leaving.
@@ -571,7 +568,6 @@ namespace Lumina
             Writer << Text;
 
             // Queued with the rest, since the client leaves as soon as it reads this.
-            TScopeLock Scope(State.MessageLock);
             Net::AppendFramedMessage(State.PendingMessages[Connection], Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()));
         }
 

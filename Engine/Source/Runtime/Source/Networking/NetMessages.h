@@ -3,6 +3,8 @@
 #include "Containers/HashTable.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
+#include "Core/Math/Vector/VectorMath.h"
+#include "Core/Math/Vector/VectorTypes.h"
 #include "Core/Threading/Sync.h"
 #include "Networking/NetworkTypes.h"
 #include "World/ECS/ComponentType.h"
@@ -11,6 +13,24 @@ namespace Lumina
 {
     class FNetArchive;
     namespace ECS { class FEventQueues; }
+
+    // Who a net message goes to and how it travels.
+    struct FNetMessageRoute
+    {
+        ENetMessageTarget Target     = ENetMessageTarget::Clients;
+
+        // The client it is for when Target is Client.
+        uint32            Connection = 0;
+
+        ENetFlags         Flags      = ENetFlags::None;
+
+        // Only clients whose own character is within Range of Center are sent it, or all of them when Range is 0. One without a character yet is always sent it.
+        FVector3          Center     = FVector3(0.0f);
+        float             Range      = 0.0f;
+
+        NODISCARD bool IsReliable() const { return !EnumHasAnyFlags(Flags, ENetFlags::Unreliable); }
+        NODISCARD bool Reaches(const FVector3& Character) const { return Range <= 0.0f || Math::DistanceSquared(Character, Center) <= Range * Range; }
+    };
 
     // Where a C# message keeps what cannot cross as it is, since it has no reflection to say.
     struct FScriptNetMessageLayout

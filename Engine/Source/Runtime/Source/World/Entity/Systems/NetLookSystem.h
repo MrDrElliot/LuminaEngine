@@ -4,6 +4,7 @@
 #include "World/ECS/EventQueue.h"
 #include "World/ECS/Query.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
+#include "World/Subsystems/NetSubsystem.h"
 #include "NetLookSystem.generated.h"
 
 namespace Lumina
@@ -40,6 +41,7 @@ namespace Lumina
         // Declared so the system also runs on a client that has a controller and nothing to read.
         ECS::TQuery<ECS::Read<SCharacterControllerComponent>> Controllers;
         ECS::TEventReader<SNetLookMessage> Messages;
+        TNetMessageWriter<SNetLookMessage> LookSender;
         double Clock = 0.0;
     };
 }

@@ -204,10 +204,13 @@ namespace Lumina
             if (Index != Constants::kIndexNone)
             {
                 Call.ScriptIndex = static_cast<uint32>(Index);
-                if (!GetNetworkRuntime().SendScriptRpc(World, Entity, Call))
+                World->EditStructure([World, Entity, Caller = Script.GetClass()->GetName(), Call](ECS::FRegistry&) mutable
                 {
-                    LOG_WARN_ONCE("[Net] A call of {} stayed on this peer. Its entity is not networked, this peer has not joined a host, or the arguments are too large.", *Script.GetClass()->GetName());
-                }
+                    if (!GetNetworkRuntime().SendScriptRpc(World, Entity, Call))
+                    {
+                        LOG_WARN_ONCE("[Net] A call of {} stayed on this peer. Its entity is not networked, this peer has not joined a host, or the arguments are too large.", *Caller);
+                    }
+                });
             }
         }
 

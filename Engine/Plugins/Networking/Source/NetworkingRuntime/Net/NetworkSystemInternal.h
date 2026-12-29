@@ -9,6 +9,7 @@
 
 namespace Lumina
 {
+    struct FNetMessageRoute;
     struct SDefaultWorldSettings;
 
     // What the network system's source files share with each other and with nothing else.
@@ -103,6 +104,14 @@ namespace Lumina
 
         // The server always trusts its own idea of the sender, never the caller id a client wrote.
         void ReceiveScriptRpc(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, uint32 Sender, const uint8* Data, SIZE_T Size);
+        // Host, the id every peer knows Entity by, given to it now if it is too new to have one, or 0 when it is not networked.
+        NETWORKINGRUNTIME_API uint32 NameEntity(FNetWorldState& State, ECS::FEntity Entity);
+
+        // Joined clients a message for everyone reaches, by where each one's character was when the last tick went out.
+        NETWORKINGRUNTIME_API TVector<uint32> ClientsReachedBy(const FNetWorldState& State, const FNetMessageRoute& Route);
+
+        // Writes the message once for all of Connections, to leave with this tick. An entity it names that is too new for an id is given one, and goes out ahead of it.
+        NETWORKINGRUNTIME_API bool QueueEventMessage(FNetWorldState& State, TSpan<const uint32> Connections, bool bReliable, ECS::FComponentTypeID TypeID, const void* Message);
         NETWORKINGRUNTIME_API void ApplyEventMessage(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size);
 
         // Host, sends Call to every client it is meant for but its caller, each after the entity it is about.

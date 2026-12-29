@@ -115,6 +115,7 @@ namespace Lumina
                 ClientDelta[ci] = View.LastServiceTime < 0.0 ? DeltaTime : static_cast<float>(ServerTime - View.LastServiceTime);
                 View.LastServiceTime = ServerTime;
                 View.LastServiceTick = State.RelevancyTick;
+                View.UnseenGuid      = State.GuidTable.NextDynamic;
                 View.NextServiceTime = Math::Max(View.NextServiceTime + SendInterval, ServerTime);
             }
 
@@ -623,7 +624,6 @@ namespace Lumina
             uint32 LargestFrame = 0, TotalBytes = 0, Chunks = 0, ReliableBytes = 0;
             {
                 LUMINA_PROFILE_SECTION("Net/ClientSend");
-                TScopeLock Scope(State.MessageLock);
                 for (uint32 ci = 0; ci < NumClients; ++ci)
                 {
                     const FConnectionHandle Conn{ State.ReadyClientIds[ci] };

@@ -18,6 +18,8 @@
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/PersistentEntities.h"
 #include "World/Entity/Systems/NetLookSystem.h"
+#include "World/ECS/CommandBus.h"
+#include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/NetSubsystem.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
@@ -504,6 +506,75 @@ TEST(NetBackend, AKeptMessageReachesWhoeverJoinsLater)
         Heard.Add(Message.Buttons);
     }
     EXPECT_EQ(Heard, (TVector<uint32>{ 2u })) << "only the newest of the key";
+}
+
+// Systems that run at once finish in any order, and what they send still arrives in the order they were scheduled.
+TEST(NetBackend, WhatParallelSystemsSendGoesOutAtTheFlushInScheduleOrder)
+{
+    FBackendSession Session;
+    const auto SendAs = [&](uint32 Order, uint32 Buttons)
+    {
+        const ECS::FCommandBus::FDeferScope Defer(true, Order);
+        SNetLookMessage Message;
+        Message.Buttons = Buttons;
+        EXPECT_TRUE(Session.Host.Net->Send(ENetMessageTarget::Everyone, Message));
+    };
+    SendAs(2, 2);
+    SendAs(1, 1);
+    Session.Frame();
+    ECS::TEventReader<SNetLookMessage> Here;
+    ECS::TEventReader<SNetLookMessage> There;
+    EXPECT_TRUE(ECS::ReadEvents(Session.First.World->GetEvents(), There).IsEmpty()) << "nothing leaves before the flush";
+
+    Session.Host.World->FlushCommands();
+    Session.Frame();
+    for (const auto& [World, Reader] : { TPair<CWorld*, ECS::TEventReader<SNetLookMessage>*>{ Session.Host.World.Get(), &Here }, TPair<CWorld*, ECS::TEventReader<SNetLookMessage>*>{ Session.First.World.Get(), &There } })
+    {
+        TVector<uint32> Heard;
+        for (const SNetLookMessage& Message : ECS::ReadEvents(World->GetEvents(), *Reader))
+        {
+            Heard.Add(Message.Buttons);
+        }
+        EXPECT_EQ(Heard, (TVector<uint32>{ 1u, 2u }));
+    }
+}
+
+TEST(NetBackend, AParallelSystemMayHandOverAnEntityAndKeepOrForgetAMessage)
+{
+    FBackendSession Session;
+    const ECS::FEntity OnHost = Session.Host.Registry().Create();
+    Session.Host.Backend().BindEntity(OnHost, 10);
+    {
+        const ECS::FCommandBus::FDeferScope Defer(true, 1);
+        EXPECT_TRUE(Session.Host.Net->SetOwner(OnHost, 1));
+        Session.Host.Net->Keep(SNetLookMessage(), 5);
+        Session.Host.Net->Keep(SNetLookMessage(), 6);
+        Session.Host.Net->Forget<SNetLookMessage>(5);
+    }
+    EXPECT_EQ(Session.Host.Net->GetOwner(OnHost), 0u);
+    Session.Host.World->FlushCommands();
+    EXPECT_EQ(Session.Host.Net->GetOwner(OnHost), 1u);
+    EXPECT_FALSE(Session.Host.Net->Forget<SNetLookMessage>(5));
+    EXPECT_TRUE(Session.Host.Net->Forget<SNetLookMessage>(6));
+}
+
+TEST(NetBackend, AMessageSentNearSomewhereReachesOnlyTheClientsThere)
+{
+    FBackendSession Session;
+    const auto Place = [&](uint32 NetId, uint32 Owner, float Along)
+    {
+        const ECS::FEntity Pawn = Session.Host.Registry().Create();
+        Session.Host.Registry().Emplace<STransformComponent>(Pawn);
+        Session.Host.World->SetEntityTransform(Pawn, FTransform(FVector3(Along, 0.0f, 0.0f)));
+        Session.Host.Backend().BindEntity(Pawn, NetId, Owner);
+    };
+    Place(10, 1, 20.0f);
+    Place(11, 2, 200.0f);
+    Session.Host.Backend().Sent.Reset();
+    EXPECT_TRUE(Session.Host.Net->SendNear(SNetLookMessage(), FVector3(0.0f), 100.0f, ENetFlags::Unreliable));
+    ASSERT_EQ(Session.Host.Backend().Sent.Num(), 1);
+    EXPECT_EQ(Session.Host.Backend().Sent[0].Connection, 1u);
+    EXPECT_FALSE(Session.Host.Backend().Sent[0].bReliable);
 }
 
 // A seated player's look and buttons have no moves to ride along with, so the look system carries them to the host.

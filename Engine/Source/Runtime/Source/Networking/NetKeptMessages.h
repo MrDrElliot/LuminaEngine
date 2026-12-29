@@ -2,7 +2,6 @@
 
 #include "Containers/FunctionRef.h"
 #include "Containers/HashTable.h"
-#include "Core/Threading/Sync.h"
 #include "World/ECS/ComponentType.h"
 
 namespace Lumina
@@ -29,10 +28,16 @@ namespace Lumina
         void*                 Data   = nullptr;
     };
 
-    // What a host tells each client that joins, the newest message of every type and key. Used from any thread.
+    // What a host tells each client that joins, the newest message of every type and key. Main thread only.
     class RUNTIME_API FNetKeptMessages
     {
     public:
+
+        FNetKeptMessages() = default;
+
+        // The export would otherwise generate a copy that a move-only message cannot have.
+        FNetKeptMessages(const FNetKeptMessages&) = delete;
+        FNetKeptMessages& operator=(const FNetKeptMessages&) = delete;
 
         void Keep(ECS::FComponentTypeID TypeID, uint64 Key, const void* Message);
 
@@ -45,7 +50,6 @@ namespace Lumina
 
     private:
 
-        mutable FMutex                                                     Lock;
         THashMap<ECS::FComponentTypeID, THashMap<uint64, FNetMessageCopy>> ByType;
     };
 }

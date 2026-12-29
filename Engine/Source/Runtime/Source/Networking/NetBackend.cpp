@@ -603,10 +603,12 @@ namespace Lumina
         return true;
     }
 
-    bool CNetBackend::SendNetMessage(ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message)
+    bool CNetBackend::SendNetMessage(const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message)
     {
         using namespace NetBackendInternal;
 
+        const ENetMessageTarget Target = Route.Target;
+        const uint32 Connection = Route.Connection;
         const bool bHost = IsHost();
         const bool bHere = bHost && NetMessages::IsForHost(Target, Connection);
         if (bHere)
@@ -627,13 +629,25 @@ namespace Lumina
         {
             return false;
         }
-        if (!Threading::IsMainThread())
+        Packet.bReliable = Route.IsReliable();
+        if (Packet.Target != ENetMessageTarget::Clients || Route.Range <= 0.0f)
         {
-            TScopeLock Scope(OutboxLock);
-            Outbox.Add(Move(Packet));
+            OnSend(Packet);
             return true;
         }
-        OnSend(Packet);
+
+        // A copy, since sending runs the project's code, which may drop a client.
+        const TVector<uint32> Asked = Clients;
+        Packet.Target = ENetMessageTarget::Client;
+        for (const uint32 Client : Asked)
+        {
+            const ECS::FEntity Pawn = FindOwnedPawn(Client);
+            if (Pawn == ECS::NullEntity || Route.Reaches(World->GetEntityTransform(Pawn).GetLocation()))
+            {
+                Packet.Connection = Client;
+                OnSend(Packet);
+            }
+        }
         return true;
     }
 
@@ -1048,16 +1062,6 @@ namespace Lumina
     {
         ReleaseDeparted();
         OnUpdate(DeltaTime);
-        TVector<SNetPacket> FromWorkers;
-        {
-            TScopeLock Scope(OutboxLock);
-            FromWorkers = Move(Outbox);
-            Outbox.Reset();
-        }
-        for (const SNetPacket& Packet : FromWorkers)
-        {
-            OnSend(Packet);
-        }
         if (IsHost())
         {
             MarkChangedComponents();

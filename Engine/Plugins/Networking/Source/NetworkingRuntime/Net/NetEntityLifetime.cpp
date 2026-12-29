@@ -177,35 +177,62 @@ namespace Lumina
         }
 
         // Assigns NetGUIDs to newly-spawned dynamic entities, with destruction handled by the destroy hook.
-        void MaintainDynamicLifetime(ECS::FRegistry& Registry, FNetWorldState& State)
+        // Also names the children that inherit its networking, so a spawned prefab spawns whole.
+        void MintDynamicId(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Root)
         {
-            LUMINA_PROFILE_SCOPE();
-            TVector<ECS::FEntity> Minted;
-            for (auto [Entity, Net] : Registry.View<ECS::Write<SNetworkComponent>>().Each())
+            const auto Mint = [&](ECS::FEntity Entity)
             {
-                if (Net.Get().bNetLoadOnClient && Net.Get().NetGUID.Value == 0)
+                if (Registry.Get<ECS::Read<SNetworkComponent>>(Entity).bNetLoadOnClient)
                 {
-                    Net->NetGUID = State.GuidTable.AllocateDynamic();
-                    State.GuidTable.Register(Net.Get().NetGUID, Entity);
-                    Minted.Add(Entity);
-                }
-            }
-
-            // A spawned prefab's children get their ids in the same tick as its root, so they spawn together.
-            TVector<ECS::FEntity> Inherited;
-            for (ECS::FEntity Entity : Minted)
-            {
-                InheritNetworking(Registry, Entity, &Inherited);
-            }
-            for (ECS::FEntity Entity : Inherited)
-            {
-                SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity);
-                if (Net.bNetLoadOnClient)
-                {
+                    SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity);
                     Net.NetGUID = State.GuidTable.AllocateDynamic();
                     State.GuidTable.Register(Net.NetGUID, Entity);
                 }
+            };
+            if (Registry.Get<ECS::Read<SNetworkComponent>>(Root).NetGUID.Value != 0)
+            {
+                return;
             }
+            Mint(Root);
+            TVector<ECS::FEntity> Inherited;
+            InheritNetworking(Registry, Root, &Inherited);
+            for (const ECS::FEntity Entity : Inherited)
+            {
+                Mint(Entity);
+            }
+        }
+
+        void MaintainDynamicLifetime(ECS::FRegistry& Registry, FNetWorldState& State)
+        {
+            LUMINA_PROFILE_SCOPE();
+            // Gathered first, since naming one adds networking to its children in the same pool.
+            TVector<ECS::FEntity> Unnamed;
+            for (auto [Entity, Net] : Registry.View<ECS::Read<SNetworkComponent>>().Each())
+            {
+                if (Net.bNetLoadOnClient && Net.NetGUID.Value == 0)
+                {
+                    Unnamed.Add(Entity);
+                }
+            }
+            for (const ECS::FEntity Entity : Unnamed)
+            {
+                MintDynamicId(Registry, State, Entity);
+            }
+        }
+
+        uint32 NameEntity(FNetWorldState& State, ECS::FEntity Entity)
+        {
+            const SNetworkComponent* Net = State.Registry != nullptr && State.Registry->IsValid(Entity) ? State.Registry->TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
+            if (Net == nullptr)
+            {
+                return 0;
+            }
+            if (Net->NetGUID.Value == 0 && Net->bReplicates && Net->bNetLoadOnClient)
+            {
+                MintDynamicId(*State.Registry, State, Entity);
+                Net = State.Registry->TryGet<ECS::Read<SNetworkComponent>>(Entity);
+            }
+            return Net->NetGUID.Value;
         }
 
         void SendRemoval(FNetWorldState& State, uint32 Guid, const TVector<uint8>& Message)

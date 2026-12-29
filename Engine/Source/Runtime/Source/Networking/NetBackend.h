@@ -6,7 +6,6 @@
 #include "Core/Object/Object.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
-#include "Core/Threading/Sync.h"
 #include "Networking/NetSchema.h"
 #include "Networking/NetworkEvents.h"
 #include "Networking/NetworkTypes.h"
@@ -19,6 +18,7 @@ namespace Lumina
 {
     class CWorld;
     class FNetArchive;
+    struct FNetMessageRoute;
     struct FScriptRpcCall;
     struct FWorldContext;
 
@@ -182,7 +182,7 @@ namespace Lumina
 
         void MarkDirty(ECS::FEntity Entity);
         bool SendRpc(ECS::FEntity Entity, FScriptRpcCall& Call);
-        bool SendNetMessage(ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message);
+        bool SendNetMessage(const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message);
         bool SendTransfer(uint32 Connection, FStringView Address);
         void BindEntityIds(FNetArchive& Ar) const;
 
@@ -243,10 +243,6 @@ namespace Lumina
         bool                  bJoined         = false;
         bool                  bStarted        = false;
         bool                  bWorldChanged   = false;
-
-        // Messages a system sent from a worker, since OnSend runs on the game thread.
-        FMutex                OutboxLock;
-        TVector<SNetPacket>   Outbox;
     };
 
     // Drives each world's backend, as WorldSubsystems does for subsystems.

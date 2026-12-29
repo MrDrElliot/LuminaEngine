@@ -158,6 +158,9 @@ namespace Lumina
         double LastServiceTime = -1.0;
         uint64 LastServiceTick = 0;
 
+        // The first dynamic id given out since this client was last serviced, so it knows of no entity from there on.
+        uint32 UnseenGuid = NetGUID_DynamicStart;
+
         // Ownership and level changes, sent after the tick's spawns and ahead of its calls.
         TVector<uint8> PendingReliable;
 

@@ -78,7 +78,7 @@ namespace Lumina
         void BindEntityIds(const CWorld* World, FNetArchive& Ar) const override;
         uint32 PredictSpawn(CWorld* World, ECS::FEntity StandIn, bool bKeepStandIn) override;
         void ConfirmPredictedSpawn(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId, uint32 Key) override;
-        bool SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message) override;
+        bool SendNetMessage(CWorld* World, const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message) override;
 
         bool CreateSession(CWorld* World, const SNetSessionSettings& Settings) override;
         void LeaveSession() override;

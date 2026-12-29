@@ -6,7 +6,6 @@
 #include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Entity/Systems/SystemContext.h"
-#include "World/Subsystems/NetSubsystem.h"
 #include "World/World.h"
 
 #include <cmath>
@@ -28,7 +27,7 @@ namespace Lumina
             double   At      = -kLookInterval;
         };
 
-        void Tell(ECS::FRegistry& Registry, FControllers& Controllers, CNetSubsystem& Net, double Now)
+        void Tell(ECS::FRegistry& Registry, FControllers& Controllers, CNetSubsystem& Net, const TNetMessageWriter<SNetLookMessage>& LookSender, double Now)
         {
             TVector<ECS::FEntity> Mine;
             Controllers.ForEach(Registry, [&](ECS::FEntity Entity, const SCharacterControllerComponent&)
@@ -56,7 +55,7 @@ namespace Lumina
                     Message.Entity = Entity;
                     Message.Look = Told.Look;
                     Message.Buttons = Told.Buttons;
-                    Net.Send(ENetMessageTarget::Host, Message);
+                    LookSender.Send(ENetMessageTarget::Host, Message);
                 }
             }
         }
@@ -75,7 +74,7 @@ namespace Lumina
         Clock += Context.GetRealDeltaTime();
         if (Net != nullptr && !Net->IsHost())
         {
-            Tell(Registry, Controllers, *Net, Clock);
+            Tell(Registry, Controllers, *Net, LookSender, Clock);
         }
         for (const SNetLookMessage& Message : Messages.Read())
         {

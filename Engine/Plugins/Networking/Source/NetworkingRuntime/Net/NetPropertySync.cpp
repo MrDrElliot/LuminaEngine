@@ -180,7 +180,6 @@ namespace Lumina
                 return;
             }
             Algo::Sort(Holders);
-            TScopeLock Scope(State.MessageLock);
             Net::AppendCountedMessages(State.PendingMessages[State.ServerConnection.Value], ENetMessage::StateRequest, Holders.Num(), [&](FNetArchive& Writer, int32 Index)
             {
                 const bool bRepeat = Index > 0 && Holders[Index - 1] == Holders[Index];

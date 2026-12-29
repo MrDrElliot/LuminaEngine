@@ -63,22 +63,19 @@ namespace Lumina
             const bool bToOwner = Call.Target == ERpcTarget::Owner;
             const TSpan<const uint32> Clients = bToOwner ? TSpan<const uint32>(&Owner, 1) : TSpan<const uint32>(State.ReadyClientIds);
             bool bMissed = false;
+            for (const uint32 Client : Clients)
             {
-                TScopeLock Scope(State.MessageLock);
-                for (const uint32 Client : Clients)
+                if (Client == Call.Caller || !HasJoined(State, Client))
                 {
-                    if (Client == Call.Caller || !HasJoined(State, Client))
-                    {
-                        continue;
-                    }
-                    if (State.HoldsEntity(Client, Guid))
-                    {
-                        (Call.IsReliable() ? State.PendingMessages : State.PendingUnreliable)[Client].Append(Message);
-                    }
-                    else
-                    {
-                        bMissed = true;
-                    }
+                    continue;
+                }
+                if (State.HoldsEntity(Client, Guid))
+                {
+                    (Call.IsReliable() ? State.PendingMessages : State.PendingUnreliable)[Client].Append(Message);
+                }
+                else
+                {
+                    bMissed = true;
                 }
             }
             if (bMissed && Call.IsReliable() && Guid >= NetGUID_DynamicStart)
@@ -98,6 +95,58 @@ namespace Lumina
                 }
             }
             State.EarlyCalls.Reset();
+        }
+
+        TVector<uint32> ClientsReachedBy(const FNetWorldState& State, const FNetMessageRoute& Route)
+        {
+            TVector<uint32> Reached = State.ReadyClientIds;
+            Reached.RemoveAll([&](uint32 Client)
+            {
+                const uint32* Record = State.OwnerToRecord.Find(Client);
+                return Record != nullptr && *Record < State.Extract.Num() && !Route.Reaches(State.Extract.WorldPos[*Record]);
+            });
+            return Reached;
+        }
+
+        bool QueueEventMessage(FNetWorldState& State, TSpan<const uint32> Connections, bool bReliable, ECS::FComponentTypeID TypeID, const void* Message)
+        {
+            const bool bHost = !State.ServerConnection.IsValid();
+            uint32 NewestNamed = 0;
+            TVector<uint8> Bytes;
+            FNetArchive Writer(Bytes);
+            Net::BindEntityIds(Writer, State);
+            if (bHost)
+            {
+                Writer.EntityToNetGUID = [&](uint32 Raw)
+                {
+                    const uint32 Guid = NameEntity(State, static_cast<ECS::FEntity>(Raw));
+                    NewestNamed = Math::Max(NewestNamed, Guid);
+                    return Guid;
+                };
+            }
+            uint8 Type = static_cast<uint8>(ENetMessage::EventMessage);
+            Writer << Type;
+            if (!NetMessages::Write(Writer, TypeID, Message))
+            {
+                return false;
+            }
+            if (static_cast<SIZE_T>(Bytes.Num()) > Net::MaxFramedMessageSize)
+            {
+                LOG_WARN("[Net] {} takes {} bytes and a net message holds {}, so it was not sent.",
+                    *ECS::FComponentTypeRegistry::Get().GetInfo(TypeID).Name.ToString(), Bytes.Num(), Net::MaxFramedMessageSize);
+                return false;
+            }
+            for (const uint32 Connection : Connections)
+            {
+                Net::AppendFramedMessage((bReliable ? State.PendingMessages : State.PendingUnreliable)[Connection], Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+
+                // Clients take turns being serviced, and one not told of the entity yet would read the message as naming nothing.
+                if (FNetClientView* View = bHost ? State.ClientViews.Find(Connection) : nullptr; View != nullptr && NewestNamed >= View->UnseenGuid)
+                {
+                    View->NextServiceTime = Math::Max(View->LastServiceTime, 0.0);
+                }
+            }
+            return true;
         }
 
         void ApplyEventMessage(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size)
@@ -120,7 +169,6 @@ namespace Lumina
 
         void FlushMessages(FNetWorldState& State, uint32 Connection)
         {
-            TScopeLock Scope(State.MessageLock);
             if (TVector<uint8>* Batch = State.PendingMessages.Find(Connection))
             {
                 SendBatch(State, Connection, *Batch, 0, ESendMode::Reliable);
@@ -129,7 +177,6 @@ namespace Lumina
 
         void FlushMessages(FNetWorldState& State)
         {
-            TScopeLock Scope(State.MessageLock);
             for (auto& [Connection, Batch] : State.PendingMessages)
             {
                 SendBatch(State, Connection, Batch, 0, ESendMode::Reliable);

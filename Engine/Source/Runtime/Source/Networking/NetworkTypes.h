@@ -31,13 +31,13 @@ namespace Lumina
         HostTraveling    = 9, // the host changed map and this player could not follow
     };
 
-    // How an RPC travels, spelled the same in FUNCTION(NetFlags = ...).
+    // How an RPC or a net message travels, spelled the same in FUNCTION(NetFlags = ...).
     REFLECT(BitMask)
     enum class ENetFlags : uint8
     {
         None       = 0,
-        Unreliable = 1 << 0, // may be dropped, for frequent cosmetic calls
-        AnyCaller  = 1 << 1, // accepted from every connection, where by default only the entity's owner and the host may call it
+        Unreliable = 1 << 0, // may be dropped, for frequent cosmetic calls and messages
+        AnyCaller  = 1 << 1, // for RPCs, accepted from every connection, where by default only the entity's owner and the host may call it
     };
 
     ENUM_CLASS_FLAGS(ENetFlags);

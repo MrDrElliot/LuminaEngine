@@ -132,11 +132,20 @@ namespace Lumina
     public unsafe partial class CNetSubsystem
     {
         // Raised as an event of T where Target says, read like any other event. Client names the connection for ENetMessageTarget.Client.
-        public bool Send<T>(ENetMessageTarget Target, in T Message, Connection Client = default) where T : unmanaged, INetMessage
+        public bool Send<T>(ENetMessageTarget Target, in T Message, Connection Client = default, ENetFlags Flags = ENetFlags.None) where T : unmanaged, INetMessage
         {
             fixed (T* Pointer = &Message)
             {
-                return SendScriptMessage((uint)Target, Client.Id, EventType<T>.Id, (IntPtr)Pointer);
+                return SendScriptMessage((uint)Target, Client.Id, EventType<T>.Id, (IntPtr)Pointer, Flags, default, 0.0f);
+            }
+        }
+
+        // Host only. The same for the clients whose own character is within Range meters of Location, such as a shot only they could hear.
+        public bool SendNear<T>(in T Message, FVector3 Location, float Range, ENetFlags Flags = ENetFlags.None) where T : unmanaged, INetMessage
+        {
+            fixed (T* Pointer = &Message)
+            {
+                return SendScriptMessage((uint)ENetMessageTarget.Clients, 0, EventType<T>.Id, (IntPtr)Pointer, Flags, Location, Range);
             }
         }
 

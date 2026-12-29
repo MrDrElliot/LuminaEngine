@@ -60,26 +60,22 @@ namespace Lumina
         {
             static_cast<SNetMessage*>(Copy.GetData())->bKept = true;
         }
-        TScopeLock Scope(Lock);
         ByType.FindOrAdd(TypeID).FindOrAdd(Key) = Move(Copy);
     }
 
     bool FNetKeptMessages::Forget(ECS::FComponentTypeID TypeID, uint64 Key)
     {
-        TScopeLock Scope(Lock);
         THashMap<uint64, FNetMessageCopy>* Held = ByType.Find(TypeID);
         return Held != nullptr && Held->Remove(Key);
     }
 
     void FNetKeptMessages::ForgetAll(ECS::FComponentTypeID TypeID)
     {
-        TScopeLock Scope(Lock);
         ByType.Remove(TypeID);
     }
 
     void FNetKeptMessages::ForEach(TFunctionRef<void(ECS::FComponentTypeID, const void*)> Visit) const
     {
-        TScopeLock Scope(Lock);
         for (const auto& [TypeID, Held] : ByType)
         {
             for (const auto& [Key, Message] : Held)

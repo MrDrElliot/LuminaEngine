@@ -293,11 +293,10 @@ namespace Lumina
         // Host, each client's slot in the deterministic simulation, so a relayed message carries its sender's real slot.
         THashMap<uint32, uint32>      SimPlayerOfConnection;
 
-        // The reliable calls and net messages owed to each connection, in the order they were made. Locked, since a parallel system may send a message.
-        FMutex                           MessageLock;
+        // The reliable calls and net messages owed to each connection, in the order they were made.
         THashMap<uint32, TVector<uint8>> PendingMessages;
 
-        // The unreliable calls, which may overtake everything else.
+        // The unreliable calls and net messages, which may overtake everything else.
         THashMap<uint32, TVector<uint8>> PendingUnreliable;
 
         TVector<FNetEarlyCall>           EarlyCalls;

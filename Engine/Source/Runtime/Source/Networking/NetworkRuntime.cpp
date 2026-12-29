@@ -132,14 +132,14 @@ namespace Lumina
                 return Backend != nullptr ? Backend->FindEntity(NetId) : ECS::NullEntity;
             }
 
-            bool SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message) override
+            bool SendNetMessage(CWorld* World, const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message) override
             {
                 if (CNetBackend* Backend = BackendOf(World))
                 {
-                    return Backend->SendNetMessage(Target, Connection, TypeID, Message);
+                    return Backend->SendNetMessage(Route, TypeID, Message);
                 }
                 // The world is its own host, so a message for the host or everyone simply lands here.
-                const bool bHere = NetMessages::IsForHost(Target, Connection);
+                const bool bHere = NetMessages::IsForHost(Route.Target, Route.Connection);
                 if (bHere)
                 {
                     NetMessages::Deliver(World->GetEventQueues(), TypeID, Message, 0);

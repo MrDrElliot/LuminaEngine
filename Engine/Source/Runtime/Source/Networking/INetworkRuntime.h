@@ -12,6 +12,7 @@ namespace Lumina
     class CWorld;
     class CStruct;
     class FNetArchive;
+    struct FNetMessageRoute;
     struct FScriptRpcCall;
     enum class ENetMode : uint8;
 
@@ -85,8 +86,8 @@ namespace Lumina
         // A replicated field on Entity changed, so the server diffs it on the next send.
         virtual void MarkEntityDirty(CWorld* World, ECS::FEntity Entity) {}
 
-        // Sends a message of event type TypeID where Target says, raised there as that event with its sender written in. False when it cannot go.
-        virtual bool SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message) { return false; }
+        // Main thread. Sends a message of event type TypeID where Route says, raised there as that event with its sender written in. False when it cannot go.
+        virtual bool SendNetMessage(CWorld* World, const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message) { return false; }
 
         // Server only. Ends networking for Entity and the networked entities under it, leaving every peer its own local copy.
         virtual void TearOff(CWorld* World, ECS::FEntity Entity) {}

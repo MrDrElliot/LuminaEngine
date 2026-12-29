@@ -514,73 +514,40 @@ namespace Lumina
         return State != nullptr && World->IsNetServer() && NetSimulation::StartSession(World, *State, InputStruct, Seed);
     }
 
-    bool FLuminaNetworkRuntime::SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message)
+    bool FLuminaNetworkRuntime::SendNetMessage(CWorld* World, const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message)
     {
         FNetWorldState* State = StateOf(World);
         const bool bHost = State == nullptr || World->IsNetServer();
-        const bool bHere = bHost && NetMessages::IsForHost(Target, Connection);
+        const bool bHere = bHost && NetMessages::IsForHost(Route.Target, Route.Connection);
         if (bHere)
         {
             NetMessages::Deliver(World->GetEventQueues(), TypeID, Message, 0);
         }
-        if (State == nullptr || State->Transport == nullptr || (bHost && Target == ENetMessageTarget::Host))
+        if (State == nullptr || State->Transport == nullptr || (bHost && Route.Target == ENetMessageTarget::Host))
         {
             return bHere;
         }
-        if (!bHost && Target != ENetMessageTarget::Host)
-        {
-            LOG_WARN_ONCE("[Net] A client sends net messages only to the host, which can pass them on to other clients.");
-            return false;
-        }
-
-        TVector<uint8> Msg;
-        FNetArchive Writer(Msg);
-        Net::BindEntityIds(Writer, *State);
-        uint8 Type = static_cast<uint8>(ENetMessage::EventMessage);
-        Writer << Type;
-        if (!NetMessages::Write(Writer, TypeID, Message))
-        {
-            return false;
-        }
-        if (static_cast<SIZE_T>(Msg.Num()) > Net::MaxFramedMessageSize)
-        {
-            LOG_WARN("[Net] {} takes {} bytes and a net message holds {}, so it was not sent.",
-                *ECS::FComponentTypeRegistry::Get().GetInfo(TypeID).Name.ToString(), Msg.Num(), Net::MaxFramedMessageSize);
-            return false;
-        }
-
-        TScopeLock Scope(State->MessageLock);
-        auto Queue = [&](uint32 To)
-        {
-            Net::AppendFramedMessage(State->PendingMessages[To], Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
-        };
         if (!bHost)
         {
-            if (!State->bClientConnected)
+            if (Route.Target != ENetMessageTarget::Host)
             {
+                LOG_WARN_ONCE("[Net] A client sends net messages only to the host, which can pass them on to other clients.");
                 return false;
             }
-            Queue(State->ServerConnection.Value);
-            return true;
+            const uint32 Host = State->ServerConnection.Value;
+            return State->bClientConnected && NetworkSystemInternal::QueueEventMessage(*State, TSpan<const uint32>(&Host, 1), Route.IsReliable(), TypeID, Message);
         }
-        if (Target == ENetMessageTarget::Client)
+        if (Route.Target == ENetMessageTarget::Client)
         {
-            if (Connection == 0)
+            if (Route.Connection == 0)
             {
                 return true;
             }
-            if (!State->ReadyClientIds.Contains(Connection))
-            {
-                return false;
-            }
-            Queue(Connection);
-            return true;
+            return State->ReadyClientIds.Contains(Route.Connection)
+                && NetworkSystemInternal::QueueEventMessage(*State, TSpan<const uint32>(&Route.Connection, 1), Route.IsReliable(), TypeID, Message);
         }
-        for (uint32 Client : State->ReadyClientIds)
-        {
-            Queue(Client);
-        }
-        return true;
+        const TVector<uint32> Reached = NetworkSystemInternal::ClientsReachedBy(*State, Route);
+        return Reached.IsEmpty() || NetworkSystemInternal::QueueEventMessage(*State, Reached, Route.IsReliable(), TypeID, Message);
     }
 
     void FLuminaNetworkRuntime::TearOff(CWorld* World, ECS::FEntity Entity)
@@ -640,7 +607,6 @@ namespace Lumina
             {
                 return false;
             }
-            TScopeLock Scope(State->MessageLock);
             Net::AppendScriptRpc((Call.IsReliable() ? State->PendingMessages : State->PendingUnreliable)[State->ServerConnection.Value], Guid, Call);
             return true;
         }

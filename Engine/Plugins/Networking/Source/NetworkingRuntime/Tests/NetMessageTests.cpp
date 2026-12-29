@@ -14,6 +14,7 @@
 #include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Systems/NetLookSystem.h"
 
 using namespace Lumina;
 
@@ -262,6 +263,86 @@ TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
     EXPECT_EQ(Arrived[0].Sender, kClientConnection) << "the claimed sender is never trusted";
     EXPECT_EQ(Arrived[0].Target, static_cast<uint32>(ClientCrate.Value));
     EXPECT_EQ(Arrived[0].Payload, 0xC0FFEEu);
+}
+
+namespace
+{
+    constexpr uint32 kFarConnection   = 6u;
+    constexpr uint32 kNoPawnConnection = 7u;
+
+    // A host with a client near the middle of the map, one far from it, and one whose character is still to come.
+    struct FMessageHost
+    {
+        FMessageHost()
+        {
+            State.Registry = &Registry;
+            State.ReadyClientIds = { kClientConnection, kFarConnection, kNoPawnConnection };
+            for (const uint32 Client : State.ReadyClientIds)
+            {
+                State.ClientViews[Client].bJoined = true;
+                State.ClientViews[Client].NextServiceTime = 1000.0;
+            }
+            State.Extract.WorldPos = { FVector3(20.0f, 0.0f, 0.0f), FVector3(200.0f, 0.0f, 0.0f) };
+            State.Extract.Guid     = { 1u, 2u };
+            State.OwnerToRecord[kClientConnection] = 0;
+            State.OwnerToRecord[kFarConnection]    = 1;
+        }
+
+        bool Queue(ECS::FEntity Named, bool bReliable = true)
+        {
+            SNetLookMessage Message;
+            Message.Entity = Named;
+            return NetworkSystemInternal::QueueEventMessage(State, State.ReadyClientIds, bReliable, ECS::GetComponentTypeID<SNetLookMessage>(), &Message);
+        }
+
+        ECS::FRegistry Registry;
+        FNetWorldState State;
+    };
+}
+
+TEST(NetMessages, OneSentNearSomewhereReachesTheClientsThereAndThoseWithNoCharacterYet)
+{
+    const FMessageHost Host;
+    FNetMessageRoute Route;
+    EXPECT_EQ(NetworkSystemInternal::ClientsReachedBy(Host.State, Route).Num(), 3);
+    Route.Range = 100.0f;
+    EXPECT_EQ(NetworkSystemInternal::ClientsReachedBy(Host.State, Route), (TVector<uint32>{ kClientConnection, kNoPawnConnection }));
+}
+
+TEST(NetMessages, AnUnreliableOneTravelsWithTheUnreliableCalls)
+{
+    FMessageHost Host;
+    ASSERT_TRUE(Host.Queue(ECS::NullEntity, false));
+    EXPECT_FALSE(Host.State.PendingUnreliable[kClientConnection].IsEmpty());
+    EXPECT_TRUE(Host.State.PendingMessages[kClientConnection].IsEmpty());
+    EXPECT_EQ(Host.State.ClientViews[kClientConnection].NextServiceTime, 1000.0) << "it names nothing, so nobody has to hear of anything first";
+}
+
+// Something spawned this frame would otherwise have no id until the frame ends, and arrive as naming nothing.
+TEST(NetMessages, OneAboutAnEntitySpawnedThisFrameNamesItAndHasItSentFirst)
+{
+    FMessageHost Host;
+    Host.State.ClientViews[kClientConnection].LastServiceTime = 990.0;
+    const ECS::FEntity Crate = Host.Registry.Create();
+    Host.Registry.Emplace<SNetworkComponent>(Crate);
+    const ECS::FEntity Lid = Host.Registry.Create();
+    Host.Registry.AttachChild(Lid, Crate);
+
+    ASSERT_TRUE(Host.Queue(Crate));
+    const uint32 Guid = GuidOf(Host.Registry, Crate);
+    EXPECT_NE(Guid, 0u);
+    EXPECT_NE(GuidOf(Host.Registry, Lid), 0u) << "what hangs from it is named with it";
+    EXPECT_EQ(Host.State.ClientViews[kClientConnection].NextServiceTime, 990.0) << "due now without losing its turn, and spawns go out ahead of messages";
+
+    NetworkSystemInternal::MaintainDynamicLifetime(Host.Registry, Host.State);
+    EXPECT_EQ(GuidOf(Host.Registry, Crate), Guid) << "the end of the frame keeps the id it was given";
+
+    // Once a client has been serviced since, it is told again only in its own turn.
+    FNetClientView& View = Host.State.ClientViews[kClientConnection];
+    View.UnseenGuid      = Host.State.GuidTable.NextDynamic;
+    View.NextServiceTime = 1000.0;
+    ASSERT_TRUE(Host.Queue(Crate));
+    EXPECT_EQ(View.NextServiceTime, 1000.0);
 }
 
 // A peer could name any event type by its hash, so only real messages may be raised on arrival.

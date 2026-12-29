@@ -4,6 +4,7 @@
 #include "Core/Delegates/ScriptDelegate.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Networking/NetKeptMessages.h"
+#include "Networking/NetMessages.h"
 #include "Networking/NetworkEvents.h"
 #include "World/ECS/Entity.h"
 #include "World/ECS/EventQueue.h"
@@ -131,15 +132,30 @@ namespace Lumina
         FUNCTION()
         void TearOff(ECS::FEntity Entity);
 
+        //~ Net messages. A system that runs alongside others may call these too, and what it sends then goes out at its flush, in schedule order, and answers true.
+
         // Raised where Target says as an event of T, which a system reads with a TEventReader<T> and finds Sender filled in. Connection names the client for Target Client.
         template<typename T>
-        bool Send(ENetMessageTarget Target, const T& Message, uint32 Connection = 0)
+        bool Send(ENetMessageTarget Target, const T& Message, uint32 Connection = 0, ENetFlags Flags = ENetFlags::None)
         {
-            static_assert(std::is_base_of_v<SNetMessage, T>, "A net message derives from SNetMessage.");
-            return SendMessageOfType(Target, Connection, ECS::GetComponentTypeID<T>(), &Message);
+            return SendRouted({ .Target = Target, .Connection = Connection, .Flags = Flags }, Message);
         }
 
-        bool SendMessageOfType(ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message);
+        // Host only. The same for the clients whose own character is within Range meters of Location, such as a shot only they could hear.
+        template<typename T>
+        bool SendNear(const T& Message, const FVector3& Location, float Range, ENetFlags Flags = ENetFlags::None)
+        {
+            return SendRouted({ .Target = ENetMessageTarget::Clients, .Flags = Flags, .Center = Location, .Range = Range }, Message);
+        }
+
+        template<typename T>
+        bool SendRouted(const FNetMessageRoute& Route, const T& Message)
+        {
+            static_assert(std::is_base_of_v<SNetMessage, T>, "A net message derives from SNetMessage.");
+            return SendMessageOfType(Route, ECS::GetComponentTypeID<T>(), &Message);
+        }
+
+        bool SendMessageOfType(const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message);
 
         // Host only. Sends Message to every client, and to each that joins later until one with the same Key takes its place or Forget drops it.
         template<typename T>
@@ -153,17 +169,19 @@ namespace Lumina
         template<typename T>
         bool Forget(uint64 Key = 0)
         {
-            return Kept.Forget(ECS::GetComponentTypeID<T>(), Key);
+            return ForgetMessageOfType(ECS::GetComponentTypeID<T>(), Key);
         }
 
         // Host only. The same for every message of T, such as when another save is loaded into the world.
         template<typename T>
         void ForgetAll()
         {
-            Kept.ForgetAll(ECS::GetComponentTypeID<T>());
+            ForgetMessagesOfType(ECS::GetComponentTypeID<T>());
         }
 
         bool KeepMessageOfType(ECS::FComponentTypeID TypeID, uint64 Key, const void* Message);
+        bool ForgetMessageOfType(ECS::FComponentTypeID TypeID, uint64 Key);
+        void ForgetMessagesOfType(ECS::FComponentTypeID TypeID);
 
         // The C# side of Keep and Forget.
         FUNCTION(ScriptInternal)
@@ -177,7 +195,7 @@ namespace Lumina
 
         // The C# side of Send, naming its event by queue id.
         FUNCTION(ScriptInternal)
-        bool SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message);
+        bool SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message, ENetFlags Flags, FVector3 Center, float Range);
 
         // Where a C# message keeps its Sender and the entities and names it carries, as byte offsets, and what its fields are.
         FUNCTION(ScriptInternal)
@@ -232,5 +250,72 @@ namespace Lumina
         ECS::TEventReader<SNetEntityDespawnedEvent> DespawnEvents;
         ECS::TEventReader<SNetEntityTornOffEvent> TearOffEvents;
         ECS::TEventReader<SNetPredictedSpawnEvent> PredictedSpawnEvents;
+    };
+
+    // The net subsystem of World, for a system param that has no CWorld definition to ask.
+    RUNTIME_API CNetSubsystem* GetSystemNet(CWorld& World);
+
+    // A system member that sends the net message T, which declares the send as TEventWriter does for an event, so no reader of T runs beside it.
+    template<typename T>
+    class TNetMessageWriter
+    {
+        static_assert(std::is_base_of_v<SNetMessage, T>, "A net message derives from SNetMessage.");
+
+    public:
+
+        TNetMessageWriter() { RegisterSystemParam(this, GetOps()); }
+
+        // As the CNetSubsystem call of the same name, and false in a world without networking.
+        bool Send(ENetMessageTarget Target, const T& Message, uint32 Connection = 0, ENetFlags Flags = ENetFlags::None) const
+        {
+            CNetSubsystem* Net = GetNet();
+            return Net != nullptr && Net->Send(Target, Message, Connection, Flags);
+        }
+
+        bool SendNear(const T& Message, const FVector3& Location, float Range, ENetFlags Flags = ENetFlags::None) const
+        {
+            CNetSubsystem* Net = GetNet();
+            return Net != nullptr && Net->SendNear(Message, Location, Range, Flags);
+        }
+
+        bool Keep(const T& Message, uint64 Key = 0) const
+        {
+            CNetSubsystem* Net = GetNet();
+            return Net != nullptr && Net->Keep(Message, Key);
+        }
+
+        bool Forget(uint64 Key = 0) const
+        {
+            CNetSubsystem* Net = GetNet();
+            return Net != nullptr && Net->template Forget<T>(Key);
+        }
+
+        void ForgetAll() const
+        {
+            if (CNetSubsystem* Net = GetNet())
+            {
+                Net->template ForgetAll<T>();
+            }
+        }
+
+    private:
+
+        CWorld* World = nullptr;
+
+        CNetSubsystem* GetNet() const
+        {
+            DEBUG_ASSERT(World != nullptr, "A net message writer sends only as a member of an entity system");
+            return World != nullptr ? GetSystemNet(*World) : nullptr;
+        }
+
+        static const FSystemParamOps& GetOps()
+        {
+            static const FSystemParamOps Ops
+            {
+                .Bind    = [](void* Param, CWorld& InWorld) { static_cast<TNetMessageWriter*>(Param)->World = &InWorld; },
+                .Declare = [](const void*, FSystemAccess& Access) { DeclareParamSends(Access, static_cast<uint32>(ECS::GetComponentTypeID<T>())); },
+            };
+            return Ops;
+        }
     };
 }

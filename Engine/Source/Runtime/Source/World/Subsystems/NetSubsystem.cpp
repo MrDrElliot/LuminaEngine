@@ -40,7 +40,7 @@ namespace Lumina
                 {
                     Kept.ForEach([&](ECS::FComponentTypeID TypeID, const void* Message)
                     {
-                        SendMessageOfType(ENetMessageTarget::Client, Event.ConnectionId, TypeID, Message);
+                        SendMessageOfType({ .Target = ENetMessageTarget::Client, .Connection = Event.ConnectionId }, TypeID, Message);
                     });
                     OnClientJoined.Broadcast(Event.ConnectionId);
                     break;
@@ -135,13 +135,19 @@ namespace Lumina
 
     bool CNetSubsystem::SetOwner(ECS::FEntity Entity, uint32 ConnectionId)
     {
-        return GetNetworkRuntime().SetEntityOwner(GetWorld(), Entity, ConnectionId);
+        CWorld* World = GetWorld();
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            World->GetCommandBus().Enqueue([World, Entity, ConnectionId] { GetNetworkRuntime().SetEntityOwner(World, Entity, ConnectionId); });
+            return IsHost();
+        }
+        return GetNetworkRuntime().SetEntityOwner(World, Entity, ConnectionId);
     }
 
-    bool CNetSubsystem::SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message)
+    bool CNetSubsystem::SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message, ENetFlags Flags, FVector3 Center, float Range)
     {
-        return Target <= static_cast<uint32>(ENetMessageTarget::Everyone)
-            && SendMessageOfType(static_cast<ENetMessageTarget>(Target), Connection, static_cast<ECS::FComponentTypeID>(TypeId), Message);
+        const FNetMessageRoute Route{ .Target = static_cast<ENetMessageTarget>(Target), .Connection = Connection, .Flags = Flags, .Center = Center, .Range = Range };
+        return Target <= static_cast<uint32>(ENetMessageTarget::Everyone) && SendMessageOfType(Route, static_cast<ECS::FComponentTypeID>(TypeId), Message);
     }
 
     void CNetSubsystem::RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 NumEntities, void* NameOffsets, uint32 NumNames, const FString& Fields)
@@ -153,9 +159,19 @@ namespace Lumina
         Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(static_cast<ECS::FComponentTypeID>(TypeId), Move(Layout), FStringView(*Fields, Fields.Len()));
     }
 
-    bool CNetSubsystem::SendMessageOfType(ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message)
+    bool CNetSubsystem::SendMessageOfType(const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message)
     {
-        return Message != nullptr && GetNetworkRuntime().SendNetMessage(GetWorld(), Target, Connection, TypeID, Message);
+        if (Message == nullptr)
+        {
+            return false;
+        }
+        CWorld* World = GetWorld();
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            World->GetCommandBus().Enqueue([this, Route, TypeID, Copy = FNetMessageCopy(TypeID, Message)] { SendMessageOfType(Route, TypeID, Copy.GetData()); });
+            return true;
+        }
+        return GetNetworkRuntime().SendNetMessage(World, Route, TypeID, Message);
     }
 
     bool CNetSubsystem::KeepMessageOfType(ECS::FComponentTypeID TypeID, uint64 Key, const void* Message)
@@ -164,9 +180,29 @@ namespace Lumina
         {
             return false;
         }
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            GetWorld()->GetCommandBus().Enqueue([this, TypeID, Key, Copy = FNetMessageCopy(TypeID, Message)] { KeepMessageOfType(TypeID, Key, Copy.GetData()); });
+            return true;
+        }
         Kept.Keep(TypeID, Key, Message);
-        SendMessageOfType(ENetMessageTarget::Clients, 0, TypeID, Message);
+        SendMessageOfType({ .Target = ENetMessageTarget::Clients }, TypeID, Message);
         return true;
+    }
+
+    bool CNetSubsystem::ForgetMessageOfType(ECS::FComponentTypeID TypeID, uint64 Key)
+    {
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            GetWorld()->GetCommandBus().Enqueue([this, TypeID, Key] { Kept.Forget(TypeID, Key); });
+            return true;
+        }
+        return Kept.Forget(TypeID, Key);
+    }
+
+    void CNetSubsystem::ForgetMessagesOfType(ECS::FComponentTypeID TypeID)
+    {
+        GetWorld()->EditStructure([this, TypeID](ECS::FRegistry&) { Kept.ForgetAll(TypeID); });
     }
 
     bool CNetSubsystem::KeepScriptMessage(uint32 TypeId, uint64 Key, void* Message)
@@ -176,22 +212,24 @@ namespace Lumina
 
     bool CNetSubsystem::ForgetScriptMessage(uint32 TypeId, uint64 Key)
     {
-        return Kept.Forget(static_cast<ECS::FComponentTypeID>(TypeId), Key);
+        return ForgetMessageOfType(static_cast<ECS::FComponentTypeID>(TypeId), Key);
     }
 
     void CNetSubsystem::ForgetScriptMessages(uint32 TypeId)
     {
-        Kept.ForgetAll(static_cast<ECS::FComponentTypeID>(TypeId));
+        ForgetMessagesOfType(static_cast<ECS::FComponentTypeID>(TypeId));
     }
 
     void CNetSubsystem::TearOff(ECS::FEntity Entity)
     {
-        GetNetworkRuntime().TearOff(GetWorld(), Entity);
+        CWorld* World = GetWorld();
+        World->EditStructure([World, Entity](ECS::FRegistry&) { GetNetworkRuntime().TearOff(World, Entity); });
     }
 
     void CNetSubsystem::MarkEntityDirty(ECS::FEntity Entity)
     {
-        GetNetworkRuntime().MarkEntityDirty(GetWorld(), Entity);
+        CWorld* World = GetWorld();
+        World->EditStructure([World, Entity](ECS::FRegistry&) { GetNetworkRuntime().MarkEntityDirty(World, Entity); });
     }
 
     uint32 CNetSubsystem::EntityToNetId(ECS::FEntity Entity)
@@ -261,6 +299,12 @@ namespace Lumina
 
     void CNetSubsystem::ConfirmPredictedSpawn(ECS::FEntity Entity, uint32 ConnectionId, uint32 Key)
     {
-        GetNetworkRuntime().ConfirmPredictedSpawn(GetWorld(), Entity, ConnectionId, Key);
+        CWorld* World = GetWorld();
+        World->EditStructure([World, Entity, ConnectionId, Key](ECS::FRegistry&) { GetNetworkRuntime().ConfirmPredictedSpawn(World, Entity, ConnectionId, Key); });
+    }
+
+    CNetSubsystem* GetSystemNet(CWorld& World)
+    {
+        return World.GetNet();
     }
 }
