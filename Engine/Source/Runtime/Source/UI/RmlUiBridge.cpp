@@ -2,6 +2,7 @@
 #include "RuntimePCH.h"
 #include "Config/UISettings.h"
 #include "Core/Engine/Engine.h"
+#include "Core/Windows/Window.h"
 #include "World/ECS/Registry.h"
 #include "RmlUiBridge.h"
 #include "Core/Delegates/ScriptDelegate.h"
@@ -198,6 +199,27 @@ namespace Lumina::RmlUi
                     OutPath.clear();
                 }
                 OutPath += Path;
+            }
+
+            // Without a window there is no desktop to share with, and the base class keeps text to itself.
+            void SetClipboardText(const Rml::String& Text) override
+            {
+                if (Windowing::TryGetPrimaryWindowHandle() != nullptr)
+                {
+                    Windowing::SetClipboardText(FString(Text.c_str(), IntCastChecked<int32>(Text.size())));
+                    return;
+                }
+                Rml::SystemInterface::SetClipboardText(Text);
+            }
+
+            void GetClipboardText(Rml::String& Text) override
+            {
+                if (Windowing::TryGetPrimaryWindowHandle() != nullptr)
+                {
+                    Text = *Windowing::GetClipboardText();
+                    return;
+                }
+                Rml::SystemInterface::GetClipboardText(Text);
             }
 
         private:

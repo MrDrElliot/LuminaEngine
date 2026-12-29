@@ -17,7 +17,7 @@ namespace
 	void GLFWErrorCallback(int error, const char* description)
 	{
 		// 65540 = invalid scancode; spammed by some keyboard layouts.
-		if (error == 65540)
+		if (error == 65540 || error == GLFW_FORMAT_UNAVAILABLE)
 		{
 			return;
 		}
@@ -765,6 +765,17 @@ namespace Lumina
 				return false;
 			}
 			return glfwGetWindowAttrib(Window, GLFW_FOCUSED) != 0;
+		}
+
+		FString GetClipboardText()
+		{
+			const char* Text = glfwGetClipboardString(nullptr);
+			return Text != nullptr ? FString(Text) : FString();
+		}
+
+		void SetClipboardText(const FString& Text)
+		{
+			glfwSetClipboardString(nullptr, *Text);
 		}
 
 		bool LoadWindowIcon(FStringView Path, FWindowIcon& Out)

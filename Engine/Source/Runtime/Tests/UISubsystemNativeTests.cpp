@@ -2,7 +2,10 @@
 
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Events/Event.h"
 #include "GUID/GUID.h"
+#include "Input/InputContext.h"
+#include "Input/InputViewport.h"
 #include "ScriptTestUtil.h"
 #include "UI/RmlUiBridge.h"
 #include "World/Subsystems/UISubsystem.h"
@@ -107,4 +110,52 @@ TEST_F(UISubsystemNative, ABoundObjectShowsAndTakesItsBindValues)
 
     UI->UnbindObject(Model);
     EXPECT_TRUE(UI->BindObject(ViewModel, "HudModel").Handle != 0u) << "unbinding must free the name";
+}
+
+// Without a window the clipboard is private to the UI, so this leaves the desktop's alone.
+TEST_F(UISubsystemNative, ATextBoxCopiesCutsAndPastesFromTheKeyboard)
+{
+    constexpr const char* kFieldDocument = "<rml><body><input type=\"text\" id=\"field\" value=\"cold\" maxlength=\"10\"/></body></rml>";
+    const SUIDocument Document = UI->LoadDocumentFromMemory(kFieldDocument, "test://clipboard.rml");
+    ASSERT_NE(Document.Handle, 0u);
+    void* Page = reinterpret_cast<void*>(Document.Handle);
+    RmlUi::ShowDocument(Page, false, false);
+    void* Field = RmlUi::DocumentGetElementById(Page, "field");
+    ASSERT_NE(Field, nullptr);
+    RmlUi::TickWorldUI(World.Get());
+    RmlUi::ElementFocus(Field);
+
+    FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
+    FInputViewport Viewport;
+    Viewport.SetWorld(World.Get());
+    Viewport.GetContext().SetInputMode(EInputMode::UI);
+    Registry.Register(&Viewport);
+    FInputViewport* Previous = Registry.GetActiveViewport();
+    Registry.SetActiveViewport(&Viewport);
+
+    const auto Press = [&](EKey Key, bool bCtrl)
+    {
+        FKeyPressedEvent Event(Key, bCtrl, false, false, false);
+        Registry.OnEvent(Event);
+    };
+    const auto Value = [&]() { return RmlUi::ElementGetAttribute(Field, "value"); };
+
+    Press(EKey::A, true);
+    Press(EKey::C, true);
+    Press(EKey::Home, false);
+    Press(EKey::V, true);
+    EXPECT_EQ(Value(), FString("coldcold"));
+
+    Press(EKey::V, true);
+    const FString Full = Value();
+    EXPECT_EQ(Full.Len(), 10) << "a paste stops at the box's own length";
+
+    Press(EKey::A, true);
+    Press(EKey::X, true);
+    EXPECT_EQ(Value(), FString(""));
+    Press(EKey::V, true);
+    EXPECT_EQ(Value(), Full);
+
+    Registry.SetActiveViewport(Previous);
+    Registry.Unregister(&Viewport);
 }

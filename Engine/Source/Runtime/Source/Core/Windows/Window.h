@@ -129,6 +129,10 @@ namespace Lumina
 		// Authoritative OS focus, which disambiguates the active viewport across separate preview windows.
 		RUNTIME_API bool IsNativeWindowFocused(void* NativeWindow);
 
+		// The desktop's shared clipboard. Main thread only, and empty when it holds no text.
+		RUNTIME_API FString GetClipboardText();
+		RUNTIME_API void SetClipboardText(const FString& Text);
+
 		// A gamepad slot read through the platform's standard mapping, with axes in the device's raw -1 to 1 range.
 		struct FRawGamepad
 		{
