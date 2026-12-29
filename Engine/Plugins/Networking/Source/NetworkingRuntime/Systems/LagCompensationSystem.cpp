@@ -1,7 +1,6 @@
 #include "RuntimePCH.h"
 #include "LagCompensationSystem.h"
 
-#include "Animation/SkeletalMeshUtils.h"
 #include "Components/RepTransformComponent.h"
 #include "Config/NetworkSettings.h"
 #include "Core/Object/ObjectCore.h"
@@ -29,17 +28,44 @@ namespace Lumina
             FVector3 operator()(const FVector3& Point) const { return Now + Turn * (Point - Then); }
         };
 
-        FCarriedForward CarryForward(CWorld& World, const FLagCompensationMoment& Moment, ECS::FEntity Mesh)
+        // The nearest of Mesh and what it hangs from that was remembered at Moment, as the older frame has it. A mesh nothing remembers is struck as it stands.
+        const FLagCompensationSample* FindRecorded(CWorld& World, const FLagCompensationMoment& Moment, ECS::FEntity Mesh)
         {
-            for (ECS::FEntity Body = Mesh; World.IsValidEntity(Body); Body = World.GetParent(Body))
+            for (ECS::FEntity Body = Mesh; Moment.Older != nullptr && World.IsValidEntity(Body); Body = World.GetParent(Body))
             {
-                if (const TOptional<FLagCompensationSample> Then = Moment.Find(Body))
+                const FLagCompensationSample* Then = World.HasComponent<SLagCompensationComponent>(Body) ? Moment.Older->Find(Body) : nullptr;
+                if (Then != nullptr)
                 {
-                    const FTransform Now = ECS::Utils::ComputeWorldTransform(World.GetEntityRegistry(), Body);
-                    return FCarriedForward{ Then->Position, Now.GetLocation(), Now.GetRotation() * Math::Inverse(Then->Rotation) };
+                    return Then;
                 }
             }
-            return FCarriedForward();
+            return nullptr;
+        }
+
+        TOptional<SRayResult> RaycastRewound(CWorld& World, ECS::FEntity Mesh, const TOptional<FLagCompensationSample>& Then, const FVector3& Start, const FVector3& End, float Radius, int32 OnlyBone = Constants::kIndexNone)
+        {
+            ECS::FRegistry& Registry = World.GetEntityRegistry();
+            FCarriedForward Carry;
+            if (Then)
+            {
+                const FTransform Now = ECS::Utils::ComputeWorldTransform(Registry, Then->Entity);
+                Carry = FCarriedForward{ Then->Position, Now.GetLocation(), Now.GetRotation() * Math::Inverse(Then->Rotation) };
+            }
+            return SkeletalUtils::RaycastBones(Registry, Mesh, Carry(Start), Carry(End), Radius, OnlyBone);
+        }
+
+        // How far a pose reaches from the body it is on does not change as the body moves, so its bound now gives the one it had then.
+        TOptional<SkeletalUtils::FPosedBound> BoundThen(CWorld& World, ECS::FEntity Mesh, const SSkeletalMeshComponent& Skin, const SGlobalTransformComponent& Placed, const FLagCompensationSample* Then)
+        {
+            const FTransform Now = Then != nullptr ? Placed.Transform : ECS::Utils::ComputeWorldTransform(World.GetEntityRegistry(), Mesh);
+            TOptional<SkeletalUtils::FPosedBound> Bound = SkeletalUtils::GetPosedBound(Skin, Now.GetMatrix());
+            const SGlobalTransformComponent* Body = Bound && Then != nullptr ? World.TryGetComponent<ECS::Read<SGlobalTransformComponent>>(Then->Entity) : nullptr;
+            if (Body != nullptr)
+            {
+                Bound->Reach += Math::Distance(Bound->Center, Body->Transform.GetLocation());
+                Bound->Center = Then->Position;
+            }
+            return Bound;
         }
     }
 
@@ -140,29 +166,54 @@ namespace Lumina
             }
             return Mesh != Ignored || Ignored == ECS::NullEntity;
         };
-        const TOptional<SRayResult> Hit = RaycastBonesWhere(World, ViewTime, Start, End, Radius, IsAnother);
+        const TOptional<SRayResult> Hit = FBodiesNearLine(*World, ViewTime, Start, End, Radius).Raycast(Start, End, Radius, IsAnother);
         return Hit ? *Hit : SRayResult::Miss(Start, End);
     }
 
-    TOptional<SRayResult> LagCompensation::RaycastBonesWhere(CWorld* World, double ViewTime, const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept, int32 OnlyBone)
+    TOptional<SRayResult> LagCompensation::RaycastMeshBones(CWorld* World, double ViewTime, ECS::FEntity Mesh, const FVector3& Start, const FVector3& End, float Radius, int32 OnlyBone)
     {
         const FLagCompensationHistory* History = HistoryOf(World);
-        if (History == nullptr)
-        {
-            return NullOpt;
-        }
+        const FLagCompensationMoment Moment = History != nullptr ? History->MomentAt(ViewTime) : FLagCompensationMoment();
+        const FLagCompensationSample* Then = FindRecorded(*World, Moment, Mesh);
+        return RaycastRewound(*World, Mesh, Then != nullptr ? TOptional<FLagCompensationSample>(Moment.Blend(*Then)) : NullOpt, Start, End, Radius, OnlyBone);
+    }
 
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const FLagCompensationMoment Moment = History->MomentAt(ViewTime);
-        TOptional<SRayResult> Nearest;
-        for (const ECS::FEntity Mesh : Registry.View<ECS::Read<SSkeletalMeshComponent>>())
+    LagCompensation::FBodiesNearLine::FBodiesNearLine(CWorld& InWorld, const TOptional<double>& ViewTime, const FVector3& Start, const FVector3& End, float Radius)
+        : World(InWorld)
+    {
+        const FLagCompensationHistory* History = ViewTime ? HistoryOf(&World) : nullptr;
+        const FLagCompensationMoment Moment = History != nullptr ? History->MomentAt(*ViewTime) : FLagCompensationMoment();
+        const float Drift = Moment.Newer != nullptr ? Moment.Newer->MaxMoveFromPrevious : 0.0f;
+        for (auto&& [Mesh, Skin, Placed] : World.GetEntityRegistry().View<ECS::Read<SSkeletalMeshComponent>, ECS::Read<SGlobalTransformComponent>>().Each())
         {
-            if (!Accept(Mesh))
+            const FLagCompensationSample* Then = FindRecorded(World, Moment, Mesh);
+            TOptional<SkeletalUtils::FPosedBound> Bound = BoundThen(World, Mesh, Skin, Placed, Then);
+            if (!Bound || !Bound->Touches(Start, End, Radius + Drift))
             {
                 continue;
             }
-            const FCarriedForward Carry = CarryForward(*World, Moment, Mesh);
-            const TOptional<SRayResult> Hit = SkeletalUtils::RaycastBones(Registry, Mesh, Carry(Start), Carry(End), Radius, OnlyBone);
+            FBody& Body = Bodies.EmplaceGetRef();
+            Body.Mesh  = Mesh;
+            Body.Bound = *Bound;
+            if (Then != nullptr)
+            {
+                Body.Then = Moment.Blend(*Then);
+                Body.Bound.Center = Body.Then->Position;
+            }
+        }
+    }
+
+    TOptional<SRayResult> LagCompensation::FBodiesNearLine::Raycast(const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept) const
+    {
+        TOptional<SRayResult> Nearest;
+        for (const FBody& Body : Bodies)
+        {
+            // An earlier pellet may have done away with the body.
+            if (!Body.Bound.Touches(Start, End, Radius) || !World.IsValidEntity(Body.Mesh) || !Accept(Body.Mesh))
+            {
+                continue;
+            }
+            const TOptional<SRayResult> Hit = RaycastRewound(World, Body.Mesh, Body.Then, Start, End, Radius);
             if (Hit && (!Nearest || Hit->Fraction < Nearest->Fraction))
             {
                 Nearest = Hit;

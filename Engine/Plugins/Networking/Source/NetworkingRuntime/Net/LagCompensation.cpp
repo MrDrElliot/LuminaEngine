@@ -160,7 +160,8 @@ namespace Lumina
                     const FLagCompensationSample& Then = Previous.Samples[P];
                     const float MoveA = Math::Dot(Sample.A - Then.A, Sample.A - Then.A);
                     const float MoveB = Math::Dot(Sample.B - Then.B, Sample.B - Then.B);
-                    MaxMove = Math::Max(MaxMove, Math::Sqrt(Math::Max(MoveA, MoveB)) + Math::Abs(Sample.BoundRadius - Then.BoundRadius));
+                    const float Moved = Math::Dot(Sample.Position - Then.Position, Sample.Position - Then.Position);
+                    MaxMove = Math::Max(MaxMove, Math::Sqrt(Math::Max(Moved, Math::Max(MoveA, MoveB))) + Math::Abs(Sample.BoundRadius - Then.BoundRadius));
                 }
             }
         }
@@ -241,12 +242,6 @@ namespace Lumina
         return Moment;
     }
 
-    TOptional<FLagCompensationSample> FLagCompensationMoment::Find(ECS::FEntity Entity) const
-    {
-        const FLagCompensationSample* Then = Older != nullptr ? Older->Find(Entity) : nullptr;
-        return Then != nullptr ? TOptional<FLagCompensationSample>(Blend(*Then)) : NullOpt;
-    }
-
     FLagCompensationSample FLagCompensationMoment::Blend(const FLagCompensationSample& Then) const
     {
         // A hitbox in only one of the two frames was spawned or removed between them, so it is taken as it was.
@@ -285,13 +280,9 @@ namespace Lumina
         // A sphere around each capsule rejects nearly every hitbox for a handful of multiplies, before any blend or exact test.
         const auto NearRay = [&](const FLagCompensationSample& Hitbox, float Inflate)
         {
-            if (!Accept(Hitbox.Entity))
-            {
-                return false;
-            }
             const FVector3 Middle = (Hitbox.A + Hitbox.B) * 0.5f;
             const float Along = Math::Clamp(Math::Dot(Middle - Origin, Dir), 0.0f, MaxDistance);
-            return BoundTouches(Hitbox, Inflate, Origin + Dir * Along, Thickness);
+            return BoundTouches(Hitbox, Inflate, Origin + Dir * Along, Thickness) && Accept(Hitbox.Entity);
         };
 
         ForEachHitboxAt(History, ViewTime, NearRay, [&](const FLagCompensationSample& Hitbox)

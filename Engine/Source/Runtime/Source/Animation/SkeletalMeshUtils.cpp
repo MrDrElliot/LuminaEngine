@@ -256,30 +256,44 @@ namespace Lumina::SkeletalUtils
         return Closest;
     }
 
+    bool FPosedBound::Touches(const FVector3& Start, const FVector3& End, float Radius) const
+    {
+        const FVector3 Along = End - Start;
+        const float Share = Math::Clamp(Math::Dot(Center - Start, Along) / Math::Max(Math::Dot(Along, Along), 1e-8f), 0.0f, 1.0f);
+        const FVector3 Aside = Start + Along * Share - Center;
+        return Math::Dot(Aside, Aside) <= (Reach + Radius) * (Reach + Radius);
+    }
+
+    TOptional<FPosedBound> GetPosedBound(const SSkeletalMeshComponent& Mesh, const FMatrix4& World)
+    {
+        const FBoneHitShapes* Shapes = Mesh.SkeletalMesh.IsValid() ? Mesh.SkeletalMesh->GetBoneHitShapes() : nullptr;
+        FMatrix4 Root;
+        if (Shapes == nullptr || !GetBoneComponentTransform(Mesh, 0, Root))
+        {
+            return NullOpt;
+        }
+        const float Scale = Math::Max(Math::Length(FVector3(World[0])), Math::Max(Math::Length(FVector3(World[1])), Math::Length(FVector3(World[2]))));
+        return FPosedBound{ FVector3(World * Root[3]), Shapes->GetReach() * Scale };
+    }
+
     namespace
     {
-        // Keeps Best unless the line meets Entity sooner.
-        bool RaycastPosedMesh(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius, TVector<FMatrix4>& Globals, FBoneRayHit& Best, int32 OnlyBone = Constants::kIndexNone)
+        // Keeps Best unless the line meets Entity sooner. Accept is asked only about a body near the line.
+        bool RaycastPosedMesh(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius, TVector<FMatrix4>& Globals, FBoneRayHit& Best, int32 OnlyBone, TFunctionRef<bool(ECS::FEntity)> Accept)
         {
             const SSkeletalMeshComponent* Mesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
-            const FBoneHitShapes* Shapes = Mesh != nullptr && Mesh->SkeletalMesh.IsValid() ? Mesh->SkeletalMesh->GetBoneHitShapes() : nullptr;
-            FMatrix4 Root;
-            if (Shapes == nullptr || !Registry.HasAll<SGlobalTransformComponent>(Entity) || !GetBoneComponentTransform(*Mesh, 0, Root))
+            if (Mesh == nullptr || !Registry.HasAll<SGlobalTransformComponent>(Entity))
             {
                 return false;
             }
 
-            // Told apart by the root joint alone, since posing every bone of every body would cost far more than the lines that hit.
             const FMatrix4 World = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetMatrix();
-            const float Scale = Math::Max(Math::Length(FVector3(World[0])), Math::Max(Math::Length(FVector3(World[1])), Math::Length(FVector3(World[2]))));
-            const FVector3 Center = FVector3(World * Root[3]);
-            const FVector3 Along  = End - Start;
-            const float Share = Math::Clamp(Math::Dot(Center - Start, Along) / Math::Max(Math::Dot(Along, Along), 1e-8f), 0.0f, 1.0f);
-            if (Math::Distance(Center, Start + Along * Share) > Shapes->GetReach() * Scale + Radius)
+            const TOptional<FPosedBound> Bound = GetPosedBound(*Mesh, World);
+            if (!Bound || !Bound->Touches(Start, End, Radius) || !Accept(Entity))
             {
                 return false;
             }
-            return GetPoseComponentTransforms(*Mesh, Globals) && Shapes->Raycast(Globals, World, Start, End, Radius, Best, OnlyBone);
+            return GetPoseComponentTransforms(*Mesh, Globals) && Mesh->SkeletalMesh->GetBoneHitShapes()->Raycast(Globals, World, Start, End, Radius, Best, OnlyBone);
         }
 
         SRayResult ToRayResult(ECS::FEntity Entity, const FBoneRayHit& Hit, const FVector3& Start, const FVector3& End, float Radius)
@@ -326,7 +340,7 @@ namespace Lumina::SkeletalUtils
     {
         TVector<FMatrix4> Globals;
         FBoneRayHit Hit;
-        if (!Registry.IsValid(Entity) || !RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit, OnlyBone))
+        if (!Registry.IsValid(Entity) || !RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit, OnlyBone, [](ECS::FEntity) { return true; }))
         {
             return NullOpt;
         }
@@ -340,7 +354,7 @@ namespace Lumina::SkeletalUtils
         ECS::FEntity Struck = ECS::NullEntity;
         for (const ECS::FEntity Entity : Registry.View<ECS::Read<SSkeletalMeshComponent>>())
         {
-            if (Accept(Entity) && RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit))
+            if (RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit, Constants::kIndexNone, Accept))
             {
                 Struck = Entity;
             }

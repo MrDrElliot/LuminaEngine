@@ -48,9 +48,6 @@ namespace Lumina
         const FLagCompensationFrame* Newer = nullptr;
         float                        Alpha = 0.0f;
 
-        // Where Entity was then, unset when it was not recorded.
-        NODISCARD TOptional<FLagCompensationSample> Find(ECS::FEntity Entity) const;
-
         // One of Older's samples, carried on to the view time.
         NODISCARD FLagCompensationSample Blend(const FLagCompensationSample& Then) const;
     };

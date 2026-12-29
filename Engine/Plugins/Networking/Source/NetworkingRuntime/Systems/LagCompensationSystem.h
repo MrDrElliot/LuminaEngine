@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Animation/SkeletalMeshUtils.h"
 #include "Components/LagCompensationComponent.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Net/LagCompensation.h"
@@ -48,8 +49,32 @@ namespace Lumina
         FUNCTION()
         NETWORKINGRUNTIME_API SRayResult RaycastBones(CWorld* World, double ViewTime, FVector3 Start, FVector3 End, float Radius, ECS::FEntity Ignored);
 
-        // The same against only the meshes Accept lets through, and with OnlyBone against that one bone of theirs. A mesh is rewound by its nearest recorded parent.
-        NETWORKINGRUNTIME_API TOptional<SRayResult> RaycastBonesWhere(CWorld* World, double ViewTime, const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept, int32 OnlyBone = Constants::kIndexNone);
+        // The same against one mesh alone, and with OnlyBone against that one bone of it, for a body the shooter named. A mesh is rewound by its nearest recorded parent.
+        NETWORKINGRUNTIME_API TOptional<SRayResult> RaycastMeshBones(CWorld* World, double ViewTime, ECS::FEntity Mesh, const FVector3& Start, const FVector3& End, float Radius, int32 OnlyBone = Constants::kIndexNone);
+
+        // Every posed body that stood near a line, searched for once so all the pellets of a blast can share it. Good for the frame it was made in.
+        class NETWORKINGRUNTIME_API FBodiesNearLine
+        {
+        public:
+
+            // Without a ViewTime everyone is taken where they stand now.
+            FBodiesNearLine(CWorld& InWorld, const TOptional<double>& ViewTime, const FVector3& Start, const FVector3& End, float Radius);
+
+            // The nearest of the bodies Accept lets through, along a line that stays inside the one they were searched for with.
+            NODISCARD TOptional<SRayResult> Raycast(const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept) const;
+
+        private:
+
+            struct FBody
+            {
+                ECS::FEntity                      Mesh = ECS::NullEntity;
+                SkeletalUtils::FPosedBound        Bound;
+                TOptional<FLagCompensationSample> Then;
+            };
+
+            CWorld&        World;
+            TVector<FBody> Bodies;
+        };
 
         // Host side, every entity whose hitbox a sphere touched at ViewTime.
         FUNCTION()

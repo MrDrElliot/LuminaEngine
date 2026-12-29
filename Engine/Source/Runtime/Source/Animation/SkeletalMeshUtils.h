@@ -101,10 +101,23 @@ namespace Lumina::SkeletalUtils
     // The bone whose joint is nearest, which for a point on the skin can be a neighbor of the one that carries it.
     RUNTIME_API int32 FindClosestBone(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& WorldPoint);
 
+    // A sphere around all the skin a pose can draw, found from the root joint alone since posing every bone costs far more.
+    struct RUNTIME_API FPosedBound
+    {
+        FVector3 Center = FVector3(0.0f);
+        float    Reach  = 0.0f;
+
+        // Whether a line that wide comes near enough to meet any of it.
+        NODISCARD bool Touches(const FVector3& Start, const FVector3& End, float Radius) const;
+    };
+
+    // Unset for a mesh with nothing to hit. World is where the mesh stands.
+    RUNTIME_API TOptional<FPosedBound> GetPosedBound(const SSkeletalMeshComponent& Mesh, const FMatrix4& World);
+
     // Where a line first meets the posed skin of Entity's skeletal mesh and the bone it struck, going by a convex shape around what each bone carries.
     RUNTIME_API TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius = 0.0f, int32 OnlyBone = Constants::kIndexNone);
 
-    // The nearest of every skeletal mesh Accept lets through. Nothing else stops the line, so cast it against the world first and end it there.
+    // The nearest of every skeletal mesh Accept lets through, which is asked only about those near the line. Nothing else stops the line, so cast it against the world first and end it there.
     RUNTIME_API TOptional<SRayResult> RaycastNearestBones(ECS::FRegistry& Registry, const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept);
 
     // OutBones is written straight through, so the render gather aims this at its own arena slice and stages nothing.

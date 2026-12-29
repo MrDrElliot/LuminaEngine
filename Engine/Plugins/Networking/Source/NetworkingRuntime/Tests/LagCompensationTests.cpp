@@ -194,7 +194,7 @@ TEST(LagCompensation, APosedBodyIsStruckWhereItStoodAtTheViewTime)
     const double Now = History->GetNewestTime();
     const auto Shoot = [&](double ViewTime, float X, float Y, int32 OnlyBone = Constants::kIndexNone)
     {
-        return LagCompensation::RaycastBonesWhere(World.Get(), ViewTime, FVector3(X, Y, 5.0f), FVector3(X, Y, -5.0f), 0.0f, Everyone, OnlyBone);
+        return LagCompensation::RaycastMeshBones(World.Get(), ViewTime, Worn, FVector3(X, Y, 5.0f), FVector3(X, Y, -5.0f), 0.0f, OnlyBone);
     };
 
     const TOptional<SRayResult> Arm = Shoot(Before, 0.9f, 1.4f);
@@ -212,6 +212,86 @@ TEST(LagCompensation, APosedBodyIsStruckWhereItStoodAtTheViewTime)
     const FVector3 To(0.0f, 0.5f, -5.0f);
     EXPECT_TRUE(LagCompensation::RaycastBones(World.Get(), Before, From, To, 0.0f, ECS::NullEntity).bHit);
     EXPECT_FALSE(LagCompensation::RaycastBones(World.Get(), Before, From, To, 0.0f, Walker).bHit) << "ignoring a body ignores what it wears";
+
+    EntitySystems::DestroyAll(SSystemContext(), World->Systems);
+    FWorldTestAccess::SetOwningContext(*World, nullptr);
+}
+
+// Bodies far from the line are passed over unasked, and one that has since run off is not taken for one of those.
+TEST(LagCompensation, OnlyBodiesThatStoodNearTheLineAreConsidered)
+{
+    using namespace LuminaTestBodies;
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> Owner = World;
+    FWorldContext Context;
+    Context.NetMode = ENetMode::ListenServer;
+    FWorldTestAccess::SetOwningContext(*World, &Context);
+    FWorldTestAccess::KeepOnlySystems(*World, { FName("CLagCompensationSystem") });
+
+    constexpr int32 kBodies = 4000;
+    const TStrongObjectPtr<CSkeletalMesh> Shape = MakeArmedBody();
+    TVector<ECS::FEntity> Crowd;
+    for (int32 Index = 0; Index < kBodies; ++Index)
+    {
+        const ECS::FEntity Body = World->ConstructEntity(FName("Body"), FTransform(FVector3(3.0f * (float)(Index % 64), 0.0f, 3.0f * (float)(Index / 64))));
+        World->EmplaceComponent<SLagCompensationComponent>(Body);
+        World->EmplaceComponent<SSkeletalMeshComponent>(Body).SkeletalMesh = Shape;
+        Crowd.Add(Body);
+    }
+    const auto Tick = [&] { FWorldTestAccess::TickStage(*World, EUpdateStage::FrameEnd, kTick); };
+    Tick();
+    const FLagCompensationHistory* History = World->GetEntityRegistry().Ctx().Find<FLagCompensationHistory>();
+    ASSERT_NE(History, nullptr);
+    const double Before = History->GetNewestTime();
+
+    // The runner leaves the crowd in one stride, 20 m to the side.
+    const ECS::FEntity Runner = Crowd[0];
+    World->SetEntityTransform(Runner, FTransform(FVector3(-20.0f, 0.0f, 0.0f)));
+    Tick();
+    const double After = History->GetNewestTime();
+
+    int32 Asked = 0;
+    const auto Shoot = [&](const TOptional<double>& ViewTime, float X, float Y)
+    {
+        Asked = 0;
+        const FVector3 From(X, Y, -5.0f);
+        const FVector3 To(X, Y, 1.0f);
+        return LagCompensation::FBodiesNearLine(*World, ViewTime, From, To, 0.0f).Raycast(From, To, 0.0f, [&](ECS::FEntity) { ++Asked; return true; });
+    };
+    const TOptional<SRayResult> Struck = Shoot(Before, 0.0f, 0.5f);
+    ASSERT_TRUE(Struck.IsSet());
+    EXPECT_EQ(Struck->Entity, Runner.Value) << "far from the line now, on it then";
+    EXPECT_LE(Asked, 4);
+    EXPECT_FALSE(Shoot(After, 0.0f, 0.5f).IsSet());
+    EXPECT_TRUE(Shoot(After, -20.0f, 0.5f).IsSet());
+    EXPECT_TRUE(Shoot((Before + After) * 0.5, -10.0f, 0.5f).IsSet()) << "halfway through the stride, near neither end of it";
+    EXPECT_FALSE(Shoot(NullOpt, 0.0f, 0.5f).IsSet()) << "with no view time everyone is where they stand now";
+    EXPECT_TRUE(Shoot(NullOpt, -20.0f, 0.5f).IsSet());
+
+    // A search wide enough for a blast answers each of its pellets as a search of its own would.
+    const FVector3 Muzzle(4.5f, 0.9f, -5.0f);
+    const LagCompensation::FBodiesNearLine Shared(*World, Before, Muzzle, Muzzle + FVector3(0.0f, 0.0f, 40.0f), 4.0f);
+    for (int32 Pellet = -8; Pellet <= 8; ++Pellet)
+    {
+        const FVector3 To = Muzzle + FVector3(0.45f * (float)Pellet, 0.0f, 40.0f);
+        const TOptional<SRayResult> Together = Shared.Raycast(Muzzle, To, 0.0f, Everyone);
+        const SRayResult Alone = LagCompensation::RaycastBones(World.Get(), Before, Muzzle, To, 0.0f, ECS::NullEntity);
+        ASSERT_EQ(Together.IsSet(), Alone.bHit) << Pellet;
+        if (Together)
+        {
+            EXPECT_EQ(Together->Entity, Alone.Entity) << Pellet;
+            EXPECT_EQ(Together->BoneIndex, Alone.BoneIndex) << Pellet;
+        }
+    }
+
+    constexpr int32 kShots = 200;
+    const uint64 Start = PlatformTime::Cycles();
+    for (int32 Shot = 0; Shot < kShots; ++Shot)
+    {
+        EXPECT_FALSE(LagCompensation::RaycastBones(World.Get(), Before, FVector3(90.0f, 5.0f, -5.0f), FVector3(90.0f, 5.0f, 300.0f), 0.0f, ECS::NullEntity).bHit);
+    }
+    printf("  lag compensated miss past %d posed bodies: %.1f us per shot\n", kBodies, PlatformTime::ToMilliseconds(PlatformTime::Cycles() - Start) * 1000.0 / kShots);
 
     EntitySystems::DestroyAll(SSystemContext(), World->Systems);
     FWorldTestAccess::SetOwningContext(*World, nullptr);
