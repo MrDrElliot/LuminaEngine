@@ -3,6 +3,7 @@
 #include "World/ECS/Registry.h"
 
 #include "Containers/Vector.h"
+#include "Core/Math/Transform.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/RenderLayers.h"
 #include "Renderer/ViewVolume.h"
@@ -109,6 +110,19 @@ namespace Lumina
             ViewVolume.SetFOV(NewFOV);
         }
         
+        // Where in the world a Point drawn in the foreground layer is seen to be from Eye, since that layer has a lens of its own. A tracer or a beam leaves a held weapon there.
+        FUNCTION()
+        FVector3 ForegroundToWorld(const FTransform& Eye, const FVector3& Point) const
+        {
+            if (ForegroundFOV <= 0.0f)
+            {
+                return Point;
+            }
+            const float Widen = Math::Tan(Math::Radians(FOV) * 0.5f) / Math::Tan(Math::Radians(ForegroundFOV) * 0.5f);
+            const FVector3 Seen = Eye.InverseTransformPosition(Point);
+            return Eye.TransformPosition(FVector3(Seen.x * Widen, Seen.y * Widen, Seen.z));
+        }
+
         void SetAspectRatio(float NewAspect)
         {
             ViewVolume.SetAspectRatio(NewAspect);

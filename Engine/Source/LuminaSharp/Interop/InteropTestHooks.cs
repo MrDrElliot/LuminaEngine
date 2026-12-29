@@ -1739,7 +1739,7 @@ internal static unsafe class InteropTestHooks
     public static IntPtr Test_ComponentReadsBind(IntPtr World, uint Entity)
         => GCHandle.ToIntPtr(GCHandle.Alloc(new KeptTransform(new Lumina.CWorld(World), new FEntity(Entity))));
 
-    // Mode 0 reads through the world, 1 reads through the kept reference, 2 writes through it.
+    // Mode 0 reads through the world, 1 reads through the kept reference, 2 writes through it, 3 reads the first one the world finds.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static float Test_ComponentReadsRun(IntPtr Handle, int Mode)
@@ -1751,6 +1751,8 @@ internal static unsafe class InteropTestHooks
                 return Kept.World.ReadComponent<STransformComponent>(Kept.Entity).Transform.Location.Y;
             case 1:
                 return Kept.Ref.Read().Transform.Location.Y;
+            case 3:
+                return Kept.World.FindEntityWith<SDisabledTag>().IsNull ? Kept.World.FindComponent<STransformComponent>()!.Value.Read().Transform.Location.Y : -1.0f;
             default:
                 Kept.Ref.Get().Transform.Location.Y += 1.0f;
                 return Kept.Ref.Read().Transform.Location.Y;

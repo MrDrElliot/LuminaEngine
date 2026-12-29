@@ -513,6 +513,14 @@ namespace Lumina
         template<ECS::CComponent T>
         NODISCARD auto& ComponentStorage();
 
+        // The entity holding T, for a component that only one is meant to hold, such as a level's own settings. The first found when several do, null when none does.
+        template<ECS::CComponent T>
+        NODISCARD ECS::FEntity FindEntityWith() const;
+
+        // The same, handing back that entity's T to read.
+        template<ECS::CDataComponent T>
+        NODISCARD const T* FindComponent() const;
+
         //~ Views and component signals.
 
         template<ECS::CViewTerm... TGet>

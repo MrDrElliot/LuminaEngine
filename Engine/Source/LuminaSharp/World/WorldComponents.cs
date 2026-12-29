@@ -306,6 +306,20 @@ public unsafe partial class CWorld
         return GetScript<T>(Entity) != null;
     }
 
+    // The entity holding T, for a component that only one is meant to hold, such as a level's own settings. The first found when several do, FEntity.Null when none does.
+    public FEntity FindEntityWith<T>() where T : struct, IComponent<T>
+    {
+        foreach (FEntity Entity in View<T>())
+        {
+            return Entity;
+        }
+        return FEntity.Null;
+    }
+
+    // The same, handing back that entity's T, or null when none has one.
+    public TComponentRef<T>? FindComponent<T>() where T : struct, IComponent<T>
+        => TryReadComponentRef<T>(FindEntityWith<T>()) is { IsValid: true } Found ? Found : null;
+
     public View<T1> View<T1>(Exclude Filter = default) where T1 : struct, IComponent<T1>
         => new(WorldHandle, Filter);
 

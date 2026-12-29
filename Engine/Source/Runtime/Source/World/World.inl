@@ -81,6 +81,23 @@ namespace Lumina
         return static_cast<T*>(AddEntityScript(Entity, T::StaticClass()));
     }
 
+    template<ECS::CComponent T>
+    ECS::FEntity CWorld::FindEntityWith() const
+    {
+        for (const ECS::FEntity Entity : EntityRegistry.FindView<ECS::Read<T>>())
+        {
+            return Entity;
+        }
+        return ECS::NullEntity;
+    }
+
+    template<ECS::CDataComponent T>
+    const T* CWorld::FindComponent() const
+    {
+        const ECS::FEntity Entity = FindEntityWith<T>();
+        return Entity != ECS::NullEntity ? &GetComponent<T>(Entity) : nullptr;
+    }
+
     //~ Views and component signals.
 
     template<ECS::CViewTerm... TGet>

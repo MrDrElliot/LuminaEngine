@@ -1969,6 +1969,7 @@ TEST_F(FFrameMarshalTest, ScriptReadsLeaveTheChangeTickAlone)
     uint32 Since = NextFrame();
     EXPECT_FLOAT_EQ(Run(Kept, 0), 2.0f);
     EXPECT_FLOAT_EQ(Run(Kept, 1), 2.0f);
+    EXPECT_FLOAT_EQ(Run(Kept, 3), 2.0f);
     EXPECT_FALSE(Pool->HasChangedSince(Entity, Since)) << "reading through the world or a kept reference left the row alone";
 
     Since = NextFrame();

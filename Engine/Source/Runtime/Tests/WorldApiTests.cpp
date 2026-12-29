@@ -33,6 +33,18 @@ TEST(WorldApi, SetEntityTransformAddsATransformWhenMissing)
     EXPECT_EQ(World->GetEntityScale(Entity), FVector3(2.0f));
 }
 
+TEST(WorldApi, FindsTheOneEntityHoldingAComponent)
+{
+    CWorld* World = NewWorld();
+    EXPECT_TRUE(World->FindEntityWith<STransformComponent>() == ECS::NullEntity);
+    EXPECT_EQ(World->FindComponent<STransformComponent>(), nullptr);
+
+    const ECS::FEntity Holder = World->ConstructEntity("Holder", FTransform(FVector3(4.0f, 0.0f, 0.0f)));
+
+    EXPECT_TRUE(World->FindEntityWith<STransformComponent>() == Holder);
+    EXPECT_EQ(World->FindComponent<STransformComponent>(), World->TryGetComponent<ECS::Read<STransformComponent>>(Holder));
+}
+
 TEST(WorldApi, SetEntityTransformKeepsTheExistingComponent)
 {
     CWorld* World = NewWorld();
