@@ -4,18 +4,24 @@
     "Version": 1,
     "VersionName": "0.1.0",
     "Author": "Lumina Team",
-    "Description": "A small splash window with the logo and a status line while the editor starts, closed when the main window appears. Launch with -nosplash to skip it.",
-    "Category": "Editor",
+    "Description": "The engine's logo at launch. A game opens with it on a black screen, once and skippable, and the editor shows a small window with a status line until the main window appears. Launch with -nosplash to skip either.",
+    "Category": "Startup",
     "EnabledByDefault": true,
-    "EditorOnly": true,
-    "ContainsContent": false,
-    "SupportedPlatforms": [ "Windows" ],
+    "EditorOnly": false,
+    "ContainsContent": true,
+    "SupportedPlatforms": [],
     "Dependencies": [],
     "Modules": [
         {
             "Name": "SplashScreenEditor",
             "Type": "Editor",
-            "LoadingPhase": "Earliest"
+            "LoadingPhase": "Earliest",
+            "SupportedPlatforms": [ "Windows" ]
+        },
+        {
+            "Name": "SplashScreenRuntime",
+            "Type": "Runtime",
+            "LoadingPhase": "PreEngineInit"
         }
     ]
 }
