@@ -829,6 +829,10 @@ namespace Lumina
 
     private:
 
+        // Reports a shared system that reaches a component it never declared, in development builds.
+        template<typename T>
+        void CheckSystemAccess(this auto& Self, const char* Call);
+
         //~ Engine subsystem cache, refilled on the main thread whenever the list changes so workers only read it.
 
         using FEngineSubsystems = TTuple<CPhysicsSubsystem*, CInputSubsystem*, CTweenSubsystem*, CTimerSubsystem*,

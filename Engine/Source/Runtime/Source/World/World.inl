@@ -31,15 +31,24 @@ namespace Lumina
         return EntityRegistry.Patch<T>(Entity, Forward<TFunc>(Func));
     }
 
+    template<typename T>
+    void CWorld::CheckSystemAccess(this auto& Self, const char* Call)
+    {
+        constexpr bool bWrites = !std::is_const_v<std::remove_reference_t<decltype(Self)>> && !std::is_const_v<ECS::TViewType<T>>;
+        ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<ECS::TBareComponent<T>>()), bWrites, Call);
+    }
+
     template<typename T> requires ECS::CDataComponent<ECS::TBareComponent<T>>
     auto& CWorld::GetComponent(this auto& Self, ECS::FEntity Entity)
     {
+        Self.template CheckSystemAccess<T>("GetComponent");
         return Self.EntityRegistry.template Get<T>(Entity);
     }
 
     template<typename T> requires ECS::CDataComponent<ECS::TBareComponent<T>>
     auto* CWorld::TryGetComponent(this auto& Self, ECS::FEntity Entity)
     {
+        Self.template CheckSystemAccess<T>("TryGetComponent");
         return Self.EntityRegistry.template TryGet<T>(Entity);
     }
 

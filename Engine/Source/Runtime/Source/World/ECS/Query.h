@@ -560,6 +560,70 @@ namespace Lumina::ECS
         }
     };
 
+    // A system member declaring what the system reads and writes by entity, with no walk of its own, so it never decides whether there is work.
+    template<typename... TTerms>
+        requires (bIsAccessWrapper<TTerms> && ...)
+    class TLookup
+    {
+    public:
+
+        TLookup() { RegisterSystemParam(this, GetOps()); }
+
+        template<typename C>
+        NODISCARD auto* TryGet(FEntity Entity) const
+        {
+            static_assert(bNames<C>, "TryGet reaches only the components this lookup names");
+            return Bound->template TryGet<std::conditional_t<bWrites<C>, Write<C>, ECS::Read<C>>>(Entity);
+        }
+
+        template<typename C>
+        NODISCARD auto& Get(FEntity Entity) const
+        {
+            auto* Component = TryGet<C>(Entity);
+            DEBUG_ASSERT(Component != nullptr, "Get on an entity that lacks the component");
+            return *Component;
+        }
+
+        // Reads a component the lookup may write, without marking it changed.
+        template<typename C>
+        NODISCARD const C* TryRead(FEntity Entity) const
+        {
+            static_assert(bNames<C>, "TryRead reaches only the components this lookup names");
+            return Bound->template TryGet<ECS::Read<C>>(Entity);
+        }
+
+        template<typename C>
+        NODISCARD bool Contains(FEntity Entity) const
+        {
+            static_assert(bNames<C>, "Contains reaches only the components this lookup names");
+            return Bound->template HasAll<C>(Entity);
+        }
+
+    private:
+
+        template<typename C> static constexpr bool bNames  = (std::is_same_v<typename TTerms::Component, C> || ...);
+        template<typename C> static constexpr bool bWrites = ((std::is_same_v<typename TTerms::Component, C> && TTerms::bWrite) || ...);
+
+        FRegistry* Bound = nullptr;
+
+        template<typename TTerm>
+        static void DeclareTerm(FSystemAccess& Access)
+        {
+            const uint32 Id = static_cast<uint32>(GetComponentTypeID<typename TTerm::Component>());
+            TTerm::bWrite ? DeclareParamWrite(Access, Id, true) : DeclareParamRead(Access, Id, true);
+        }
+
+        static const FSystemParamOps& GetOps()
+        {
+            static const FSystemParamOps Ops
+            {
+                .Bind    = [](void* Param, CWorld& World) { static_cast<TLookup*>(Param)->Bound = &GetSystemRegistry(World); },
+                .Declare = [](const void*, FSystemAccess& Access) { (DeclareTerm<TTerms>(Access), ...); },
+            };
+            return Ops;
+        }
+    };
+
     template<typename T> inline constexpr bool bIsQuery                  = false;
     template<typename... Ts> inline constexpr bool bIsQuery<TQuery<Ts...>> = true;
 }

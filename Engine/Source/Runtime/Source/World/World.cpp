@@ -2691,17 +2691,6 @@ namespace Lumina
 
     void CWorld::RunSegment(const FStageSchedule& Stage, const FSystemSegment& Segment, SSystemContext& Context)
     {
-        // Created here before going wide, since view() writes the shared pool map.
-        for (uint16 Index : Segment.Members)
-        {
-            const FSystemAccess& MemberAccess = Stage.Systems[Index]->GetAccess();
-            EntityRegistry.AssureStorages(MemberAccess.Pools);
-            for (ECS::FComponentTypeID TypeID : MemberAccess.TrackedPools)
-            {
-                EntityRegistry.FindStorage(TypeID)->TrackChanges();
-            }
-        }
-
         FSegmentRun Run;
         Run.World   = this;
         Run.Stage   = &Stage;
@@ -2741,6 +2730,17 @@ namespace Lumina
 
         for (const FSystemSegment& Segment : SystemSegments[(uint32)StageId])
         {
+            // Created here before any system goes wide, since a view writes the shared pool map.
+            for (uint16 Index : Segment.Members)
+            {
+                const FSystemAccess& MemberAccess = Stage.Systems[Index]->GetAccess();
+                EntityRegistry.AssureStorages(MemberAccess.Pools);
+                for (ECS::FComponentTypeID TypeID : MemberAccess.TrackedPools)
+                {
+                    EntityRegistry.FindStorage(TypeID)->TrackChanges();
+                }
+            }
+
             // Members are listed after everything they wait on, so walking them in order honors the segment's edges.
             if (Segment.Members.Num() == 1 || IsSegmentCheaperInline(Stage, Segment))
             {

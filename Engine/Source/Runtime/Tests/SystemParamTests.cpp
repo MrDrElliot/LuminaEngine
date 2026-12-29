@@ -58,6 +58,37 @@ TEST(SystemParams, MembersDeclareTheirAccessByExisting)
     EXPECT_FALSE(Access.bExclusive);
 }
 
+TEST(SystemParams, ALookupDeclaresItsAccessAndNeverCountsAsWork)
+{
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    TStrongObjectPtr<CSystemParamTest> System(NewObject<CSystemParamTest>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    System->SetOwningWorld(World.Get());
+    System->ConfigureSystem();
+
+    const FSystemAccess& Access = System->GetAccess();
+    EXPECT_TRUE(Access.DeclaresWrite(IdOf<SVisibilityComponent>()));
+    EXPECT_TRUE(Access.DeclaresRead(IdOf<SEntityGuidComponent>()));
+    EXPECT_FALSE(Access.DeclaresWrite(IdOf<SEntityGuidComponent>()));
+
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<SVisibilityComponent>(Entity);
+    EXPECT_FALSE(System->HasWork(SSystemContext())) << "only the queries and readers decide whether there is work";
+
+    EXPECT_TRUE(System->Others.Contains<SVisibilityComponent>(Entity));
+    EXPECT_FALSE(System->Others.Contains<SEntityGuidComponent>(Entity));
+    EXPECT_EQ(System->Others.TryGet<SEntityGuidComponent>(Entity), nullptr);
+
+    Registry.TrackChanges<SVisibilityComponent>();
+    const uint32 Since = ECS::FSparseSet::AdvanceChangeTick();
+    const ECS::FSparseSet* Pool = Registry.FindStorage(ECS::GetComponentTypeID<SVisibilityComponent>());
+    EXPECT_NE(System->Others.TryRead<SVisibilityComponent>(Entity), nullptr);
+    EXPECT_FALSE(Pool->HasChangedSince(Entity, Since)) << "TryRead leaves the component unmarked";
+    (void)System->Others.Get<SVisibilityComponent>(Entity);
+    EXPECT_TRUE(Pool->HasChangedSince(Entity, Since));
+}
+
 TEST(SystemParams, AQueryBuiltOutsideTheSystemNeverJoinsIt)
 {
     TStrongObjectPtr<CSystemParamTest> System(NewObject<CSystemParamTest>(nullptr, NAME_None, FGuid::New(), OF_Transient));

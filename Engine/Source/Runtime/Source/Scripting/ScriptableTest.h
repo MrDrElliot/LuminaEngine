@@ -9,8 +9,10 @@
 #include "Input/InputEvent.h"
 #include "Scripting/EntityScript.h"
 #include "World/Entity/Components/ComponentRef.h"
+#include "World/Entity/Components/EntityGuidComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 #include "World/Entity/Systems/EntitySystem.h"
 #include "World/Entity/Systems/ExclusiveSystem.h"
 #include "Networking/NetBackend.h"
@@ -271,6 +273,7 @@ namespace Lumina
         ECS::TEventReader<FSystemParamTestEvent>                                Received;
         TResMut<FSystemParamTestState>                                          State;
         ECS::TQuery<ECS::Read<SNameComponent>, ECS::With<FSystemParamTestMarker>> Marked;
+        ECS::TLookup<ECS::Write<SVisibilityComponent>, ECS::Read<SEntityGuidComponent>> Others;
     };
 
     // Throwaway entity system, gated off so discovery never puts one in a real world.
