@@ -188,6 +188,8 @@ namespace Lumina::Physics
         Rest,
         Step,
         Serial,
+        // Goes where its transform went, found in a fan-out of its own.
+        Follow,
     };
 
     // Counts for one run of the dense character pool, so the parallel fill knows where each run writes.
@@ -313,8 +315,10 @@ namespace Lumina::Physics
 
         // Sends the landings and jumps a step recorded, which turn readable at the next sync point.
         void DeliverCharacterEvents(const FCharacterPushBucket& Bucket);
-        void FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
-            SCharacterMovementComponent& Movement);
+        // Runs inside the fan-out, and says whether the proxy has to be placed again.
+        bool FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
+            SCharacterMovementComponent& Movement, uint32 ThreadSlot);
+        void FollowTransforms(ECS::FRegistry& Registry, const ECS::FEntity* Entities);
         void StageInterpolation(float Alpha);
         // Writes the interpolated poses inside a window that QueueMovedBodies never reads back.
         void ApplyInterpolatedTransforms(bool bCarriersOnly);
@@ -716,6 +720,8 @@ namespace Lumina::Physics
         TVector<FCharacterPrepChunk>            CharacterPrepChunks;
         // Set per work item whose sleeping proxy has to follow, woken in work order after the fan-out since that moves solver sets.
         TVector<uint8>                          CharacterProxyWakes;
+        TVector<uint32>                         CharacterFollowers;
+        TVector<uint8>                          CharacterFollowerMoves;
         TVector<FCharacterContactBody>          CharacterContacts;
         TVector<float>                          CharacterContactX;
         TVector<float>                          CharacterContactZ;

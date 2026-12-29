@@ -59,6 +59,7 @@ namespace Lumina::Physics
         // A character step is microseconds of world queries, so the fan-out pays for itself at a low count.
         constexpr uint32 kCharacterParallelThreshold = 16;
         constexpr uint32 kCharacterParallelGrain = 4;
+        constexpr uint32 kCharacterFollowGrain = 32;
 
         // The latch is a few dozen nanoseconds per character, so it only fans out for a crowd.
         constexpr uint32 kCharacterLatchParallelThreshold = 2048;
@@ -727,7 +728,18 @@ namespace Lumina::Physics
             }
         }
 
+        const uint32 ThreadSlots = Math::Max(Jobs::GetNumThreadSlots(), 1u);
+        if (static_cast<uint32>(CharacterPushScratch.Num()) < ThreadSlots)
+        {
+            CharacterPushScratch.SetNum(ThreadSlots);
+        }
+        for (FCharacterPushBucket& Bucket : CharacterPushScratch)
+        {
+            Bucket.Clear();
+        }
+
         // Teleports, seating, crouching and proxy placement write Box3D, so the few characters that need one finish here.
+        CharacterFollowers.Reset();
         for (uint32 Dense = 0; Dense < Num; ++Dense)
         {
             if (CharacterPrepStates[Dense] == ECharacterPrep::Serial)
@@ -735,7 +747,13 @@ namespace Lumina::Physics
                 CharacterPrepStates[Dense] = PrepareCharacter(Registry, Entities[Dense], PhysicsStorage.GetAtDense(Dense),
                     *CharacterPrepMovements[Dense], FixedDt, true);
             }
+            if (CharacterPrepStates[Dense] == ECharacterPrep::Follow)
+            {
+                CharacterFollowers.Add(Dense);
+                CharacterPrepStates[Dense] = ECharacterPrep::Hold;
+            }
         }
+        FollowTransforms(Registry, Entities);
 
         // Laid out in dense order, so the step and its contacts come out the same on every run.
         constexpr uint32 kPrepChunk = 2048;
@@ -886,17 +904,6 @@ namespace Lumina::Physics
         LastUpdateTimings.SteppedCharacters += WorkCount;
         LastUpdateTimings.RestingCharacters += (uint32)RestingCount;
         Phase.Restart();
-
-        const uint32 ThreadSlots = Math::Max(Jobs::GetNumThreadSlots(), 1u);
-        if (static_cast<uint32>(CharacterPushScratch.Num()) < ThreadSlots)
-        {
-            CharacterPushScratch.SetNum(ThreadSlots);
-        }
-
-        for (FCharacterPushBucket& Bucket : CharacterPushScratch)
-        {
-            Bucket.Clear();
-        }
 
         CharacterProxyWakes.SetNum(WorkCount);
         if (WorkCount > kCharacterParallelThreshold)
@@ -1112,12 +1119,15 @@ namespace Lumina::Physics
         }
         if (Character.NetDrive == (uint8)ECharacterNetDrive::FollowTransform)
         {
-            if (!bMayWriteBox3D)
+            if ((Movement.bWantsToCrouch && Movement.bCanCrouch) != Movement.bIsCrouched)
             {
-                return ECharacterPrep::Serial;
+                if (!bMayWriteBox3D)
+                {
+                    return ECharacterPrep::Serial;
+                }
+                UpdateCrouch(Entity, Physics, Movement);
             }
-            FollowTransform(Registry, Entity, Physics, Movement);
-            return ECharacterPrep::Hold;
+            return ECharacterPrep::Follow;
         }
 
         // Past the LOD distance a character keeps no proxy and moves every few steps, unless something it could touch is near.
@@ -1281,13 +1291,47 @@ namespace Lumina::Physics
         return true;
     }
 
-    void FBox3DPhysicsScene::FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
-        SCharacterMovementComponent& Movement)
+    void FBox3DPhysicsScene::FollowTransforms(ECS::FRegistry& Registry, const ECS::FEntity* Entities)
+    {
+        LUMINA_PROFILE_SCOPE();
+
+        auto PhysicsStorage = Registry.GetStorage<SCharacterPhysicsComponent>();
+        const uint32 Count = (uint32)CharacterFollowers.Num();
+        CharacterFollowerMoves.SetNum(Count);
+        const auto Follow = [&](uint32 Index, uint32 Thread)
+        {
+            const uint32 Dense = CharacterFollowers[Index];
+            CharacterFollowerMoves[Index] = FollowTransform(Registry, Entities[Dense], PhysicsStorage.GetAtDense(Dense), *CharacterPrepMovements[Dense], Thread) ? 1 : 0;
+        };
+        if (Count > kCharacterParallelThreshold)
+        {
+            Jobs::ParallelFor(Count, Follow, kCharacterFollowGrain);
+        }
+        else
+        {
+            for (uint32 Index = 0; Index < Count; ++Index)
+            {
+                Follow(Index, 0);
+            }
+        }
+
+        // Moving a body goes through the broadphase every body shares.
+        for (uint32 Index = 0; Index < Count; ++Index)
+        {
+            if (CharacterFollowerMoves[Index] != 0)
+            {
+                PlaceProxy(*PhysicsStorage.GetAtDense(CharacterFollowers[Index]).Character);
+            }
+        }
+    }
+
+    bool FBox3DPhysicsScene::FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
+        SCharacterMovementComponent& Movement, uint32 ThreadSlot)
     {
         FPhysicsCharacterHandle& Character = *Physics.Character;
         if (!Registry.HasAll<STransformComponent>(Entity))
         {
-            return;
+            return false;
         }
 
         // CNetMovementInterpSystem writes the velocity, jump count and crouch request from the samples it interpolates, so this only follows them.
@@ -1296,14 +1340,16 @@ namespace Lumina::Physics
         const bool bWasGrounded = Character.bGrounded;
         // A character first followed is placed rather than arriving, so whatever ground it finds is no landing.
         const bool bPrimed = !Character.bAwaitingGround;
+        // A frame's later steps, and one standing still, find everything where the last step left it.
+        if (bPrimed && bWasGrounded && Movement.bGrounded && Movement.JumpCount == 0 && Pose.GetLocation() == Character.Position && Pose.GetRotation() == Character.Rotation)
+        {
+            Character.Velocity = Movement.Velocity;
+            return false;
+        }
         Character.Position = Pose.GetLocation();
         Character.Rotation = Pose.GetRotation();
         Character.Velocity = Movement.Velocity;
         Character.bAwaitingGround = false;
-        if ((Movement.bWantsToCrouch && Movement.bCanCrouch) != Movement.bIsCrouched)
-        {
-            UpdateCrouch(Entity, Physics, Movement);
-        }
 
         // The ground is local geometry, so it is found here rather than sent, and the host clears the jump count as it lands.
         const float Reach = bWasGrounded ? Character.StickToFloorDistance : kFollowLandingReach;
@@ -1323,11 +1369,11 @@ namespace Lumina::Physics
             Landed.ImpactSpeed  = FallSpeed;
             Landed.GroundNormal = Character.GroundNormal;
             Landed.GroundEntity = Character.GroundEntity;
-            ECS::SendEvent(World->GetEvents(), Landed);
+            CharacterPushScratch[ThreadSlot].Landings.Add(Landed);
         }
         Physics.LastBodyPosition = Character.Position;
         Physics.LastBodyRotation = Character.Rotation;
-        PlaceProxy(Character);
+        return true;
     }
 
     bool FBox3DPhysicsScene::GetCharacterNetState(ECS::FEntity Entity, FCharacterNetState& Out) const
