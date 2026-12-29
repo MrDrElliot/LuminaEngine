@@ -120,6 +120,24 @@ namespace Lumina::SessionOps
             return RequireSceneTarget(Ignored);
         }
 
+        // A player added to the session plays in its own window, whose world can be read and driven but has no undo history.
+        CWorld* PlayedWorldOf(FEditorTool* Tool)
+        {
+            CWorld* World = Tool != nullptr && Tool->AsSceneEditor() == nullptr ? Tool->GetWorld() : nullptr;
+            return World != nullptr && World->IsGameWorld() ? World : nullptr;
+        }
+
+        CWorld* FindTargetedPlayerWorld()
+        {
+            FEditorToolHost* Host = FindHost();
+            if (Host == nullptr || Host->GetSceneTargetTab().IsEmpty())
+            {
+                return nullptr;
+            }
+            FString Ignored;
+            return PlayedWorldOf(Host->FindTab(Host->GetSceneTargetTab(), Ignored));
+        }
+
         FEditorTool* FindUndoTarget(FStringView Tab, FString& OutError)
         {
             if (Tab.IsEmpty())
@@ -149,9 +167,9 @@ namespace Lumina::SessionOps
         {
             return false;
         }
-        if (Tool->AsSceneEditor() == nullptr)
+        if (Tool->AsSceneEditor() == nullptr && PlayedWorldOf(Tool) == nullptr)
         {
-            OutError = Lumina::Format("'{}' is not a scene editor.", TabName);
+            OutError = Lumina::Format("'{}' is neither a scene editor nor a player's window.", TabName);
             return false;
         }
         Host->SetSceneTargetTab(FString(TabName.GetData(), TabName.Len()));
@@ -170,12 +188,20 @@ namespace Lumina::SessionOps
 
     ECS::FRegistry* GetSceneRegistry(FString& OutError)
     {
+        if (CWorld* Played = FindTargetedPlayerWorld())
+        {
+            return &Played->GetEntityRegistry();
+        }
         FSceneEditorTool* Tool = RequireSceneTarget(OutError);
         return Tool != nullptr ? &Tool->GetSceneEntityRegistry() : nullptr;
     }
 
     CWorld* GetSceneWorld(FString& OutError)
     {
+        if (CWorld* Played = FindTargetedPlayerWorld())
+        {
+            return Played;
+        }
         FSceneEditorTool* Tool = RequireSceneTarget(OutError);
         return Tool != nullptr ? Tool->GetSceneWorld() : nullptr;
     }
@@ -188,6 +214,10 @@ namespace Lumina::SessionOps
 
     bool IsSceneTargetSimulating()
     {
+        if (FindTargetedPlayerWorld() != nullptr)
+        {
+            return true;
+        }
         FWorldEditorTool* World = FindSceneEditor();
         return World != nullptr && FindSceneTarget() == static_cast<FSceneEditorTool*>(World) && World->HasSimulatingWorld();
     }

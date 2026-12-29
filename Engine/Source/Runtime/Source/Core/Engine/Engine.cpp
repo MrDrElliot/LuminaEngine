@@ -938,7 +938,8 @@ namespace Lumina
             return;
         }
 
-        if (bJoinHost)
+        // Joining with a map named opens a fresh copy of it as the client.
+        if (bJoinHost && URL.Map.IsEmpty())
         {
             // A world that already ran a session holds what its last host left, so the next host gets a fresh copy of the map.
             const FWorldContext* Joining = FindTravelContext(FromWorld);
@@ -1019,6 +1020,10 @@ namespace Lumina
             {
                 ColdNetMode = URL.bDedicated ? ENetMode::DedicatedServer : ENetMode::ListenServer;
             }
+            if (bJoinHost)
+            {
+                ColdNetMode = ENetMode::Client;
+            }
             FWorldContext* NewContext = Global::GWorldManager->CreateWorldContext(ColdWorld.Get(), EWorldType::Game, ColdNetMode);
             if (NewContext != nullptr)
             {
@@ -1026,6 +1031,7 @@ namespace Lumina
                 NewContext->MapPath      = FString(*MapName);
                 if (Pending.bOpen)
                 {
+                    NewContext->NetHost    = URL.Host;
                     NewContext->NetPort    = URL.Port;
                     NewContext->NetOptions = URL.Options;
                 }
@@ -1110,7 +1116,7 @@ namespace Lumina
 
     void FEngine::OpenLevel(const FURL& URL, CWorld* FromWorld)
     {
-        // Deferred like any travel, and a client address connects the world it has instead of replacing it.
+        // Deferred like any travel, and a client address alone connects the world it has instead of replacing it.
         FPendingTravel Pending;
         Pending.Path      = URL.Map;
         Pending.FromWorld = FromWorld;

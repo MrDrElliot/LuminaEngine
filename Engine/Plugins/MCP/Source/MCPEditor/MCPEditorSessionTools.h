@@ -774,7 +774,7 @@ namespace Lumina
         FUNCTION()
         static FString Play(const SEditorPlayParams& Params, SPlayState& Result);
 
-        // List open editor tabs, Focus or Close one, Float it to a screen rect, or Target it so the scene, entity and undo tools act on it, such as a prefab editor. Changes land on the next frames. editor.tools opens tool windows.
+        // List open editor tabs, Focus or Close one, Float it to a screen rect, or Target it so the scene, entity and undo tools act on it, such as a prefab editor. Targeting a player's window while playing sends reads, input and console lines to that player. Changes land on the next frames. editor.tools opens tool windows.
         FUNCTION()
         static FString Tabs(const SEditorTabsParams& Params, SEditorTabsResult& Result);
 
