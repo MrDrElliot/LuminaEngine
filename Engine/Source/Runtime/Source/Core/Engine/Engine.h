@@ -100,6 +100,9 @@ namespace Lumina
 #endif
         NODISCARD RUNTIME_API FDerivedDataStore& GetDerivedData() { return DerivedData; }
 
+        // Deletes entries nothing has read for a month, then the longest unread past MaxBytes, on a background job.
+        RUNTIME_API void PruneDerivedData(uint64 MaxBytes);
+
         // The built-in primitive meshes, null before reflection is up.
         NODISCARD const FPrimitiveManager* GetPrimitiveManager() const { return PrimitiveManager.Get(); }
 

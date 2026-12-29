@@ -18,6 +18,7 @@
 #include "World/Entity/Systems/SignificanceSystem.h"
 #include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "Assets/AssetTypes/Mesh/MeshCollision.h"
+#include "Core/Engine/Engine.h"
 #include "Core/Console/ConsoleVariable.h"
 #include "Physics/CollisionGen.h"
 #include "Renderer/MeshData.h"
@@ -1950,6 +1951,11 @@ namespace Lumina
             }
         }
 
+        FDerivedDataStore* FinishedTiles()
+        {
+            return Global::GEngine != nullptr ? &Global::GEngine->GetDerivedData() : nullptr;
+        }
+
         // Kicks an async bake; a no-op if one is already in flight.
         void RequestBake(CNavMeshSystem::FSourceQueries& Queries, const FNavSourceTracker& Sources, SNavMeshComponent& Comp)
         {
@@ -1976,6 +1982,7 @@ namespace Lumina
 
             // The snapshot reads the registry so it stays here, while emitting its triangles moves to the bake worker.
             FNavBuildInput Input;
+            Input.Finished = FinishedTiles();
             TVector<FNavSourcePrim> Prims;
             SnapshotBuildInput(Queries, Sources, Comp, Input, Prims);
 
@@ -2518,6 +2525,7 @@ namespace Lumina
                     Input.BoundsMin = Snap->BakeMin;
                     Input.BoundsMax = Snap->BakeMax;
                     Input.Settings  = Snap->Settings;
+                    Input.Finished  = FinishedTiles();
 
                     for (const FNavSourcePrim& Prim : Snap->Prims)
                     {
@@ -2540,11 +2548,11 @@ namespace Lumina
 
                     PlatformTime::FStopwatch BakeWatch;
                     TVector<SNavTileData> Baked;
-                    NavMeshBuilder::BakeTiles(Input, Snap->Layout, Coords, Baked, Pool, Cache.get());
+                    const int32 NumLoaded = NavMeshBuilder::BakeTiles(Input, Snap->Layout, Coords, Baked, Pool, Cache.get());
                     if (bLogRebakeTimings)
                     {
-                        LOG_INFO("NavTiming rebake work: {} tiles, emit {} tris in {:.2f} ms, bake {:.2f} ms.",
-                            Coords.Num(), EmittedTris, EmitMs, BakeWatch.ElapsedMilliseconds());
+                        LOG_INFO("NavTiming rebake work: {} tiles, {} read back finished, emit {} tris in {:.2f} ms, bake {:.2f} ms.",
+                            Coords.Num(), NumLoaded, EmittedTris, EmitMs, BakeWatch.ElapsedMilliseconds());
                     }
 
                     for (int32 i = 0; i < Jobs.Num(); ++i)

@@ -50,7 +50,7 @@ namespace Lumina
         }
         if (!IsPackaging())
         {
-            PruneDerivedData();
+            PruneDerivedData(static_cast<uint64>(GetDefault<CEditorSettings>()->DerivedDataMaxGigabytes) << 30);
         }
         return true;
     }
@@ -58,21 +58,6 @@ namespace Lumina
     bool FEditorEngine::IsPackaging() const
     {
         return Global::GCommandLine->Has("package");
-    }
-
-    void FEditorEngine::PruneDerivedData()
-    {
-        Jobs::Spawn(Jobs::EJobPriority::Background, [](const FDerivedDataStore* Store, uint64 MaxBytes) -> Jobs::TTask<void>
-        {
-            constexpr int32 kMaxIdleDays = 30;
-            const FDerivedDataPruneResult Result = Store->Prune(MaxBytes, kMaxIdleDays);
-            if (Result.FilesRemoved > 0)
-            {
-                LOG_DISPLAY("Derived data: removed {} old files ({} MB), leaving {} ({} MB).",
-                    Result.FilesRemoved, Result.BytesRemoved >> 20, Result.FilesKept, Result.BytesKept >> 20);
-            }
-            co_return;
-        }, &GetDerivedData(), static_cast<uint64>(GetDefault<CEditorSettings>()->DerivedDataMaxGigabytes) << 30);
     }
 
     void FEditorEngine::Shutdown()

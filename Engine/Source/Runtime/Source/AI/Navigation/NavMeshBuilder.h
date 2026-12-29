@@ -10,6 +10,7 @@ struct rcCompactHeightfield;
 
 namespace Lumina
 {
+    class FDerivedDataStore;
     class FNavBuildPool;
 
     // Tiles rebaked lately, kept as their eroded heightfield, so a tile whose geometry has not changed only restamps its areas and links.
@@ -33,9 +34,12 @@ namespace Lumina
         bool Pin(int32 X, int32 Y, uint32 Generation);
         void Unpin(int32 X, int32 Y);
 
+        // The hash of the triangles behind the entry, so a bake that gathered none can still name its tile. False without an entry.
+        bool FindGeometryHash(int32 X, int32 Y, uint32 Generation, uint64& OutHash) const;
+
         // Out is a fresh copy owned by the caller, freed with rcFreeCompactHeightfield.
         bool Load(int32 X, int32 Y, uint32 Generation, rcCompactHeightfield*& Out);
-        void Store(int32 X, int32 Y, uint32 Generation, const rcCompactHeightfield& Compact);
+        void Store(int32 X, int32 Y, uint32 Generation, uint64 GeometryHash, const rcCompactHeightfield& Compact);
 
         int32 GetHits() const { return Hits.load(std::memory_order_relaxed); }
         int32 GetMisses() const { return Misses.load(std::memory_order_relaxed); }
@@ -71,6 +75,9 @@ namespace Lumina
         FVector3               BoundsMax = FVector3(-FLT_MAX);
 
         SNavBuildSettings       Settings;
+
+        // Keeps finished tiles named by everything they were made from, so a tile that comes back unchanged is read instead of baked. Null bakes every tile.
+        FDerivedDataStore*      Finished = nullptr;
     };
 
     // Passed to FNavMesh::Initialize.
@@ -92,6 +99,7 @@ namespace Lumina
     struct FNavBakeHandle
     {
         std::atomic<uint32>     TilesCompleted{ 0 };
+        std::atomic<uint32>     TilesLoaded{ 0 };
         uint32                  TilesScheduled = 0;
         std::atomic<bool>       bDone{ false };
         std::atomic<bool>       bCancelRequested{ false };
@@ -118,8 +126,8 @@ namespace Lumina
         // Single-tile hot-swap rebake aligned to BaseLayout's grid.
         RUNTIME_API bool BakeSingleTile(const FNavBuildInput& Input, const FNavBuildOutput& BaseLayout, int32 TX, int32 TY, SNavTileData& Out);
 
-        // One binning pass feeds every tile in Coords, on Pool's threads when given one, and a tile that fails keeps an empty blob.
-        RUNTIME_API void BakeTiles(const FNavBuildInput& Input, const FNavBuildOutput& BaseLayout, const TVector<FNavTileCoord>& Coords,
+        // One binning pass feeds every tile in Coords, on Pool's threads when given one, and a tile that fails keeps an empty blob. Returns how many Input.Finished already held.
+        RUNTIME_API int32 BakeTiles(const FNavBuildInput& Input, const FNavBuildOutput& BaseLayout, const TVector<FNavTileCoord>& Coords,
                                    TVector<SNavTileData>& Out, FNavBuildPool* Pool = nullptr, FNavTileCache* Cache = nullptr);
     }
 }

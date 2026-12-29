@@ -8,6 +8,10 @@
 #include "AI/Navigation/NavTileStreamer.h"
 #include "AI/Navigation/NavTypes.h"
 #include "Config/NavigationSettings.h"
+#include "Containers/StringFormat.h"
+#include "Core/DerivedData/DerivedDataStore.h"
+#include "GUID/GUID.h"
+#include "Platform/Filesystem/PlatformFilesystem.h"
 #include <atomic>
 #include <vector>
 
@@ -1398,4 +1402,108 @@ TEST(NavHierarchy, ATileSwapIsNotHeldOffByAStreamOfLongQueries)
     // The fewest is checked because a swap preempted before it announces itself lets queries through without being held off.
     EXPECT_LE(Fewest, 2 * kQueriers) << "a swap waits for the searches in flight, not for the queries to dry up";
     EXPECT_EQ(FindMazePath(Mesh, 32.0f).Result, ENavPathResult::Success);
+}
+
+namespace
+{
+    // Two by two tiles of ground with a box footprint of its own, baked against a store in a folder that is gone afterwards.
+    class NavFinishedTiles : public ::testing::Test
+    {
+    protected:
+        void SetUp() override
+        {
+            Root = Format("{}/LuminaNavTiles_{}", Filesystem::GetTempDirectory(), FGuid::New());
+            Store.SetDirectory(Root);
+            Input = MakeGroundPlane();
+            AddGroundQuad(Input, -4.0f, -4.0f, -2.0f, -2.0f, 1.0f);
+            Input.Finished = &Store;
+            ASSERT_TRUE(NavMeshBuilder::BakeSync(Input, Layout));
+            for (const SNavTileData& Tile : Layout.Tiles)
+            {
+                Coords.Emplace(Tile.X, Tile.Y);
+                Filled += Tile.Blob.IsEmpty() ? 0 : 1;
+            }
+            ASSERT_GT(Filled, 1);
+        }
+
+        void TearDown() override { Filesystem::RemoveTree(Root); }
+
+        int32 Rebake(const FNavBuildInput& In, FNavTileCache* Cache = nullptr) { return NavMeshBuilder::BakeTiles(In, Layout, Coords, Baked, nullptr, Cache); }
+
+        FString               Root;
+        FDerivedDataStore     Store;
+        FNavBuildInput        Input;
+        FNavBuildOutput       Layout;
+        TVector<FNavTileCoord> Coords;
+        TVector<SNavTileData> Baked;
+        int32                 Filled = 0;
+    };
+}
+
+TEST_F(NavFinishedTiles, UnchangedTilesAreReadBackWhateverOrderTheyWereGatheredIn)
+{
+    FNavBuildInput Shuffled = Input;
+    const int32 NumTris = Input.Indices.Num() / 3;
+    for (int32 Tri = 0; Tri < NumTris; ++Tri)
+    {
+        for (int32 Corner = 0; Corner < 3; ++Corner)
+        {
+            Shuffled.Indices[Tri * 3 + Corner] = Input.Indices[(NumTris - 1 - Tri) * 3 + Corner];
+        }
+    }
+
+    EXPECT_EQ(Rebake(Shuffled), Filled);
+    for (int32 Index = 0; Index < Baked.Num(); ++Index)
+    {
+        EXPECT_TRUE(Baked[Index].Blob == Layout.Tiles[Index].Blob);
+        EXPECT_EQ(Baked[Index].X, Layout.Tiles[Index].X);
+        EXPECT_EQ(Baked[Index].Y, Layout.Tiles[Index].Y);
+    }
+}
+
+TEST_F(NavFinishedTiles, OnlyTilesTheChangeReachesAreBakedAgain)
+{
+    FNavBuildInput Moved = Input;
+    for (int32 Vertex = Moved.Vertices.Num() - 4; Vertex < Moved.Vertices.Num(); ++Vertex)
+    {
+        Moved.Vertices[Vertex].y += 0.5f;
+    }
+    const int32 AfterMove = Rebake(Moved);
+    EXPECT_LT(AfterMove, Filled);
+    EXPECT_GT(AfterMove, 0);
+
+    FNavBuildInput Carved = Input;
+    FNavAreaVolume Hole;
+    Hole.Hull = { FVector3(4.0f, 0.0f, 4.0f), FVector3(4.0f, 0.0f, 5.0f), FVector3(5.0f, 0.0f, 5.0f), FVector3(5.0f, 0.0f, 4.0f) };
+    Hole.MinY = -1.0f;
+    Hole.MaxY = 1.0f;
+    Carved.AreaVolumes.Add(Hole);
+    EXPECT_LT(Rebake(Carved), Filled);
+    EXPECT_EQ(Rebake(Carved), Filled) << "the carved tiles are kept in their turn";
+
+    FNavBuildInput Linked = Input;
+    FNavOffMeshLink Link;
+    Link.Start = FVector3(6.0f, 0.0f, 6.0f);
+    Link.End = FVector3(8.0f, 0.0f, 6.0f);
+    Link.UserId = 1;
+    Linked.Links.Add(Link);
+    Rebake(Linked);
+    Linked.Links[0].UserId = 2;
+    EXPECT_LT(Rebake(Linked), Filled) << "the id a link answers with is part of the tile";
+
+    FNavBuildInput Taller = Input;
+    Taller.Settings.AgentHeight += 0.5f;
+    EXPECT_EQ(Rebake(Taller), 0);
+}
+
+TEST_F(NavFinishedTiles, ATileBakedFromItsHeightfieldIsNamedByTheGeometryBehindIt)
+{
+    Store.SetDirectory(Root + "/Second");
+    FNavTileCache Heights(64u << 20);
+    EXPECT_EQ(Rebake(Input, &Heights), 0);
+
+    FNavBuildInput Annotations = Input;
+    Annotations.Vertices.Reset();
+    Annotations.Indices.Reset();
+    EXPECT_EQ(Rebake(Annotations, &Heights), Filled);
 }

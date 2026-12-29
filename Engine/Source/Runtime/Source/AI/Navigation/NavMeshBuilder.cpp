@@ -2,6 +2,8 @@
 #include "NavMeshBuilder.h"
 
 #include "Config/NavigationSettings.h"
+#include "Core/DerivedData/DerivedDataStore.h"
+#include "Core/Math/Hash/Hash.h"
 #include "Memory/SmartPtr.h"
 #include "Memory/Memory.h"
 #include "Memory/Memcpy.h"
@@ -385,7 +387,7 @@ namespace Lumina::NavMeshBuilder
         }
 
         bool BakeTile(const FNavBuildInput& In, const FTileGrid& Grid, int32 TX, int32 TY, const int32* TileTriIndices, int32 NumTileTris, SNavTileData& Out,
-                      FNavTileCache* Cache = nullptr, uint32 Generation = 0)
+                      FNavTileCache* Cache, uint32 Generation, uint64 GeometryHash)
         {
             const SNavBuildSettings& S = In.Settings;
             Out.X = TX;
@@ -440,7 +442,7 @@ namespace Lumina::NavMeshBuilder
                 }
                 if (Cache != nullptr)
                 {
-                    Cache->Store(TX, TY, Generation, *Compact);
+                    Cache->Store(TX, TY, Generation, GeometryHash, *Compact);
                 }
             }
 
@@ -609,6 +611,116 @@ namespace Lumina::NavMeshBuilder
             dtFree(NavData);
             return true;
         }
+
+        // Raise when the bake itself changes, so tiles kept by an older build are not read.
+        constexpr uint64 kFinishedTileVersion = 1;
+
+        // The same triangles gathered in another order hash the same, since a gather walks its sources in no fixed order.
+        uint64 HashTriangles(const FNavBuildInput& In, const int32* TileTriIndices, int32 NumTileTris)
+        {
+            const bool bHasAreas = In.Areas.Num() == In.Indices.Num() / 3;
+            uint64 Sum = Hash::Mix64((uint64)NumTileTris);
+            for (int32 i = 0; i < NumTileTris; ++i)
+            {
+                const int32 Tri = TileTriIndices[i];
+                const FVector3 Corners[3] = { In.Vertices[In.Indices[Tri * 3 + 0]], In.Vertices[In.Indices[Tri * 3 + 1]], In.Vertices[In.Indices[Tri * 3 + 2]] };
+                Sum += Hash::XXHash::GetHash64(Corners, sizeof(Corners), bHasAreas ? (uint64)In.Areas[Tri] + 1 : 0);
+            }
+            return Sum;
+        }
+
+        template <typename T, size_t N>
+        uint64 HashValues(const T (&Values)[N], uint64 Seed)
+        {
+            return Hash::XXHash::GetHash64(Values, sizeof(Values), Seed);
+        }
+
+        uint64 HashFinishedTile(const FNavBuildInput& In, const FTileGrid& Grid, int32 TX, int32 TY, uint64 GeometryHash)
+        {
+            const SNavBuildSettings& S = In.Settings;
+            const int32 Counts[] = { TX, TY, S.RegionMinSize, S.RegionMergeSize, (int32)ResolvePartition(S.Partition), S.VertsPerPoly, S.TileSizeVoxels, DT_NAVMESH_VERSION };
+            const float Sizes[] = {
+                S.CellSize, S.CellHeight, S.AgentRadius, S.AgentHeight, S.AgentMaxClimb, S.AgentMaxSlopeDeg, S.EdgeMaxLength, S.EdgeMaxError,
+                S.DetailSampleDist, S.DetailSampleMaxError, Grid.Origin.x, Grid.Origin.y, Grid.Origin.z,
+                In.BoundsMin.x, In.BoundsMin.y, In.BoundsMin.z, In.BoundsMax.x, In.BoundsMax.y, In.BoundsMax.z };
+            uint64 Key = HashValues(Sizes, HashValues(Counts, GeometryHash ^ kFinishedTileVersion));
+
+            const float MinX = Grid.Origin.x + (float)TX * Grid.TileWorldSize - Grid.BorderSize;
+            const float MinZ = Grid.Origin.z + (float)TY * Grid.TileWorldSize - Grid.BorderSize;
+            const float MaxX = MinX + Grid.TileWorldSize + Grid.BorderSize * 2.0f;
+            const float MaxZ = MinZ + Grid.TileWorldSize + Grid.BorderSize * 2.0f;
+
+            for (const FNavAreaVolume& Volume : In.AreaVolumes)
+            {
+                FVector3 Low( FLT_MAX);
+                FVector3 High(-FLT_MAX);
+                for (const FVector3& Corner : Volume.Hull)
+                {
+                    Low = Math::Min(Low, Corner);
+                    High = Math::Max(High, Corner);
+                }
+                if (Low.x <= MaxX && High.x >= MinX && Low.z <= MaxZ && High.z >= MinZ)
+                {
+                    const float Band[] = { Volume.MinY, Volume.MaxY, (float)Volume.Area };
+                    Key = Hash::XXHash::GetHash64(Volume.Hull.GetData(), Volume.Hull.Num() * sizeof(FVector3), HashValues(Band, Key));
+                }
+            }
+
+            // A tile keeps only the links that start in it.
+            for (const FNavOffMeshLink& Link : In.Links)
+            {
+                if (Link.Start.x >= MinX && Link.Start.x <= MaxX && Link.Start.z >= MinZ && Link.Start.z <= MaxZ)
+                {
+                    const float Path[] = { Link.Start.x, Link.Start.y, Link.Start.z, Link.End.x, Link.End.y, Link.End.z, Link.Radius };
+                    const uint32 Kind[] = { Link.bBidirectional ? 1u : 0u, Link.Area, Link.Flags, Link.UserId };
+                    Key = HashValues(Kind, HashValues(Path, Key));
+                }
+            }
+            return Key;
+        }
+
+        enum class ETileResult : uint8
+        {
+            Failed,
+            Baked,
+            Loaded,
+        };
+
+        // Reads the tile when an earlier bake already finished one exactly like it, and otherwise bakes it and keeps the result.
+        ETileResult FinishTile(const FNavBuildInput& In, const FTileGrid& Grid, int32 TX, int32 TY, const FTileBins& Bins, uint32 Slot, SNavTileData& Out,
+                               FNavTileCache* Cache = nullptr, uint32 Generation = 0)
+        {
+            const uint32 Begin = Bins.Offsets[Slot];
+            const int32 NumTris = (int32)(Bins.Offsets[Slot + 1] - Begin);
+            const int32* Tris = NumTris > 0 ? &Bins.TriIndices[Begin] : nullptr;
+
+            uint64 GeometryHash = 0;
+            uint64 Key = 0;
+            if (In.Finished != nullptr)
+            {
+                if (Cache == nullptr || !Cache->FindGeometryHash(TX, TY, Generation, GeometryHash))
+                {
+                    GeometryHash = HashTriangles(In, Tris, NumTris);
+                }
+                Key = HashFinishedTile(In, Grid, TX, TY, GeometryHash);
+                Out.X = TX;
+                Out.Y = TY;
+                if (In.Finished->Load(Key, Out.Blob))
+                {
+                    return ETileResult::Loaded;
+                }
+            }
+
+            if (!BakeTile(In, Grid, TX, TY, Tris, NumTris, Out, Cache, Generation, GeometryHash))
+            {
+                return ETileResult::Failed;
+            }
+            if (In.Finished != nullptr && !Out.Blob.IsEmpty())
+            {
+                In.Finished->Store(Key, TSpan<const uint8>(Out.Blob.GetData(), Out.Blob.Num()));
+            }
+            return ETileResult::Baked;
+        }
 #endif
     }
 
@@ -700,13 +812,9 @@ namespace Lumina::NavMeshBuilder
             const int32 TY = (int32)(Index / (uint32)Grid.TilesX);
 
 #if defined(LUMINA_HAS_RECAST)
-            const uint32 Begin = Bins.Offsets[Index];
-            const uint32 End   = Bins.Offsets[Index + 1];
-            const int32* TileTris = (End > Begin) ? &Bins.TriIndices[Begin] : nullptr;
-            if (!BakeTile(Input, Grid, TX, TY, TileTris, (int32)(End - Begin), Handle.Output.Tiles[Index]))
-            {
-                FailCount.fetch_add(1, std::memory_order_relaxed);
-            }
+            const ETileResult Result = FinishTile(Input, Grid, TX, TY, Bins, Index, Handle.Output.Tiles[Index]);
+            FailCount.fetch_add(Result == ETileResult::Failed ? 1 : 0, std::memory_order_relaxed);
+            Handle.TilesLoaded.fetch_add(Result == ETileResult::Loaded ? 1 : 0, std::memory_order_relaxed);
 #else
             Handle.Output.Tiles[Index].X = TX;
             Handle.Output.Tiles[Index].Y = TY;
@@ -780,7 +888,7 @@ namespace Lumina::NavMeshBuilder
     // One worker in this many may rebake tiles while a game runs.
     constexpr uint32 kRebakeWorkerShare = 4;
 
-    void BakeTiles(const FNavBuildInput& Input, const FNavBuildOutput& BaseLayout, const TVector<FNavTileCoord>& Coords,
+    int32 BakeTiles(const FNavBuildInput& Input, const FNavBuildOutput& BaseLayout, const TVector<FNavTileCoord>& Coords,
                    TVector<SNavTileData>& Out, FNavBuildPool* Pool, FNavTileCache* Cache)
     {
         LUMINA_PROFILE_SCOPE();
@@ -789,7 +897,7 @@ namespace Lumina::NavMeshBuilder
         Out.SetNum(Coords.Num());
         if (Coords.IsEmpty())
         {
-            return;
+            return 0;
         }
 
         const FTileGrid Grid = GridFromLayout(Input, BaseLayout);
@@ -826,16 +934,16 @@ namespace Lumina::NavMeshBuilder
         FTileBins Bins;
         BuildTileBins(Input, Grid, Target, Bins, Pool);
 
+        std::atomic<int32> NumLoaded{0};
         auto BakeSlot = [&](uint32 i)
         {
-            const uint32 Begin = Bins.Offsets[i];
-            const uint32 End = Bins.Offsets[i + 1];
-            BakeTile(Input, Grid, Coords[i].X, Coords[i].Y, End > Begin ? &Bins.TriIndices[Begin] : nullptr, (int32)(End - Begin), Out[i], Cache, Coords[i].CacheGeneration);
+            const ETileResult Result = FinishTile(Input, Grid, Coords[i].X, Coords[i].Y, Bins, i, Out[i], Cache, Coords[i].CacheGeneration);
+            NumLoaded.fetch_add(Result == ETileResult::Loaded ? 1 : 0, std::memory_order_relaxed);
         };
         if (Pool != nullptr)
         {
             Pool->ParallelFor((uint32)Coords.Num(), BakeSlot);
-            return;
+            return NumLoaded.load();
         }
 
         // A tile is several milliseconds no one can preempt, so a runtime rebake takes a few lanes rather than every worker the frame needs.
@@ -849,6 +957,7 @@ namespace Lumina::NavMeshBuilder
                 BakeSlot(i);
             }
         }, 1, Jobs::EJobPriority::Background);
+        return NumLoaded.load();
     }
 
     bool BakeSingleTile(const FNavBuildInput& Input, const FNavBuildOutput& BaseLayout, int32 TX, int32 TY, SNavTileData& Out)
@@ -871,10 +980,11 @@ namespace Lumina::NavMeshBuilder
         return false;
     }
 
-    void BakeTiles(const FNavBuildInput&, const FNavBuildOutput&, const TVector<FNavTileCoord>& Coords, TVector<SNavTileData>& Out, FNavBuildPool*, FNavTileCache*)
+    int32 BakeTiles(const FNavBuildInput&, const FNavBuildOutput&, const TVector<FNavTileCoord>& Coords, TVector<SNavTileData>& Out, FNavBuildPool*, FNavTileCache*)
     {
         Out.Reset();
         Out.SetNum(Coords.Num());
+        return 0;
     }
 #endif
 }
@@ -887,6 +997,7 @@ namespace Lumina
         uint32                  Generation = 0;
         uint32                  Pins = 0;
         uint64                  LastUse = 0;
+        uint64                  GeometryHash = 0;
         int32                   Width = 0;
         int32                   Height = 0;
         int32                   WalkableHeight = 0;
@@ -964,6 +1075,18 @@ namespace Lumina
     }
 
 #if defined(LUMINA_HAS_RECAST)
+    bool FNavTileCache::FindGeometryHash(int32 X, int32 Y, uint32 Generation, uint64& OutHash) const
+    {
+        FScopeLock Guard(Lock);
+        auto It = Entries.Find(NavTile::PackKey(X, Y));
+        if (It == nullptr || (*It)->Generation != Generation)
+        {
+            return false;
+        }
+        OutHash = (*It)->GeometryHash;
+        return true;
+    }
+
     bool FNavTileCache::Load(int32 X, int32 Y, uint32 Generation, rcCompactHeightfield*& Out)
     {
         FScopeLock Guard(Lock);
@@ -1009,7 +1132,7 @@ namespace Lumina
         return true;
     }
 
-    void FNavTileCache::Store(int32 X, int32 Y, uint32 Generation, const rcCompactHeightfield& Compact)
+    void FNavTileCache::Store(int32 X, int32 Y, uint32 Generation, uint64 GeometryHash, const rcCompactHeightfield& Compact)
     {
         if (BudgetBytes == 0)
         {
@@ -1018,6 +1141,7 @@ namespace Lumina
 
         auto Entry = MakeUnique<FEntry>();
         Entry->Generation = Generation;
+        Entry->GeometryHash = GeometryHash;
         Entry->Width = Compact.width;
         Entry->Height = Compact.height;
         Entry->WalkableHeight = Compact.walkableHeight;
@@ -1078,7 +1202,8 @@ namespace Lumina
         }
     }
 #else
+    bool FNavTileCache::FindGeometryHash(int32, int32, uint32, uint64&) const { return false; }
     bool FNavTileCache::Load(int32, int32, uint32, rcCompactHeightfield*&) { return false; }
-    void FNavTileCache::Store(int32, int32, uint32, const rcCompactHeightfield&) {}
+    void FNavTileCache::Store(int32, int32, uint32, uint64, const rcCompactHeightfield&) {}
 #endif
 }

@@ -212,6 +212,21 @@ namespace Lumina
         Global::GConfig->DiscoverAndLoadSettings();
     }
 
+    void FEngine::PruneDerivedData(uint64 MaxBytes)
+    {
+        Jobs::Spawn(Jobs::EJobPriority::Background, [](const FDerivedDataStore* Store, uint64 Budget) -> Jobs::TTask<void>
+        {
+            constexpr int32 kMaxIdleDays = 30;
+            const FDerivedDataPruneResult Result = Store->Prune(Budget, kMaxIdleDays);
+            if (Result.FilesRemoved > 0)
+            {
+                LOG_DISPLAY("Derived data: removed {} old files ({} MB), leaving {} ({} MB).",
+                    Result.FilesRemoved, Result.BytesRemoved >> 20, Result.FilesKept, Result.BytesKept >> 20);
+            }
+            co_return;
+        }, &DerivedData, MaxBytes);
+    }
+
     bool FEngine::MountStartupFilesystems(FBootTimer& Boot)
     {
         FPluginManager::Get().DiscoverEnginePlugins();
@@ -224,7 +239,6 @@ namespace Lumina
             VFS::Mount<VFS::FNativeFileSystem>("/Engine", EngineDir);
         }
         const FString& InstallDir = Paths::GetEngineInstallDirectory();
-        // A packaged game ships its shaders in the pak, so it has nothing to keep.
         if (!Paths::IsPackagedGame() && !InstallDir.IsEmpty() && Filesystem::Exists(InstallDir))
         {
             const FString IntermediatesDir = InstallDir + "/Intermediates";
@@ -236,6 +250,12 @@ namespace Lumina
         // Before any module or subsystem starts, so the project's plugins load in their own phases and boot sees /Game and /Config.
         const bool bProjectMounted = MountStartupProject();
         Boot.Mark("MountProject");
+
+        // A packaged game may not write beside itself, so what it can rebuild is kept with the player's saves.
+        if (Paths::IsPackagedGame())
+        {
+            DerivedData.SetDirectory(Format("{}/{}/DerivedData", Paths::GetUserDataDirectory(), ProjectName.IsEmpty() ? FStringView("Lumina") : GetProjectName()));
+        }
 
         // Before the renderer, so Earliest and Core modules can wedge in ahead of it.
         FPluginManager::Get().LoadModulesForPhase(EPluginLoadingPhase::Earliest);
@@ -275,6 +295,13 @@ namespace Lumina
 
         Jobs::Initialize();
         Boot.Mark("Jobs::Initialize");
+
+        // The editor prunes to a size the user picks, once its settings are read.
+        if (Paths::IsPackagedGame())
+        {
+            constexpr uint64 kPackagedDerivedDataBytes = 128ull << 20;
+            PruneDerivedData(kPackagedDerivedDataBytes);
+        }
 
         GetNetworkRuntime().Initialize();
         Boot.Mark("Net Initialize");

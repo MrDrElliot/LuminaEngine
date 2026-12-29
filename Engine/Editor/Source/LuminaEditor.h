@@ -75,8 +75,6 @@ namespace Lumina
 
     private:
 
-        void PruneDerivedData();
-
         FBuildTool              BuildTool;
         Platform::FInstanceLock ProjectLock;
         FFixedString            LockedProjectDirectory;
