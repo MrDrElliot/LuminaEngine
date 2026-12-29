@@ -13,6 +13,7 @@
 #include "Core/Progress/SlowTask.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
+#include "Renderer/SkinnedSurface.h"
 #include "TaskSystem/ThreadedCallback.h"
 #include "Tools/Import/ImportPaths.h"
 #include "Tools/Import/Importer.h"
@@ -66,6 +67,24 @@ namespace Lumina::Import::Mesh
         return Data != nullptr ? Cast<CAnimation>(LoadObject<CObject>(Data->AssetGUID)) : nullptr;
     }
 
+    void SetGeometryKeepingCloth(CMesh& Mesh, TUniquePtr<FMeshResource>&& NewResource)
+    {
+        // Painted before it is handed over, since a mesh that is being drawn takes its new geometry some frames later.
+        const FMeshResource* Old = Mesh.TryGetMeshResource();
+        if (Old != nullptr && !Old->Cloth.IsEmpty())
+        {
+            const FSkinnedSurface Before(*Old);
+            FClothMap    Moved;
+            const uint32 NumLost = Moved.Transfer(Before, Old->Cloth, FSkinnedSurface(*NewResource));
+            PaintCloth(*NewResource, Move(Moved));
+            if (NumLost != 0u)
+            {
+                LOG_WARN("{} of the {} cloth points painted on '{}' are not on its new shape, so check its Cloth tab.", NumLost, Before.NumPoints(), Mesh.GetName());
+            }
+        }
+        Mesh.SetMeshResource(Move(NewResource));
+    }
+
     void ReplaceMeshInPlace(CMesh* Existing, TUniquePtr<FMeshResource>&& NewResource, CSkeleton* BoneOrder, bool bMoveSkeleton,
                             CMaterialInterface* OverrideMaterial, FSlotMaterials&& Generated, const FFixedString& MaterialsDir, CImporter* Importer, const FImportRequest& Request)
     {
@@ -93,8 +112,7 @@ namespace Lumina::Import::Mesh
             }
             Existing->Materials = Move(Materials);
 
-            // SetMeshResource rebuilds bounds and buffers and invalidates the resolve cache, so components follow.
-            Existing->SetMeshResource(Move(NewResource));
+            SetGeometryKeepingCloth(*Existing, Move(NewResource));
             if (CSkeletalMesh* Skinned = Cast<CSkeletalMesh>(Existing.Get()); Skinned != nullptr && BoneOrder.IsValid())
             {
                 if (bMoveSkeleton || !Skinned->Skeleton.IsValid())

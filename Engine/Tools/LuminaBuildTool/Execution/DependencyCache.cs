@@ -56,7 +56,7 @@ public sealed class DependencyCache
             foreach ((string Output, List<int> Indices) in Data.Dependencies)
             {
                 // An output no longer on disk is rebuilt anyway, so freshness is unaffected, but orphaned entries accumulate.
-                if (PathUtils.IsMissingFile(Output))
+                if (!File.Exists(Output))
                 {
                     Dropped++;
                     continue;

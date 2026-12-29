@@ -120,26 +120,51 @@ namespace Lumina::DotNet
             return Xml;
         }
 
+        // Least specific first, so a closer build of a file replaces a more general one.
+#if defined(LE_PLATFORM_WINDOWS)
+        constexpr const char* kRuntimeIds[] = { "win", "win-x64" };
+#else
+        constexpr const char* kRuntimeIds[] = { "unix", "linux", "linux-x64" };
+#endif
+
+        // This platform's own builds from a package, both native libraries and the managed ones that stand in for a portable stub.
+        void CollectPlatformAssets(const FJsonValue& Library, TVector<FString>& Out)
+        {
+            for (const char* RuntimeId : kRuntimeIds)
+            {
+                for (const FJsonMember& Entry : Library["runtimeTargets"].Members())
+                {
+                    const FStringView Relative = Entry.Key.View();
+                    const FStringView FileName = VFS::FileName(Relative);
+                    if (Entry.Value["rid"].AsString() != RuntimeId || !(FileName.EndsWith(".dll") || FileName.Contains(".so")))
+                    {
+                        continue;
+                    }
+                    Out.RemoveAll([&](const FString& Other) { return VFS::FileName(Other) == FileName; });
+                    Out.Emplace(Relative);
+                }
+            }
+        }
+
         // Prefers the implementation assemblies, since a reference-only assembly cannot be loaded at run time.
         void CollectLibraryAssets(const FJsonValue& Library, TVector<FString>& Out)
         {
-            const char* Sections[] = { "runtime", "compile" };
-            for (const char* Section : Sections)
+            for (const char* Section : { "runtime", "compile" })
             {
                 for (const FJsonMember& Entry : Library[Section].Members())
                 {
                     const FStringView Relative = Entry.Key.View();
-                    if (Relative.EndsWith("_._"))
+                    if (!Relative.EndsWith("_._"))
                     {
-                        continue;
+                        Out.Emplace(Relative);
                     }
-                    Out.Emplace(Relative);
                 }
                 if (!Out.IsEmpty())
                 {
-                    return;
+                    break;
                 }
             }
+            CollectPlatformAssets(Library, Out);
         }
 
         // Every compiler version's build is kept, since only the compiler knows which of them it can load.

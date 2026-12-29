@@ -57,6 +57,9 @@ namespace Lumina
 
 
     EDITOR_API FFixedString MakeSiblingAssetPath(FStringView SourceVirtualPath, const char* Suffix);
+
+    // Saves and lists a new asset and opens it when Context has a tool context, or takes it back when it cannot be saved.
+    bool KeepNewAsset(const FAssetActionContext& Context, CObject* Asset, const FFixedString& Path);
     
     EDITOR_API TStrongObjectPtr<CObject> DuplicateAssetPackage(CObject* PrimaryAsset, FStringView DestPath);
 

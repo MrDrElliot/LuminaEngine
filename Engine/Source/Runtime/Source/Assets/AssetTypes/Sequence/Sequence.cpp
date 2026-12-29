@@ -171,22 +171,19 @@ namespace Lumina
 
     namespace
     {
-        // Walks a dotted path of reflected fields from a component down to a leaf, stepping into nested structs.
-        FProperty* ResolvePropertyPath(CStruct* Struct, void* Container, FStringView Path, void*& OutContainer)
+        // Walks a dotted path of reflected fields down to a leaf. Container may be null, to look at the types alone.
+        FProperty* ResolvePropertyPath(const CStruct* Struct, void* Container, FStringView Path, void** OutContainer = nullptr)
         {
-            while (Struct != nullptr && Container != nullptr && !Path.IsEmpty())
+            while (Struct != nullptr && !Path.IsEmpty())
             {
                 const int32 Dot = Path.Find('.');
-                const FStringView Segment = Dot == Constants::kIndexNone ? Path : Path.Mid(0, Dot);
-                FProperty* Property = Struct->GetProperty(FName(Segment));
-                if (Property == nullptr)
+                FProperty* Property = Struct->GetProperty(FName(Dot == Constants::kIndexNone ? Path : Path.Mid(0, Dot)));
+                if (Property == nullptr || Dot == Constants::kIndexNone)
                 {
-                    return nullptr;
-                }
-
-                if (Dot == Constants::kIndexNone)
-                {
-                    OutContainer = Container;
+                    if (OutContainer != nullptr)
+                    {
+                        *OutContainer = Container;
+                    }
                     return Property;
                 }
 
@@ -195,98 +192,118 @@ namespace Lumina
                     return nullptr;
                 }
 
-                Container = Property->GetValuePtr<void>(Container);
+                Container = Container != nullptr ? Property->GetValuePtr<void>(Container) : nullptr;
                 Struct = static_cast<FStructProperty*>(Property)->GetStruct();
                 Path = Path.Mid(Dot + 1);
             }
             return nullptr;
         }
+
+        bool IsDrivable(const FProperty* Property)
+        {
+            return Property->IsA(EPropertyTypeFlags::Float) || Property->IsA(EPropertyTypeFlags::Double)
+                || Property->IsA(EPropertyTypeFlags::Int32) || Property->IsA(EPropertyTypeFlags::Bool);
+        }
+
+        // Calls Func(Ops, Property, Container) when the entity has something drivable at Path.
+        template<typename TFunc>
+        bool WithDrivenProperty(CWorld* World, ECS::FEntity Entity, const FName& ComponentType, FStringView Path, TFunc&& Func)
+        {
+            if (World == nullptr || Entity == ECS::NullEntity || !World->IsValidEntity(Entity))
+            {
+                return false;
+            }
+
+            const FComponentOps* Ops = FindComponentOps(ComponentType.ToString());
+            void* Component = Ops != nullptr ? Ops->GetUnmarked(World->GetEntityRegistry(), Entity) : nullptr;
+            void* Container = nullptr;
+            const FProperty* Property = Component != nullptr ? ResolvePropertyPath(Ops->StaticStruct(), Component, Path, &Container) : nullptr;
+            if (Property == nullptr || !IsDrivable(Property))
+            {
+                return false;
+            }
+            Func(*Ops, *Property, Container);
+            return true;
+        }
+    }
+
+    namespace SequenceProperty
+    {
+        bool Read(CWorld* World, ECS::FEntity Entity, const FName& ComponentType, FStringView Path, double& OutValue)
+        {
+            return WithDrivenProperty(World, Entity, ComponentType, Path, [&](const FComponentOps&, const FProperty& Property, void* Container)
+            {
+                switch (Property.GetType())
+                {
+                case EPropertyTypeFlags::Float:  OutValue = *Property.GetValuePtr<float>(Container); break;
+                case EPropertyTypeFlags::Double: OutValue = *Property.GetValuePtr<double>(Container); break;
+                case EPropertyTypeFlags::Int32:  OutValue = *Property.GetValuePtr<int32>(Container); break;
+                default:                         OutValue = *Property.GetValuePtr<bool>(Container) ? 1.0 : 0.0; break;
+                }
+            });
+        }
+
+        bool Write(CWorld* World, ECS::FEntity Entity, const FName& ComponentType, FStringView Path, double Value)
+        {
+            return WithDrivenProperty(World, Entity, ComponentType, Path, [&](const FComponentOps& Ops, const FProperty& Property, void* Container)
+            {
+                switch (Property.GetType())
+                {
+                case EPropertyTypeFlags::Float:  *Property.GetValuePtr<float>(Container) = (float)Value; break;
+                case EPropertyTypeFlags::Double: *Property.GetValuePtr<double>(Container) = Value; break;
+                case EPropertyTypeFlags::Int32:  *Property.GetValuePtr<int32>(Container) = (int32)Math::Round(Value); break;
+                default:                         *Property.GetValuePtr<bool>(Container) = Value >= 0.5; break;
+                }
+
+                // Systems that only react to changed components would otherwise never see a sequence move the value.
+                Ops.Patch(World->GetEntityRegistry(), Entity);
+            });
+        }
+
+        ECurveInterpMode InterpForNewKey(const FName& ComponentType, FStringView Path)
+        {
+            const FComponentOps* Ops = FindComponentOps(ComponentType.ToString());
+            const FProperty* Property = Ops != nullptr ? ResolvePropertyPath(Ops->StaticStruct(), nullptr, Path) : nullptr;
+            return Property != nullptr && Property->IsA(EPropertyTypeFlags::Bool) ? ECurveInterpMode::Constant : ECurveInterpMode::Cubic;
+        }
+
+        TVector<FString> FindChannels(const CStruct* Component, FStringView Path)
+        {
+            constexpr int32 MaxAxes = 4;
+
+            TVector<FString> Channels;
+            const FProperty* Property = ResolvePropertyPath(Component, nullptr, Path);
+            if (Property == nullptr)
+            {
+                return Channels;
+            }
+            if (IsDrivable(Property))
+            {
+                Channels.Add(FString(Path));
+                return Channels;
+            }
+
+            // A quaternion blended an axis at a time is not a rotation, so only a transform track may animate one.
+            const CStruct* Type = Property->IsA(EPropertyTypeFlags::Struct) ? static_cast<const FStructProperty*>(Property)->GetStruct() : nullptr;
+            if (Type == nullptr || Type == StaticStruct<FQuat>() || Type->GetProperties().Num() > MaxAxes || !Algo::AllOf(Type->GetProperties(), &IsDrivable))
+            {
+                return Channels;
+            }
+            for (const FProperty* Axis : Type->GetProperties())
+            {
+                Channels.Add(Format("{}.{}", Path, Axis->GetPropertyName()));
+            }
+            return Channels;
+        }
     }
 
     void SSequenceTrack_Property::Evaluate(const FSequenceEvalContext& Context) const
     {
-        const ECS::FEntity Entity = Context.Resolve(BindingIndex);
-        if (Entity == ECS::NullEntity || Context.World == nullptr || !Context.World->IsValidEntity(Entity) || PropertyPath.IsEmpty())
+        // A curve with no keys reads as zero, which would overwrite what the property holds.
+        if (!Curve.Resolve().Keys.IsEmpty())
         {
-            return;
+            SequenceProperty::Write(Context.World, Context.Resolve(BindingIndex), ComponentType, PropertyPath, Curve.Evaluate(Context.Time));
         }
-
-        const FComponentOps* Ops = FindComponentOps(ComponentType.ToString());
-        if (Ops == nullptr)
-        {
-            return;
-        }
-
-        ECS::FRegistry& Registry = Context.World->GetEntityRegistry();
-        void* Component = Ops->Get(Registry, Entity);
-        if (Component == nullptr)
-        {
-            return;
-        }
-
-        void* Container = nullptr;
-        FProperty* Property = ResolvePropertyPath(Ops->StaticStruct(), Component, FStringView(*PropertyPath, PropertyPath.Len()), Container);
-        if (Property == nullptr)
-        {
-            return;
-        }
-
-        const float Value = Curve.Evaluate(Context.Time);
-        if (Property->IsA(EPropertyTypeFlags::Float))
-        {
-            *Property->GetValuePtr<float>(Container) = Value;
-        }
-        else if (Property->IsA(EPropertyTypeFlags::Double))
-        {
-            *Property->GetValuePtr<double>(Container) = (double)Value;
-        }
-        else if (Property->IsA(EPropertyTypeFlags::Int32))
-        {
-            *Property->GetValuePtr<int32>(Container) = (int32)Math::Round(Value);
-        }
-        else if (Property->IsA(EPropertyTypeFlags::Bool))
-        {
-            *Property->GetValuePtr<bool>(Container) = Value >= 0.5f;
-        }
-        else
-        {
-            return;
-        }
-
-        // Systems that only react to changed components would otherwise never see a sequence move the value.
-        Ops->Patch(Registry, Entity);
-    }
-
-    bool SSequenceTrack_Property::SampleValue(CWorld* World, ECS::FEntity Entity, float& OutValue) const
-    {
-        if (World == nullptr || Entity == ECS::NullEntity || !World->IsValidEntity(Entity) || PropertyPath.IsEmpty())
-        {
-            return false;
-        }
-
-        const FComponentOps* Ops = FindComponentOps(ComponentType.ToString());
-        void* Component = Ops != nullptr ? Ops->GetUnmarked(World->GetEntityRegistry(), Entity) : nullptr;
-        if (Component == nullptr)
-        {
-            return false;
-        }
-
-        void* Container = nullptr;
-        FProperty* Property = ResolvePropertyPath(Ops->StaticStruct(), Component, FStringView(*PropertyPath, PropertyPath.Len()), Container);
-        if (Property == nullptr)
-        {
-            return false;
-        }
-
-        if (Property->IsA(EPropertyTypeFlags::Float))       { OutValue = *Property->GetValuePtr<float>(Container); }
-        else if (Property->IsA(EPropertyTypeFlags::Double)) { OutValue = (float)*Property->GetValuePtr<double>(Container); }
-        else if (Property->IsA(EPropertyTypeFlags::Int32))  { OutValue = (float)*Property->GetValuePtr<int32>(Container); }
-        else if (Property->IsA(EPropertyTypeFlags::Bool))   { OutValue = *Property->GetValuePtr<bool>(Container) ? 1.0f : 0.0f; }
-        else
-        {
-            return false;
-        }
-        return true;
     }
 
     void SSequenceTrack_Audio::Evaluate(const FSequenceEvalContext& Context) const
@@ -584,17 +601,7 @@ namespace Lumina
                 continue;
             }
 
-            bool bSpawned = false;
-            for (ECS::FEntity Other : SpawnedEntities)
-            {
-                if (Other == Entity)
-                {
-                    bSpawned = true;
-                    break;
-                }
-            }
-
-            if (bSpawned)
+            if (Algo::Contains(SpawnedEntities, Entity))
             {
                 continue;
             }
@@ -607,6 +614,22 @@ namespace Lumina
                 Entry.Rotation = Transform->GetRotation();
                 Entry.Scale = Transform->GetScale();
                 RestoreState.Add(Entry);
+            }
+        }
+
+        for (const FSequenceTrack& Track : Sequence->Tracks)
+        {
+            const SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track);
+            const int32 Index = Property != nullptr ? Property->BindingIndex : Constants::kIndexNone;
+            if (Index < 0 || Index >= BoundEntities.Num() || Algo::Contains(SpawnedEntities, BoundEntities[Index]))
+            {
+                continue;
+            }
+
+            FRestoreValue Entry{ BoundEntities[Index], Property->ComponentType, Property->PropertyPath };
+            if (SequenceProperty::Read(World, Entry.Entity, Entry.ComponentType, Entry.Path, Entry.Value))
+            {
+                RestoreValues.Add(Move(Entry));
             }
         }
 
@@ -659,6 +682,11 @@ namespace Lumina
                         Transform->SetScale(Entry.Scale);
                     }
                 }
+
+                for (const FRestoreValue& Entry : RestoreValues)
+                {
+                    SequenceProperty::Write(World, Entry.Entity, Entry.ComponentType, Entry.Path, Entry.Value);
+                }
             }
 
             for (ECS::FEntity Spawned : SpawnedEntities)
@@ -673,6 +701,7 @@ namespace Lumina
         SpawnedEntities.Reset();
         BoundEntities.Reset();
         RestoreState.Reset();
+        RestoreValues.Reset();
         Sounds.Reset();
         Shakes.Reset();
         PreviousCamera = ECS::NullEntity;

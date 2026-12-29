@@ -21,6 +21,15 @@ namespace Lumina
     static TConsoleVar<bool> CVarCompression("Net.Compression", false,
         "Compress packets with ENet's range coder. Quantized snapshots barely shrink and it costs real CPU per peer, so it is off. Both peers must match.");
 
+    // ENet drops unreliable packets at random when a slow frame makes an ack late, which the replication's own budget and loss tracking handle better.
+    static void DisablePacketThrottle(ENetPeer* Peer)
+    {
+        enet_peer_throttle_configure(Peer, ENET_PEER_PACKET_THROTTLE_INTERVAL, ENET_PEER_PACKET_THROTTLE_SCALE, 0);
+    }
+
+    // The most a server takes in one packet from a client, and holds for it at once, since both are memory a client gets to claim.
+    static constexpr size_t MaxClientPacketBytes = 1024 * 1024;
+
     static void EnablePacketCompression(ENetHost* Host)
     {
         if (Host == nullptr || !CVarCompression.GetValue() || Global::GCommandLine->Has("netnocompress"))
@@ -39,7 +48,7 @@ namespace Lumina
         {
         case ESendMode::Reliable:            return ENET_PACKET_FLAG_RELIABLE;
         case ESendMode::Unreliable:          return ENET_PACKET_FLAG_UNSEQUENCED;
-        case ESendMode::UnreliableSequenced: return 0; // default sequenced, unreliable
+        case ESendMode::UnreliableSequenced: return ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT; // else one over the MTU goes reliably
         }
         return ENET_PACKET_FLAG_RELIABLE;
     }
@@ -146,11 +155,6 @@ namespace Lumina
             {
                 return;
             }
-            if (PeerHandle == 0)
-            {
-                enet_host_broadcast(Host, Channel, Packet);
-                return;
-            }
             ENetPeer* Peer = FindPeer(FConnectionHandle{ PeerHandle });
             if (Peer == nullptr || enet_peer_send(Peer, Channel, Packet) < 0)
             {
@@ -158,7 +162,7 @@ namespace Lumina
             }
         }
 
-        // A broadcast peer is resolved at flush time, and a peer that went away meanwhile is skipped.
+        // A peer that went away meanwhile is skipped.
         void FlushDelayed()
         {
             Sim.Flush(enet_time_get(), [this](const FNetSimQueue::FPacket& P)
@@ -223,6 +227,11 @@ namespace Lumina
 
         EnablePacketCompression(Impl->Host);
         Impl->Host->intercept = &InterceptSimulatedLoss;
+        Impl->Host->maximumWaitingData = MaxClientPacketBytes;
+        if (Params.MaxPerAddress > 0)
+        {
+            Impl->Host->duplicatePeers = Params.MaxPerAddress;
+        }
 
         Impl->bIsServer = true;
         LOG_DISPLAY("Network: ENet server listening on port {} (max {} connections)", Params.Port, Params.MaxConnections);
@@ -294,7 +303,7 @@ namespace Lumina
         }
         else
         {
-            enet_peer_disconnect(Peer, Reason); // a DISCONNECT event will finalize the mapping
+            enet_peer_disconnect_later(Peer, Reason); // a DISCONNECT event will finalize the mapping
         }
     }
 
@@ -312,21 +321,6 @@ namespace Lumina
 
         Impl->SendImmediate(Connection.Value, Channel, Mode, Data, Size);
         return true;
-    }
-
-    void FENetTransport::Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode)
-    {
-        if (Impl->Host == nullptr)
-        {
-            return;
-        }
-
-        if (Impl->ApplySim(0, Channel, Mode, Data, Size))
-        {
-            return; // dropped or queued by the network simulator
-        }
-
-        Impl->SendImmediate(0, Channel, Mode, Data, Size);
     }
 
     void FENetTransport::Flush()
@@ -347,6 +341,10 @@ namespace Lumina
 
         Impl->FlushDelayed(); // release any latency-delayed packets that are now due
 
+        // ENet has one limit for both directions, and only what a client sends has to be small.
+        const size_t SendLimit = Impl->Host->maximumPacketSize;
+        Impl->Host->maximumPacketSize = Impl->bIsServer ? MaxClientPacketBytes : SendLimit;
+
         ENetEvent Event;
         while (enet_host_service(Impl->Host, &Event, 0) > 0)
         {
@@ -354,6 +352,7 @@ namespace Lumina
             {
             case ENET_EVENT_TYPE_CONNECT:
                 {
+                    DisablePacketThrottle(Event.peer);
                     uint32 Id;
                     if (Impl->bIsServer)
                     {
@@ -405,6 +404,7 @@ namespace Lumina
                 break;
             }
         }
+        Impl->Host->maximumPacketSize = SendLimit;
     }
 
     EConnectionState FENetTransport::GetConnectionState(FConnectionHandle Connection) const
@@ -449,24 +449,21 @@ namespace Lumina
         return Stats;
     }
 
-    void FENetTransport::GetConnectionStats(TVector<FConnectionStats>& OutStats) const
+    bool FENetTransport::GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const
     {
-        OutStats.Reset();
-        for (const auto& [Id, Peer] : Impl->Peers)
+        const ENetPeer* Peer = Impl->FindPeer(Connection);
+        if (Peer == nullptr)
         {
-            if (Peer == nullptr)
-            {
-                continue;
-            }
-            FConnectionStats& S = OutStats.EmplaceGetRef();
-            S.ConnectionId    = Id;
-            S.State           = ToConnectionState(Peer->state);
-            S.RoundTripTimeMs = Peer->roundTripTime;
-            S.PacketLoss      = static_cast<float>(Peer->packetLoss) / static_cast<float>(ENET_PEER_PACKET_LOSS_SCALE);
-            S.SentBytes       = Peer->outgoingDataTotal;
-            S.ReceivedBytes   = Peer->incomingDataTotal;
-            S.PacketsSent     = Peer->packetsSent;
-            S.PacketsLost     = Peer->packetsLost;
+            return false;
         }
+        OutStats.ConnectionId    = Connection.Value;
+        OutStats.State           = ToConnectionState(Peer->state);
+        OutStats.RoundTripTimeMs = Peer->roundTripTime;
+        OutStats.PacketLoss      = static_cast<float>(Peer->packetLoss) / static_cast<float>(ENET_PEER_PACKET_LOSS_SCALE);
+        OutStats.SentBytes       = Peer->outgoingDataTotal;
+        OutStats.ReceivedBytes   = Peer->incomingDataTotal;
+        OutStats.PacketsSent     = Peer->packetsSent;
+        OutStats.PacketsLost     = Peer->packetsLost;
+        return true;
     }
 }

@@ -234,6 +234,48 @@ public:
         EXPECT_FALSE(Result.Says("Property 'Plain' on")) << Result.Output;
     }
 
+    TEST_F(ReflectorGenerator, AMisspelledNetworkOptionFailsTheRun)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+class CEntityScript {};
+
+REFLECT()
+class CFixtureScript : public CEntityScript
+{
+    GENERATED_BODY()
+
+public:
+
+    PROPERTY(Sync = FromOwners)
+    float Misspelled = 0.0f;
+
+    FUNCTION(Rpc = Server)
+    virtual void ToServer() {}
+
+    FUNCTION(Rpc = Host, NetFlags = Unreliable | Anyone)
+    virtual void FromAnyone() {}
+
+    FUNCTION(Rpc = Host, NetFlags = Unreliable | AnyCaller)
+    virtual void Right() {}
+
+    FUNCTION(NetFlags = Unreliable)
+    void NotRemote() {}
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_NE(Result.ExitCode, 0);
+        EXPECT_TRUE(Result.Says("Property 'Misspelled' on 'CFixtureScript' has Sync = FromOwners")) << Result.Output;
+        EXPECT_TRUE(Result.Says("RPC 'ToServer' has Rpc = Server")) << Result.Output;
+        EXPECT_TRUE(Result.Says("RPC 'FromAnyone' has NetFlags = Unreliable")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Function 'NotRemote' sets NetFlags without Rpc")) << Result.Output;
+        EXPECT_FALSE(Result.Says("RPC 'Right'")) << Result.Output;
+    }
+
     TEST_F(ReflectorGenerator, EditorHooksFollowTheRulesCSharpHoldsThemTo)
     {
         WriteFixture(R"cpp(#pragma once

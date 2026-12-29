@@ -45,10 +45,10 @@ namespace Lumina
         // Applies per-project enable/disable overrides right after DiscoverProjectPlugins.
         void ApplyProjectOverrides(const TVector<FProjectPluginOverride>& Overrides);
 
-        // Bring up every enabled plugin module registered to this phase; already-loaded skip.
+        // Starts every enabled plugin module due by this phase that has not been tried yet.
         void LoadModulesForPhase(EPluginLoadingPhase Phase);
 
-        // For after the module manager has unloaded everything, which leaves every module pointer held here dangling.
+        // For after the module manager has unloaded everything, so an engine started again in this process loads the modules again.
         void ForgetLoadedModules();
 
         // Hands over what failed since the last call, since plugins start loading before anything can show it.
@@ -68,8 +68,7 @@ namespace Lumina
 
         void ReportLoadFailure(FStringView Plugin, FString Reason);
 
-        // Load one plugin module: resolve binary path, FModuleManager, StartupModule, record.
-        bool LoadPluginModule(FPlugin& Plugin, const FPluginModuleDescriptor& Module);
+        void LoadPluginModule(const FPlugin& Plugin, const FPluginModuleDescriptor& Module);
 
         // Skipped for a plugin with no Content, Scripts or Shaders folder.
         void MountPlugin(FPlugin& Plugin);
@@ -96,7 +95,7 @@ namespace Lumina
         // Phases LoadModulesForPhase has run, so a module discovered after its own phase still loads.
         bool              PhaseFired[(int32)EPluginLoadingPhase::Count] = {};
 
-        // Modules already tried, so one that failed is not retried at every later phase.
+        // So a module that failed is not tried again at every later phase.
         THashSet<FName>   AttemptedModules;
 
         TVector<FPluginLoadFailure> LoadFailures;

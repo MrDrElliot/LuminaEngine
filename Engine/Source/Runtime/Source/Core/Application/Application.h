@@ -28,7 +28,8 @@ namespace Lumina
 
 		void WindowResized(FWindow* Window, const FUIntVector2& Extent);
 
-		static void RequestExit();
+		// The first code other than zero is what the process ends with.
+		static void RequestExit(int32 ExitCode = 0);
 
 		// A packager starting the finished game once, hidden, to see that it opens its startup map.
 		static bool IsPackageCheck();
@@ -67,6 +68,7 @@ namespace Lumina
 		TUniquePtr<FInputViewport>	PrimaryViewport;
 
 		bool bExitRequested			= false;
+		int32 RequestedExitCode		= 0;
 	};
 	
 	namespace Global

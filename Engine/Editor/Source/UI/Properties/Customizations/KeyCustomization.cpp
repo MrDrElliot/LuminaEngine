@@ -130,17 +130,7 @@ namespace Lumina
 
     EPropertyChangeOp FKeyPropertyCustomization::DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args)
     {
-        if (Field.Draw(DisplayValue, ImGui::GetContentRegionAvail().x, false))
-        {
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(Field.Draw(DisplayValue, ImGui::GetContentRegionAvail().x, false));
     }
 
     void FKeyPropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

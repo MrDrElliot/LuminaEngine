@@ -457,16 +457,29 @@ namespace Lumina
             Flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         }
 
-        // A panel added after this tool's layout was saved has no settings, so it joins a docked sibling instead of floating.
-        DockNewPanel(Tool, WindowName);
+        const bool bFloats = Panel.Options.FloatBeside.IsSet();
+        if (bFloats)
+        {
+            // On the side with more room, which leaves both in view.
+            const ImRect& Beside = *Panel.Options.FloatBeside;
+            const bool bOnLeft = Beside.GetCenter().x > ImGui::GetWindowViewport()->GetWorkCenter().x;
+            const float Gap = ImGui::GetStyle().ItemSpacing.x;
+            ImGui::SetNextWindowPos(ImVec2(bOnLeft ? Beside.Min.x - Gap : Beside.Max.x + Gap, Beside.Min.y), ImGuiCond_FirstUseEver, ImVec2(bOnLeft ? 1.0f : 0.0f, 0.0f));
+            ImGui::SetNextWindowSize(Beside.GetSize(), ImGuiCond_FirstUseEver);
+        }
+        else
+        {
+            // A panel added after this tool's layout was saved has no settings, so it joins a docked sibling instead of floating.
+            DockNewPanel(Tool, WindowName);
+        }
         ImGui::SetNextWindowClass(&Tool.Docking.PanelClass);
         // Floor the size so a panel can't be dragged to a degenerate extent (child widgets assert at zero width).
         ImGui::SetNextWindowSizeConstraints(ImVec2(100.0f, 80.0f), kNoMaxSize);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Panel.Options.Padding.Get(ImGui::GetStyle().WindowPadding));
-        const bool bOpen = ImGui::Begin(*WindowName, nullptr, Flags);
+        const bool bVisible = ImGui::Begin(*WindowName, bFloats ? &Panel.bOpen : nullptr, Flags);
         ImGui::PopStyleVar();
-        if (bOpen)
+        if (bVisible)
         {
             LUMINA_PROFILE_TAG(*Panel.Name);
             Panel.DrawFunction(ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_DockHierarchy));

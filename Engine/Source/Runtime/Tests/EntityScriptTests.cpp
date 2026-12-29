@@ -2101,12 +2101,11 @@ namespace
     // Records what a script sends, so a test sees where a call went without a transport.
     struct FRecordingNetworkRuntime final : INetworkRuntime
     {
-        bool SendScriptRpc(CEntityScript*, uint32 RpcId, ERpcTarget Target, uint8, const uint8* Payload, uint32 PayloadSize) override
+        bool SendScriptRpc(CWorld*, ECS::FEntity, FScriptRpcCall& Call) override
         {
-            Sent.Add(Target);
-            LastRpcId = RpcId;
-            LastPayload.Reset();
-            LastPayload.Append(Payload, Payload + PayloadSize);
+            Sent.Add(Call.Target);
+            LastRpcId   = Call.RpcId;
+            LastPayload = Call.Payload;
             return true;
         }
 
@@ -2124,8 +2123,7 @@ namespace
         explicit FNetScriptFixture(ENetMode Mode = ENetMode::Client)
         {
             RegisterPendingTypes();
-            Previous = GetNetworkRuntime();
-            SetNetworkRuntime(&Runtime);
+            Previous = SetNetworkRuntime(&Runtime);
             Context.NetMode = Mode;
             World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             FWorldTestAccess::SetOwningContext(*World, &Context);
@@ -2223,6 +2221,7 @@ TEST(EntityScriptRpc, ACallFromAClientThatDoesNotOwnTheEntityIsRefused)
     CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcTest>();
     Script->Ping(5, "five");
     Fixture.Runtime.Owner = 2;
+    Fixture.Context.NetMode = ENetMode::ListenServer;
 
     ScriptNet::QueueRpc(*Fixture.World, Script->GetOwningEntity(), 0, Fixture.Runtime.LastRpcId, 3, Fixture.Runtime.LastPayload);
     Fixture.World->GetEventQueues().Commit();
@@ -2241,6 +2240,7 @@ TEST(EntityScriptRpc, AnAnyCallerRpcAcceptsEveryConnection)
     CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcTest>();
     Script->Knock(9);
     Fixture.Runtime.Owner = 2;
+    Fixture.Context.NetMode = ENetMode::ListenServer;
 
     ScriptNet::QueueRpc(*Fixture.World, Script->GetOwningEntity(), 0, Fixture.Runtime.LastRpcId, 3, Fixture.Runtime.LastPayload);
     Fixture.World->GetEventQueues().Commit();

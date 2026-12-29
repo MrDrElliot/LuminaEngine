@@ -8,14 +8,13 @@
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
 #include "Net/NetCountingTransport.h"
-#include "Net/NetMessages.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetReplication.h"
 #include "Net/NetReplicationGraph.h"
 #include "Net/NetSimulation.h"
 #include "Net/NetWorldState.h"
 #include "Net/ScriptRepState.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Scripting/ScriptNet.h"
 #include "TaskSystem/TaskSystem.h"
@@ -28,8 +27,7 @@ namespace Lumina
     namespace NetworkSystemInternal
     {
         void ServerReplicateRelevant(ECS::FRegistry& Registry, FNetWorldState& State,
-            const SDefaultWorldSettings& Settings, float DeltaTime,
-            float ServerTime, TVector<uint8>& ReliableBroadcast)
+            const SDefaultWorldSettings& Settings, float DeltaTime, double ServerTime)
         {
             LUMINA_PROFILE_SCOPE();
             double PhaseStart = PlatformTime::Seconds();
@@ -84,14 +82,17 @@ namespace Lumina
             const float  SendRate     = NetSettings != nullptr ? NetSettings->ServerSendRate : 30.0f;
             static const TOptional<int> MaxRelevantArg = Global::GCommandLine->GetInt("maxrelevant");
             static const TOptional<int> SnapshotBytesArg = Global::GCommandLine->GetInt("snapshotbudget");
-            const int32 SnapshotBytesPerSecond = SnapshotBytesArg.Get(NetSettings != nullptr ? NetSettings->MaxSnapshotBytesPerClient : 0);
+            const int32 BytesPerSecond = SnapshotBytesArg.Get(NetSettings->MaxBytesPerClient);
+            const double PropertyNow     = PlatformTime::Seconds();
+            const double PropertyTimeout = NetSettings->PropertyAckTimeout;
+
+            // The most a late service may make up for, so one long frame does not turn into a burst.
+            constexpr float MaxCatchUpSeconds = 0.1f;
 
             // A record runs about ten bytes once anchored and yaw-packed, which turns a byte budget into a record count.
             constexpr float ApproxRecordBytes = 10.0f;
             constexpr float MinResidencySeconds = 2.0f;
-            const size_t MaxRecordsPerSend = (SnapshotBytesPerSecond > 0 && SendRate > 0.0f)
-                ? static_cast<size_t>(Math::Max(1.0f, SnapshotBytesPerSecond / SendRate / ApproxRecordBytes)) : 0;
-            const int32 MaxRelevant  = static_cast<size_t>(Math::Max(MaxRelevantArg.Get(NetSettings != nullptr ? NetSettings->MaxRelevantPerClient : 0), 0));
+            const int32 MaxRelevant  = Math::Max(MaxRelevantArg.Get(NetSettings != nullptr ? NetSettings->MaxRelevantPerClient : 0), 0);
             const double SendInterval = SendRate > 0.0f ? 1.0 / SendRate : 0.0;
             TVector<uint8>    Serviced;     Serviced.SetNum(NumClients);
             TVector<FVector3> ClientAnchor; ClientAnchor.SetNum(NumClients, FVector3(0.0f));
@@ -113,7 +114,15 @@ namespace Lumina
                 }
                 ClientDelta[ci] = View.LastServiceTime < 0.0 ? DeltaTime : static_cast<float>(ServerTime - View.LastServiceTime);
                 View.LastServiceTime = ServerTime;
-                View.NextServiceTime = Math::Max(View.NextServiceTime + SendInterval, static_cast<double>(ServerTime));
+                View.LastServiceTick = State.RelevancyTick;
+                View.NextServiceTime = Math::Max(View.NextServiceTime + SendInterval, ServerTime);
+            }
+
+            // Once for every client serviced now, since each reads what changed from the same diff.
+            State.ChangedGuids.Reset();
+            if (Algo::Contains(Serviced, uint8(1)))
+            {
+                ReplicateDirtyProperties(Registry, State);
             }
 
             PhaseMark(ENetPhase::Schedule);
@@ -121,6 +130,12 @@ namespace Lumina
             const uint32 NumThreadSlots = Jobs::GetNumThreadSlots();
             if (static_cast<uint32>(State.GatheredScratch.Num()) < NumThreadSlots) { State.GatheredScratch.SetNum(NumThreadSlots); }
             if (static_cast<uint32>(State.DueScratch.Num())      < NumThreadSlots) { State.DueScratch.SetNum(NumThreadSlots); }
+            if (static_cast<uint32>(State.OwedScratch.Num())     < NumThreadSlots) { State.OwedScratch.SetNum(NumThreadSlots); }
+
+            TVector<TVector<TVector<uint8>>> ClientPropertyPackets; ClientPropertyPackets.SetNum(NumClients);
+            TVector<int32>  ClientPropertyCount; ClientPropertyCount.SetNum(NumClients);
+            TVector<uint32> ClientFence;         ClientFence.SetNum(NumClients);
+            TVector<uint32> ClientLost;          ClientLost.SetNum(NumClients);
 
             // Phase A, the per-client gather, relevancy diff and transform records, run across workers.
             Jobs::ParallelFor(NumClients, [&](uint32 ci, uint32 Thread)
@@ -128,6 +143,16 @@ namespace Lumina
                 const uint32 ConnId = State.ReadyClientIds[ci];
                 FNetClientView& CV  = *Views[ci];
                 ClientRelevant[ci] = static_cast<uint32>(CV.Relevant.Num());
+
+                FNetPropertyDelivery& Properties = CV.Properties;
+                ClientLost[ci] = NetProperties::Expire(Properties, PropertyNow, PropertyTimeout);
+                for (uint32 Guid : State.ChangedGuids)
+                {
+                    if (State.HoldsEntity(ConnId, Guid))
+                    {
+                        NetProperties::Owe(Properties, Guid, State.PropertyChange - 1, PropertyNow);
+                    }
+                }
                 if (!Serviced[ci])
                 {
                     return;
@@ -278,6 +303,7 @@ namespace Lumina
                             Ops.Emplace(EClientOp::MapBaseline, Guid, Rec);
                         }
                         EntryPtr = &CV.Relevant.FindOrAdd(Guid, E); // used immediately, before any rehash
+                        Properties.Owed.Remove(Guid); // it arrives whole
                     }
                     else
                     {
@@ -287,6 +313,8 @@ namespace Lumina
                         It->TimeHeld    += SinceServiced;
                         EntryPtr = &(*It);
                     }
+
+                    EntryPtr->Record = Rec;
 
                     // Transform stream (movement entities only; a non-movement pose rode the spawn baseline).
                     if (Flags & NETREC_Movement)
@@ -317,18 +345,65 @@ namespace Lumina
                                 // Staleness weighted by nearness, so a capped stream rotates through far entities instead of starving them.
                                 const FVector3& P = Ex.WorldPos[Rec];
                                 const float Distance = std::sqrt((P.x - VP.x) * (P.x - VP.x) + (P.z - VP.z) * (P.z - VP.z));
-                                const float Priority = bBaseline ? 1.0e9f : E.TimeSinceSent / (1.0f + Distance / 15.0f);
+                                const float Priority = bBaseline ? 1.0e9f : E.TimeSinceSent * NetGraph::Nearness(Distance);
                                 Due.Emplace(R, Priority, Ex.Seq[Rec]);
                             }
                         }
                     }
                 }
 
-                if (MaxRecordsPerSend > 0 && static_cast<size_t>(Due.Num()) > MaxRecordsPerSend)
+                // What changed about the entities goes first, but movement keeps half the budget whenever it needs that much.
+                NetProperties::AdaptRate(Properties, SinceServiced);
+                const int32 Allowance = BytesPerSecond > 0
+                    ? Math::Max(static_cast<int32>(BytesPerSecond * Properties.RateScale * Math::Min(SinceServiced, MaxCatchUpSeconds)), NetProperties::kPacketBudgetBytes)
+                    : TNumericLimits<int32>::Max();
+                const int32 MovementWants = static_cast<int32>(Due.Num() * ApproxRecordBytes);
+
+                TVector<FNetOwedPick>& Picks = State.OwedScratch[Thread];
+                Picks.Reset();
+                for (auto It = Properties.Owed.begin(); It != Properties.Owed.end(); )
                 {
-                    Algo::NthElement(Due.begin(), Due.begin() + MaxRecordsPerSend, Due.end(),
+                    const uint32 Guid = It->Key;
+                    const FRelevantEntry* Entry = CV.Relevant.Find(Guid);
+                    if (Entry == nullptr && !State.HoldsEntity(ConnId, Guid))
+                    {
+                        It = Properties.Owed.Remove(It);
+                        continue;
+                    }
+
+                    // Changes to something far off wait for its turn, so those made meanwhile go as one.
+                    const bool bInView = Entry != nullptr && Entry->RelevantTick == State.RelevancyTick;
+                    if (!bInView || PropertyNow - Entry->StateSentAt >= NetGraph::TierPeriod(Entry->Tier, Settings))
+                    {
+                        const float Distance = bInView && bHasViewpoint ? Math::Distance(Ex.WorldPos[Entry->Record], VP) : Settings.AOILeaveRadius;
+                        const float Waited   = static_cast<float>(PropertyNow - It->Value.At) + SinceServiced;
+                        Picks.Emplace(Guid, Waited * NetGraph::Nearness(Distance));
+                    }
+                    ++It;
+                }
+                Algo::Sort(Picks, [](const FNetOwedPick& A, const FNetOwedPick& B)
+                {
+                    return A.Priority != B.Priority ? A.Priority > B.Priority : A.Guid < B.Guid;
+                });
+
+                ClientFence[ci] = Properties.NextSeq;
+                const int32 StateBytes = NetProperties::Pack(Properties, PropertyNow, Picks, Math::Max(Allowance / 2, Allowance - MovementWants),
+                    [&](uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
+                    {
+                        WriteStateSince(Registry, State, Guid, Since, OutMsg);
+                        if (FRelevantEntry* Entry = CV.Relevant.Find(Guid))
+                        {
+                            Entry->StateSentAt = PropertyNow;
+                        }
+                    },
+                    ClientPropertyPackets[ci], ClientPropertyCount[ci]);
+
+                const int32 MaxRecords = Math::Max(static_cast<int32>((Allowance - StateBytes) / ApproxRecordBytes), 1);
+                if (Due.Num() > MaxRecords)
+                {
+                    Algo::NthElement(Due.begin(), Due.begin() + MaxRecords, Due.end(),
                         [](const FNetDueRecord& A, const FNetDueRecord& B) { return A.Priority > B.Priority; });
-                    Due.SetNum(IntCastChecked<int32>(MaxRecordsPerSend));
+                    Due.SetNum(MaxRecords);
                 }
                 for (const FNetDueRecord& D : Due)
                 {
@@ -372,9 +447,6 @@ namespace Lumina
             // Serial, since writing a message mints shared export indices. Each one is identical for every recipient.
             THashMap<uint32, TVector<uint8>> SpawnCache;
             THashMap<uint32, TVector<uint8>> BaselineCache;
-            THashMap<uint32, TVector<uint8>> ResyncCache;
-            const double PropertyNow     = PlatformTime::Seconds();
-            const double PropertyTimeout = GetDefault<CNetworkSettings>()->PropertyAckTimeout;
             for (uint32 ci = 0; ci < NumClients; ++ci)
             {
                 LUMINA_PROFILE_SECTION("Net/ClientOps");
@@ -382,42 +454,16 @@ namespace Lumina
                 RelevantMax  = Math::Max(RelevantMax, ClientRelevant[ci]);
                 TVector<uint8>& Reliable = ClientReliable[ci];
                 const uint32 ConnId = State.ReadyClientIds[ci];
-                FNetPropertyDelivery& Properties = Views[ci]->Properties;
-                State.Stats.PropertyPacketsLost += NetProperties::Expire(Properties, PropertyNow, PropertyTimeout);
+                State.Stats.PropertyPacketsLost += ClientLost[ci];
 
-                // A lost packet's entities go again as they are now, written once however many clients lost them.
-                if (Serviced[ci] && !Properties.Resends.IsEmpty())
-                {
-                    Algo::Sort(Properties.Resends);
-                    for (int32 Index = 0; Index < Properties.Resends.Num(); ++Index)
-                    {
-                        const uint32 Guid = Properties.Resends[Index];
-                        const ECS::FEntity Ent = State.GuidTable.Find(SNetGUID{ Guid });
-                        if ((Index > 0 && Properties.Resends[Index - 1] == Guid) || !State.HoldsEntity(ConnId, Guid) || !Registry.IsValid(Ent))
-                        {
-                            continue;
-                        }
-                        TVector<uint8>* CachedPtr = ResyncCache.Find(Guid);
-                        TVector<uint8>& Cached = CachedPtr != nullptr ? *CachedPtr : ResyncCache.Add(Guid);
-                        if (CachedPtr == nullptr)
-                        {
-                            TVector<uint8> Msg;
-                            WritePropertyResync(Registry, State, Ent, Guid, Msg);
-                            Net::AppendFramedMessage(Cached, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
-                        }
-                        NetProperties::Queue(Properties, Guid, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
-                    }
-                    Properties.Resends.Reset();
-                }
-
-                bool bSpawned = false;
+                THashSet<uint32> Spawned;
                 for (const FClientOp& Op : ClientOps[ci])
                 {
                     if (Op.Op == EClientOp::Despawn)
                     {
                         TVector<uint8> Buf;
                         WriteDespawnMessage(Op.Guid, Buf);
-                        Net::AppendFramedMessage(Reliable, Buf.GetData(), static_cast<SIZE_T>(Buf.Num()));
+                        Net::AppendFramedMessage(Views[ci]->PendingRemovals, Buf.GetData(), static_cast<SIZE_T>(Buf.Num()));
                         ++DespawnsSum;
                         continue;
                     }
@@ -440,7 +486,7 @@ namespace Lumina
                         }
                         Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
                         ++SpawnsSum;
-                        bSpawned = true;
+                        Spawned.Add(Op.Guid);
                         continue;
                     }
 
@@ -454,22 +500,37 @@ namespace Lumina
                     TVector<uint8>& Cached = bNew ? BaselineCache.Add(Op.Guid) : *CachedPtr;
                     if (bNew)
                     {
-                        CollectBaseline(Registry, State, Ent, Op.Guid, &Registry.GetOrEmplace<FComponentRepState>(Ent), &Cached);
+                        CollectBaseline(Registry, State, Ent, Op.Guid, nullptr, &Cached);
                     }
                     Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
                 }
 
                 // An older property packet still in flight could land after these spawns and undo them, so the client ignores it and gets it again.
-                if (bSpawned)
+                if (!Spawned.IsEmpty())
                 {
                     TVector<uint8> Fence;
                     FNetArchive Writer(Fence);
                     uint8 Type = static_cast<uint8>(ENetMessage::PropertyFence);
                     Writer << Type;
-                    Writer << Properties.NextSeq;
+                    Writer << ClientFence[ci];
                     Net::AppendFramedMessage(Reliable, Fence.GetData(), static_cast<SIZE_T>(Fence.Num()));
+
+                    for (const FNetMissedCall& Missed : State.MissedCalls)
+                    {
+                        if (Missed.Caller != ConnId && (Missed.Owner == 0 || Missed.Owner == ConnId) && Spawned.Contains(Missed.Guid))
+                        {
+                            Reliable.Append(Missed.Message);
+                        }
+                    }
                 }
             }
+
+            uint64 OldestService = State.RelevancyTick;
+            for (const FNetClientView* View : Views)
+            {
+                OldestService = Math::Min(OldestService, View->LastServiceTick);
+            }
+            State.MissedCalls.RemoveAll([OldestService](const FNetMissedCall& Missed) { return Missed.Tick < OldestService; });
 
             LUMINA_PROFILE_VALUE("Net/RelevantMax", RelevantMax);
             LUMINA_PROFILE_VALUE("Net/Spawns",      SpawnsSum);
@@ -486,13 +547,10 @@ namespace Lumina
             State.OutNames.PendingExports.Reset();
             if (!Exports.IsEmpty())
             {
-                State.Transport->Broadcast(Exports.GetData(), static_cast<SIZE_T>(Exports.Num()), 0, ESendMode::Reliable);
-            }
-            PhaseMark(ENetPhase::Exports);
-            if (!ReliableBroadcast.IsEmpty())
-            {
-                State.Stats.ReliableBatchBytes = static_cast<uint32>(ReliableBroadcast.Num());
-                State.Transport->Broadcast(ReliableBroadcast.GetData(), static_cast<SIZE_T>(ReliableBroadcast.Num()), 0, ESendMode::Reliable);
+                for (const uint32 ConnId : State.ReadyClientIds)
+                {
+                    State.Transport->Send(FConnectionHandle{ ConnId }, Exports.GetData(), static_cast<SIZE_T>(Exports.Num()), 0, ESendMode::Reliable);
+                }
             }
 
             PhaseMark(ENetPhase::Exports);
@@ -523,8 +581,6 @@ namespace Lumina
             PhaseMark(ENetPhase::Exports);
             // Phase B builds every client's payload across workers, since only the transport calls must stay serial.
             TVector<TVector<uint8>> ClientUnreliable; ClientUnreliable.SetNum(NumClients);
-            TVector<TVector<TVector<uint8>>> ClientPropertyPackets; ClientPropertyPackets.SetNum(NumClients);
-            TVector<int32>          ClientPropertyCount; ClientPropertyCount.SetNum(NumClients);
             TVector<uint32>         ClientLargest;    ClientLargest.SetNum(NumClients);
             TVector<uint32>         ClientBytes;      ClientBytes.SetNum(NumClients);
             TVector<uint32>         ClientChunks;     ClientChunks.SetNum(NumClients);
@@ -539,30 +595,19 @@ namespace Lumina
                 {
                     AppendOwnership(State, Thread, ConnId, OwnerChanges, bJoiner ? &JoinerTable : nullptr, Pending);
                 }
-                FNetPropertyDelivery& Properties = Views[ci]->Properties;
-                for (const FNetWorldState::FPendingProperty& Property : State.PendingProperties)
-                {
-                    if (State.HoldsEntity(ConnId, Property.Guid))
-                    {
-                        NetProperties::Queue(Properties, Property.Guid, State.PendingPropertyBytes.GetData() + Property.Offset, Property.Size);
-                    }
-                }
+                // Spawns lead, so an update never reaches a client before the entity it changes.
+                ClientReliable[ci].Append(Pending);
+                Pending.Reset();
                 if (!Serviced[ci])
                 {
                     return;
                 }
-                NetProperties::Pack(Properties, PropertyNow, ClientPropertyPackets[ci], ClientPropertyCount[ci]);
-
-                // Spawns lead, so an update never reaches a client before the entity it changes.
-                TVector<uint8>& Reliable = ClientReliable[ci];
-                Reliable.Append(Pending);
-                Pending.Reset();
 
                 const TVector<FTransformSendRecord>& Records = ClientRecords[ci];
                 TVector<uint8>& Unreliable = ClientUnreliable[ci];
                 const NetQuantize::FQuantizedVector QAnchor = NetQuantize::FQuantizedVector::FromVector(ClientAnchor[ci], SnapshotAnchorQuantum);
                 TVector<uint8> Scratch;
-                ClientLargest[ci] = AppendTransformFrames(Unreliable, Scratch, Records, QAnchor.ToVector(SnapshotAnchorQuantum), [&](FNetArchive& Writer, uint16 Count)
+                ClientLargest[ci] = AppendTransformFrames(Unreliable, Scratch, Records, QAnchor.ToVector(SnapshotAnchorQuantum), RecordsPerDatagram, [&](FNetArchive& Writer, uint16 Count)
                 {
                     uint8 Type = static_cast<uint8>(ENetMessage::TransformSnapshot);
                     Writer << Type;
@@ -570,25 +615,37 @@ namespace Lumina
                     Writer << Count;
                     QAnchor.Write(Writer);
                 });
-                ClientChunks[ci] = static_cast<uint32>((Records.Num() + MaxRecordsPerFrame - 1) / MaxRecordsPerFrame);
+                ClientChunks[ci] = static_cast<uint32>((Records.Num() + RecordsPerDatagram - 1) / RecordsPerDatagram);
                 ClientBytes[ci]  = static_cast<uint32>(Unreliable.Num()) - ClientChunks[ci] * sizeof(uint16);
             });
 
             PhaseMark(ENetPhase::Payloads);
-            uint32 LargestFrame = 0, TotalBytes = 0, Chunks = 0;
+            uint32 LargestFrame = 0, TotalBytes = 0, Chunks = 0, ReliableBytes = 0;
             {
                 LUMINA_PROFILE_SECTION("Net/ClientSend");
+                TScopeLock Scope(State.MessageLock);
                 for (uint32 ci = 0; ci < NumClients; ++ci)
                 {
                     const FConnectionHandle Conn{ State.ReadyClientIds[ci] };
-                    if (!ClientReliable[ci].IsEmpty())
+                    TVector<uint8>& Reliable = ClientReliable[ci];
+
+                    // Calls follow what they may be about and come before anything leaves, so a last word still lands.
+                    if (TVector<uint8>* Messages = State.PendingMessages.Find(Conn.Value))
                     {
-                        State.Transport->Send(Conn, ClientReliable[ci].GetData(), static_cast<SIZE_T>(ClientReliable[ci].Num()), 0, ESendMode::Reliable);
+                        Reliable.Append(*Messages);
+                        Messages->Reset();
                     }
-                    if (!ClientUnreliable[ci].IsEmpty())
+                    Reliable.Append(Views[ci]->PendingRemovals);
+                    Views[ci]->PendingRemovals.Reset();
+                    if (!Reliable.IsEmpty())
                     {
-                        State.Transport->Send(Conn, ClientUnreliable[ci].GetData(), static_cast<SIZE_T>(ClientUnreliable[ci].Num()), 0, ESendMode::UnreliableSequenced);
+                        State.Transport->Send(Conn, Reliable.GetData(), static_cast<SIZE_T>(Reliable.Num()), 0, ESendMode::Reliable);
+                        ReliableBytes += static_cast<uint32>(Reliable.Num());
                     }
+                    Net::ForEachFramedMessage(ClientUnreliable[ci].GetData(), static_cast<SIZE_T>(ClientUnreliable[ci].Num()), [&](const uint8* Msg, SIZE_T MsgSize)
+                    {
+                        State.Transport->Send(Conn, Msg - sizeof(uint16), MsgSize + sizeof(uint16), 0, ESendMode::UnreliableSequenced);
+                    });
                     for (int32 Packet = 0; Packet < ClientPropertyCount[ci]; ++Packet)
                     {
                         const TVector<uint8>& Bytes = ClientPropertyPackets[ci][Packet];
@@ -602,6 +659,7 @@ namespace Lumina
 
             PhaseMark(ENetPhase::Send);
             State.OwnershipJoiners.Reset();
+            State.Stats.ReliableBatchBytes     = ReliableBytes;
             State.Stats.MovementEntityCount    = Ex.Num();
             State.Stats.MovementFrameBytes     = LargestFrame;
             State.Stats.MovementTotalBytes     = TotalBytes;

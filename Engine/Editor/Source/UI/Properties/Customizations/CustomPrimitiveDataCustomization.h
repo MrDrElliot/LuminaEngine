@@ -24,7 +24,6 @@ namespace Lumina
         SCustomPrimitiveData Value;
         ImGuiTextFilter SearchFilter;
 
-        // Edits buffer in Value and write via UpdatePropertyValue, with Started and Finished across two frames forming one undo transaction.
-        bool bFinishPending = false;
+        FPropertyEditSession EditSession;
     };
 }

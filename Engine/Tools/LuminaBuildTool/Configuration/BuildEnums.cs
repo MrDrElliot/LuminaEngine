@@ -130,11 +130,6 @@ public static class BuildEnumExtensions
         return Platform == BuildPlatform.Windows64 ? ".exe" : string.Empty;
     }
 
-    public static bool ProducesExecutable(this ModuleBinaryType Type)
-    {
-        return Type is ModuleBinaryType.ConsoleApplication or ModuleBinaryType.WindowedApplication;
-    }
-
     public static bool ProducesCompiledOutput(this ModuleBinaryType Type)
     {
         return Type != ModuleBinaryType.HeaderOnly;
@@ -146,12 +141,12 @@ public static class BuildEnumExtensions
         return Type is ModuleBinaryType.StaticLibrary or ModuleBinaryType.SharedLibrary;
     }
 
-    /// <summary>True when the output is a loadable image rather than something absorbed into one.</summary>
     public static bool IsExecutable(this ModuleBinaryType Type)
     {
         return Type is ModuleBinaryType.ConsoleApplication or ModuleBinaryType.WindowedApplication;
     }
 
+    /// <summary>True when the output is a loadable image rather than something absorbed into one.</summary>
     public static bool IsLoadableImage(this ModuleBinaryType Type)
     {
         return Type is ModuleBinaryType.SharedLibrary

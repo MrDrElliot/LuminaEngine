@@ -10,6 +10,7 @@
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Properties/PropertyTable.h"
 #include "UI/Tools/Transactions/EditorTransaction.h"
 #include "World/Entity/Components/EnvironmentComponent.h"
@@ -518,11 +519,11 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::SliderFloat("Rate", &PlayRate, 0.0f, 2.0f, "%.2fx");
+        ImGuiX::SliderFloat("Rate", &PlayRate, 0.0f, 2.0f, "%.2fx");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(140.0f);
-        ImGui::SliderFloat("Phase", &PreviewPhase, 0.0f, 1.0f, "%.2f");
+        ImGuiX::SliderFloat("Phase", &PreviewPhase, 0.0f, 1.0f, "%.2f");
 
         ImGui::SameLine();
         bool bTri = bShowTriangulation;
@@ -551,7 +552,7 @@ namespace Lumina
             snprintf(XLabel, sizeof(XLabel), "%s##PreviewX", *AxisXName);
 
             ImGui::SetNextItemWidth(120.0f);
-            if (ImGui::DragFloat(XLabel, &PreviewPosition.x, (BlendSpace->AxisX.Max - BlendSpace->AxisX.Min) * 0.005f,
+            if (ImGuiX::DragFloat(XLabel, &PreviewPosition.x, (BlendSpace->AxisX.Max - BlendSpace->AxisX.Min) * 0.005f,
                                  BlendSpace->AxisX.Min, BlendSpace->AxisX.Max, "%.1f"))
             {
                 PreviewPosition.x = Math::Clamp(PreviewPosition.x, BlendSpace->AxisX.Min, BlendSpace->AxisX.Max);
@@ -566,7 +567,7 @@ namespace Lumina
 
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(120.0f);
-                if (ImGui::DragFloat(YLabel, &PreviewPosition.y, (BlendSpace->AxisY.Max - BlendSpace->AxisY.Min) * 0.005f,
+                if (ImGuiX::DragFloat(YLabel, &PreviewPosition.y, (BlendSpace->AxisY.Max - BlendSpace->AxisY.Min) * 0.005f,
                                      BlendSpace->AxisY.Min, BlendSpace->AxisY.Max, "%.1f"))
                 {
                     PreviewPosition.y = Math::Clamp(PreviewPosition.y, BlendSpace->AxisY.Min, BlendSpace->AxisY.Max);
@@ -587,7 +588,7 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        if (ImGui::DragInt("Divisions", &SnapDivisions, 0.2f, 1, 50))
+        if (ImGuiX::DragInt("Divisions", &SnapDivisions, 0.2f, 1, 50))
         {
             SnapDivisions = Math::Clamp(SnapDivisions, 1, 50);
         }
@@ -918,7 +919,7 @@ namespace Lumina
             }
 
             ImGui::SetNextItemWidth(120.0f);
-            if (ImGui::DragInt("Snap Divisions", &SnapDivisions, 0.2f, 1, 50))
+            if (ImGuiX::DragInt("Snap Divisions", &SnapDivisions, 0.2f, 1, 50))
             {
                 SnapDivisions = Math::Clamp(SnapDivisions, 1, 50);
             }

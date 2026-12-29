@@ -274,6 +274,10 @@ namespace Lumina
         FUNCTION()
         bool IsPaused() const { return bPaused; }
 
+        // Runs one frame of a paused world, exactly one physics step long, and leaves it paused.
+        FUNCTION()
+        void StepFrame() { bStepRequested = true; }
+
         // Whether a paused editor world still previews animation, which an asset preview may not want.
         FUNCTION()
         void SetAnimatesWhilePaused(bool bAnimate);
@@ -965,6 +969,8 @@ namespace Lumina
 
         FWorldContext*          OwningContext = nullptr;
 
+        NODISCARD bool IsFrozen() const { return bPaused && !bStepping; }
+
         double                  DeltaTime = 0.0;
         double                  RealDeltaTime = 0.0;
         double                  TimeSinceCreation = 0.0;
@@ -983,6 +989,8 @@ namespace Lumina
         double                  NextUpdateTime = 0.0;
 
         uint32                  bPaused:1 = true;
+        uint32                  bStepRequested:1 = false;
+        uint32                  bStepping:1 = false;
         uint32                  bAnimatesWhilePaused:1 = true;
         uint32                  bActive:1 = true;
         uint32                  bThrottledThisFrame:1 = false;

@@ -16,7 +16,7 @@ internal static class ScriptProbe
         => ScriptCompiler.Compile(Name, new[] { (Name + ".cs", Source) }, References);
 
     // Returns what Check says about the compiled types before they are unloaded, or a negative number when Source did not compile or Check threw.
-    public static int Run(string Name, string Source, Func<Type[], int> Check, MetadataReference[]? References = null)
+    public static int Run(string Name, string Source, Func<Type[], int> Check, MetadataReference[]? References = null, string? Library = null)
     {
         if (Compile(Name, Source, References) is not { } Image)
         {
@@ -24,6 +24,10 @@ internal static class ScriptProbe
         }
 
         var Context = new ScriptLoadContext(Name);
+        if (Library != null)
+        {
+            Context.RegisterReference(Library);
+        }
         try
         {
             return Check(Context.LoadScriptAssembly(Name, Image).GetTypes());
@@ -127,6 +131,63 @@ internal static unsafe class ScriptToolingTestHooks
             CSharpCompilation Given = CSharpCompilation.Create("Given", new[] { CSharpSyntaxTree.ParseText("class A {} class B {}") });
             return (int)Count.Invoke(null, new object[] { Given })! == 2 ? 0 : 4;
         }, CompilerReferences());
+    }
+
+    private const string NativeLibraryUse = """
+        using System.Runtime.InteropServices;
+
+        public static unsafe class NativeLibraryUse
+        {
+            [DllImport("LuminaNativeProbe", EntryPoint = "GetFileVersionInfoSizeW")]
+            private static extern uint Bare(char* FileName, uint* Handle);
+
+            [DllImport("LuminaNativeProbe.dll", EntryPoint = "GetFileVersionInfoSizeW")]
+            private static extern uint WithExtension(char* FileName, uint* Handle);
+
+            public static bool Run(string FileName)
+            {
+                uint Handle;
+                fixed (char* Name = FileName)
+                {
+                    return Bare(Name, &Handle) > 0 && WithExtension(Name, &Handle) > 0;
+                }
+            }
+        }
+        """;
+
+    // Failure bits for a native library that came with a script package, found by its name wherever it was restored to.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ScriptNativeLibrary()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return 0;
+        }
+
+        string Folder = Directory.CreateTempSubdirectory("LuminaNativeProbe").FullName;
+        string Library = Path.Combine(Folder, "LuminaNativeProbe.dll");
+        string System32 = Path.Combine(Environment.SystemDirectory, "version.dll");
+        File.Copy(System32, Library);
+
+        int Failures = ScriptCompiler.IsManaged(Library) || !ScriptCompiler.IsManaged(typeof(Host).Assembly.Location) ? 1 : 0;
+        Failures |= ScriptProbe.Run("NativeLibraryUse", NativeLibraryUse, Types =>
+            (bool)Types.First(Type => Type.Name == "NativeLibraryUse").GetMethod("Run")!.Invoke(null, new object[] { System32 })! ? 0 : 2, null, Library);
+
+        // Windows keeps the file open until every load of it is released, and refuses one release too many.
+        IntPtr Loaded = NativeLibrary.Load(Library);
+        try
+        {
+            while (true)
+            {
+                NativeLibrary.Free(Loaded);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        Directory.Delete(Folder, true);
+        return Failures;
     }
 
     // Failure bits for the compilation a tool is handed, which carries unsaved text and, for an editor unit alone, the compiler.
@@ -312,6 +373,28 @@ internal static unsafe class ScriptToolingTestHooks
         return Failures;
     }
 
+    // Failure bits for what an RPC may take, since one native cannot send would otherwise only ever run where it is called.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_CompileRpcParameters()
+    {
+        static bool Compiles(string Name, string Parameter) => ScriptProbe.Compile(Name, $$"""
+            using LuminaSharp;
+            using Lumina;
+            using System.Collections.Generic;
+            public partial class {{Name}} : CEntityScript
+            {
+                [Rpc.Host] public void Ask({{Parameter}}) { }
+            }
+            """) != null;
+
+        int Failures = Compiles("RpcPlainProbe", "int Count, string Text, FName Name, FEntity Target, FVector3 At, float? Maybe") ? 0 : 1;
+        Failures |= Compiles("RpcArrayProbe", "int[] Counts") ? 2 : 0;
+        Failures |= Compiles("RpcListProbe", "List<int> Counts") ? 4 : 0;
+        Failures |= Compiles("RpcObjectProbe", "object Anything") ? 8 : 0;
+        return Failures;
+    }
+
     // Failure bits for a C# validator and a C# customization, from the compile to what native reads about each.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
@@ -336,6 +419,30 @@ internal static unsafe class ScriptToolingTestHooks
             {
                 [Property] public CTexture? Asset;
                 public override void Validate() => AddError("Checked.");
+            }
+            public partial class ProbeStep : CPackageStep
+            {
+                [Property] public CTexture? Asset;
+                public override void OnBeforeCook()
+                {
+                    AddAsset("/Game/Content/Extra/");
+                    AddAsset("/Game/Content/Winter/", "Winter");
+                    AddFile(Package.OutputDirectory + "/Notes.txt", "/Extras/Notes.txt");
+                }
+                public override void OnCookAsset() => AddInfo("Cooked.");
+                public override void OnPackaged() => AddWarning(Package.Executable);
+            }
+            public partial class ProbeStorage : CSaveStorage
+            {
+                public override void OnWrite(SSaveRequest Request) => Send(Request.Id, Request.SlotName, Request.Bytes.AsSpan().ToArray());
+                public override void OnRead(SSaveRequest Request) => base.OnRead(Request);
+                private async void Send(uint Id, string Slot, byte[] Bytes)
+                {
+                    await System.Threading.Tasks.Task.Delay(1);
+                    FinishRead(Id, Bytes);
+                    AddSlotName(Id, Slot);
+                    Finish(Id, true);
+                }
             }
             public partial class CustomizedProbe : CEntityScript
             {

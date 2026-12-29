@@ -158,7 +158,8 @@ namespace Lumina::DotNet
         // Native resolves this one entry by name, then uses it to look up every other managed entry.
         typedef void* (CORECLR_DELEGATE_CALLTYPE* ResolveManagedExportFn)(const char*, int32);
         typedef int32 (CORECLR_DELEGATE_CALLTYPE* LoadScriptsFn)(const FSourceAssembly*, int32);
-        typedef void  (CORECLR_DELEGATE_CALLTYPE* SetScriptCompileOptimizationFn)(int32);
+        typedef void  (CORECLR_DELEGATE_CALLTYPE* CompileScriptsForPackageFn)();
+        typedef void  (CORECLR_DELEGATE_CALLTYPE* AdoptGameThreadFn)();
         typedef void  (CORECLR_DELEGATE_CALLTYPE* TickFn)();
         typedef void  (CORECLR_DELEGATE_CALLTYPE* ShutdownFn)();
         typedef int32 (CORECLR_DELEGATE_CALLTYPE* GetGenerationFn)();
@@ -182,8 +183,9 @@ namespace Lumina::DotNet
             OnWorldTeardownFn           OnWorldTeardown;
             GetRuntimeDiagnosticsFn     GetRuntimeDiagnostics;
             LoadScriptsFn               LoadScripts;
-            SetScriptCompileOptimizationFn SetScriptCompileOptimization;
+            CompileScriptsForPackageFn CompileScriptsForPackage;
             ShutdownFn                  Shutdown;
+            AdoptGameThreadFn           AdoptGameThread;
             TickFn                      Tick;
 
         };
@@ -466,8 +468,9 @@ namespace Lumina::DotNet
         LM_RESOLVE(OnWorldTeardown,        OnWorldTeardownFn);
         LM_RESOLVE(GetRuntimeDiagnostics,  GetRuntimeDiagnosticsFn);
         LM_RESOLVE(LoadScripts,            LoadScriptsFn);
-        LM_RESOLVE(SetScriptCompileOptimization, SetScriptCompileOptimizationFn);   // optional, packaging only
+        LM_RESOLVE(CompileScriptsForPackage, CompileScriptsForPackageFn);   // optional, packaging only
         LM_RESOLVE(Shutdown,               ShutdownFn);
+        LM_RESOLVE(AdoptGameThread,        AdoptGameThreadFn);
         LM_RESOLVE(Tick,                   TickFn);
         #undef LM_RESOLVE
 
@@ -479,6 +482,12 @@ namespace Lumina::DotNet
         }
 
         bInitialized = true;
+
+        // Before the first compile, since the game loads what this process built rather than compiling at boot.
+        if (Global::GEngine != nullptr && Global::GEngine->IsPackaging() && GManaged.CompileScriptsForPackage != nullptr)
+        {
+            GManaged.CompileScriptsForPackage();
+        }
 
         // Core must not know about GC handles, so hand it the free function once managed can service one.
         Lumina::ManagedInstances::SetFreeHandleFn(&FreeManagedHandle);
@@ -514,6 +523,14 @@ namespace Lumina::DotNet
         GCachedGeneration = 0;
         GManaged = FManagedExports{};   // clears the whole native->managed table in one go
         LOG_DISPLAY(".NET host shut down.");
+    }
+
+    void AdoptGameThread()
+    {
+        if (bInitialized && GManaged.AdoptGameThread != nullptr)
+        {
+            GManaged.AdoptGameThread();
+        }
     }
 
     void Tick()
@@ -1010,29 +1027,20 @@ namespace Lumina::DotNet
 
     bool GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out)
     {
-        DEBUG_ASSERT(Threading::IsMainThread(),
-            "Gathered scripts for packaging off the main thread. The reload swaps the scripts every live world runs, so gather before the packaging worker starts.");
         Out.Reset();
         if (!bInitialized)
         {
             return true;
         }
-
-        // A build still running was compiled without the optimization forced below, so the reload must not take it.
-        DiscardBackgroundCompile();
-
-        // The cooked game loads these prebuilt rather than running the compiler at boot.
-        if (GManaged.SetScriptCompileOptimization != nullptr)
+        if (GetLastScriptReloadResult() != 0)
         {
-            GManaged.SetScriptCompileOptimization(1);
+            return false;
         }
-        ReloadScripts();
-        const bool bCompiled = GetLastScriptReloadResult() == 0;
 
         bool bProjectHasScripts = false;
         for (const FScriptUnit& Unit : BuildScriptUnits())
         {
-            // The reload above deleted the DLL of every unit left with no sources and no authored prebuilt.
+            // Loading the scripts deleted the DLL of every unit left with no sources and no authored prebuilt.
             if (Unit.bEditorOnly || Unit.AssemblyPath.IsEmpty() || !Filesystem::Exists(Unit.AssemblyPath))
             {
                 continue;
@@ -1054,14 +1062,7 @@ namespace Lumina::DotNet
         {
             Out.Reset();
         }
-
-        // Lifts the force again, so the editor's next reload is optimized unless a debugger is attached.
-        if (GManaged.SetScriptCompileOptimization != nullptr)
-        {
-            GManaged.SetScriptCompileOptimization(0);
-            ReloadScripts();
-        }
-        return bCompiled;
+        return true;
     }
 
     int32 GetScriptGeneration()

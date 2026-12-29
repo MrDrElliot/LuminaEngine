@@ -13,12 +13,9 @@ public class ReflectorTarget : LuminaTargetRules
         // The fixture ReflectorTests loads, small enough to build with every Reflector.
         ExtraModuleNames.Add("ReflectorTestGenerator");
 
+        // One tool for every configuration, so builds of two of them never replace each other's.
         OutputSuffix = string.Empty;
-        
-        if (Target.Configuration == BuildConfiguration.Debug)
-        {
-            ConfigurationOverride = BuildConfiguration.Development;
-        }
+        ConfigurationOverride = BuildConfiguration.Development;
 
         bLinkTimeCodeGeneration = false;
         bDebugSymbols = true;

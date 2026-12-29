@@ -27,6 +27,10 @@ namespace Lumina
 
         PROPERTY()
         FString Chunk;
+
+        // Whether Chunk is a content pack, which the game loads only when it asks to.
+        PROPERTY()
+        bool bOnDemand = false;
     };
 
     REFLECT()
@@ -122,7 +126,7 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        // Idle, Building, Cooking, Staging, Starting, Succeeded or Failed.
+        // Idle, Opening, Building, Cooking, Staging, Starting, Succeeded or Failed.
         PROPERTY()
         FString Stage;
 
@@ -278,7 +282,7 @@ namespace Lumina
         FUNCTION(ReadOnly)
         static FString Settings(const SPackageEmptyParams& Params, SPackageSettingsResult& Result);
 
-        // Package the open project as a standalone game, building its C++, cooking its assets, then starting it once to check that its startup map loads. Returns at once, so poll package.status until bFinished.
+        // Package the open project as a standalone game in a process of its own, from what is saved on disk, building its C++, cooking its assets, then starting it once to check that its startup map loads. Returns at once, so poll package.status until bFinished.
         FUNCTION()
         static FString Build(const SPackageBuildParams& Params, SPackageStatusResult& Result);
 

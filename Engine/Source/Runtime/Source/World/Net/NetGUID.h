@@ -69,4 +69,36 @@ namespace Lumina
             return SNetGUID{ Allocated };
         }
     };
+
+    // Which entities' states name an id, so each can be asked for again when that id's entity arrives late or comes back.
+    struct FNetReferences
+    {
+        THashMap<uint32, TVector<uint32>> HoldersOf;
+        TVector<uint32>                   Named;
+
+        void Name(uint32 NetId)
+        {
+            if (NetId != 0)
+            {
+                Named.Add(NetId);
+            }
+        }
+
+        // Whatever was named since the last call was read out of Holder's state.
+        void Assign(uint32 Holder)
+        {
+            for (const uint32 NetId : Named)
+            {
+                HoldersOf[NetId].AddUnique(Holder);
+            }
+            Named.Reset();
+        }
+
+        NODISCARD TVector<uint32> TakeHoldersOf(uint32 NetId)
+        {
+            TVector<uint32> Holders;
+            HoldersOf.RemoveAndCopyValue(NetId, Holders);
+            return Holders;
+        }
+    };
 }

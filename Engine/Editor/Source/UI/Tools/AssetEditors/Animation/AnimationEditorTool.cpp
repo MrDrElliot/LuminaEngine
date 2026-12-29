@@ -17,6 +17,7 @@
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/Entity/Components/EnvironmentComponent.h"
 #include "World/Entity/Components/SkyLightComponent.h"
 #include "World/Entity/Components/LightComponent.h"
@@ -482,17 +483,17 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::SliderFloat("##PlayRate", &Playrate, 0.05f, 4.0f, "Rate %.2fx");
+        ImGuiX::SliderFloat("##PlayRate", &Playrate, 0.05f, 4.0f, "Rate %.2fx");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::SliderFloat("##Zoom", &TimelineZoom, 1.0f, 16.0f, LE_ICON_MAGNIFY " %.1fx");
+        ImGuiX::SliderFloat("##Zoom", &TimelineZoom, 1.0f, 16.0f, LE_ICON_MAGNIFY " %.1fx");
 
         ImGui::SameLine();
         ImGui::Checkbox("Snap", &bSnapToFrame);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(70.0f);
-        ImGui::DragInt("##FPS", &FrameRate, 1.0f, 1, 240, "%d fps");
+        ImGuiX::DragInt("##FPS", &FrameRate, 1.0f, 1, 240, "%d fps");
 
         // Time / frame readout, right-aligned.
         const int Frame      = (int)roundf(AnimComp->CurrentTime * (float)FrameRate);
@@ -1040,7 +1041,7 @@ namespace Lumina
             TrackCombo(N.NotifyTrack);
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Time", &N.Time, 0.005f, 0.0f, Duration, "%.3fs")) { MarkAnimationDirty(); }
+            if (ImGuiX::DragFloat("Time", &N.Time, 0.005f, 0.0f, Duration, "%.3fs")) { MarkAnimationDirty(); }
 
             ColorField(N.Color);
 
@@ -1065,9 +1066,9 @@ namespace Lumina
             TrackCombo(S.NotifyTrack);
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Start", &S.StartTime, 0.005f, 0.0f, S.EndTime - 0.001f, "%.3fs")) { MarkAnimationDirty(); }
+            if (ImGuiX::DragFloat("Start", &S.StartTime, 0.005f, 0.0f, S.EndTime - 0.001f, "%.3fs")) { MarkAnimationDirty(); }
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("End", &S.EndTime, 0.005f, S.StartTime + 0.001f, Duration, "%.3fs")) { MarkAnimationDirty(); }
+            if (ImGuiX::DragFloat("End", &S.EndTime, 0.005f, S.StartTime + 0.001f, Duration, "%.3fs")) { MarkAnimationDirty(); }
 
             ColorField(S.Color);
 
@@ -1289,7 +1290,7 @@ namespace Lumina
             float Value = Keys.Evaluate(PlayheadTime);
 
             ImGui::SetNextItemWidth(90.0f);
-            if (ImGui::DragFloat("##CurveValue", &Value, 0.01f, 0.0f, 0.0f, "%.3f"))
+            if (ImGuiX::DragFloat("##CurveValue", &Value, 0.01f, 0.0f, 0.0f, "%.3f"))
             {
                 Keys.UpdateOrAddKey(PlayheadTime, Value);
                 Keys.ComputeAutoTangents();

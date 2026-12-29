@@ -48,6 +48,11 @@ namespace Lumina
                     ImGui::PopStyleColor();
                 }
 
+                if (!Display.TooltipNotice.IsEmpty())
+                {
+                    ImGui::TextColored(EditorColors::Warning(), "%s", *Display.TooltipNotice);
+                }
+
                 if (!Display.TooltipChips.IsEmpty())
                 {
                     ImGui::Dummy(ImVec2(0.0f, 3.0f * Scale));
@@ -883,7 +888,7 @@ namespace Lumina
                     ClickedToggle = Index;
                 }
                 bMouseOverTrailingButton |= ImGui::IsItemHovered();
-                ImGuiX::TextTooltip("{}", Toggle.Tooltip);
+                ImGuiX::TextTooltip("{}", *Toggle.Tooltip != '\0' ? Toggle.Tooltip : *Display.TooltipNotice);
                 ImGui::PopID();
                 ImGui::SameLine(0.0f, 0.0f);
             }

@@ -961,6 +961,10 @@ internal static unsafe class InteropTestHooks
         return Result;
     }
 
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_IsOnGameThread() => GameThreadContext.OnGameThread ? 1 : 0;
+
     // A continuation posted from a worker must wait for the tick rather than running on that worker.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

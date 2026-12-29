@@ -112,12 +112,10 @@ namespace Lumina
             }
             Parsed.bIsEnginePlugin = bIsEngine;
 
-            // On a duplicate name the first wins and the later ones are logged.
             FName Key(Parsed.Name);
-            if (PluginLookup.Contains(Key))
+            if (const FPlugin* First = FindPlugin(Parsed.Name))
             {
-                LOG_WARN("[PluginManager] Duplicate plugin name '{}' at {} ignored (already registered)",
-                    Parsed.Name, DescriptorPath);
+                ReportLoadFailure(Parsed.Name, Format("{} is left out, since {} has the same name", DescriptorPath, First->GetDescriptorPath()));
                 return;
             }
 
@@ -368,67 +366,17 @@ namespace Lumina
         LOG_INFO("[PluginManager] Mounted plugin {} -> {}", Alias, Directory);
     }
 
-    bool FPluginManager::LoadPluginModule(FPlugin& Plugin, const FPluginModuleDescriptor& Module)
+    void FPluginManager::LoadPluginModule(const FPlugin& Plugin, const FPluginModuleDescriptor& Module)
     {
-        // Skip if already loaded (different phase pass, restart, etc.).
-        const bool bAlreadyLoaded = Algo::AnyOf(Plugin.GetLoadedModules(),
-            [&Module](const FLoadedPluginModule& Existing)
-            {
-                return Existing.Descriptor.Name == Module.Name && Existing.bStartupCalled;
-            });
-
-        if (bAlreadyLoaded)
+        FString Problem;
+        if (FModuleManager::Get().LoadModule(FName(Module.Name), Plugin.ResolveModuleBinaryPath(Module.Name), Problem) == nullptr)
         {
-            return true;
+            ReportLoadFailure(Plugin.GetName(), Format("its module {} {}", Module.Name, Problem));
+            return;
         }
 
-        // A monolithic build has no DLL on disk, and the static factory resolves by bare name.
-        const FName BareName(Module.Name);
-        if (FModuleManager::Get().HasStaticFactory(BareName))
-        {
-            IModuleInterface* StaticIface = FModuleManager::Get().LoadModule(Module.Name);
-            if (!StaticIface)
-            {
-                ReportLoadFailure(Plugin.GetName(), Format("its module {} did not start", Module.Name));
-                return false;
-            }
-
-            FLoadedPluginModule Loaded;
-            Loaded.Descriptor      = Module;
-            Loaded.ModuleInterface = StaticIface;
-            Loaded.bStartupCalled  = true;
-            Plugin.GetLoadedModules().Emplace(Move(Loaded));
-
-            // A boot milestone worth seeing in Shipping, so a plugin failing to load stays debuggable.
-            LOG_DISPLAY("[PluginManager] Linked plugin '{}' static module '{}' (phase {})",
-                Plugin.GetName(), Module.Name, LexToString(Module.LoadingPhase));
-            return true;
-        }
-
-        FString DLLPath = Plugin.ResolveModuleBinaryPath(Module.Name);
-        if (!Paths::Exists(DLLPath))
-        {
-            ReportLoadFailure(Plugin.GetName(), Format("its module {} has not been built, since {} does not exist", Module.Name, DLLPath));
-            return false;
-        }
-
-        IModuleInterface* Interface = FModuleManager::Get().LoadModule(DLLPath);
-        if (!Interface)
-        {
-            ReportLoadFailure(Plugin.GetName(), Format("its module {} could not be loaded, since {}", Module.Name, FModuleManager::Get().GetLastLoadError()));
-            return false;
-        }
-
-        FLoadedPluginModule Loaded;
-        Loaded.Descriptor      = Module;
-        Loaded.ModuleInterface = Interface;
-        Loaded.bStartupCalled  = true; // FModuleManager called StartupModule
-        Plugin.GetLoadedModules().Emplace(Move(Loaded));
-
-        // LOG_DISPLAY (not INFO) so this boot milestone survives Shipping.
-        LOG_DISPLAY("[PluginManager] Loaded plugin '{}' module '{}' (phase {})",
-            Plugin.GetName(), Module.Name, LexToString(Module.LoadingPhase));
-        return true;
+        // Display survives Shipping, where a plugin that failed to load still has to be traceable.
+        LOG_DISPLAY("[PluginManager] Loaded plugin '{}' module '{}' (phase {})", Plugin.GetName(), Module.Name, LexToString(Module.LoadingPhase));
     }
 
     void FPluginManager::LoadModulesForPhase(EPluginLoadingPhase Phase)
@@ -441,45 +389,32 @@ namespace Lumina
             bLoadOrderDirty = false;
         }
 
-        // The VFS is not up at the earliest phase, and those modules see no content by contract.
         for (FPlugin* Plugin : CachedLoadOrder)
         {
+            // The VFS is not up at the earliest phase, and those modules see no content by contract.
             if (Phase != EPluginLoadingPhase::Earliest)
             {
                 MountPlugin(*Plugin);
             }
 
+            // Any phase that has run, since a plugin found after its module's own phase catches up at the next one.
             for (const FPluginModuleDescriptor& Module : Plugin->GetDescriptor().Modules)
             {
-                // A plugin discovered after its module's phase fired catches up here, but only once.
-                const bool bLate = Module.LoadingPhase != Phase && PhaseFired[(int32)Module.LoadingPhase];
-                if (Module.LoadingPhase != Phase && !bLate)     continue;
-                if (!IsModuleApplicable(Module))                continue;
-                if (bLate && !AttemptedModules.TryAdd(FName(Module.Name)))
+                if (PhaseFired[(int32)Module.LoadingPhase] && IsModuleApplicable(Module) && AttemptedModules.TryAdd(FName(Module.Name)))
                 {
-                    continue;
+                    LoadPluginModule(*Plugin, Module);
                 }
-                AttemptedModules.Emplace(Module.Name);
-                const bool bLoaded = Algo::AnyOf(Plugin->GetLoadedModules(),
-                    [&Module](const FLoadedPluginModule& Existing) { return Existing.Descriptor.Name == Module.Name && Existing.bStartupCalled; });
-                if (bLate && !bLoaded)
-                {
-                    LOG_INFO("[PluginManager] Plugin '{}' module '{}' asked for phase {}, which had already run; loading it at {}.",
-                        Plugin->GetName(), Module.Name, LexToString(Module.LoadingPhase), LexToString(Phase));
-                }
-                LoadPluginModule(*Plugin, Module);
             }
         }
     }
 
     void FPluginManager::ForgetLoadedModules()
     {
-        for (const TUniquePtr<FPlugin>& Plugin : OwnedPlugins)
+        AttemptedModules.Reset();
+        for (bool& bFired : PhaseFired)
         {
-            Plugin->GetLoadedModules().Reset();
+            bFired = false;
         }
-        CachedLoadOrder.Reset();
-        bLoadOrderDirty = true;
     }
 
     void FPluginManager::ReportLoadFailure(FStringView Plugin, FString Reason)

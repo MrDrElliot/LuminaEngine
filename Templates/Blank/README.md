@@ -14,7 +14,7 @@ A Lumina Engine project.
 2. Open `$PROJECTNAME.slnx` in **Visual Studio** or **JetBrains Rider**.
 3. Press **F5**.
 
-F5 builds the game DLL (`Binaries\Windows64\$PROJECTNAME-Development.dll`) and launches the Lumina
+F5 builds the game DLL (`Binaries\Windows64\$PROJECTNAME-Editor-Development.dll`) and launches the Lumina
 editor with this project pre-loaded. Breakpoints in your game module hit as soon as
 `IMPLEMENT_MODULE` runs.
 
@@ -26,7 +26,7 @@ editor with this project pre-loaded. Breakpoints in your game module hit as soon
 /path/to/LuminaEngine/LuminaBuild.sh Run   $PROJECTNAME -TargetType=Editor -Project="$PWD"
 ```
 
-That builds the game shared library (`Binaries/Linux64/lib$PROJECTNAME-Development.so`) and launches
+That builds the game shared library (`Binaries/Linux64/lib$PROJECTNAME-Editor-Development.so`) and launches
 the editor with this project pre-loaded. There is no solution on Linux: `GenerateProject.sh` writes
 a `compile_commands.json`, which clangd, CLion and the VS Code clangd extension read for completion.
 
@@ -41,7 +41,7 @@ editor with `--Project=` set to this project.
 
 Gameplay is written in **C#** with `LuminaSharp`. Scripts live in `Game/Scripts/` and are **compiled inside the editor**, edit a `.cs`, save, and the change is live; no DLL rebuild, no editor restart.
 
-- A script is a class deriving from `EntityScript` (see `Game/Scripts/ExampleScript.cs`). It gets `Entity`, `World`, `Registry`, a cached `Transform`, and lifecycle hooks (`OnAttach` / `OnReady` / `OnUpdate` / `OnDetach`) plus input and collision callbacks.
+- A script is a class deriving from `CEntityScript` (see `Game/Scripts/ExampleScript.cs`). It gets `Entity`, `World`, `Registry`, a cached `Transform`, and lifecycle hooks (`OnAttach` / `OnReady` / `OnUpdate` / `OnDetach`) plus input and collision callbacks.
 - Attach a script to an entity by adding a **C# Script** component and selecting the script class. Fields marked `[Property]` show up in the inspector.
 - `Game/Scripts/<...>.Scripts.csproj` is **generated** for IDE IntelliSense only (it references the engine's `LuminaSharp.dll`). It is recreated on project load and via the `dotnet.genprojects` console command, never commit it, never rely on it for the build (the engine compiles scripts itself at runtime).
 - A `Scripts/Editor/` folder, here or in a plugin, compiles into a second assembly (`Game.Editor`) that only the editor loads and no package ships. Tools written there may use Roslyn and `LuminaSharp.ScriptWorkspace` to read, generate and reload scripts.

@@ -1569,6 +1569,8 @@ namespace Lumina
     };
     static_assert(sizeof(FVirtualShadowTouch) == 32, "FVirtualShadowTouch must match VirtualShadowTypes.slang");
 
+    struct FClothVertex;
+
     struct FSceneRoot
     {
         RHI::TGPUSpan<FBoneTransform>       Bones;
@@ -1642,8 +1644,10 @@ namespace Lumina
         uint32 LTCAmplitudeIndex        = 0;
         // Where each cull view's region of the draw list starts, written by BuildDrawPrefix.
         RHI::TGPUSpan<uint32>             ViewDrawBases;
+        // Every simulated instance's particles, this frame's and the last two, written by ClothSimulate.slang.
+        RHI::TGPUSpan<FClothVertex>       ClothVertices;
     };
-    static_assert(sizeof(FSceneRoot) == 656, "FSceneRoot must match SceneGlobals.slang");
+    static_assert(sizeof(FSceneRoot) == 672, "FSceneRoot must match SceneGlobals.slang");
 
     // What the scene renderer puts in the shared root pointers. Set again whenever the view changes.
     struct FSceneBindings

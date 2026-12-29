@@ -31,6 +31,7 @@ namespace Lumina::Object::Internal
     bool ReleaseStrongRefEntry(FCObjectEntry* Entry, uint32 GenerationTag) { return GObjectArray.ReleaseStrongRefEntry(Entry, GenerationTag); }
     bool ReleaseStrongRef(CObjectBase* Object) { return GObjectArray.ReleaseStrongRef(Object); }
     void FlushPendingDestroys() { GObjectArray.FlushPendingDestroys(); }
+    void FlushPendingDestroys(TFunctionRef<bool(const CObjectBase*)> Filter) { GObjectArray.FlushPendingDestroys(Filter); }
     CObjectBase* TryAddStrongRef(const FObjectHandle& Handle) { return GObjectArray.TryAddStrongRef(Handle); }
     bool ConditionalDestroy(CObjectBase* Object) { return GObjectArray.DestroyClaimed(Object, false, "ConditionalDestroy"); }
     bool ForceDestroy(CObjectBase* Object) { return GObjectArray.DestroyClaimed(Object, true, "ForceDestroy"); }
@@ -170,7 +171,7 @@ namespace Lumina::Object::Internal
             Object->FinishDestroyForShutdown();
         });
 
-        EntryTable.Shutdown();
+        // The entry table stays, so a script's own thread that outlives the engine finds an empty slot rather than freed memory.
         for (FSlotShard& Shard : SlotShards)
         {
             FScopeLock ShardLock(Shard.Mutex);
@@ -519,6 +520,32 @@ namespace Lumina::Object::Internal
             }
             Batch.Reset();
         }
+    }
+
+    void FCObjectArray::FlushPendingDestroys(TFunctionRef<bool(const CObjectBase*)> Filter)
+    {
+        TVector<CObjectBase*> Batch;
+        do
+        {
+            Batch.Reset();
+            {
+                FScopeLock Lock(PendingDestroyMutex);
+                PendingDestroys.RemoveAll([&](CObjectBase* Object)
+                {
+                    const bool bTake = Filter(Object);
+                    if (bTake)
+                    {
+                        Batch.Add(Object);
+                    }
+                    return bTake;
+                });
+            }
+            for (CObjectBase* Object : Batch)
+            {
+                Object->DestroyInternal();
+            }
+        }
+        while (!Batch.IsEmpty());
     }
 
     bool FCObjectArray::ReleaseStrongRef(CObjectBase* Object)

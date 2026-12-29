@@ -14,6 +14,7 @@
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/EntityGuidComponent.h"
 #include "World/Entity/Components/EntityTags.h"
+#include "World/Entity/Components/EnvironmentComponent.h"
 #include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/EntityUtils.h"
@@ -142,9 +143,11 @@ namespace
     // What the host queued for the client, applied there the way the client's network system would.
     void DeliverReliable(FPeer& Host, FPeer& Client)
     {
-        TVector<uint8>& Pending = Host.State->ClientViews[kClient].PendingReliable;
-        const TVector<uint8> Batch = Move(Pending);
-        Pending.Reset();
+        FNetClientView& View = Host.State->ClientViews[kClient];
+        TVector<uint8> Batch = Move(View.PendingReliable);
+        Batch.Append(View.PendingRemovals);
+        View.PendingReliable.Reset();
+        View.PendingRemovals.Reset();
         Net::ForEachFramedMessage(Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), [&](const uint8* Msg, SIZE_T Size)
         {
             switch (static_cast<ENetMessage>(Msg[0]))
@@ -152,6 +155,7 @@ namespace
             case ENetMessage::LoadSubLevel:   NetworkSystemInternal::ApplyLoadSubLevel(Client.World.Get(), Client.Registry(), *Client.State, Msg, Size); break;
             case ENetMessage::UnloadSubLevel: NetworkSystemInternal::ApplyUnloadSubLevel(Client.World.Get(), Client.Registry(), *Client.State, Msg, Size); break;
             case ENetMessage::DespawnEntity:  NetworkSystemInternal::ApplyDespawnEntity(Client.Registry(), *Client.State, Msg, Size); break;
+            case ENetMessage::TearOffEntity:  NetworkSystemInternal::ApplyTearOff(Client.Registry(), nullptr, *Client.State, Msg, Size); break;
             default: break;
             }
         });
@@ -175,14 +179,14 @@ namespace
     struct FSession
     {
         FHookRuntime Runtime;
-        INetworkRuntime* Previous = GetNetworkRuntime();
+        INetworkRuntime* Previous = nullptr;
         FLevelFile Level;
         FPeer Host{ ENetMode::ListenServer, Level.World.Get() };
         FPeer Client{ ENetMode::Client, Level.World.Get() };
 
         FSession()
         {
-            SetNetworkRuntime(&Runtime);
+            Previous = SetNetworkRuntime(&Runtime);
             Host.State->ClientViews[kClient].bJoined = true;
         }
 
@@ -243,10 +247,9 @@ TEST(NetSubLevel, AnUnloadRetiresTheIdsWithoutADespawnForEach)
     EXPECT_EQ(Session.Host.State->GuidTable.Find(SNetGUID{ CrateGuid }), ECS::NullEntity);
     EXPECT_FALSE(Session.Host.State->HoldsEntity(kClient, CrateGuid));
 
-    TVector<uint8> Despawns;
-    NetworkSystemInternal::ReplicateStableDespawns(Session.Host.Registry(), *Session.Host.State, Despawns);
-    EXPECT_TRUE(Despawns.IsEmpty());
-    EXPECT_TRUE(Session.Host.State->DestroyedStableGuids.IsEmpty());
+    NetworkSystemInternal::ReplicateStableDespawns(Session.Host.Registry(), *Session.Host.State);
+    EXPECT_TRUE(Session.Host.State->ClientViews[kClient].PendingRemovals.IsEmpty());
+    EXPECT_TRUE(Session.Host.State->MapRemovals.IsEmpty());
 
     Session.Deliver();
     EXPECT_EQ(Session.Client.Streaming->GetLevelState(Session.Client.Instance), ELevelState::Unloaded);
@@ -266,10 +269,9 @@ TEST(NetSubLevel, AnEntityDestroyedBeforeAClientHasTheLevelIsDespawnedThereOnceI
     const uint32 CrateGuid = Session.Host.GuidAt(Session.Host.Instance, Crate);
     Session.Host.World->DestroyEntity(Session.Host.At(Session.Host.Instance, Crate));
 
-    TVector<uint8> Despawns;
-    NetworkSystemInternal::ReplicateStableDespawns(Session.Host.Registry(), *Session.Host.State, Despawns);
-    EXPECT_TRUE(Session.Host.State->DestroyedStableGuids.IsEmpty()) << "a joiner loading the map has no copy of it";
-    ASSERT_EQ(Session.Host.State->SubLevels[0].Destroyed.Num(), 1);
+    NetworkSystemInternal::ReplicateStableDespawns(Session.Host.Registry(), *Session.Host.State);
+    EXPECT_TRUE(Session.Host.State->MapRemovals.IsEmpty()) << "a joiner loading the map has no copy of it";
+    ASSERT_FALSE(Session.Host.State->SubLevels[0].Removals.IsEmpty());
 
     Session.Deliver();
     EXPECT_FALSE(Session.Client.At(Session.Client.Instance, Crate).IsNull()) << "the client copied the level as authored";
@@ -277,6 +279,36 @@ TEST(NetSubLevel, AnEntityDestroyedBeforeAClientHasTheLevelIsDespawnedThereOnceI
     Session.Deliver();
     EXPECT_EQ(Session.Client.State->GuidTable.Find(SNetGUID{ CrateGuid }), ECS::NullEntity);
     EXPECT_TRUE(Session.Client.At(Session.Client.Instance, Crate).IsNull());
+}
+
+TEST(NetSubLevel, AnEntityTornOffBeforeAClientHasTheLevelIsTornOffThereOnceItDoes)
+{
+    FSession Session;
+    Session.Host.Streaming->LoadLevel(Session.Host.Instance);
+    const uint32 CrateGuid = Session.Host.GuidAt(Session.Host.Instance, Crate);
+    Session.Host.State->PendingTearOffs.Add(Session.Host.At(Session.Host.Instance, Crate));
+    NetworkSystemInternal::ProcessTearOffs(nullptr, Session.Host.Registry(), *Session.Host.State);
+
+    Session.Deliver();
+    Session.ReportReady(Session.Host.State->SubLevels[0].Base);
+    Session.Deliver();
+    const ECS::FEntity Kept = Session.Client.At(Session.Client.Instance, Crate);
+    ASSERT_FALSE(Kept.IsNull()) << "the client keeps its copy";
+    EXPECT_FALSE(Session.Client.Registry().HasAll<SNetworkComponent>(Kept));
+    EXPECT_EQ(Session.Client.State->GuidTable.Find(SNetGUID{ CrateGuid }), ECS::NullEntity);
+}
+
+// Each report costs the host the level's whole state, so only the first one counts.
+TEST(NetSubLevel, AClientReportsALevelReadyOnlyOnce)
+{
+    FSession Session;
+    Session.Host.Streaming->LoadLevel(Session.Host.Instance);
+    Session.Deliver();
+    const uint32 Base = Session.Host.State->SubLevels[0].Base;
+    Session.ReportReady(Base);
+    Session.Deliver();
+    Session.ReportReady(Base);
+    EXPECT_TRUE(Session.Host.State->ClientViews[kClient].PendingReliable.IsEmpty());
 }
 
 TEST(NetSubLevel, ALevelTheHostPlacesAtRuntimeIsPlacedOnTheClientToo)
@@ -303,8 +335,7 @@ TEST(NetSubLevel, ALevelTheHostPlacesAtRuntimeIsPlacedOnTheClientToo)
 TEST(NetSubLevel, ALateJoinerIsToldEachLevelAndANestedOneWaitsForItsOuterLevel)
 {
     FHookRuntime Runtime;
-    INetworkRuntime* Previous = GetNetworkRuntime();
-    SetNetworkRuntime(&Runtime);
+    INetworkRuntime* const Previous = SetNetworkRuntime(&Runtime);
     {
         FLevelFile Inner;
         FLevelFile Outer;
@@ -374,8 +405,7 @@ namespace
 TEST(NetSubLevel, UnloadingAnOuterLevelTakesItsNestedLevelsOnBothPeersWithoutADespawnForAny)
 {
     FHookRuntime Runtime;
-    INetworkRuntime* Previous = GetNetworkRuntime();
-    SetNetworkRuntime(&Runtime);
+    INetworkRuntime* const Previous = SetNetworkRuntime(&Runtime);
     {
         FLevelFile Inner;
         FLevelFile Middle;
@@ -411,10 +441,9 @@ TEST(NetSubLevel, UnloadingAnOuterLevelTakesItsNestedLevelsOnBothPeersWithoutADe
         EXPECT_EQ(Host.State->GuidTable.Find(SNetGUID{ DeepCrate }), ECS::NullEntity);
         EXPECT_FALSE(Host.State->HoldsEntity(kClient, DeepCrate));
 
-        TVector<uint8> Despawns;
-        NetworkSystemInternal::ReplicateStableDespawns(Host.Registry(), *Host.State, Despawns);
-        EXPECT_TRUE(Despawns.IsEmpty()) << "a nested level taken along is unloaded, not despawned one entity at a time";
-        EXPECT_TRUE(Host.State->DestroyedStableGuids.IsEmpty());
+        NetworkSystemInternal::ReplicateStableDespawns(Host.Registry(), *Host.State);
+        EXPECT_TRUE(Host.State->ClientViews[kClient].PendingRemovals.IsEmpty()) << "a nested level taken along is unloaded, not despawned one entity at a time";
+        EXPECT_TRUE(Host.State->MapRemovals.IsEmpty());
         Host.Streaming->OnUpdate(0.0f);
 
         int32 Unloads = 0;
@@ -447,8 +476,7 @@ TEST(NetSubLevel, UnloadingAnOuterLevelTakesItsNestedLevelsOnBothPeersWithoutADe
 TEST(NetSubLevel, APrefabInALevelGetsTheSameIdsOnBothPeersForTheNodesItGainedSince)
 {
     FHookRuntime Runtime;
-    INetworkRuntime* Previous = GetNetworkRuntime();
-    SetNetworkRuntime(&Runtime);
+    INetworkRuntime* const Previous = SetNetworkRuntime(&Runtime);
     {
         TStrongObjectPtr<CPrefab> Prefab(NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient));
         auto AddNode = [&](const char* StableID, ECS::FEntity Parent)
@@ -506,4 +534,36 @@ TEST(NetSubLevel, APrefabInALevelGetsTheSameIdsOnBothPeersForTheNodesItGainedSin
         }
     }
     SetNetworkRuntime(Previous);
+}
+
+TEST(NetSubLevel, AHostWithoutASkyAndAClientWithOneStillAgreeOnEveryId)
+{
+    FSession Session;
+    ECS::FRegistry& Template = Session.Level.Registry();
+    const ECS::FEntity Sky = Template.Create();
+    Template.Emplace<SEnvironmentComponent>(Sky);
+    const FVector3 Lantern(6.0f, 0.0f, 0.0f);
+    Session.Level.Add(Lantern, true, true);
+    ECS::Utils::AssignMissingEntityGuids(Template, Session.Level.World->GetName().ToString().View());
+    Session.Client.Registry().Emplace<SEnvironmentComponent>(Session.Client.Registry().Create());
+
+    ASSERT_TRUE(Session.Host.Streaming->LoadLevel(Session.Host.Instance));
+    Session.Deliver();
+    ASSERT_EQ(Session.Client.Streaming->GetLevelState(Session.Client.Instance), ELevelState::Loaded);
+    const uint32 HostId = Session.Host.GuidAt(Session.Host.Instance, Lantern);
+    ASSERT_NE(HostId, 0u);
+    EXPECT_EQ(Session.Client.GuidAt(Session.Client.Instance, Lantern), HostId);
+}
+
+TEST(NetSubLevel, AClientWhoseCopyOfALevelDiffersIsNotLinkedToTheWrongEntities)
+{
+    FSession Session;
+    ASSERT_TRUE(Session.Host.Streaming->LoadLevel(Session.Host.Instance));
+
+    // The same level, edited on one side only.
+    Session.Level.Add(FVector3(7.0f, 0.0f, 0.0f), true, true);
+    ECS::Utils::AssignMissingEntityGuids(Session.Level.Registry(), Session.Level.World->GetName().ToString().View());
+    Session.Deliver();
+    ASSERT_EQ(Session.Client.Streaming->GetLevelState(Session.Client.Instance), ELevelState::Loaded);
+    EXPECT_EQ(Session.Client.GuidAt(Session.Client.Instance, Crate), 0u);
 }

@@ -6,6 +6,8 @@
 #include "DebugDrawSystem.h"
 #include "SignificanceSystem.h"
 #include "AI/Navigation/NavTypes.h"
+#include "Containers/Vector.h"
+#include "Core/Math/AABB.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Memory/SmartPtr.h"
 #include "World/Entity/Components/CharacterComponent.h"
@@ -88,13 +90,44 @@ namespace Lumina
     class CWorld;
     class FNavMesh;
 
-    // Navigation helpers; each function dispatches to the first ready SNavMeshComponent.
+    // Navigation helpers, each asking the ready SNavMeshComponent that serves the place it is asked about.
     namespace Nav
     {
         using FNavMeshQuery = ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SInheritedDisabledTag>>;
 
-        // An unnamed agent takes a volume with no agent name, or failing that any ready volume. A named one takes only its own.
-        RUNTIME_API FNavMesh* GetReadyNavMesh(const FNavMeshQuery& NavMeshes, FName Agent = FName());
+        struct FNavVolume
+        {
+            ECS::FEntity Entity;
+            FName        Agent;
+            FNavMesh*    Mesh = nullptr;
+            SAABB        Bounds;
+        };
+
+        // The ready volumes of this moment, one for each level or kind of agent, gathered once for any number of lookups from any thread.
+        class RUNTIME_API FNavVolumes
+        {
+        public:
+
+            explicit FNavVolumes(const FNavMeshQuery& NavMeshes);
+            explicit FNavVolumes(CWorld* World);
+
+            bool IsEmpty() const { return Volumes.IsEmpty(); }
+
+            // The volume nearest From, then nearest To. An unnamed agent prefers a volume with no agent name and settles for any, where a named one takes only its own.
+            const FNavVolume* Find(FName Agent, const FVector3& From, const FVector3& To) const;
+            FNavMesh* FindMesh(FName Agent, const FVector3& From, const FVector3& To) const;
+            FNavMesh* FindMesh(FName Agent, const FVector3& At) const { return FindMesh(Agent, At, At); }
+
+        private:
+
+            template<typename TView>
+            void Gather(TView&& View);
+
+            TInlineVector<FNavVolume, 4> Volumes;
+        };
+
+        // Carries a volume baked in its level's own space to where the level is placed. Tiles only ever move, so a turned or scaled level bakes again.
+        RUNTIME_API void PlaceVolume(SNavMeshComponent& Volume, const FTransform& Placement);
 
         RUNTIME_API bool FindPath(const FNavMeshQuery& NavMeshes, const FVector3& Start, const FVector3& End, const FNavQueryFilter& Filter, FNavPath& Out, FName Agent = FName());
         RUNTIME_API bool ProjectPoint(const FNavMeshQuery& NavMeshes, const FVector3& World, const FVector3& Extents, const FNavQueryFilter& Filter, FVector3& Out, FName Agent = FName());

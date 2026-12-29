@@ -14,6 +14,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "UI/CodeEditor/CodeDrop.h"
 #include "UI/CodeEditor/CodeEditorPreferences.h"
 #include "UI/CodeEditor/Languages/PlainTextLanguage.h"
 #include "UI/CodeEditor/Languages/RmlLanguage.h"
@@ -446,6 +447,10 @@ namespace Lumina
         Document.Editor.SetDefinitionHandler([this](const FCodeLocation& Location)
         {
             OpenDiskLocation(Location.Path.View(), { Location.Position, Location.Position });
+        });
+        Document.Editor.SetDropHandler([Raw](const DragDrop::FPayload& Payload, bool bDeclare)
+        {
+            return CodeDrop::MakeText(Raw->VirtualPath, Payload, bDeclare);
         });
         Document.Editor.SetCommandHandler([this, Raw](FCodeEditor::ECommand Command, FCodePosition Position)
         {

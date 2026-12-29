@@ -5,7 +5,7 @@
 
 namespace Lumina
 {
-    // When a plugin's StartupModule fires, with phases in declaration order and modules in dependency order.
+    // When a plugin's modules start, after those of the plugins it depends on.
     enum class EPluginLoadingPhase : uint8
     {
         // Before any engine subsystem, reserved for engine modules that wrap third-party libs.

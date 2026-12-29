@@ -81,11 +81,6 @@ uint HashUint(uint X)
 
 float Hash01(uint X) { return float(HashUint(X) & 0x00FFFFFFu) / 16777216.0; }
 
-float3 RotateByQuat(float4 Q, float3 V)
-{
-    return V + 2.0 * cross(Q.xyz, cross(Q.xyz, V) + Q.w * V);
-}
-
 [shader("compute")]
 [numthreads(LOCAL_SIZE_X, LOCAL_SIZE_Y, 1)]
 void main(uint3 Tid : SV_DispatchThreadID)

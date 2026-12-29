@@ -11,6 +11,7 @@
 #include "GUID/GUID.h"
 #include "Memory/SmartPtr.h"
 #include "World/ECS/Registry.h"
+#include "World/WorldContext.h"
 
 namespace Lumina
 {
@@ -77,11 +78,14 @@ namespace Lumina::SessionOps
 
     EDITOR_API bool StartPlay(FString& OutError);
 
-    // Applies to the next StartPlay. NetMode is standalone, listen or client.
+    // Reads standalone, listen or client. Empty is a listen server, or standalone in a project with no networking, which refuses the other two.
+    NODISCARD EDITOR_API bool ParsePlayNetMode(FStringView NetMode, ENetMode& OutMode, FString& OutError);
+
+    // Applies to the next StartPlay.
     EDITOR_API bool SetPlayNetwork(int32 NumPlayers, FStringView NetMode, FString& OutError);
     EDITOR_API bool StopPlay(FString& OutError);
 
-    // Joins one more client to the running session on the next update, which needs a listen-server or client net mode.
+    // Adds one more player to the running session on the next update.
     EDITOR_API bool AddPlayer(FString& OutError);
 
     //~ Viewport modes, such as Select, Terrain and Foliage.
@@ -90,6 +94,9 @@ namespace Lumina::SessionOps
     EDITOR_API bool SetEditorMode(FStringView Name, FString& OutError);
     EDITOR_API bool SetPaused(bool bPaused, FString& OutError);
     NODISCARD EDITOR_API bool IsPaused(FString& OutError);
+
+    // Runs a paused game for one frame, or pauses a running one.
+    EDITOR_API bool StepFrame(FString& OutError);
 
     //~ Scene mutation, each snapshotting for undo the way the editor's own tools do.
 

@@ -5,18 +5,20 @@
 
 namespace Lumina
 {
+    class FBuildTool;
     class FEditorModalManager;
 }
 
 namespace Lumina
 {
     // The dialogs that open a project or make a new one.
-    class FProjectDialogs
+    class EDITOR_API FProjectDialogs
     {
     public:
 
-        FProjectDialogs(FEditorModalManager& InModals, TFunction<void(FStringView)> InLoadProject)
+        FProjectDialogs(FEditorModalManager& InModals, FBuildTool& InBuildTool, TFunction<void(FStringView)> InLoadProject)
             : Modals(InModals)
+            , BuildTool(InBuildTool)
             , LoadProject(Move(InLoadProject))
         {}
         LE_NO_COPYMOVE(FProjectDialogs);
@@ -26,19 +28,21 @@ namespace Lumina
 
     private:
 
-        // Its solution builds in the background, so this waits for it with a button that opens it.
         void ShowCreated(FString ProjectFile);
 
         NODISCARD bool DrawOpen();
         NODISCARD bool DrawNew();
-        NODISCARD bool CreateProject();
+        void StartCreating();
+        void FinishCreating();
 
         FEditorModalManager&            Modals;
+        FBuildTool&                     BuildTool;
         TFunction<void(FStringView)>    LoadProject;
 
         // Kept between openings, so going back to the list does not lose what was typed.
         FString                         NewName = "MyProject";
         FString                         NewFolder;
         FString                         NewError;
+        FString                         CreatingFile;
     };
 }

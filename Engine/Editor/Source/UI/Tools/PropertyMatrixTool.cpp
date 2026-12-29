@@ -198,7 +198,7 @@ namespace Lumina
             });
         });
 
-        Details.SetTrailingControl([this](FProperty* Property)
+        Details.SetTrailingControl([this](FProperty* Property, FStringView)
         {
             if (!Algo::Contains(ColumnCandidates, Property))
             {

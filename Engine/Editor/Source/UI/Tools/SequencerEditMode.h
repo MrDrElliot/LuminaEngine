@@ -6,6 +6,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Memory/SmartPtr.h"
+#include "UI/Properties/PropertyKeyer.h"
 #include "UI/Tools/WorldEditorMode.h"
 
 namespace Lumina
@@ -13,7 +14,7 @@ namespace Lumina
     class FPropertyTable;
 
     // Authors a cutscene against the editor world, keyed by posing entities with the ordinary gizmo, so it leaves viewport input alone.
-    class FSequencerEditMode final : public IWorldEditorMode
+    class EDITOR_API FSequencerEditMode final : public IWorldEditorMode, public IPropertyKeyer
     {
     public:
 
@@ -29,10 +30,18 @@ namespace Lumina
         void OnExit(CWorld* World) override;
         void Tick(CWorld* World, const SCameraComponent& Camera, bool bViewportHovered, ImVec2 ViewportScreenOrigin, ImVec2 ViewportSize) override;
         void DrawToolbar(CWorld* World, float ButtonSize) override;
+        void DrawOverlay(CWorld* World, ImVec2 ViewportScreenOrigin, ImVec2 ViewportSize, const SCameraComponent& Camera) override;
         void OnPostUndoRedo(CWorld* World) override;
+        IPropertyKeyer* GetPropertyKeyer(const CWorld* World) override;
+
+        NODISCARD EPropertyKeyState GetKeyState(CWorld* World, ECS::FEntity Entity, const CStruct* Component, FStringView Path) const override;
+        void ToggleKey(CWorld* World, ECS::FEntity Entity, const CStruct* Component, FStringView Path) override;
+
+        void SetSequence(CWorld* World, CSequence* NewSequence);
+        void Seek(CWorld* World, float Time) { EvaluateAt(World, Time, true); }
 
         // Tracks are separate objects holding the keys, so every undo step images them along with the sequence.
-        EDITOR_API static void SerializeForUndo(FArchive& Ar, CObject* Object);
+        static void SerializeForUndo(FArchive& Ar, CObject* Object);
 
     private:
 
@@ -67,6 +76,7 @@ namespace Lumina
         void EndDragEdit();
 
         void RefreshAutoKeyWatch(CWorld* World);
+        NODISCARD bool HasMovedSinceEvaluated(CWorld* World, int32 BindingIndex) const;
         void ProcessAutoKey(CWorld* World);
 
         void DrawSequencerWindow(CWorld* World);
@@ -101,6 +111,8 @@ namespace Lumina
         NODISCARD SSequenceTrack_Transform* FindTransformTrack(int32 BindingIndex) const;
         SSequenceTrack_Transform* FindOrCreateTransformTrack(int32 BindingIndex);
         void KeyTransform(CWorld* World, int32 BindingIndex);
+        NODISCARD SSequenceTrack_Property* FindPropertyTrack(int32 BindingIndex, const CStruct* Component, FStringView Path) const;
+        void RemoveKeyAtPlayhead(CWorld* World, int32 BindingIndex, const CStruct* Component, const TVector<FString>& Channels);
         void KeyFromView(CWorld* World, int32 BindingIndex);
         void AddCameraFromView(CWorld* World);
         void DeleteSelectedKey(CWorld* World);

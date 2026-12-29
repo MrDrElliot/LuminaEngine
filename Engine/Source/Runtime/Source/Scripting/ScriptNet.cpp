@@ -60,47 +60,45 @@ namespace Lumina
         // True for a standalone world and an unnetworked entity, which nothing else could control.
         bool IsOwnedHere(const CWorld* World, ECS::FEntity Entity)
         {
-            INetworkRuntime* Net = GetNetworkRuntime();
-            if (Net == nullptr || World == nullptr || !Net->IsEntityNetworked(World, Entity))
-            {
-                return true;
-            }
-            return Net->GetEntityOwner(World, Entity) == Net->GetLocalConnectionId(World);
+            const INetworkRuntime& Net = GetNetworkRuntime();
+            return World == nullptr || !Net.IsEntityNetworked(World, Entity) || Net.GetEntityOwner(World, Entity) == Net.GetLocalConnectionId(World);
         }
 
         void MarkDirty(const CEntityScript& Script)
         {
-            if (INetworkRuntime* Net = GetNetworkRuntime(); Net != nullptr && Script.GetWorld() != nullptr && FEntityScriptAccess::IsAttached(Script))
+            if (Script.GetWorld() != nullptr && FEntityScriptAccess::IsAttached(Script))
             {
-                Net->MarkEntityDirty(Script.GetWorld(), Script.GetOwningEntity());
+                GetNetworkRuntime().MarkEntityDirty(Script.GetWorld(), Script.GetOwningEntity());
             }
         }
 
         // FNV-1a, so an id is the same on every peer and needs no table to agree on.
-        uint32 HashInto(uint32 Hash, const char* Text)
+        constexpr uint32 HashSeed = 2166136261u;
+
+        uint32 HashInto(uint32 Hash, FStringView Text)
         {
-            for (; *Text != '\0'; ++Text)
+            for (const char Character : Text)
             {
-                Hash ^= static_cast<uint8>(*Text);
+                Hash ^= static_cast<uint8>(Character);
                 Hash *= 16777619u;
             }
             return Hash;
         }
 
+        uint32 MemberIdOf(const CClass* Class, const FName& Member)
+        {
+            return HashInto(HashInto(HashInto(HashSeed, *Class->GetName()), "."), *Member);
+        }
+
         uint32 RpcIdOf(const CClass* Class, const FFunction& Function)
         {
-            uint32 Hash = HashInto(2166136261u, *Class->GetName());
-            Hash = HashInto(Hash, ".");
-            return HashInto(Hash, *Function.GetFunctionName());
+            return MemberIdOf(Class, Function.GetFunctionName());
         }
 
         // The id an owner's write to a FromOwner field travels under, or the one the host's correction comes back under.
         uint32 SyncFieldId(const CClass* Class, const FProperty* Field, bool bCorrection)
         {
-            uint32 Hash = HashInto(2166136261u, *Class->GetName());
-            Hash = HashInto(Hash, ".");
-            Hash = HashInto(Hash, *Field->GetPropertyName());
-            return HashInto(Hash, bCorrection ? "#correct" : "#sync");
+            return HashInto(MemberIdOf(Class, Field->GetPropertyName()), bCorrection ? "#correct" : "#sync");
         }
 
         ERpcTarget TargetOf(const FFunction& Function)
@@ -184,12 +182,32 @@ namespace Lumina
             void* Storage;
         };
 
-        // Only entity ids are bound, so names, objects and assets travel inline and a relayed call reads the same on every peer.
-        void BindCallArchive(FNetArchive& Archive, const CWorld* World)
+        // Writes values with only entity ids bound, so names, objects and assets travel inline and a relayed call reads the same on every peer.
+        TVector<uint8> WriteValues(const CWorld* World, TFunctionRef<void(FNetArchive&)> Write)
         {
-            if (INetworkRuntime* Net = GetNetworkRuntime())
+            TVector<uint8> Payload;
+            FNetArchive Writer(Payload);
+            GetNetworkRuntime().BindEntityIds(World, Writer);
+            Write(Writer);
+            Writer.AlignToByte();
+            return Payload;
+        }
+
+        void SendCall(CEntityScript& Script, FScriptRpcCall& Call)
+        {
+            CWorld* World = Script.GetWorld();
+            const ECS::FEntity Entity = Script.GetOwningEntity();
+            const SEntityScriptComponent* Scripts = FEntityScriptAccess::IsAttached(Script) ? World->GetEntityRegistry().TryGet<ECS::Read<SEntityScriptComponent>>(Entity) : nullptr;
+            const int32 Index = Scripts != nullptr
+                ? Algo::IndexOfIf(Scripts->Scripts, [&](const TStrongObjectPtr<CEntityScript>& Held) { return Held.Get() == &Script; })
+                : Constants::kIndexNone;
+            if (Index != Constants::kIndexNone)
             {
-                Net->BindEntityIds(World, Archive);
+                Call.ScriptIndex = static_cast<uint32>(Index);
+                if (!GetNetworkRuntime().SendScriptRpc(World, Entity, Call))
+                {
+                    LOG_WARN_ONCE("[Net] A call of {} stayed on this peer. Its entity is not networked, this peer has not joined a host, or the arguments are too large.", *Script.GetClass()->GetName());
+                }
             }
         }
 
@@ -221,8 +239,8 @@ namespace Lumina
             }
 
             const CWorld* World = Script.GetWorld();
-            INetworkRuntime* Net = GetNetworkRuntime();
-            if (Net == nullptr || World == nullptr || World->GetNetMode() == ENetMode::Standalone)
+            const INetworkRuntime& Net = GetNetworkRuntime();
+            if (World == nullptr || World->GetNetMode() == ENetMode::Standalone)
             {
                 return ERpcRoute::RunHere;
             }
@@ -233,7 +251,7 @@ namespace Lumina
                     return IsHostWorld(World) ? ERpcRoute::RunHere : ERpcRoute::SendOnly;
 
                 case ERpcTarget::Owner:
-                    return Net->GetEntityOwner(World, Script.GetOwningEntity()) == Net->GetLocalConnectionId(World)
+                    return Net.GetEntityOwner(World, Script.GetOwningEntity()) == Net.GetLocalConnectionId(World)
                         ? ERpcRoute::RunHere : ERpcRoute::SendOnly;
 
                 default:
@@ -244,25 +262,19 @@ namespace Lumina
         // Writes each argument through its parameter's FProperty::NetSerialize and sends the call, Values in parameter order.
         void SendRpc(CEntityScript& Script, const FFunction& Function, const void* const* Values)
         {
-            INetworkRuntime* Net = GetNetworkRuntime();
-            if (Net == nullptr || Script.GetWorld() == nullptr)
+            FScriptRpcCall Call;
+            Call.RpcId   = RpcIdOf(Script.GetClass(), Function);
+            Call.Target  = TargetOf(Function);
+            Call.Flags   = EnumHasAnyFlags(Function.GetFunctionFlags(), EFunctionFlags::NetUnreliable) ? ENetFlags::Unreliable : ENetFlags::None;
+            Call.Payload = WriteValues(Script.GetWorld(), [&](FNetArchive& Writer)
             {
-                return;
-            }
-
-            TVector<uint8> Payload;
-            FNetArchive Writer(Payload);
-            BindCallArchive(Writer, Script.GetWorld());
-            const TSpan<FProperty* const> Arguments = Function.GetArguments();
-            for (int32 Index = 0; Index < Arguments.Num(); ++Index)
-            {
-                Arguments[Index]->NetSerialize(Writer, const_cast<void*>(Values[Index]));
-            }
-            Writer.AlignToByte();
-
-            const bool bUnreliable = EnumHasAnyFlags(Function.GetFunctionFlags(), EFunctionFlags::NetUnreliable);
-            const uint8 Flags = static_cast<uint8>(bUnreliable ? ENetFlags::Unreliable : ENetFlags::None);
-            Net->SendScriptRpc(&Script, RpcIdOf(Script.GetClass(), Function), TargetOf(Function), Flags, Payload.GetData(), static_cast<uint32>(Payload.Num()));
+                const TSpan<FProperty* const> Arguments = Function.GetArguments();
+                for (int32 Index = 0; Index < Arguments.Num(); ++Index)
+                {
+                    Arguments[Index]->NetSerialize(Writer, const_cast<void*>(Values[Index]));
+                }
+            });
+            SendCall(Script, Call);
         }
 
         // The same, reading the arguments out of a call frame laid out for Function.
@@ -280,18 +292,14 @@ namespace Lumina
         // Sends the field's current value to the host as an owner's write, or back to the owner as a correction.
         void SendSync(CEntityScript& Script, const FProperty* Field, bool bCorrection)
         {
-            INetworkRuntime* Net = GetNetworkRuntime();
-            if (Net == nullptr || Script.GetWorld() == nullptr)
+            FScriptRpcCall Call;
+            Call.RpcId   = SyncFieldId(Script.GetClass(), Field, bCorrection);
+            Call.Target  = bCorrection ? ERpcTarget::Owner : ERpcTarget::Host;
+            Call.Payload = WriteValues(Script.GetWorld(), [&](FNetArchive& Writer)
             {
-                return;
-            }
-            TVector<uint8> Payload;
-            FNetArchive Writer(Payload);
-            BindCallArchive(Writer, Script.GetWorld());
-            const_cast<FProperty*>(Field)->NetSerialize(Writer, Field->GetValuePtr<void>(&Script));
-            Writer.AlignToByte();
-            Net->SendScriptRpc(&Script, SyncFieldId(Script.GetClass(), Field, bCorrection), bCorrection ? ERpcTarget::Owner : ERpcTarget::Host,
-                static_cast<uint8>(ENetFlags::None), Payload.GetData(), static_cast<uint32>(Payload.Num()));
+                const_cast<FProperty*>(Field)->NetSerialize(Writer, Field->GetValuePtr<void>(&Script));
+            });
+            SendCall(Script, Call);
         }
 
         // Runs the field's PROPERTY(Change = ...) function, if it names one, with OldValue and the current value.
@@ -384,31 +392,27 @@ namespace Lumina
                 return;
             }
 
-            FScriptSyncState* State = Registry.TryGet<FScriptSyncState>(Entity);
-            bool bCaptured = false;
-            FPropertySnapshot* Snapshot = State != nullptr ? State->FindOrCapture(Script, bCaptured).Snapshot.Get() : nullptr;
-            if (Snapshot == nullptr || bCaptured)
-            {
-                return;
-            }
-
             for (uint32 Start = 0; Start < NamesSize;)
             {
                 const char* Name = Names + Start;
                 Start += static_cast<uint32>(strlen(Name) + 1);
-                for (int32 Index = 0; Index < Snapshot->Num(); ++Index)
+
+                // Looked up for each name, since a handler may destroy the entity or change what it holds.
+                FScriptSyncState* State = Registry.IsValid(Entity) ? Registry.TryGet<FScriptSyncState>(Entity) : nullptr;
+                bool bCaptured = false;
+                FPropertySnapshot* Snapshot = State != nullptr ? State->FindOrCapture(Script, bCaptured).Snapshot.Get() : nullptr;
+                if (Snapshot == nullptr || bCaptured)
                 {
-                    FProperty* Field = Snapshot->Field(Index);
-                    if (strcmp(*Field->GetPropertyName(), Name) != 0)
-                    {
-                        continue;
-                    }
-                    if (!Snapshot->Matches(Index, &Script))
-                    {
-                        NotifySyncChanged(Script, Field, Snapshot->Slot(Index));
-                        Snapshot->Store(Index, &Script);
-                    }
-                    break;
+                    return;
+                }
+                const int32 Index = Snapshot->IndexOf(Script.GetClass()->GetProperty(FName(Name)));
+                if (Index != Constants::kIndexNone && !Snapshot->Matches(Index, &Script))
+                {
+                    const FProperty* Field = Snapshot->Field(Index);
+                    FValueBuffer Old(*Field);
+                    Field->CopyCompleteValue(Old.Data(), Snapshot->Slot(Index));
+                    Snapshot->Store(Index, &Script);
+                    NotifySyncChanged(Script, Field, Old.Data());
                 }
             }
         }
@@ -417,25 +421,20 @@ namespace Lumina
         void ReceiveSync(CEntityScript& Script, FProperty* Field, bool bCorrection, uint32 CallerId, const uint8* Payload, uint32 PayloadSize)
         {
             CWorld* World = Script.GetWorld();
-            INetworkRuntime* Net = GetNetworkRuntime();
-            if (Net == nullptr || World == nullptr)
-            {
-                return;
-            }
 
             // A proposal is the host's to judge and comes only from the owner. A correction is the owner's to take.
-            if (bCorrection == IsHostWorld(World))
+            if (World == nullptr || bCorrection == IsHostWorld(World))
             {
                 return;
             }
-            if (!bCorrection && CallerId != 0 && Net->GetEntityOwner(World, Script.GetOwningEntity()) != CallerId)
+            if (!bCorrection && CallerId != 0 && GetNetworkRuntime().GetEntityOwner(World, Script.GetOwningEntity()) != CallerId)
             {
                 return;
             }
 
             FValueBuffer Value(*Field);
             FNetArchive Reader(Payload, PayloadSize);
-            BindCallArchive(Reader, World);
+            GetNetworkRuntime().BindEntityIds(World, Reader);
             Field->NetSerialize(Reader, Value.Data());
             if (Reader.HasError())
             {
@@ -465,6 +464,18 @@ namespace Lumina
             }
         }
 
+        // Only the entity's owner and the host may call an RPC unless it opts into AnyCaller, so a client cannot drive what it does not own.
+        bool MayCall(const CEntityScript& Script, const FFunction& Function, uint32 CallerId, uint32 Owner)
+        {
+            if (CallerId == 0 || CallerId == Owner || EnumHasAnyFlags(Function.GetFunctionFlags(), EFunctionFlags::NetAnyCaller))
+            {
+                return true;
+            }
+            LOG_WARN_ONCE("[Net] {}::{} refused a call from connection {}, which does not own the entity. Mark it AnyCaller if every client may call it.",
+                          *Script.GetClass()->GetName(), *Function.GetFunctionName(), CallerId);
+            return false;
+        }
+
         void ReceiveRpc(CEntityScript& Script, uint32 RpcId, uint32 CallerId, const uint8* Payload, uint32 PayloadSize)
         {
             const FRpcRoute Route = FindRpcRoute(Script, RpcId);
@@ -480,20 +491,17 @@ namespace Lumina
             }
 
             const FFunction* Function = Route.Function;
-            INetworkRuntime* Net = GetNetworkRuntime();
 
-            // Only the entity's owner and the host may call an RPC unless it opts into AnyCaller, so a client cannot drive what it does not own.
-            if (!EnumHasAnyFlags(Function->GetFunctionFlags(), EFunctionFlags::NetAnyCaller) && CallerId != 0
-                && (Net == nullptr || Net->GetEntityOwner(Script.GetWorld(), Script.GetOwningEntity()) != CallerId))
+            // A client takes the host's word, since the entity may have changed hands after the host let the call through.
+            const CWorld* World = Script.GetWorld();
+            if (IsHostWorld(World) && !MayCall(Script, *Function, CallerId, GetNetworkRuntime().GetEntityOwner(World, Script.GetOwningEntity())))
             {
-                LOG_WARN_ONCE("[Net] {}::{} refused a call from connection {}, which does not own the entity. Mark it AnyCaller if every client may call it.",
-                              *Script.GetClass()->GetName(), *Function->GetFunctionName(), CallerId);
                 return;
             }
 
             FFunctionFrame Frame(*Function);
             FNetArchive Reader(Payload, PayloadSize);
-            BindCallArchive(Reader, Script.GetWorld());
+            GetNetworkRuntime().BindEntityIds(Script.GetWorld(), Reader);
             for (FProperty* Argument : Function->GetArguments())
             {
                 Argument->NetSerialize(Reader, Argument->GetValuePtr<void>(Frame.GetMemory()));
@@ -527,6 +535,44 @@ namespace Lumina
         {
             FinishSyncArrival(Registry, Event.Entity, *Script, reinterpret_cast<const char*>(Event.Names.GetData()), static_cast<uint32>(Event.Names.Num()));
         }
+    }
+
+    //~ FScriptRpcCall
+
+    bool FScriptRpcCall::Serialize(FNetArchive& Ar)
+    {
+        uint8 TargetByte = static_cast<uint8>(Target);
+        uint8 FlagsByte  = static_cast<uint8>(Flags);
+        if (Ar.IsWriting())
+        {
+            WriteVarUInt(Ar, ScriptIndex);
+            WriteVarUInt(Ar, RpcId);
+            Ar << TargetByte;
+            Ar << FlagsByte;
+            WriteVarUInt(Ar, Caller);
+            WriteVarUInt(Ar, static_cast<uint32>(Payload.Num()));
+        }
+        else
+        {
+            ScriptIndex = ReadVarUInt(Ar);
+            RpcId       = ReadVarUInt(Ar);
+            Ar << TargetByte;
+            Ar << FlagsByte;
+            Caller      = ReadVarUInt(Ar);
+            const uint32 Size = ReadVarUInt(Ar);
+            if (Ar.HasError() || static_cast<int64>(Size) > Ar.TotalSize() - Ar.Tell())
+            {
+                return false;
+            }
+            Target = static_cast<ERpcTarget>(TargetByte);
+            Flags  = static_cast<ENetFlags>(FlagsByte);
+            Payload.SetNum(static_cast<int32>(Size));
+        }
+        if (!Payload.IsEmpty())
+        {
+            Ar.Serialize(Payload.GetData(), Payload.Num());
+        }
+        return !Ar.HasError();
     }
 
     //~ FScriptSyncState
@@ -570,14 +616,19 @@ namespace Lumina
         }
     }
 
-    bool ScriptNet::IsReceivingRpc()
+    bool ScriptNet::IsReceiving()
     {
-        return ScriptNet::IsReceiving();
+        return GRpcDepth > 0;
     }
 
-    uint32 ScriptNet::GetReceivingCaller()
+    uint32 ScriptNet::ReceivingCaller()
     {
-        return ScriptNet::ReceivingCaller();
+        return GRpcDepth > 0 ? GRpcCaller : 0u;
+    }
+
+    uint32 ScriptNet::RpcIdOf(FStringView Name)
+    {
+        return HashInto(HashSeed, Name);
     }
 
     void* ScriptNet::FindRpcFunction(CEntityScript* Script, FName Name)
@@ -638,7 +689,7 @@ namespace Lumina
 
     void ScriptNet::ForwardSyncField(CEntityScript* Script, void* Field)
     {
-        if (Script != nullptr && Field != nullptr)
+        if (Script != nullptr && Field != nullptr && !IsReceiving() && !IsHostWorld(Script->GetWorld()) && IsOwnedHere(Script->GetWorld(), Script->GetOwningEntity()))
         {
             SendSync(*Script, static_cast<FProperty*>(Field), false);
         }
@@ -673,27 +724,6 @@ namespace Lumina
         return Route == ERpcRoute::SendOnly;
     }
 
-    bool ScriptNet::FindRpcTarget(const CEntityScript* Script, uint32 RpcId, ERpcTarget& OutTarget)
-    {
-        if (Script == nullptr)
-        {
-            return false;
-        }
-
-        const FRpcRoute Route = FindRpcRoute(*Script, RpcId);
-        if (Route.Function != nullptr)
-        {
-            OutTarget = TargetOf(*Route.Function);
-            return true;
-        }
-        if (Route.SyncField != nullptr)
-        {
-            OutTarget = Route.bCorrection ? ERpcTarget::Owner : ERpcTarget::Host;
-            return true;
-        }
-        return false;
-    }
-
     CEntityScript* ScriptNet::ScriptAt(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Index)
     {
         const SEntityScriptComponent* Scripts = Registry.IsValid(Entity) ? Registry.TryGet<SEntityScriptComponent>(Entity) : nullptr;
@@ -709,6 +739,27 @@ namespace Lumina
         Event.CallerId    = CallerId;
         Event.Payload     = Move(Payload);
         ECS::SendEvent(World.GetEventQueues(), Event);
+    }
+
+    bool ScriptNet::AcceptRpc(CWorld& World, ECS::FEntity Entity, uint32 Owner, const FScriptRpcCall& Call)
+    {
+        const CEntityScript* const Script = ScriptAt(World.GetEntityRegistry(), Entity, Call.ScriptIndex);
+        const FRpcRoute Route = Script != nullptr ? FindRpcRoute(*Script, Call.RpcId) : FRpcRoute();
+
+        // The target is the script's own declaration, never the one a client wrote, and only the host corrects a Sync field.
+        const ERpcTarget Declared = Route.Function != nullptr ? TargetOf(*Route.Function) : ERpcTarget::Host;
+        const bool bKnown = Route.Function != nullptr ? MayCall(*Script, *Route.Function, Call.Caller, Owner) : Route.SyncField != nullptr && !Route.bCorrection;
+        if (!bKnown || Declared != Call.Target)
+        {
+            return false;
+        }
+
+        const bool bToRemoteOwner = Declared == ERpcTarget::Owner && Owner != 0;
+        if (!bToRemoteOwner)
+        {
+            QueueRpc(World, Entity, Call.ScriptIndex, Call.RpcId, Call.Caller, Call.Payload);
+        }
+        return bToRemoteOwner || Declared == ERpcTarget::Broadcast;
     }
 
     void ScriptNet::BeginSyncArrival(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript& Script, const char* Names, uint32 NamesSize)
@@ -736,9 +787,32 @@ namespace Lumina
         ECS::SendEvent(World.GetEventQueues(), Event);
     }
 
+    bool ScriptNet::TrackSync(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        FScriptSyncState& State = Registry.GetOrEmplace<FScriptSyncState>(Entity);
+        const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
+        bool bSyncs = false;
+        for (int32 Index = 0; Scripts != nullptr && Index < Scripts->Scripts.Num(); ++Index)
+        {
+            const CEntityScript* Script = Scripts->Scripts[Index].Get();
+            bool bCaptured = false;
+            bSyncs |= Script != nullptr && ToScriptClass(Script->GetClass()) == nullptr && State.FindOrCapture(*Script, bCaptured).Snapshot != nullptr;
+        }
+        return bSyncs;
+    }
+
     void ScriptNet::PollSync(CWorld& World, ECS::FEntity Entity, const SEntityScriptComponent& Scripts, FScriptSyncState& State)
     {
         State.Prune(Scripts);
+
+        // Run once every new value is stored, since a handler may destroy the entity and everything being walked here with it.
+        struct FChange
+        {
+            TStrongObjectPtr<CEntityScript> Script;
+            const FProperty*                Field = nullptr;
+            TUniquePtr<FValueBuffer>        Old;
+        };
+        TVector<FChange> Changes;
 
         const bool bHost  = IsHostWorld(&World);
         const bool bOwner = !bHost && IsOwnedHere(&World, Entity);
@@ -783,7 +857,14 @@ namespace Lumina
                 {
                     SendSync(*Script, Field, false);
                 }
-                NotifySyncChanged(*Script, Field, Snapshot->Slot(Index));
+                if (!Field->GetMetadata("Change").IsEmpty())
+                {
+                    FChange& Change = Changes.EmplaceGetRef();
+                    Change.Script = Held;
+                    Change.Field  = Field;
+                    Change.Old    = MakeUnique<FValueBuffer>(*Field);
+                    Field->CopyCompleteValue(Change.Old->Data(), Snapshot->Slot(Index));
+                }
                 Snapshot->Store(Index, Script);
             }
 
@@ -792,15 +873,13 @@ namespace Lumina
                 MarkDirty(*Script);
             }
         }
-    }
 
-    bool ScriptNet::IsReceiving()
-    {
-        return GRpcDepth > 0;
-    }
-
-    uint32 ScriptNet::ReceivingCaller()
-    {
-        return GRpcDepth > 0 ? GRpcCaller : 0u;
+        for (const FChange& Change : Changes)
+        {
+            if (FEntityScriptAccess::IsAttached(*Change.Script))
+            {
+                NotifySyncChanged(*Change.Script, Change.Field, Change.Old->Data());
+            }
+        }
     }
 }

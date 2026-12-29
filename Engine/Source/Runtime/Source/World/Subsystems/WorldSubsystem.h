@@ -35,6 +35,7 @@ namespace Lumina
         virtual void OnUpdate(float DeltaTime) {}
 
         // True for work that is not gameplay, such as streaming, which then updates in a paused world and the editor's too.
+        FUNCTION()
         virtual bool UpdatesWhilePaused() const { return false; }
 
         // Runs before the registry and the systems are torn down, so the world is still readable.

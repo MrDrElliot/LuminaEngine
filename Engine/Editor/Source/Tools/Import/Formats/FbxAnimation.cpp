@@ -611,6 +611,7 @@ namespace Lumina::Import
                 }
             });
             Algo::StableSort(Moves, [](const FMove& A, const FMove& B) { return A.Node < B.Node; });
+            Algo::StableSort(BlendMoves, [](const FBlendMove& A, const FBlendMove& B) { return A.Channel < B.Channel; });
         }
 
         // Finds out which nodes move, and gives each a track to bake.
@@ -659,6 +660,41 @@ namespace Lumina::Import
                         SampleScale(Node, HelperScales[Node]);
                     }
                 }
+            }
+        }
+
+        void BakeBlends(FFbxFile::FClip& Clip) const
+        {
+            FSamples<double> Percents;
+            for (int32 First = 0, Next = 0; First < BlendMoves.Num(); First = Next)
+            {
+                const int32 Channel = BlendMoves[First].Channel;
+                Percents.Times.Reset();
+                Percents.Values.Reset();
+                for (Next = First; Next < BlendMoves.Num() && BlendMoves[Next].Channel == Channel; ++Next)
+                {
+                    AddTimes(Percents.Times, Reader.AnimatedValues[BlendMoves[Next].Value], Layers.Num() > 1, Time_Key);
+                }
+                Finish(Percents.Times);
+
+                for (const FSampleTime& Time : Percents.Times)
+                {
+                    double Percent = Reader.File.BlendChannels[Channel].Percent;
+                    for (int32 i = First; i < Next; ++i)
+                    {
+                        int32        Cursors[3] = {};
+                        const double Value = Evaluate(Reader.AnimatedValues[BlendMoves[i].Value], Time.At(), Cursors).x;
+                        const FLayer& Layer = Layers[BlendMoves[i].Layer];
+                        const double Weight = BlendMoves[i].Layer == 0 || !Layer.bBlended ? 1.0 : WeightOf(Layer, Time.At());
+                        const bool   bAdds  = BlendMoves[i].Layer != 0 && Layer.bAdditive;
+                        Percent = (bAdds ? Percent : Percent * (1.0 - Weight)) + Value * Weight;
+                    }
+                    Percents.Values.Add(Percent);
+                }
+
+                FFbxFile::FBlendTrack& Track = Clip.BlendTracks.AddDefaultedGetRef();
+                Track.Channel = Channel;
+                Store(Percents, Track.Percent);
             }
         }
 
@@ -735,6 +771,13 @@ namespace Lumina::Import
             int32         Value;
         };
 
+        struct FBlendMove
+        {
+            int32 Channel;
+            int32 Layer;
+            int32 Value;
+        };
+
         struct FActiveMove
         {
             const FMove* Move;
@@ -776,6 +819,10 @@ namespace Lumina::Import
                     if (!Target.ToProperty.IsEmpty() && Objects[Target.To].Kind == EKind::Node)
                     {
                         Moves.Add({ Reader.Items[Target.To], Index, FindNodeProperty(Target.ToProperty), Value });
+                    }
+                    else if (Target.ToProperty == "DeformPercent" && Objects[Target.To].Kind == EKind::BlendChannel)
+                    {
+                        BlendMoves.Add({ Reader.Items[Target.To], Index, Value });
                     }
                     else if (Target.To == Object && Target.ToProperty == "Weight")
                     {
@@ -962,6 +1009,16 @@ namespace Lumina::Import
             return Exponent <= 0.0 ? 1.0 : Exponent >= 1.0 ? Value : std::copysign(std::pow(std::abs(Value), Exponent), Value);
         }
 
+        NODISCARD double WeightOf(const FLayer& Layer, double Time) const
+        {
+            if (Layer.WeightValue == Constants::kIndexNone)
+            {
+                return Layer.Weight;
+            }
+            int32 Cursors[3] = {};
+            return AsWeight(Evaluate(Reader.AnimatedValues[Layer.WeightValue], Time, Cursors).x);
+        }
+
         void Blend(FNodeProperties& Properties, const FMove& Move, const FDVector3& Value, double Time) const
         {
             const FLayer& Layer  = Layers[Move.Layer];
@@ -971,12 +1028,7 @@ namespace Lumina::Import
                 Result = Value;
                 return;
             }
-            double Weight = Layer.Weight;
-            if (Layer.WeightValue != Constants::kIndexNone)
-            {
-                int32 Cursors[3] = {};
-                Weight = AsWeight(Evaluate(Reader.AnimatedValues[Layer.WeightValue], Time, Cursors).x);
-            }
+            const double Weight = WeightOf(Layer, Time);
 
             if (Move.Property == ENodeProperty::Scaling && Layer.bComposeScale)
             {
@@ -1191,6 +1243,7 @@ namespace Lumina::Import
         FDVector2                    Playback = FDVector2(0.0);
         TVector<FLayer>              Layers;
         TVector<FMove>               Moves;
+        TVector<FBlendMove>          BlendMoves;
         TVector<FSampleTime>         WeightTimes;
         TVector<FSamples<FDVector3>> HelperScales;
     };
@@ -1213,6 +1266,7 @@ namespace Lumina::Import
             File.Clips[i].Name = Objects[Sources[i]].Name;
             Bakers[i] = MakeUnique<FClipBaker>(*this, Sources[i]);
             Bakers[i]->Prepare(File.Clips[i]);
+            Bakers[i]->BakeBlends(File.Clips[i]);
         }, 1);
 
         // The tracks of every clip go in one list, so that a few long clips keep all threads busy as well as many short ones.

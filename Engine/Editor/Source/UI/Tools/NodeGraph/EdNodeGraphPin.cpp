@@ -7,6 +7,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Object/Class.h"
 #include "Core/Reflection/Type/Properties/EnumProperty.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 
 namespace Lumina
 {
@@ -144,12 +145,12 @@ namespace Lumina
         {
         case EPropertyTypeFlags::Float:
             ImGui::SetNextItemWidth(NumberWidth(Format("{:.3f}", *static_cast<float*>(Value))));
-            bEdited = ImGui::DragFloat("##V", static_cast<float*>(Value), 0.01f);
+            bEdited = ImGuiX::DragFloat("##V", static_cast<float*>(Value), 0.01f);
             break;
 
         case EPropertyTypeFlags::Int32:
             ImGui::SetNextItemWidth(NumberWidth(Format("{}", *static_cast<int32*>(Value))));
-            bEdited = ImGui::DragInt("##V", static_cast<int32*>(Value));
+            bEdited = ImGuiX::DragInt("##V", static_cast<int32*>(Value));
             break;
 
         case EPropertyTypeFlags::Bool:

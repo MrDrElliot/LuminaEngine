@@ -86,4 +86,38 @@ public sealed class RulesScannerTests : IDisposable
 
         Assert.Equal(2, Result.Count(F => F.Kind == RulesFileKind.Shared && F.DeclaredName == "Helpers"));
     }
+
+    private string WritePlugin(string Directory_, string Name, string? FileName = null)
+    {
+        string DescriptorFile = Path.Combine(TempDirectory, Directory_, (FileName ?? Path.GetFileName(Directory_)) + ".lplugin");
+        Directory.CreateDirectory(Path.GetDirectoryName(DescriptorFile)!);
+        File.WriteAllText(DescriptorFile, $$"""{ "Name": "{{Name}}" }""");
+        return PathUtils.Normalize(DescriptorFile);
+    }
+
+    [Fact]
+    public void PluginsAreFoundWhereTheEngineLooksForThem()
+    {
+        string Water = WritePlugin("Engine/Plugins/Water", "Water");
+        WritePlugin("Engine/Plugins/Water", "Decoy", "Aaa");
+        WritePlugin("Engine/Plugins/Group/Nested", "Nested");
+        string Fishing = WritePlugin("Project/Plugins/Fishing", "Fishing", "Renamed");
+
+        RulesScanner Scanner = new(Directories("Project"));
+        Scanner.Scan();
+
+        Assert.Equal(new[] { Water, Fishing }, Scanner.DiscoveredPlugins.Select(Plugin => Plugin.DescriptorFile));
+    }
+
+    [Fact]
+    public void TwoPluginsWithOneNameAreAnErrorNamingBoth()
+    {
+        string First = WritePlugin("Engine/Plugins/Water", "Water");
+        string Second = WritePlugin("Project/Plugins/MyWater", "water");
+
+        BuildException Failed = Assert.Throws<BuildException>(() => new RulesScanner(Directories("Project")).Scan());
+
+        Assert.Contains(First, Failed.Message);
+        Assert.Contains(Second, Failed.Message);
+    }
 }

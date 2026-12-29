@@ -165,12 +165,7 @@ namespace Lumina
         RUNTIME_API void SerializeProperties(FArchive& Ar, void* Data) const;
         RUNTIME_API static void SkipSerializedProperties(FArchive& Ar);
 
-        /** Compact network serialization: walks PROPERTY(Sync) fields (this struct + supers) in a
-         *  fixed, tag-less order, calling each property's NetSerialize. Both peers must share the layout. */
-        RUNTIME_API void NetSerializeProperties(FNetArchive& Ar, void* Data) const;
-
-        /** Like NetSerializeProperties but serializes every serializable field (not just Sync ones),
-         *  honoring a custom StructOps serializer. Used by FProperty::NetSerialize for nested structs. */
+        // Every field that crosses the network, in a fixed order with no tags, so both peers must share the layout. A struct with its own serializer uses that.
         RUNTIME_API void NetSerializeAll(FNetArchive& Ar, void* Data) const;
 
         // A struct that packs itself, through its own NetSerialize or a script's, is written or read here and returns true.
@@ -178,7 +173,7 @@ namespace Lumina
 
         //~ Per-field net delta helpers. The replicated property set and order match on both peers, so a changed-field bitmask needs no tags.
 
-        /** Count of replicated fields (the bitmask width). Same walk/filter as NetSerializeProperties. */
+        /** Count of replicated fields (the bitmask width). */
         RUNTIME_API uint32 GetNetSyncPropertyCount() const;
 
         // The replicated properties in the order their changed-field mask bits run.

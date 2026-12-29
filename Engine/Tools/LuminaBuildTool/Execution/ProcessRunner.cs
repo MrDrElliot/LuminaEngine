@@ -78,15 +78,7 @@ public static class ProcessRunner
         Runner.OutputDataReceived += Capture;
         Runner.ErrorDataReceived += Capture;
 
-        try
-        {
-            Runner.Start();
-        }
-        catch (Exception Ex) when (Ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            throw new BuildException($"Failed to launch '{ToolPath}': {Ex.Message}");
-        }
-
+        Start(Runner);
         Runner.BeginOutputReadLine();
         Runner.BeginErrorReadLine();
 
@@ -121,6 +113,34 @@ public static class ProcessRunner
         }
 
         return new ProcessResult { ExitCode = Runner.ExitCode, Output = Output };
+    }
+
+    // Runs a program on this console until it exits.
+    public static int RunAttached(ProcessStartInfo StartInfo)
+    {
+        using Process Child = Start(StartInfo);
+        Child.WaitForExit();
+        return Child.ExitCode;
+    }
+
+    public static Process Start(ProcessStartInfo StartInfo)
+    {
+        Process Started = new() { StartInfo = StartInfo };
+        Start(Started);
+        return Started;
+    }
+
+    // For a process whose events have to be hooked up before it runs.
+    public static void Start(Process Prepared)
+    {
+        try
+        {
+            Prepared.Start();
+        }
+        catch (Exception Ex) when (Ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            throw new BuildException($"Could not start '{Prepared.StartInfo.FileName}': {Ex.Message}");
+        }
     }
 
     // Output holds standard output only; null means the tool could not start or outlived TimeoutMs and was killed.
@@ -165,7 +185,7 @@ public static class ProcessRunner
 
             return new ProcessResult { ExitCode = Runner.ExitCode, Output = Output.Result, Error = Errors.Result };
         }
-        catch (Exception Ex) when (Ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        catch (Exception Ex) when (Ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or AggregateException)
         {
             Log.Verbose("Could not run '{0}': {1}", StartInfo.FileName, Ex.Message);
             return null;

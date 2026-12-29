@@ -34,6 +34,9 @@ namespace Lumina::Import::Mesh
     CMesh* FindMeshToOverwrite(const FFixedString& Path, bool bSkinned);
     CAnimation* FindAnimationToOverwrite(const FFixedString& Path);
 
+    // No source file carries cloth, so what was painted moves to wherever the new shape is the same.
+    void SetGeometryKeepingCloth(CMesh& Mesh, TUniquePtr<FMeshResource>&& NewResource);
+
     // BoneOrder is whose bones NewResource counts, and without OverrideMaterial the slots keep what was assigned by hand and take Generated elsewhere.
     void ReplaceMeshInPlace(CMesh* Existing, TUniquePtr<FMeshResource>&& NewResource, CSkeleton* BoneOrder, bool bMoveSkeleton,
                             CMaterialInterface* OverrideMaterial, FSlotMaterials&& Generated, const FFixedString& MaterialsDir, CImporter* Importer, const FImportRequest& Request);

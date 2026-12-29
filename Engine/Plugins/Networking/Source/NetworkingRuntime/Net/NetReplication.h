@@ -7,14 +7,14 @@
 #include "Containers/Vector.h"
 #include "Containers/Function.h"
 #include "Containers/FunctionRef.h"
-#include "Networking/NetworkTypes.h"
+#include "Net/INetworkTransport.h"
 
 namespace Lumina
 {
     class FNetArchive;
     class INetworkTransport;
     class CObject;
-    class CEntityScript;
+    struct FScriptRpcCall;
     struct FConnectionHandle;
     struct FNetObjectMap;
     struct FNetAssetMap;
@@ -35,8 +35,8 @@ namespace Lumina
 
         // Reflection-driven entity replication keyed by a compact type hash, carrying only Sync properties.
 
-        // Hash of the wire protocol
-        NETWORKINGRUNTIME_API uint32 GetProtocolHash(const FReplTypeTable& Types);
+        // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
+        inline constexpr uint32 WireFormat = 10;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
@@ -49,6 +49,9 @@ namespace Lumina
             bool           bRemoved = false;
             TVector<uint8> Block;
         };
+
+        // The parent an update names, 0 when the entity has none that replicates.
+        uint32 GetReplicatedParentGuid(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
         // A baseline emits every component and field, otherwise only changed fields and removed components; a given DiffState is updated and Out's storage reused.
         NETWORKINGRUNTIME_API void CollectComponentFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
@@ -89,16 +92,14 @@ namespace Lumina
 
         void WriteEntityScripts(FNetArchive& Ar, const TVector<FScriptRepOut>& Scripts);
 
+        // The components, parent and script fields that changed after Since, as the last diff saw them. Only copies, so any thread may write any client's.
+        void WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, const FComponentRepState& State, uint32 Since);
+
         // Client, applies each script's changed fields and tells it which ones changed.
         void ReadEntityScripts(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-        // Scripts are addressed by position on the entity, which both peers build in the same order.
-        int32 FindScriptIndex(ECS::FRegistry& Registry, ECS::FEntity Entity, const CEntityScript* Script);
-        CEntityScript* GetScriptAt(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Index);
-
-        // One framed ScriptRpc message. Caller is the connection that issued it, which the server rewrites on relay.
-        void AppendScriptRpc(TVector<uint8>& Batch, uint32 Guid, uint32 ScriptIndex, uint32 RpcId, ERpcTarget Target,
-            uint8 Flags, uint32 Caller, const uint8* Payload, uint32 PayloadSize);
+        // One framed ScriptRpc message.
+        void AppendScriptRpc(TVector<uint8>& Batch, uint32 Guid, FScriptRpcCall& Call);
 
         // Client, reparent children deferred waiting on NewEntity, called right after its NetGUID is registered.
         void DrainPendingAttach(ECS::FRegistry& Registry, FNetWorldState& State, uint32 NewGuid, ECS::FEntity NewEntity);
@@ -119,17 +120,20 @@ namespace Lumina
 
         //~ Net-index caches send references as a varint index, with identity exported once and resolved in the sender's index space.
 
-        // Bind both index caches on an archive, the writer using the peer's outgoing maps and the reader the sender's incoming maps.
+        // What the traffic breakdowns call a message type.
+        const char* MessageName(uint32 Type);
+
+        // Bind the index caches on an archive, the writer using the host's outgoing maps and the reader the ones it sent.
         NETWORKINGRUNTIME_API void BindWriters(FNetArchive& Ar, FNetWorldState& State);
-        NETWORKINGRUNTIME_API void BindReaders(FNetArchive& Ar, FNetWorldState& State, uint32 SenderConn);
+        NETWORKINGRUNTIME_API void BindReaders(FNetArchive& Ar, FNetWorldState& State);
 
         // Entity ids alone, which every peer shares, for a payload that may be relayed past the peer that wrote it.
-        void BindEntityIds(FNetArchive& Ar, FNetWorldState& State);
+        NETWORKINGRUNTIME_API void BindEntityIds(FNetArchive& Ar, FNetWorldState& State);
 
         // Apply refuses indices at or past this, so a peer can never grow another's incoming maps or name table without bound.
         inline constexpr uint32 MaxIncomingNetIndex = 1u << 16;
 
-        // Build/apply the index-to-identity export messages (reliable). Build appends framed messages to a batch; Apply ingests one message into the sender's map.
+        // Build/apply the index-to-identity export messages (reliable). Build appends framed messages to a batch; Apply ingests one message into a map.
         NETWORKINGRUNTIME_API void BuildObjectExport(const FNetObjectMap& Map, const TVector<uint32>& Indices, TVector<uint8>& Batch);
         NETWORKINGRUNTIME_API void ApplyObjectExport(FNetObjectMap& Map, const uint8* Data, SIZE_T Size);
         NETWORKINGRUNTIME_API void BuildAssetExport(const FNetAssetMap& Map, const TVector<uint32>& Indices, TVector<uint8>& Batch);

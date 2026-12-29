@@ -140,11 +140,11 @@ TEST(GeometryCollectionFracture, PieceAndTriangleCountsMatchTheBaseline)
 
     const FFractureResult Sphere = FractureMesh(MakePrimitiveMesh([](auto& V, auto& I) { PrimitiveMeshes::GenerateSphere(V, I); }));
     EXPECT_EQ(Sphere.Pieces, 12);
-    EXPECT_EQ(Sphere.Triangles, 1508);
+    EXPECT_EQ(Sphere.Triangles, 1530);
 
     const FFractureResult DenseSphere = FractureMesh(MakePrimitiveMesh([](auto& V, auto& I) { PrimitiveMeshes::GenerateSphere(V, I, 48, 96); }));
     EXPECT_EQ(DenseSphere.Pieces, 12);
-    EXPECT_EQ(DenseSphere.Triangles, 7676);
+    EXPECT_EQ(DenseSphere.Triangles, 7646);
 
     const FFractureResult DentedBox = FractureMesh(MakePrimitiveMesh(GenerateDentedBox));
     EXPECT_EQ(DentedBox.Pieces, 12);

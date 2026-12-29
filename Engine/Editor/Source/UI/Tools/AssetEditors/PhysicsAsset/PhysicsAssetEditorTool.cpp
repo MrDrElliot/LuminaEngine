@@ -1,4 +1,5 @@
 ﻿#include "PhysicsAssetEditorTool.h"
+#include "PhysicsBodyDrawing.h"
 #include "World/ECS/Registry.h"
 
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
@@ -9,6 +10,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Properties/PropertyTable.h"
 #include "UI/Tools/Transactions/EditorTransaction.h"
 #include "World/Entity/Components/CameraComponent.h"
@@ -578,8 +580,7 @@ namespace Lumina
             return FMatrix4(1.0f);
         }
 
-        const FMatrix4 Offset = Math::Translate(FMatrix4(1.0f), Body.TranslationOffset) * Math::ToMatrix4(FQuat(Math::Radians(Body.RotationOffset)));
-        return BoneWorldTransforms[BoneIndex] * Offset;
+        return GetPhysicsBodyMatrix(Body, BoneWorldTransforms[BoneIndex]);
     }
 
     bool FPhysicsAssetEditorTool::HasBodyBone(const SPhysicsBodySetup& Body)
@@ -611,23 +612,7 @@ namespace Lumina
             const FMatrix4 BodyMatrix = GetBodyWorldMatrix(Body);
             const FVector3 Center = FVector3(BodyMatrix[3]);
 
-            switch (Body.Shape)
-            {
-            case ERagdollBodyShape::Capsule:
-                {
-                    const FVector3 Axis = Math::Normalize(FVector3(BodyMatrix[1]));
-                    World->GetDebugInterface(ESceneOverlay::Editor)->DrawCapsule(Center - Axis * Body.HalfHeight, Center + Axis * Body.HalfHeight, Body.Radius, Color, Thickness, false);
-                }
-                break;
-
-            case ERagdollBodyShape::Sphere:
-                World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(Center, Body.Radius, Color, Thickness, false);
-                break;
-
-            case ERagdollBodyShape::Box:
-                World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(Center, Body.HalfExtent, Math::ToQuat(BodyMatrix), Color, Thickness, false);
-                break;
-            }
+            DrawPhysicsBody(World.Get(), Body, BodyMatrix, Color, Thickness);
 
             // Authoring RotationOffset needs the frame visible, but drawing every body is unreadable.
             if (bSelected)
@@ -1687,7 +1672,7 @@ namespace Lumina
         }
 
         ImGui::SetNextItemWidth(140.0f);
-        ImGui::DragFloat("Min Bone Length", &GenerateMinBoneLength, 0.005f, 0.0f, 1.0f, "%.3f m");
+        ImGuiX::DragFloat("Min Bone Length", &GenerateMinBoneLength, 0.005f, 0.0f, 1.0f, "%.3f m");
         ImGuiX::TextTooltip("Bones shorter than this are skipped when generating.");
 
         ImGui::EndDisabled();

@@ -69,6 +69,9 @@ namespace Lumina
         PROPERTY(Hidden)
         ECS::FEntity            ActiveCameraEntity = ECS::NullEntity;
 
+        // The stand-in a world without a camera starts with, which gives way to any other.
+        ECS::FEntity            FallbackCamera = ECS::NullEntity;
+
         FBlendState             Blend;
 
         // Live additive shakes summed into the rendered view each frame; handles let callers stop them.

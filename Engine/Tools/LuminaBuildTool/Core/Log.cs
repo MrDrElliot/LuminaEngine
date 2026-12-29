@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace LuminaBuildTool.Core;
 
 public enum LogLevel
@@ -29,6 +31,22 @@ public static class Log
     public static void Warning(string Format, params object[] Args) => Write(LogLevel.Warning, Format, Args);
 
     public static void Error(string Format, params object[] Args) => Write(LogLevel.Error, Format, Args);
+
+    // A pipe would otherwise get the machine's own code page, which cannot hold every path.
+    public static void UseUtf8WhenRedirected()
+    {
+        if (Console.IsOutputRedirected)
+        {
+            Console.SetOut(MakeUtf8Writer(Console.OpenStandardOutput()));
+        }
+
+        if (Console.IsErrorRedirected)
+        {
+            Console.SetError(MakeUtf8Writer(Console.OpenStandardError()));
+        }
+    }
+
+    private static StreamWriter MakeUtf8Writer(Stream Output) => new(Output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true };
 
     /// <summary>Emits raw compiler or linker output verbatim so IDE error parsers still recognize it.</summary>
     public static void Raw(string Text)

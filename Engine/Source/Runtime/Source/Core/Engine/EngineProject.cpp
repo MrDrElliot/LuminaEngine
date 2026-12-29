@@ -154,11 +154,22 @@ namespace Lumina
                 Result.Emplace(Move(Root));
             }
 
-            for (const FString& Folder : Settings->CookFolders)
+            const auto AddFolder = [&Result](const FString& Folder, FName Chunk, bool bOnDemand)
             {
                 if (!Folder.IsEmpty())
                 {
-                    Result.Emplace(Folder.EndsWith("/") ? Folder : Folder + "/", FName("Main"));
+                    Result.Emplace(Folder.EndsWith("/") ? Folder : Folder + "/", Chunk, bOnDemand);
+                }
+            };
+            for (const FString& Folder : Settings->CookFolders)
+            {
+                AddFolder(Folder, FName("Main"), false);
+            }
+            for (const SContentPackSettings& Pack : Settings->ContentPacks)
+            {
+                for (const FString& Folder : Pack.Folders)
+                {
+                    AddFolder(Folder, FName(Pack.Name), true);
                 }
             }
         }
@@ -363,20 +374,16 @@ namespace Lumina
     }
 
 #if WITH_EDITOR
-    // The editor cannot relink binaries it has loaded, so it closes and the build tool reopens the project once built.
     static bool OfferProjectRebuild(FStringView Name, FStringView ProjectFile, FStringView Reason)
     {
+        return !Paths::GetBuildToolScript().IsEmpty() && !Global::GIsHeadless && !Global::GCommandLine->Has("benchmark")
+            && Dialogs::Confirmation("Rebuild Project", "The code for {} {}.\n\nRebuild it now? The editor closes, builds the project, then opens it again.", Name, Reason)
+            && FEngine::BuildAndReopen(ProjectFile);
+    }
+
+    bool FEngine::BuildAndReopen(FStringView ProjectFile)
+    {
         const FString Script = Paths::GetBuildToolScript();
-        if (Script.IsEmpty() || Global::GIsHeadless || Global::GCommandLine->Has("benchmark"))
-        {
-            return false;
-        }
-
-        if (!Dialogs::Confirmation("Rebuild Project", "The code for {} {}.\n\nRebuild it now? The editor closes, builds the project, then opens it again.", Name, Reason))
-        {
-            return false;
-        }
-
         #if defined(LE_PLATFORM_WINDOWS)
         // The window stays open after a failed build so its errors can be read.
         const FString Executable = "cmd.exe";
@@ -388,7 +395,7 @@ namespace Lumina
 
         if (const int Error = Platform::LaunchProcess(UTF8_TO_TCHAR(*Executable), UTF8_TO_TCHAR(*Params)); Error != 0)
         {
-            LOG_ERROR("Could not start the project rebuild (system error {}).", Error);
+            LOG_ERROR("Could not start building {} (system error {}).", ProjectFile, Error);
             return false;
         }
 
@@ -497,41 +504,26 @@ namespace Lumina
             ? Paths::Combine(Paths::Parent(Platform::GetCurrentProcessPath()), ModuleFile)
             : Paths::Combine(ProjectPath, "Binaries", LUMINA_PLATFORM_NAME, ModuleFile);
 
-        // A monolithic game links its module into the executable, and LoadModule finds it registered there by name.
-        if (Paths::Exists(DLLPath) || FModuleManager::Get().HasStaticFactory(FName(*ProjectName)))
+        FString Problem;
+        if (FModuleManager::Get().LoadModule(FName(ProjectName), DLLPath, Problem) != nullptr)
         {
-            if (FModuleManager::Get().LoadModule(DLLPath) != nullptr)
-            {
-                RegisterPendingTypes();
-            }
-            else
-            {
-                const FString& LoadError = FModuleManager::Get().GetLastLoadError();
-                if (!LoadError.IsEmpty())
-                {
-                    LOG_ERROR("Project module '{}' was not loaded: {}", ProjectName, LoadError);
-#if WITH_EDITOR
-                    if (OfferProjectRebuild(ProjectName, ProjectFile, Format("does not match this editor ({})", LoadError)))
-                    {
-                        return false;
-                    }
-                    ImGuiX::Notifications::NotifyError(
-                        "Project '{}' code was not loaded: {}. Rebuild the project for this engine (matching configuration/platform).",
-                        ProjectName, LoadError);
-#endif
-                }
-                else
-                {
-                    LOG_INFO("No project module found");
-                }
-            }
+            RegisterPendingTypes();
+            return true;
         }
+
+        // A project of scripts alone has neither a library nor a target to build one.
+        if (!Paths::Exists(DLLPath) && !Paths::Exists(Paths::Combine(ProjectPath, "Source", FFixedString(*ProjectName).Append(".Target.cs"))))
+        {
+            return true;
+        }
+
+        LOG_ERROR("The code for {} {}.", ProjectName, Problem);
 #if WITH_EDITOR
-        else if (Paths::Exists(Paths::Combine(ProjectPath, "Source", FFixedString(*ProjectName).Append(".Target.cs")))
-            && OfferProjectRebuild(ProjectName, ProjectFile, "has not been built yet"))
+        if (OfferProjectRebuild(ProjectName, ProjectFile, Problem))
         {
             return false;
         }
+        ImGuiX::Notifications::NotifyError("The code for {} {}.", ProjectName, Problem);
 #endif
         return true;
     }
@@ -609,7 +601,7 @@ namespace Lumina
             // A folder root names content to ship, not a world to boot.
             for (const FCookRoot& Root : GetCookRoots())
             {
-                if (!Root.Asset.EndsWith("/"))
+                if (!Root.bOnDemand && !Root.Asset.EndsWith("/"))
                 {
                     RawMapName = Root.Asset;
                     LOG_DISPLAY("No Project.GameStartupMap set; falling back to first cook root '{}'.", *RawMapName);

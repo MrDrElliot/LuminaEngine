@@ -9,6 +9,7 @@
 #include "Core/Object/Cast.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/Entity/Components/EnvironmentComponent.h"
 #include "World/Entity/Components/SkyLightComponent.h"
 #include "World/Entity/Components/LightComponent.h"
@@ -87,6 +88,8 @@ namespace Lumina
 
     FSkeletalMeshEditorTool::FSkeletalMeshEditorTool(IEditorToolContext* Context, CObject* InAsset)
         : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
+        , MorphEditing(GetTransactionManager())
+        , ClothEditing(GetTransactionManager())
         , PreviewClips(CAnimation::StaticClass())
     {
     }
@@ -537,6 +540,17 @@ namespace Lumina
             DrawSkinningPanel();
         });
 
+        CreateToolWindow(BlendShapesName, [&](bool bFocused)
+        {
+            MorphEditing.DrawPanel();
+        });
+
+        CreateToolWindow(ClothName, [&](bool bFocused)
+        {
+            ClothEditing.DrawPanel();
+        });
+        ClothEditing.OnPiecesEdited = [this]() { PropertyTable.MarkDirty(); };
+
         CreateToolWindow(AnimationPreviewName, [&](bool bFocused)
         {
             DrawAnimationPreviewPanel();
@@ -776,22 +790,34 @@ namespace Lumina
         World->EmplaceComponent<SEnvironmentComponent>(DirectionalLightEntity);
         World->EmplaceComponent<SSkyLightComponent>(DirectionalLightEntity);
 
-        CSkeletalMesh* SkeletalMesh = Cast<CSkeletalMesh>(Asset.Get());
-
         EditorCamera.Speed = 5.0f;
 
         CreatePreviewMeshEntity();
+        SeenGeometry = 0;
+    }
 
-        const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
-
+    void FSkeletalMeshEditorTool::FrameMesh()
+    {
         // Framed off bounds, or anything but a human-sized rig opens inside the mesh or too far to see.
-        const SAABB Bounds = SkeletalMesh->GetAABB();
-        CreateFloorPlane(MeshTransform.GetLocation().y + Bounds.Min.y);
+        const SAABB    Bounds = Cast<CSkeletalMesh>(Asset.Get())->GetAABB();
+        const FVector3 Origin = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity).GetLocation();
+        CreateFloorPlane(Origin.y + Bounds.Min.y);
+        EditorCamera.FrameOrbit(SAABB(Bounds.Min + Origin, Bounds.Max + Origin));
+    }
 
-        const FVector3 Center = MeshTransform.GetLocation() + Bounds.GetCenter();
-        const float Radius = Math::Max(Math::Length(Bounds.GetSize() * 0.5f), 0.5f);
-        EditorCamera.SetOrbitTarget(Center, Radius * 3.0f);
-        EditorCamera.SetMode(EEditorCameraMode::Orbit);
+    void FSkeletalMeshEditorTool::WatchGeometry()
+    {
+        const CSkeletalMesh* SkeletalMesh = Cast<CSkeletalMesh>(Asset.Get());
+        const uint32 Geometry = SkeletalMesh->TryGetMeshResource() != nullptr ? SkeletalMesh->GetGeometryVersion() + 1u : 0u;
+        if (Geometry == SeenGeometry)
+        {
+            return;
+        }
+        if (std::exchange(SeenGeometry, Geometry) == 0u)
+        {
+            FrameMesh();
+        }
+        ForgetGeometry();
     }
 
     void FSkeletalMeshEditorTool::CreatePreviewMeshEntity()
@@ -940,10 +966,10 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90.0f);
-        ImGui::DragFloat("Rate", &PreviewPlayRate, 0.01f, 0.0f, 4.0f, "%.2fx");
+        ImGuiX::DragFloat("Rate", &PreviewPlayRate, 0.01f, 0.0f, 4.0f, "%.2fx");
 
         ImGui::SetNextItemWidth(-1.0f);
-        if (ImGui::SliderFloat("##PreviewTime", &AnimComponent->CurrentTime, 0.0f, Duration, "%.3f s"))
+        if (ImGuiX::SliderFloat("##PreviewTime", &AnimComponent->CurrentTime, 0.0f, Duration, "%.3f s"))
         {
             bPreviewPlaying = false;
             AnimComponent->bDirty = true;
@@ -959,9 +985,16 @@ namespace Lumina
             return;
         }
 
+        WatchGeometry();
         SSkeletalMeshComponent& MeshComponent = World->GetComponent<SSkeletalMeshComponent>(MeshEntity);
 
         AdvancePreviewClip((float)UpdateContext.GetDeltaTime());
+        MorphEditing.Tick(World.Get(), MeshEntity, static_cast<float>(UpdateContext.GetDeltaTime()));
+        ClothEditing.Tick(World.Get(), MeshEntity, static_cast<float>(UpdateContext.GetDeltaTime()));
+        if (const TOptional<SAABB> Part = MorphEditing.TakeFrameRequest())
+        {
+            EditorCamera.FrameOrbit(*Part);
+        }
 
         const FMatrix4 EntityMatrix = World->GetEntityTransform(MeshEntity).GetMatrix();
 
@@ -1051,13 +1084,17 @@ namespace Lumina
     void FSkeletalMeshEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
         SocketHierarchy.CloseOpenDragTransaction();
+        MorphEditing.CloseOpenTransaction();
+        ClothEditing.CloseOpenTransaction();
     }
 
     void FSkeletalMeshEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
         const ImVec2 ViewportOrigin = ViewportPanel.Min;
         EditorCamera.DrawModeSelector();
-        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, ViewportPanel.bHovered, ShouldSuppressViewportClickInput(), GetBoneDrawRadius() * 0.9f);
+        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, ViewportPanel.bHovered && !MorphEditing.OwnsViewport() && !ClothEditing.OwnsViewport(), ShouldSuppressViewportClickInput(), GetBoneDrawRadius() * 0.9f);
+        MorphEditing.TickViewport(World.Get(), ViewportOrigin, ViewportSize, ViewportPanel.bHovered, ShouldSuppressViewportClickInput());
+        ClothEditing.TickViewport(World.Get(), ViewportOrigin, ViewportSize, ViewportPanel.bHovered, ShouldSuppressViewportClickInput());
     }
 
     void FSkeletalMeshEditorTool::OnPostUndoRedo()
@@ -1068,6 +1105,8 @@ namespace Lumina
         CSkeletalMesh* SkeletalMesh = CastAsserted<CSkeletalMesh>(Asset.Get());
         SocketHierarchy.Initialize(SkeletalMesh->Skeleton.Get(), SkeletalMesh, &GetTransactionManager());
         SocketHierarchy.OnUndoRedo();
+        MorphEditing.OnUndoRedo();
+        ClothEditing.OnUndoRedo();
 
         if (MeshEntity != ECS::NullEntity && PreviewSkeleton.Get() != SkeletalMesh->Skeleton.Get())
         {
@@ -1085,7 +1124,11 @@ namespace Lumina
     void FSkeletalMeshEditorTool::OnAssetDataChangedExternally()
     {
         FAssetEditorTool::OnAssetDataChangedExternally();
+        ForgetGeometry();
+    }
 
+    void FSkeletalMeshEditorTool::ForgetGeometry()
+    {
         // Every one of these indexes geometry that no longer exists.
         UVViewer.Invalidate();
         Skinning = FSkinningAnalysis();
@@ -1096,6 +1139,8 @@ namespace Lumina
 
         CSkeletalMesh* SkeletalMesh = CastAsserted<CSkeletalMesh>(Asset.Get());
         SocketHierarchy.Initialize(SkeletalMesh->Skeleton.Get(), SkeletalMesh, &GetTransactionManager());
+        MorphEditing.SetMesh(SkeletalMesh);
+        ClothEditing.SetMesh(SkeletalMesh);
     }
 
     void FSkeletalMeshEditorTool::OnSave()
@@ -1157,6 +1202,14 @@ namespace Lumina
             "The Skinning panel checks the mesh against its skeleton: whether every weighted joint has a "
             "bone, how many bones each vertex blends, and which bones drive nothing. Select a bone to "
             "highlight the vertices it moves.");
+        DrawHelpTextRow("Blend Shapes",
+            "Drag a slider to see a shape, or point at the mesh to see which shapes move that spot. Sculpt changes "
+            "the selected shape with a brush, and Save Mix keeps the sliders as an expression that "
+            "ApplyMorphPose plays. Animation clips drive a shape through a curve of the same name.");
+        DrawHelpTextRow("Cloth",
+            "Turn a material into cloth with the plus button, or paint the skin that should swing. What is pinned holds "
+            "the rest up, and the Body is what it is kept outside of. Entities switch it with Simulate Cloth and push it "
+            "with Cloth Force.");
         DrawHelpTextRow("Skeleton",
             "Joint indices address the skeleton's bone array by position, so a mesh only works with the "
             "skeleton it was imported against. To bind it to another, reimport with that Target Skeleton "
@@ -1221,6 +1274,8 @@ namespace Lumina
         ImGui::MenuItem(LE_ICON_CUBE_OUTLINE " Show AABB", nullptr, &bShowAABB);
         ImGui::MenuItem(LE_ICON_BONE " Show Bones", nullptr, &bShowBones);
         ImGui::MenuItem(LE_ICON_LINK " Show Sockets", nullptr, &bShowSockets);
+        MorphEditing.DrawViewMenuItems();
+        ClothEditing.DrawViewMenuItems();
 
         if (ImGui::MenuItem(LE_ICON_RELOAD " Reload Mesh Buffers"))
         {
@@ -1238,6 +1293,8 @@ namespace Lumina
         // The unwrap wants the same large canvas, and this is an inspect-one-then-the-other workflow.
         ImGui::DockBuilderDockWindow(*GetToolWindowName(UVViewerName.GetData()), leftDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(MeshPropertiesName.GetData()), rightDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(BlendShapesName.GetData()), rightDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(ClothName.GetData()), rightDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(SkinningName.GetData()), rightDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(AnimationPreviewName.GetData()), rightDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(HierarchyName.GetData()), hierarchyDockID);

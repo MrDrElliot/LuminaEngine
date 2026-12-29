@@ -4,7 +4,6 @@
 
 
 #include "Networking/INetworkRuntime.h"
-#include "Net/NetMessages.h"
 #include "Net/NetSessions.h"
 #include "Net/NetTravel.h"
 
@@ -58,6 +57,7 @@ namespace Lumina
         uint32 GetConnectionPing(const CWorld* World, uint32 ConnectionId) const override;
         FString GetConnectionOption(const CWorld* World, uint32 ConnectionId, FStringView Key) const override;
         bool KickConnection(CWorld* World, uint32 ConnectionId, bool bBan) override;
+        bool TransferConnection(CWorld* World, uint32 ConnectionId, FStringView Address) override;
 
         // A client world lost or never reached its host, which ends the session it joined to get there.
         void OnLeftHost() { Sessions.LeaveJoined(); }
@@ -72,15 +72,13 @@ namespace Lumina
         void TearOff(CWorld* World, ECS::FEntity Entity) override;
         uint32 EntityToNetId(const CWorld* World, ECS::FEntity Entity) const override;
         ECS::FEntity NetIdToEntity(const CWorld* World, uint32 NetId) const override;
-        bool SendScriptRpc(CEntityScript* Script, uint32 RpcId, ERpcTarget Target, uint8 Flags,
-            const uint8* Payload, uint32 PayloadSize) override;
+        bool SendScriptRpc(CWorld* World, ECS::FEntity Entity, FScriptRpcCall& Call) override;
         bool IsJoined(const CWorld* World) const override;
         ECS::FEntity FindOwnedPawn(const CWorld* World, uint32 ConnectionId) const override;
         void BindEntityIds(const CWorld* World, FNetArchive& Ar) const override;
         uint32 PredictSpawn(CWorld* World, ECS::FEntity StandIn, bool bKeepStandIn) override;
         void ConfirmPredictedSpawn(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId, uint32 Key) override;
         bool SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message) override;
-        void RegisterScriptNetMessage(ECS::FComponentTypeID TypeID, uint32 SenderOffset, TSpan<const uint32> EntityOffsets) override;
 
         bool CreateSession(CWorld* World, const SNetSessionSettings& Settings) override;
         void LeaveSession() override;
@@ -90,12 +88,9 @@ namespace Lumina
         TSpan<const SNetSessionInfo> GetFoundSessions() const override;
         bool JoinSession(CWorld* World, const SNetSessionInfo& Session, FStringView Options) override;
 
-        const FScriptNetMessages& GetScriptNetMessages() const { return ScriptNetMessages; }
-
     private:
 
         TUniquePtr<FNetLoadBotSwarm>    BotSwarm;
-        FScriptNetMessages              ScriptNetMessages;
         TVector<INetTransportProvider*> TransportProviders;
         FNetSessions                    Sessions;
 
@@ -106,6 +101,5 @@ namespace Lumina
         TVector<FString> BannedHosts;
 
         // Reused by ping queries, which a scoreboard asks every frame.
-        mutable TVector<FConnectionStats> StatsScratch;
     };
 }

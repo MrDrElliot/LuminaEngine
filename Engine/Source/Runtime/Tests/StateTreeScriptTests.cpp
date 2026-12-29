@@ -1,12 +1,12 @@
 #include <gtest/gtest.h>
 
+#include "ScriptTestUtil.h"
 #include "AI/StateTree/StateTreeTestTypes.h"
 #include "Containers/Algorithm.h"
 #include "Containers/Format.h"
 #include "Core/Object/InstancedStruct.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
-#include "Paths/Paths.h"
 #include "Scripting/DotNet/DotNetHost.h"
 #include "Scripting/DotNet/DotNetStateTree.h"
 #include "Scripting/ManagedTypeRegistry.h"
@@ -109,60 +109,21 @@ namespace LuminaStateTreeScriptTests
         return Source;
     }
 
-    class FStateTreeScriptTest : public ::testing::Test
+    class FStateTreeScriptTest : public ScriptTest::FScriptSourceTest
     {
-    public:
-
-        static void SetUpTestSuite()
-        {
-            Paths::InitializePaths();
-            DotNet::Initialize();
-        }
-
-        static void TearDownTestSuite()
-        {
-            if (DotNet::IsInitialized())
-            {
-                LoadScripts(FString());
-                DotNet::Shutdown();
-            }
-        }
-
     protected:
 
         void SetUp() override
         {
-            if (!DotNet::IsInitialized())
+            FScriptSourceTest::SetUp();
+            if (IsSkipped())
             {
-                GTEST_SKIP() << "the managed host did not start in this process";
+                return;
             }
-            RegisterPendingTypes();
             ASSERT_TRUE(LoadScripts(ProbeSource(1, false))) << "the test script compiles";
             World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
             FWorldTestAccess::KeepOnlySystems(*World, { "CStateTreeSystem" });
-        }
-
-        // A reload as the host runs one, the script swap and then every native stage over what it published.
-        static bool LoadScripts(const FString& Source)
-        {
-            auto* Load = (FLoadSourceFn)DotNet::ResolveManagedExport("Test_LoadScriptSource");
-            if (Load == nullptr)
-            {
-                return false;
-            }
-            Scripting::RegisterBuiltInManagedTypeStages();
-            Scripting::FManagedTypeRegistry::Get().PreUnloadAll();
-            if (Load(*Source, Source.Len()) != 0)
-            {
-                Scripting::FManagedTypeRegistry::Get().UnloadAbortedAll();
-                return false;
-            }
-            TVector<Scripting::FManagedTypeDefinition> Definitions;
-            TVector<Scripting::FManagedTypeAlias> Aliases;
-            DotNet::GatherManagedTypeDefinitions(Definitions, Aliases);
-            Scripting::FManagedTypeRegistry::Get().CompileAll(Definitions, Aliases);
-            return true;
         }
 
         static CStruct* ScriptType(const char* Name) { return ResolveStructByName(FName(Name)); }

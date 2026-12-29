@@ -27,16 +27,23 @@ namespace Lumina
         // A flood on the discovery port costs a frame at most this many reads.
         constexpr int32  MaxDatagramsPerTick = 64;
 
-        // Only the same game on the same wire format answers, so two projects on one network never list each other.
-        uint32 GameKey()
+        // Only the same game on the same build answers, so two projects on one network never list each other.
+        uint32 MakeGameKey()
         {
             const FStringView Project = Global::GEngine->GetProjectName();
-            return Hash::GetHash32(Project.GetData(), static_cast<size_t>(Project.Len()), Net::GetProtocolHash(FReplTypeTable()));
+            return Hash::GetHash32(Project.GetData(), static_cast<size_t>(Project.Len()), FNetSchema::Build(Net::WireFormat).GetHash());
         }
 
         uint16 DiscoveryPort()
         {
             return static_cast<uint16>(GetDefault<CNetworkSettings>()->DiscoveryPort);
+        }
+
+        // Answers stay on the local network, so a forged sender cannot turn a server's listing on a stranger.
+        bool IsLocal(const ENetAddress& Address)
+        {
+            const uint32 Host = ENET_NET_TO_HOST_32(Address.host);
+            return (Host >> 24) == 10 || (Host >> 24) == 127 || (Host >> 20) == 0xAC1 || (Host >> 16) == 0xC0A8 || (Host >> 16) == 0xA9FE;
         }
 
         void WriteText(FNetArchive& Ar, const FString& Text)
@@ -138,6 +145,7 @@ namespace Lumina
         {
             return;
         }
+        GameKey      = NetLanInternal::MakeGameKey();
         ListenSocket = OpenSocket(NetLanInternal::DiscoveryPort(), false);
         if (ListenSocket == NoSocket)
         {
@@ -164,6 +172,7 @@ namespace Lumina
             LOG_WARN("[Net] Could not open a socket to search the local network.");
             return false;
         }
+        GameKey = NetLanInternal::MakeGameKey();
         Found.Reset();
         SearchStarted = PlatformTime::Seconds();
         // Tells this search's answers from a slow answer to the one before.
@@ -216,6 +225,10 @@ namespace Lumina
             {
                 return;
             }
+            if (!IsLocal(From))
+            {
+                continue;
+            }
             FNetArchive Reader(Datagram, static_cast<SIZE_T>(Received));
             uint32 InMagic = 0;
             uint8  Kind    = 0;
@@ -225,7 +238,7 @@ namespace Lumina
             Reader << Kind;
             Reader << Nonce;
             Reader << Game;
-            if (Reader.HasError() || InMagic != Magic || Kind != KindQuery || Game != GameKey())
+            if (Reader.HasError() || InMagic != Magic || Kind != KindQuery || Game != GameKey)
             {
                 continue;
             }
@@ -261,11 +274,10 @@ namespace Lumina
         uint32 OutMagic = Magic;
         uint8  Kind     = KindQuery;
         uint32 Nonce    = QueryNonce + static_cast<uint32>(QueriesSent);
-        uint32 Game     = GameKey();
         Writer << OutMagic;
         Writer << Kind;
         Writer << Nonce;
-        Writer << Game;
+        Writer << GameKey;
 
         ENetAddress To;
         To.host = ENET_HOST_BROADCAST;

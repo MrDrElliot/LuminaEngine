@@ -24,7 +24,19 @@ FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 groupshared FBoneTransform GroupBones[SKIN_GROUP_PALETTE_BONES];
 groupshared FBoneTransform GroupPrevBones[SKIN_GROUP_PALETTE_BONES];
 
-// Set when any staged bone moved since last frame; a pose held by update-rate skipping leaves it clear.
+// The meshlet's blend shapes, staged one to a lane, with a bit for each that is weighted now or was last frame.
+struct FGroupMorph
+{
+    uint2 MovedMask;
+    uint  FirstDelta;
+    float Scale;
+    float Weight;
+    float PrevWeight;
+};
+groupshared FGroupMorph GroupMorphs[64];
+groupshared uint gsActiveMorphs[2];
+
+// Set when any staged bone or shape weight moved since last frame; a pose held by update-rate skipping leaves it clear.
 groupshared uint gsPoseMoved;
 
 bool SameBone(FBoneTransform A, FBoneTransform B)
@@ -99,11 +111,54 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
     const bool bWantsPrev      = Pass().OutPrevPositions.Count != 0u;
     const bool bPrevPoseUsable = bWantsPrev && bCanSkin && PrevBones().Count != 0u && PrevBones().Count >= Scene().CullData.BoneNum;
 
+    const FMorphRange MorphRange   = GetMorphRange(Header, MeshletIndex);
+    const bool        bMorphs      = MorphRange.NumBlocks != 0u && HasMorphWeights(Bones(), Header, Data.BoneOffset);
+    const bool        bMorphStaged = bMorphs && MorphRange.NumBlocks <= 64u;
+    const bool        bPrevMorphs  = bMorphs && bPrevPoseUsable && HasMorphWeights(PrevBones(), Header, Data.BoneOffset);
+
+    const FClothRange Cloth = GetClothRange(Header, MeshletIndex);
+    FClothLink ClothLink     = {};
+    FClothLink PrevClothLink = {};
+    if (Cloth.bAny)
+    {
+        ClothLink = GetClothLink(Bones(), Header, Data.BoneOffset);
+        if (bPrevPoseUsable)
+        {
+            PrevClothLink = GetClothLink(PrevBones(), Header, Data.BoneOffset);
+        }
+    }
+
     if (Lane == 0u)
     {
-        gsPoseMoved = 0u;
+        // Cloth swings while its bones hold still, and too many shapes to stage are not compared, so both always count as moved.
+        const bool bMoved = ClothLink.bActive || PrevClothLink.bActive || (bPrevMorphs && !bMorphStaged);
+        gsPoseMoved       = bMoved ? 1u : 0u;
+        gsActiveMorphs[0] = 0u;
+        gsActiveMorphs[1] = 0u;
     }
     GroupMemoryBarrierWithGroupSync();
+
+    if (bMorphStaged && Lane < MorphRange.NumBlocks)
+    {
+        const FMorphBlock Block = GetMorphBlock(Header, MorphRange, Lane);
+
+        FGroupMorph Morph;
+        Morph.MovedMask  = Block.MovedMask;
+        Morph.FirstDelta = Block.FirstDelta;
+        Morph.Scale      = Block.Scale;
+        Morph.Weight     = GetMorphWeight(Bones(), Header, Data.BoneOffset, Block.Shape);
+        Morph.PrevWeight = bPrevMorphs ? GetMorphWeight(PrevBones(), Header, Data.BoneOffset, Block.Shape) : Morph.Weight;
+        GroupMorphs[Lane] = Morph;
+
+        if (Morph.Weight != 0.0 || Morph.PrevWeight != 0.0)
+        {
+            InterlockedOr(gsActiveMorphs[Lane >> 5u], 1u << (Lane & 31u));
+        }
+        if (Morph.Weight != Morph.PrevWeight)
+        {
+            gsPoseMoved = 1u;
+        }
+    }
 
     if (bStaged)
     {
@@ -134,7 +189,41 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
         // Backstop that turns a CPU sizing bug into a missing mesh instead of a device-lost page fault.
         if (Pass().OutVertices.Contains(OutIndex))
         {
-            const FSkinSource S = LoadSkinSource(Header, M, Lane);
+            FSkinSource S = LoadSkinSource(Header, M, Lane);
+
+            float3 PrevSource = S.Position;
+            if (bMorphs)
+            {
+                FMorphOffset Current  = NoMorphOffset();
+                FMorphOffset Previous = NoMorphOffset();
+                if (bMorphStaged)
+                {
+                    for (uint Word = 0u; Word < 2u; ++Word)
+                    {
+                        for (uint Bits = gsActiveMorphs[Word]; Bits != 0u; Bits &= Bits - 1u)
+                        {
+                            const FGroupMorph Morph = GroupMorphs[Word * 32u + firstbitlow(Bits)];
+                            if (MorphMovesVertex(Morph.MovedMask, Lane))
+                            {
+                                const FMorphOffset Offset = LoadMorphOffset(Header, Morph.MovedMask, Morph.FirstDelta, Morph.Scale, Lane);
+                                AddMorphOffset(Current,  Offset, Morph.Weight);
+                                AddMorphOffset(Previous, Offset, Morph.PrevWeight);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    Current  = SumMorphOffsets(Bones(), Header, MorphRange, Lane, Data.BoneOffset);
+                    Previous = Current;
+                    if (bPrevMorphs)
+                    {
+                        Previous = SumMorphOffsets(PrevBones(), Header, MorphRange, Lane, Data.BoneOffset);
+                    }
+                }
+                PrevSource += Previous.Position;
+                ApplyMorphOffset(S, Current);
+            }
 
             FSkinRows Rows = IdentitySkinRows();
             if (bStaged)
@@ -153,12 +242,16 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
                     S.Weights);
             }
 
-            const FPreSkinnedVertex Current = SkinWithRows(S, Rows);
-            Pass().OutVertices.Set(OutIndex, Current);
+            FPosedVertex Current = PoseVertex(S, Rows);
+            if (ClothLink.bActive)
+            {
+                ApplyCloth(Header, Cloth, ClothLink, Lane, Current);
+            }
+            Pass().OutVertices.Set(OutIndex, PackPosedVertex(S, Current));
 
             if (Pass().OutPrevPositions.Contains(OutIndex))
             {
-                float3 Prev = float3(Current.Px, Current.Py, Current.Pz);
+                FPosedVertex Prev = Current;
                 if (bStaged && bPrevPoseUsable)
                 {
                     if (gsPoseMoved != 0u)
@@ -166,8 +259,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
                         const uint4 PaletteSlot = min(S.Slots, uint4(Palette.Count - 1u));
                         const FSkinRows PrevRows = BlendSkinRows(GroupPrevBones[PaletteSlot.x], GroupPrevBones[PaletteSlot.y],
                                                                  GroupPrevBones[PaletteSlot.z], GroupPrevBones[PaletteSlot.w], S.Weights);
-                        const float4 P = float4(S.Position, 1.0);
-                        Prev = float3(dot(PrevRows.R0, P), dot(PrevRows.R1, P), dot(PrevRows.R2, P));
+                        Prev.Position = TransformPoint(PrevRows, PrevSource);
                     }
                 }
                 else if (bPrevPoseUsable)
@@ -178,14 +270,17 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
                         PrevBones().GetAligned(ResolvePaletteBone(Header, Palette, S.Slots.z, Data.BoneOffset)),
                         PrevBones().GetAligned(ResolvePaletteBone(Header, Palette, S.Slots.w, Data.BoneOffset)),
                         S.Weights);
-                    const float4 P = float4(S.Position, 1.0);
-                    Prev = float3(dot(PrevRows.R0, P), dot(PrevRows.R1, P), dot(PrevRows.R2, P));
+                    Prev.Position = TransformPoint(PrevRows, PrevSource);
+                }
+                if (PrevClothLink.bActive)
+                {
+                    ApplyCloth(Header, Cloth, PrevClothLink, Lane, Prev);
                 }
 
                 FPrevSkinnedPosition Out;
-                Out.X = Prev.x;
-                Out.Y = Prev.y;
-                Out.Z = Prev.z;
+                Out.X = Prev.Position.x;
+                Out.Y = Prev.Position.y;
+                Out.Z = Prev.Position.z;
                 Pass().OutPrevPositions.Set(OutIndex, Out);
             }
         }

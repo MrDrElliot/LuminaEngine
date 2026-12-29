@@ -23,10 +23,8 @@ namespace Lumina
         SDataTableRowHandle CachedValue;
         SDataTableRowHandle DisplayValue;
 
-        ImGuiTextFilter TableFilter;
-        AssetPickerFilter::FAssetsOfClassCache AssetsOfClass;
+        AssetPickerFilter::FAssetSlot TableSlot;
 
-        // Picks are one-frame edits, with Started and Finished on consecutive frames pairing into one undo transaction.
-        bool bFinishPending = false;
+        FPropertyEditSession EditSession;
     };
 }

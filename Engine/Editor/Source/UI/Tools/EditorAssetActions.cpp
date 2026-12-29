@@ -10,6 +10,8 @@
 #include "Assets/AssetTypes/Material/Material.h"
 #include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
+#include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
+#include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "Assets/Factories/Factory.h"
 #include "Assets/Factories/AnimationMontageFactory/AnimationMontageFactory.h"
@@ -22,6 +24,7 @@
 #include "Paths/Paths.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "UI/Tools/AssetEditors/MeshEditor/ClothPaintOps.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -201,6 +204,25 @@ namespace Lumina
         return Remap;
     }
 
+    bool KeepNewAsset(const FAssetActionContext& Context, CObject* Asset, const FFixedString& Path)
+    {
+        if (!CPackage::SavePackage(Asset->GetPackage(), Path))
+        {
+            ImGuiX::Notifications::NotifyError("Failed to save '{0}'.", Path);
+            CFactory::DiscardNew(Asset);
+            return false;
+        }
+
+        // Without this the asset exists on disk but not in the registry, so nothing can find it.
+        FAssetRegistry::Get().AssetCreated(Asset);
+        const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(FStringView(*Path, Path.Len()));
+        if (Context.ToolContext != nullptr && Data != nullptr)
+        {
+            Context.ToolContext->OpenAssetEditor(Data->AssetGUID);
+        }
+        return true;
+    }
+
     namespace
     {
         void CreateMaterialInstanceFrom(const FAssetActionContext& Context)
@@ -234,25 +256,9 @@ namespace Lumina
             // Populates Parameters so the instance is editable immediately rather than only after a reload.
             Instance->PostLoad();
 
-            if (!CPackage::SavePackage(Instance->GetPackage(), NewPath))
+            if (KeepNewAsset(Context, Instance.Get(), NewPath))
             {
-                ImGuiX::Notifications::NotifyError("Failed to save '{0}'.", NewPath);
-                CFactory::DiscardNew(Instance.Get());
-                return;
-            }
-
-            // Without this the asset exists on disk but not in the registry, so nothing can find it.
-            FAssetRegistry::Get().AssetCreated(Instance.Get());
-
-            ImGuiX::Notifications::NotifySuccess("Created '{0}'.", NewPath);
-
-            // Opened, since creating an instance is nearly always a prelude to tweaking its parameters.
-            if (Context.ToolContext != nullptr)
-            {
-                if (const FAssetDataPtr NewData = FAssetRegistry::Get().GetAssetByPath(FStringView(*NewPath, NewPath.Len())))
-                {
-                    Context.ToolContext->OpenAssetEditor(NewData->AssetGUID);
-                }
+                ImGuiX::Notifications::NotifySuccess("Created '{0}'.", NewPath);
             }
         }
 
@@ -277,23 +283,9 @@ namespace Lumina
 
             CAnimationMontageFactory::InitializeMontage(*Montage, Clip->Skeleton.Get(), Clip);
 
-            if (!CPackage::SavePackage(Montage->GetPackage(), NewPath))
+            if (KeepNewAsset(Context, Montage.Get(), NewPath))
             {
-                ImGuiX::Notifications::NotifyError("Failed to save '{0}'.", NewPath);
-                CFactory::DiscardNew(Montage.Get());
-                return;
-            }
-
-            FAssetRegistry::Get().AssetCreated(Montage.Get());
-
-            ImGuiX::Notifications::NotifySuccess("Created '{0}'.", NewPath);
-
-            if (Context.ToolContext != nullptr)
-            {
-                if (const FAssetDataPtr NewData = FAssetRegistry::Get().GetAssetByPath(FStringView(*NewPath, NewPath.Len())))
-                {
-                    Context.ToolContext->OpenAssetEditor(NewData->AssetGUID);
-                }
+                ImGuiX::Notifications::NotifySuccess("Created '{0}'.", NewPath);
             }
         }
 
@@ -319,22 +311,38 @@ namespace Lumina
             Collection->SourceMesh = Mesh;
             Collection->Rebuild();
 
-            if (!CPackage::SavePackage(Collection->GetPackage(), NewPath))
+            if (KeepNewAsset(Context, Collection.Get(), NewPath))
             {
-                ImGuiX::Notifications::NotifyError("Failed to save '{0}'.", NewPath);
-                CFactory::DiscardNew(Collection.Get());
+                ImGuiX::Notifications::NotifySuccess("Created '{0}' with {1} pieces.", NewPath, Collection->GetNumPieces());
+            }
+        }
+
+        void CreateClothMeshFrom(const FAssetActionContext& Context)
+        {
+            const FStringView  SourcePath(*Context.Asset->Path, Context.Asset->Path.Len());
+            const FFixedString SkeletonPath = MakeSiblingAssetPath(SourcePath, "_ClothSkeleton");
+            const FFixedString NewPath      = MakeSiblingAssetPath(SourcePath, "_Cloth");
+
+            const CStaticMesh* Source = Cast<CStaticMesh>(LoadObject<CObject>(Context.Asset->AssetGUID));
+            const TStrongObjectPtr<CSkeleton>     Skeleton(CFactory::CreateNewOf<CSkeleton>(SkeletonPath));
+            const TStrongObjectPtr<CSkeletalMesh> Cloth(CFactory::CreateNewOf<CSkeletalMesh>(NewPath));
+            if (Source == nullptr || !Skeleton || !Cloth || !ClothOps::BuildClothMesh(*Source, *Cloth, *Skeleton))
+            {
+                ImGuiX::Notifications::NotifyError("Could not make cloth of '{0}'.", Context.Asset->Path);
+                for (CObject* Made : { static_cast<CObject*>(Cloth.Get()), static_cast<CObject*>(Skeleton.Get()) })
+                {
+                    if (Made != nullptr)
+                    {
+                        CFactory::DiscardNew(Made);
+                    }
+                }
                 return;
             }
 
-            FAssetRegistry::Get().AssetCreated(Collection.Get());
-            ImGuiX::Notifications::NotifySuccess("Created '{0}' with {1} pieces.", NewPath, Collection->GetNumPieces());
-
-            if (Context.ToolContext != nullptr)
+            const FAssetActionContext Unopened{ .Asset = Context.Asset };
+            if (KeepNewAsset(Unopened, Skeleton.Get(), SkeletonPath) && KeepNewAsset(Context, Cloth.Get(), NewPath))
             {
-                if (const FAssetDataPtr NewData = FAssetRegistry::Get().GetAssetByPath(FStringView(*NewPath, NewPath.Len())))
-                {
-                    Context.ToolContext->OpenAssetEditor(NewData->AssetGUID);
-                }
+                ImGuiX::Notifications::NotifySuccess("Created '{0}'. Its Cloth tab sets what it hangs from.", NewPath);
             }
         }
 
@@ -385,6 +393,12 @@ namespace Lumina
         {
             .Label   = LE_ICON_HAMMER " Create Geometry Collection",
             .Execute = &CreateGeometryCollectionFrom,
+        });
+
+        Registry.RegisterAction(CStaticMesh::StaticClass(), FAssetAction
+        {
+            .Label   = LE_ICON_HANGER " Create Cloth Mesh",
+            .Execute = &CreateClothMeshFrom,
         });
 
         // Answering whether it has a parent means loading it, and the menu redraws every frame.

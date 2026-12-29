@@ -1,4 +1,5 @@
 #include "RuntimePCH.h"
+#include "Containers/Algorithm.h"
 #include "Renderer/MeshLegacyFormat.h"
 #include "Renderer/MeshletHeaderSlab.h"
 #include "Renderer/MeshQuantization.h"
@@ -293,6 +294,11 @@ namespace Lumina
             Ar << Data.MeshletBonePalettes;
             Ar << Data.MeshletBoneIndices;
         }
+
+        if (Ar.GetFileVersion() >= (int32)ELuminaEngineVersion::MESH_MORPH_TARGETS)
+        {
+            Ar << Data.MeshletSourceVertices;
+        }
         return Ar;
     }
 
@@ -336,8 +342,15 @@ namespace Lumina
             MeshGeometryStats::Add(-(int64)GeometryBlock.Size, -(int64)VertexStreamBytes);
         }
         RHI::RetireAfterExtract(GeometryBlock);
+        RHI::RetireAfterExtract(MorphBlock);
+        RHI::RetireAfterExtract(ClothBlock);
 
         GeometryBlock            = {};
+        MorphBlock               = {};
+        ClothBlock               = {};
+        ClothBounds              = {};
+        ClothSlots               = {};
+        NumClothParticles        = 0;
         VertexStreamBytes        = 0;
         MeshletBuffer            = 0;
         MeshletSphereBuffer      = 0;
@@ -365,6 +378,11 @@ namespace Lumina
     void FMeshResource::FMeshBuffers::Steal(FMeshBuffers& Other)
     {
         GeometryBlock              = std::exchange(Other.GeometryBlock, {});
+        MorphBlock                 = std::exchange(Other.MorphBlock, {});
+        ClothBlock                 = std::exchange(Other.ClothBlock, {});
+        ClothBounds                = std::exchange(Other.ClothBounds, {});
+        ClothSlots                 = Move(Other.ClothSlots);
+        NumClothParticles          = std::exchange(Other.NumClothParticles, 0u);
         MeshletBuffer              = std::exchange(Other.MeshletBuffer, {});
         MeshletSphereBuffer        = std::exchange(Other.MeshletSphereBuffer, {});
         MeshletConeBuffer          = std::exchange(Other.MeshletConeBuffer, {});
@@ -437,6 +455,15 @@ namespace Lumina
             }
         }
 
+        if (Ar.GetFileVersion() >= (int32)ELuminaEngineVersion::MESH_MORPH_TARGETS)
+        {
+            Ar << Data.Morphs;
+        }
+        if (Ar.GetFileVersion() >= (int32)ELuminaEngineVersion::MESH_CLOTH)
+        {
+            Ar << Data.Cloth;
+        }
+
         // Offsets index CPU arrays and GPU buffers unchecked, so a corrupt package loads an empty mesh instead.
         const char* Reason = nullptr;
         if (Ar.IsReading() && !Data.HasConsistentMeshlets(Reason))
@@ -448,8 +475,33 @@ namespace Lumina
             Data.MeshletData.ClearAndShrink();
             Data.GeometrySurfaces.Reset();
         }
+        if (Ar.IsReading() && !Data.Morphs.IsConsistent(Data.MeshletData, Reason))
+        {
+            LOG_WARN("FMeshResource '{}' has malformed blend shapes, which are dropped ({})", Data.Name, Reason);
+            Data.Morphs = {};
+        }
+        if (Ar.IsReading() && !Data.Cloth.IsConsistent(Data.MeshletData, Reason))
+        {
+            LOG_WARN("FMeshResource '{}' has malformed cloth, which is dropped ({})", Data.Name, Reason);
+            Data.Cloth = {};
+        }
 
         return Ar;
+    }
+
+    bool FMeshletData::NamesSourceVertices(uint32 NumVertices, const char*& OutReason) const
+    {
+        if (MeshletSourceVertices.Num() != MeshletSkinnedVertices.Num())
+        {
+            OutReason = "source vertex count differs from the vertex count";
+            return false;
+        }
+        if (Algo::AnyOf(MeshletSourceVertices, [NumVertices](uint32 Vertex) { return Vertex >= NumVertices; }))
+        {
+            OutReason = "a meshlet vertex names a source vertex past the last one";
+            return false;
+        }
+        return true;
     }
 
     bool FMeshResource::HasConsistentMeshlets() const

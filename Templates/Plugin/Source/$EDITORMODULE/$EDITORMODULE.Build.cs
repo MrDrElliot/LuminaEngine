@@ -6,19 +6,12 @@ public class $EDITORMODULE : LuminaModuleRules
     public $EDITORMODULE(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Editor;
-
         PublicIncludePaths.Add(".");
 
         PublicDependencyModuleNames.Add("Runtime");
         PublicDependencyModuleNames.Add("Editor");
         PublicDependencyModuleNames.Add("$RUNTIMEMODULE");
 
-        PrivateDependencyModuleNames.AddRange(new[]
-        {
-            "ImGui",
-            "Tracy",
-        });
+        PrivateDependencyModuleNames.Add("ImGui");
     }
 }

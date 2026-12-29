@@ -96,7 +96,7 @@ namespace Lumina
         GENERATED_BODY()
 
         /** Compiled animation graph asset evaluated each frame for this entity. */
-        PROPERTY(Editable, Sync, Category = "Animation")
+        PROPERTY(Editable, Required, Sync, Category = "Animation")
         TStrongObjectPtr<CAnimationGraph> Graph;
 
         /** Live parameter block, an instance of the graph's ParameterStruct. Write its fields directly. */

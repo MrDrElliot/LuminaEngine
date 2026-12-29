@@ -5,6 +5,8 @@ namespace LuminaBuildTool.Graph;
 // A Reflection module a target's reflection step loads, from the library the Reflector's target built.
 public sealed record ReflectionGenerator(string LibraryPath, ModuleRules Rules);
 
+public sealed record StagedRuntimeDependency(RuntimeDependency Dependency, string StagedPath);
+
 /// <summary>A fully resolved target, with every module it needs, in build order, with output paths assigned.</summary>
 public sealed class BuildTarget
 {
@@ -34,11 +36,8 @@ public sealed class BuildTarget
 
     public List<ReflectionGenerator> ReflectionGenerators { get; } = new();
 
-    /// <summary>Every rules file the target was assembled from. Changing any invalidates the build.</summary>
-    public List<string> RulesFiles { get; } = new();
-
-    /// <summary>Prebuilt files that must sit beside the binaries at run time, unioned across modules.</summary>
-    public List<RuntimeDependency> RuntimeDependencies { get; } = new();
+    /// <summary>Prebuilt files the binaries load at run time, unioned across modules, with where each is staged.</summary>
+    public List<StagedRuntimeDependency> RuntimeDependencies { get; } = new();
 
     public string BinariesDirectory => Rules.OutputDirectoryOverride.Length > 0
         ? Rules.OutputDirectoryOverride

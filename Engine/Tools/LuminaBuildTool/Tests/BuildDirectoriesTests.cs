@@ -1,6 +1,7 @@
 using LuminaBuildTool.Configuration;
 using LuminaBuildTool.Core;
 using LuminaBuildTool.Execution;
+using LuminaBuildTool.Graph;
 using Xunit;
 
 namespace LuminaBuildTool.Tests;
@@ -69,12 +70,13 @@ public sealed class BuildDirectoriesTests : IDisposable
 
         string EngineOwnedOutput = Path.Combine(Directories.EngineRoot, "Intermediates", "Obj", "Windows64", "Engine-abc123", "Game-Development", "Core", "Core.obj");
         string ProjectOwnedOutput = Path.Combine(Directories.ProjectRoot!, "Intermediates", "Obj", "Windows64", "MyGame", "Game-Development", "MyGame", "MyGame.obj");
-        const string SyntheticKey = "Reflection/MyGame";
+        BuildAction Shared = new(ActionType.Generate, "MyGame") { RecordOwner = "MyGame" };
+        Shared.ProducedItems.Add(FileItem.Get(EngineOwnedOutput));
 
         ActionHistory History = Records.LoadHistory();
         History.RecordCommand(EngineOwnedOutput, "Engine");
         History.RecordCommand(ProjectOwnedOutput, "Project");
-        History.RecordCommand(SyntheticKey, "Reflection");
+        History.RecordCommand(Shared.HistoryKey, "Project's use of the engine's output");
         History.Save();
 
         ActionHistoryData? EngineSaved = JsonStore.Load<ActionHistoryData>(Path.Combine(Records.EngineDirectory, "ActionHistory.json"));
@@ -84,9 +86,7 @@ public sealed class BuildDirectoriesTests : IDisposable
         Assert.StartsWith(Directories.ProjectRoot!, Records.LocalDirectory);
         Assert.NotNull(EngineSaved);
         Assert.NotNull(ProjectSaved);
-        Assert.Equal([EngineOwnedOutput], EngineSaved.CommandKeys.Keys);
-        Assert.Equal(2, ProjectSaved.CommandKeys.Count);
-        Assert.Contains(ProjectOwnedOutput, ProjectSaved.CommandKeys.Keys);
-        Assert.Contains(SyntheticKey, ProjectSaved.CommandKeys.Keys);
+        Assert.Equal(new[] { EngineOwnedOutput, Shared.HistoryKey }, EngineSaved.CommandKeys.Keys.Order(StringComparer.OrdinalIgnoreCase));
+        Assert.Equal([ProjectOwnedOutput], ProjectSaved.CommandKeys.Keys);
     }
 }

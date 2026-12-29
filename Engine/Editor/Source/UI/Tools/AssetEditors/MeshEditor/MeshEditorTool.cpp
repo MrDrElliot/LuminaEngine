@@ -355,10 +355,8 @@ namespace Lumina
         CreateFloorPlane(FloorY);
 
         const SAABB Bounds = StaticMesh->GetAABB();
-        const FVector3 Center = MeshTransform.GetLocation() + Bounds.GetCenter();
-        const float Radius = Math::Max(Math::Length(Bounds.GetSize() * 0.5f), 0.5f);
-        EditorCamera.SetOrbitTarget(Center, Radius * 3.0f);
-        EditorCamera.SetMode(EEditorCameraMode::Orbit);
+        const FVector3 Origin = MeshTransform.GetLocation();
+        EditorCamera.FrameOrbit(SAABB(Bounds.Min + Origin, Bounds.Max + Origin));
     }
 
     void FStaticMeshEditorTool::Update(const FUpdateContext& UpdateContext)

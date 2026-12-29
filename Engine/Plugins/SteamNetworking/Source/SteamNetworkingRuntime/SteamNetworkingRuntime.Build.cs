@@ -5,9 +5,6 @@ public class SteamNetworkingRuntime : LuminaModuleRules
     public SteamNetworkingRuntime(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Runtime;
-
         PublicIncludePaths.Add(".");
 
         PublicDependencyModuleNames.AddRange(new[]

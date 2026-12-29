@@ -910,8 +910,7 @@ namespace Lumina::Physics
             ApplyWorldSettings(WorldSettings);
         }
 
-        const float PhysicsRateHz = Math::Max(10.0f, WorldSettings.PhysicsHz);
-        const float FixedTimestep = 1.0f / PhysicsRateHz;
+        const float FixedTimestep = WorldSettings.GetFixedTimestep();
         const float MaxAccumulation = (float)WorldSettings.MaxPhysicsSteps * FixedTimestep;
         const int32 SubStepCount = (int32)Math::Clamp(WorldSettings.SolverSubStepCount, 1u, 16u);
 

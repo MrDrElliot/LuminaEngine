@@ -1,5 +1,6 @@
 #include "ShadowAtlasEditorTool.h"
 
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 #include "World/WorldContext.h"
@@ -88,7 +89,7 @@ namespace Lumina
         ImGui::Checkbox("Show Labels", &bShowLabels);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(140.0f);
-        ImGui::SliderFloat("Canvas Size", &CanvasSize, 256.0f, 1024.0f, "%.0f px");
+        ImGuiX::SliderFloat("Canvas Size", &CanvasSize, 256.0f, 1024.0f, "%.0f px");
 
         ImGui::Separator();
         DrawAtlasCanvas(*Atlas);

@@ -5,6 +5,7 @@
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Config/EngineSettings.h"
 #include "Containers/Algorithm.h"
+#include "Core/Delegates/CoreDelegates.h"
 #include "Core/Object/Package/Package.h"
 #include "LuminaEditor.h"
 #include "Core/Object/Class.h"
@@ -18,6 +19,17 @@
 
 namespace Lumina
 {
+    FEditorToolHost::FEditorToolHost()
+    {
+        // A reload can free the copied component's type and change what its bytes mean.
+        ScriptsWillReloadHandle = FCoreDelegates::OnScriptsWillReload.AddLambda([this] { GetComponentClipboard() = {}; });
+    }
+
+    FEditorToolHost::~FEditorToolHost()
+    {
+        FCoreDelegates::OnScriptsWillReload.Remove(ScriptsWillReloadHandle);
+    }
+
     void FEditorToolHost::VisitObjectReferences(FObjectReferenceVisitor::FSlotFunc Func)
     {
         for (FEditorTool* Tool : EditorTools)

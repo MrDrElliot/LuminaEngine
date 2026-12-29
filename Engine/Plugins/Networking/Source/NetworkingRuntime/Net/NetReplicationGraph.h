@@ -140,6 +140,8 @@ namespace Lumina
         bool        bBaselinePending = false;  // dynamic entity spawned this tick; hold its transform one tick (spawn carried the pose)
         bool        bNeedsBaseline   = false;  // stable entity newly relevant -> send its current pose once even if unchanged
         FNetChangeSeq SentSeq;                 // the entity's change sequence as of the last transform sent to this client
+        uint32      Record           = 0;      // this tick's extract record while RelevantTick is current
+        double      StateSentAt      = -1.0e9; // when the client was last told of a property change
     };
 
     // Per-connection relevancy view. Keyed by NetGUID. Never touches the global GuidTable.
@@ -154,9 +156,13 @@ namespace Lumina
         // Clients are serviced at the send rate on staggered ticks, so each tick carries only a share of them.
         double NextServiceTime = -1.0;
         double LastServiceTime = -1.0;
+        uint64 LastServiceTick = 0;
 
-        // Ownership and relayed owner messages held until this client's next service.
+        // Ownership and level changes, sent after the tick's spawns and ahead of its calls.
         TVector<uint8> PendingReliable;
+
+        // Despawns and tear-offs, sent after the tick's calls, which may be about the entity that is leaving.
+        TVector<uint8> PendingRemovals;
 
         FNetPropertyDelivery Properties;
     };
@@ -169,6 +175,12 @@ namespace Lumina
         // Whether a serviced client is owed a transform record for Entry, and whether scale must ride along.
         NETWORKINGRUNTIME_API bool IsTransformDue(const FRelevantEntry& Entry, const FNetChangeSeq& Current, bool bForceBaseline,
             const SDefaultWorldSettings& Settings, bool& bOutScale);
+
+        // The shortest gap between sends to an entity's tier, zero for every service.
+        NETWORKINGRUNTIME_API float TierPeriod(ENetLODTier Tier, const SDefaultWorldSettings& Settings);
+
+        // How much waiting counts for something this far from the client, so a full budget goes to what is near and rotates through the rest.
+        inline float Nearness(float Distance) { return 1.0f / (1.0f + Distance / 15.0f); }
 
         // Build the CSR grid from the extract (counting sort) using the settings' world extent + cell size.
         NETWORKINGRUNTIME_API void BuildGrid(const FNetExtract& Extract, const SDefaultWorldSettings& Settings, FNetGrid& OutGrid);

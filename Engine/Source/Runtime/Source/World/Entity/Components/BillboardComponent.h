@@ -14,7 +14,7 @@ namespace Lumina
         GENERATED_BODY()
         
         /** Texture displayed on the billboard quad. */
-        PROPERTY(Editable)
+        PROPERTY(Editable, Required)
         TStrongObjectPtr<CTexture> Texture;
 
         /** Uniform scale of the billboard quad in world space. */

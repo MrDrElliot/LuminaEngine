@@ -22,7 +22,7 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        PROPERTY(Editable, Category = "Sequence")
+        PROPERTY(Editable, Required, Category = "Sequence")
         TStrongObjectPtr<CSequence> Sequence;
 
         /** Begins playing as soon as the component exists, for cutscenes triggered by level load. */

@@ -252,6 +252,8 @@ namespace Lumina::Import
         NODISCARD TVector<int32> HeldByMesh(int32 Object, EKind Kind) const;
         void CollectCluster(int32 Object);
         bool ReadSkins();
+        void CollectShape(int32 Object);
+        bool ReadBlendShapes();
         NODISCARD FDoubleMatrix4 FindBindPose(int32 Bone) const;
 
         struct FShaderModel;

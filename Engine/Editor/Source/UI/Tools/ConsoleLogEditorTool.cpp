@@ -2,6 +2,7 @@
 #include "Config/Config.h"
 #include "Core/Math/Math.h"
 #include "Settings/EditorSettings.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/EditorUI.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 
@@ -188,12 +189,12 @@ namespace Lumina
             ImGui::Spacing();
             ImGui::SeparatorText("Performance");
             
-            if (ImGui::SliderFloat("Font Scale", &Settings.FontScale, 0.7f, 2.0f, "%.1f"))
+            if (ImGuiX::SliderFloat("Font Scale", &Settings.FontScale, 0.7f, 2.0f, "%.1f"))
             {
                 
             }
 
-            if (ImGui::SliderInt("Max Messages", &Settings.MaxMessageCount, 100, 2500))
+            if (ImGuiX::SliderInt("Max Messages", &Settings.MaxMessageCount, 100, 2500, "%d"))
             {
                 Logging::SetConsoleLogQueueCapacity((uint32)Settings.MaxMessageCount);
             }

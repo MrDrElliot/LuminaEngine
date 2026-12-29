@@ -31,7 +31,7 @@ namespace Lumina
         FUNCTION()
         bool IsFinished() const { return bFinished && ActiveAnimation == Animation; }
 
-        PROPERTY(Editable, Category = "Animation")
+        PROPERTY(Editable, Required, Category = "Animation")
         TStrongObjectPtr<CSpriteSheet> SpriteSheet;
 
         /** Clip to play. Empty plays the sheet's first animation. */

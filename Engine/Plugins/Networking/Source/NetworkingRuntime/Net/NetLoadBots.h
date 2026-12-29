@@ -5,7 +5,8 @@
 #include "Core/Math/Math.h"
 #include "Core/Math/Random.h"
 #include "Memory/SmartPtr.h"
-#include "Networking/INetworkTransport.h"
+#include "Networking/NetSchema.h"
+#include "Net/NetCountingTransport.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetPropertyDelivery.h"
 
@@ -67,7 +68,7 @@ namespace Lumina
 
             uint64  BytesIn     = 0;
             uint64  BytesOut    = 0;
-            uint64  BytesInByType[16] = {};
+            uint64  BytesInByType[FNetCountingTransport::TypeCount] = {};
             uint32  Snapshots   = 0;
             uint32  RpcsIn      = 0;
             double  LastSnapshot = 0.0;
@@ -94,6 +95,6 @@ namespace Lumina
         uint32         TickCount  = 0;
         uint32         ChatRpcId   = 0;
         uint32         AttackRpcId = 0;
-        uint32         ProtocolHash = 0;
+        FNetSchema     Schema;
     };
 }

@@ -8,13 +8,16 @@ This folder starts empty. It is not required, delete it if you never want one.
 
 ## Adding a plugin
 
-From the editor: **Tools > Plugin Browser > New Plugin**. Give it a name, and the editor scaffolds
-it here and regenerates your project files. Rebuild the solution and the new modules load on the
-next editor launch.
+From the editor: **Tools > Plugin Browser > New Plugin**. Give it a name, and once it is created choose
+**Build and Restart** to load it.
 
-By hand: copy `Templates/Plugin` from your engine install into this folder, rename it, and replace
-the `$PLUGINNAME`, `$RUNTIMEMODULE` and `$EDITORMODULE` tokens in the file names and contents. Then
-run `GenerateProject.bat` in the project root.
+From a command line, in the engine folder:
+
+```
+LuminaBuild CreatePlugin Combat -Project="<path to this project>" -Build
+```
+
+Either way the plugin is written here and your solution is regenerated.
 
 ## What you get
 
@@ -41,9 +44,8 @@ module's `<MODULENAME>_API` macro; the build system defines it, so there is no h
 
 ## Naming
 
-Plugin names must be unique across your project *and* the engine's own plugins. Discovery keys on
-the name, so a collision means one of them is silently dropped. The editor rejects a duplicate name
-up front.
+Plugin names must be unique across your project *and* the engine's own plugins, and so must the names
+of their modules. The editor rejects a taken name up front, and a build stops and names both files.
 
 ## Enabling and disabling
 
@@ -58,5 +60,4 @@ Project plugins appear in the generated solution under `Games/$PROJECTNAME/Plugi
 alongside `Games/$PROJECTNAME/Source`. The engine's own plugins stay under a separate top-level
 `Plugins` folder, so it is always clear which are yours.
 
-Adding or removing a plugin changes the solution, so re-run `GenerateProject.bat` afterwards if you
-did it by hand. The editor's New Plugin flow does this for you.
+Moving or removing a plugin by hand changes the solution, so re-run `GenerateProject.bat` afterwards.

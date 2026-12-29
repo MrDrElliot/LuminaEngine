@@ -10,9 +10,8 @@ namespace Lumina::FileHelper
 {
     bool SaveArrayToFile(const TVector<uint8>& Array, FStringView Path)
     {
-        const TSpan<const uint8> Data(Array.GetData(), Array.Num());
-
-        if (!Filesystem::WriteFile(Path, Data))
+        // Whole or not at all, since another process may be reading the same cache.
+        if (!Filesystem::AtomicWriteFile(Path, TSpan64<const uint8>(Array.GetData(), Array.Num())))
         {
             LOG_ERROR("Failed to write data to file: {0}", Path);
             return false;

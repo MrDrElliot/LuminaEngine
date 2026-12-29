@@ -33,11 +33,6 @@ public static class SourceFileScanner
         ".slang", ".hlsl", ".rc", ".natvis",
     };
 
-    private static readonly string[] AlwaysIgnoredDirectories =
-    {
-        "Intermediates", "Binaries", "Saved", "obj", "bin", ".git", ".vs",
-    };
-
     /// <param name="bFormsOwnImage">True when the module links into its own image, which places per-image sources.</param>
     public static ModuleSourceSet Scan(ModuleRules Rules, bool bFormsOwnImage)
     {
@@ -174,7 +169,7 @@ public static class SourceFileScanner
 
         foreach (string SubDirectory in System.IO.Directory.EnumerateDirectories(Directory))
         {
-            if (AlwaysIgnoredDirectories.Contains(Path.GetFileName(SubDirectory), StringComparer.OrdinalIgnoreCase))
+            if (GeneratedDirectories.Contains(Path.GetFileName(SubDirectory)))
             {
                 continue;
             }
@@ -221,7 +216,7 @@ public static class SourceFileScanner
 
         foreach (string SubDirectory in System.IO.Directory.EnumerateDirectories(Directory))
         {
-            if (AlwaysIgnoredDirectories.Contains(Path.GetFileName(SubDirectory), StringComparer.OrdinalIgnoreCase))
+            if (GeneratedDirectories.Contains(Path.GetFileName(SubDirectory)))
             {
                 continue;
             }

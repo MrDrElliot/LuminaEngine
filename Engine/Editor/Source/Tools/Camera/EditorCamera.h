@@ -13,6 +13,7 @@ namespace Lumina
     class FInputContext;
     class FInputViewport;
     struct FVisualizerView;
+    struct SAABB;
     struct STransformComponent;
 }
 
@@ -66,6 +67,13 @@ namespace Lumina
         NODISCARD float GetViewDistance() const;
 
         void SetOrbitTarget(const FVector3& Target, float Distance = -1.0f);
+
+        // Orbits the middle of Bounds from where all of it is in view.
+        void FrameOrbit(const SAABB& Bounds);
+
+        // How far back a ball of this radius fits the view with some room around it.
+        NODISCARD float GetFramingDistance(float Radius) const;
+
         void ResetOrbitPan();
 
         // The point a free camera turns around, until something is focused.

@@ -169,6 +169,9 @@ namespace Lumina::Object::Internal
         // Destroys until nothing is queued, cascades included.
         void FlushPendingDestroys();
 
+        // The same for the queued objects Filter accepts, for a caller that cannot wait for the frame to end. The rest may still be in use up the stack.
+        void FlushPendingDestroys(TFunctionRef<bool(const CObjectBase*)> Filter);
+
         // Entries outlive every object, so a reference caching one refcounts without touching object memory.
         FCObjectEntry* GetEntry(const CObjectBase* Object) const;
 
@@ -230,6 +233,7 @@ namespace Lumina::Object::Internal
     RUNTIME_API FObjectHandle GetHandleByIndex(int32 Index);
     RUNTIME_API bool ReleaseStrongRef(CObjectBase* Object);
     RUNTIME_API void FlushPendingDestroys();
+    RUNTIME_API void FlushPendingDestroys(TFunctionRef<bool(const CObjectBase*)> Filter);
     RUNTIME_API bool ConditionalDestroy(CObjectBase* Object);
     RUNTIME_API bool ForceDestroy(CObjectBase* Object);
     RUNTIME_API bool TryClaimDestroyForShutdown(CObjectBase* Object);

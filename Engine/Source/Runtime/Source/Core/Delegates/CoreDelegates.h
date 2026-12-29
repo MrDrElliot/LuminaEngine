@@ -8,7 +8,6 @@
 
 namespace Lumina
 {
-    struct FModuleInfo;
     class CWorld;
     class CClass;
 
@@ -43,10 +42,7 @@ namespace Lumina
         // Exported so applications and game DLLs can register handlers across DLL boundaries.
         RUNTIME_API static TMulticastDelegate<void>		            OnPreEngineInit;
         RUNTIME_API static TMulticastDelegate<void>		            OnPostEngineInit;
-        RUNTIME_API static TMulticastDelegate<void, FModuleInfo*>   OnModuleLoaded;
-        RUNTIME_API static TMulticastDelegate<void>                 OnModuleUnloaded;
-        // First thing in engine shutdown, while every system is still alive, for work that must stop before any of it goes.
-        RUNTIME_API static TMulticastDelegate<void>                 OnEngineShutdownStarted;
+        RUNTIME_API static TMulticastDelegate<void>                 OnModuleLoaded;
 
         // A reflected object argument is a strong pointer that would keep the torn-down OldWorld alive, so these stay native-only.
         RUNTIME_API static TMulticastDelegate<void, CWorld*, CWorld*> OnWorldTraveled;

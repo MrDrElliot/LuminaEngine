@@ -65,7 +65,7 @@ namespace Lumina
     {
         // A pruned node may have been selected, and every details-panel component pointer is stale.
         ResyncSelectionFromRegistry();
-        Details.bDirty = true;
+        MarkDetailsDirty();
         Outliner.List.MarkTreeDirty();
 
         // A level is marked by its undo step, but the world a prefab is edited in has no package of its own.

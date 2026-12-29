@@ -53,7 +53,7 @@ namespace Lumina
         GENERATED_BODY()
 
         // The texture the view lands in, whose width and height set the capture's resolution. Materials and UI sample it like any texture.
-        PROPERTY(Editable, Category = "Capture")
+        PROPERTY(Editable, Required, Category = "Capture")
         TStrongObjectPtr<CTextureRenderTarget> Target;
 
         PROPERTY(Editable, Category = "Capture")

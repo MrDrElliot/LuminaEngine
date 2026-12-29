@@ -321,3 +321,64 @@ TEST(PhysicsSubsystem, ARayHitNamesTheTriangleItLandedOn)
     ASSERT_TRUE(Later.IsSet());
     EXPECT_TRUE(Later->Surface.IsNone()) << "a body built after a mesh does not take on its surfaces";
 }
+
+// Effects like cloth collide with a rough copy of what is around them.
+TEST(PhysicsNearbyShapes, SolidShapesComeBackAsRoundedBoxes)
+{
+    FPhysicsHierarchyWorld W;
+    const ECS::FEntity Ball = W.Spawn(FVector3(1.0f, 0.0f, 0.0f));
+    W.Registry().Emplace<SRigidBodyComponent>(Ball).BodyType = EBodyType::Static;
+    W.Registry().Emplace<SSphereColliderComponent>(Ball).Radius = 0.25f;
+    const ECS::FEntity Post = W.Spawn(FVector3(-1.0f, 0.0f, 0.0f));
+    W.Registry().Emplace<SRigidBodyComponent>(Post).BodyType = EBodyType::Static;
+    SCapsuleColliderComponent& Capsule = W.Registry().Emplace<SCapsuleColliderComponent>(Post);
+    Capsule.Radius     = 0.2f;
+    Capsule.HalfHeight = 0.6f;
+    const ECS::FEntity Crate = W.Spawn(FVector3(0.0f, 0.0f, 2.0f));
+    W.Registry().Get<STransformComponent>(Crate).SetRotation(Math::AngleAxis(0.5f, FVector3(0.0f, 1.0f, 0.0f)));
+    W.Registry().Emplace<SRigidBodyComponent>(Crate).BodyType = EBodyType::Static;
+    W.Registry().Emplace<SBoxColliderComponent>(Crate).HalfExtent = FVector3(0.5f, 0.1f, 0.3f);
+    const ECS::FEntity Zone = W.Spawn(FVector3(0.0f));
+    W.Registry().Emplace<SRigidBodyComponent>(Zone).BodyType = EBodyType::Static;
+    W.Registry().Emplace<SBoxColliderComponent>(Zone).bIsTrigger = true;
+    const ECS::FEntity Far = W.Spawn(FVector3(20.0f, 0.0f, 0.0f));
+    W.AddBox(Far, EBodyType::Static);
+    W.Step(2);
+
+    const SAABB Around(FVector3(-3.0f), FVector3(3.0f));
+    const auto Gather = [&](TSpan<const ECS::FEntity> Ignore, TSpan<Physics::FRoundedBox> Out)
+    {
+        bool bSurface = true;
+        const int32 Count = W.Scene().GatherNearbyShapes(Around, AllCollisionProfiles, Ignore, Out, bSurface);
+        EXPECT_FALSE(bSurface);
+        return Count;
+    };
+
+    Physics::FRoundedBox Found[8];
+    ASSERT_EQ(Gather({}, Found), 3);
+    for (const Physics::FRoundedBox& Shape : TSpan<const Physics::FRoundedBox>(Found, 3))
+    {
+        if (Shape.Center.x > 0.5f)
+        {
+            EXPECT_NEAR(Shape.Radius, 0.25f, 1.0e-4f);
+            EXPECT_EQ(Shape.HalfExtent, FVector3(0.0f));
+        }
+        else if (Shape.Center.x < -0.5f)
+        {
+            EXPECT_NEAR(Shape.Radius, 0.2f, 1.0e-4f);
+            EXPECT_NEAR(Math::Length(Shape.HalfExtent), 0.6f, 1.0e-3f);
+            EXPECT_NEAR(Math::Abs((Shape.Rotation * FVector3(0.0f, 1.0f, 0.0f)).y), 1.0f, 1.0e-3f);
+        }
+        else
+        {
+            // Whichever way around its axes came out, the box covers the crate and no more.
+            EXPECT_NEAR(Shape.HalfExtent.x * Shape.HalfExtent.y * Shape.HalfExtent.z, 0.5f * 0.1f * 0.3f, 1.0e-3f);
+            const FVector3 Corner = Math::AngleAxis(0.5f, FVector3(0.0f, 1.0f, 0.0f)) * FVector3(0.5f, 0.1f, 0.3f);
+            const FVector3 Local  = Math::Abs(Math::Inverse(Shape.Rotation) * Corner);
+            EXPECT_NEAR(Math::Length(Local - Shape.HalfExtent), 0.0f, 1.0e-3f);
+        }
+    }
+
+    EXPECT_EQ(Gather({ &Ball, 1 }, Found), 2);
+    EXPECT_EQ(Gather({}, TSpan<Physics::FRoundedBox>(Found, 1)), 1);
+}

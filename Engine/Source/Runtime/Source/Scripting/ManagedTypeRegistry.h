@@ -4,6 +4,7 @@
 #include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
+#include "Networking/NetMessages.h"
 #include "ScriptExports.h"
 
 namespace Lumina
@@ -164,6 +165,9 @@ namespace Lumina::Scripting
         // Each unit's last resolved script references, spared a re-read when its declared references are unchanged.
         NODISCARD TVector<FScriptReferenceResolution>& GetScriptReferenceResolutions() { return ScriptReferenceResolutions; }
 
+        // The layout of every C# message that may cross the network.
+        NODISCARD FNetMessageTypes& GetNetMessages() { return NetMessages; }
+
     private:
 
         TVector<IManagedTypeCompiler*>        Stages;
@@ -171,5 +175,6 @@ namespace Lumina::Scripting
         THashMap<CObject*, CObject*>          PendingReplaced;
         TVector<const FFunction*>             PublishedInvokers;
         TVector<FScriptReferenceResolution>   ScriptReferenceResolutions;
+        FNetMessageTypes                      NetMessages;
     };
 }

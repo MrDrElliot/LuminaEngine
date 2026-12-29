@@ -9,14 +9,14 @@
 namespace Lumina
 {
     class CClass;
+    class CObject;
+    class FProperty;
 }
 
 namespace Lumina::AssetPickerFilter
 {
     // One definition for every picker row, so object, id and document slots match and unity builds see no duplicates.
     constexpr ImVec2 kButtonSize(42, 0);
-    constexpr ImVec4 kMutedText(0.6f, 0.6f, 0.6f, 1.0f);
-    constexpr ImVec4 kEmptyText(1.0f, 0.19f, 0.19f, 1.0f);
 
     /** Where an asset came from, derived from the VFS root its path is mounted under. */
     enum class EAssetSource : uint8
@@ -58,13 +58,22 @@ namespace Lumina::AssetPickerFilter
     // The Content Browser selection when its class is-a Class, else null.
     NODISCARD FAssetDataPtr GetSelectedAssetOfClass(const CClass* Class);
 
-    // Disabled with Hint as its tooltip until the Content Browser selection fits, true on click.
-    bool DrawUseSelectedButton(bool bSelectionFits, const char* Hint);
-
-    // Reveals AssetPath in the Content Browser, disabled while the path is empty.
-    void DrawBrowseButton(FStringView AssetPath);
-
     bool DrawClearButton(const char* Tooltip);
+
+    enum class ESlotAction : uint8
+    {
+        None,
+        UseSelected,
+        Clear,
+    };
+
+    // The small buttons that end the line of any value naming an asset, and the room they need. Browsing to AssetPath happens inside.
+    float GetSlotActionsWidth();
+    ESlotAction DrawSlotActions(bool bSelectionFits, const char* SelectHint, FStringView AssetPath, bool bHasValue);
+
+    // Name is dim while the slot is empty, and red while it is empty but required or names something missing.
+    bool BeginSlotCombo(FStringView Name, bool bRequired, bool bMissing, ImGuiComboFlags HeightFlag);
+    NODISCARD bool IsSlotRequired(const FProperty* Property);
 
     // Registry assets whose class is-a the requested class, sorted by name and rescanned only after the registry changes.
     class EDITOR_API FAssetsOfClassCache
@@ -78,5 +87,39 @@ namespace Lumina::AssetPickerFilter
         const CClass*             CachedClass = nullptr;
         TVector<FAssetDataPtr>    Assets;
         FAssetRegistryStaleLatch  StaleLatch;
+    };
+
+    // One line that names an asset, with its picture, its picker and what else can be done with it. Nothing here loads the asset.
+    class FAssetSlot
+    {
+    public:
+
+        struct FValue
+        {
+            FStringView Name;
+            FStringView Path;
+            bool        bRequired = false;
+            bool        bMissing = false;
+        };
+
+        struct FEdit
+        {
+            FAssetDataPtr   Picked;
+            CObject*        Dropped = nullptr;
+            bool            bCleared = false;
+
+            explicit operator bool() const { return bCleared || Dropped != nullptr || Picked != nullptr; }
+        };
+
+        FEdit Draw(CClass* Class, const FValue& Value);
+
+    private:
+
+        void DrawThumbnail(CClass* Class, const FValue& Value, FEdit& Edit);
+        void DrawMenu(const FValue& Value, FEdit& Edit);
+        void DrawPicker(const CClass* Class, const FValue& Value, FEdit& Edit);
+
+        ImGuiTextFilter     SearchFilter;
+        FAssetsOfClassCache Assets;
     };
 }

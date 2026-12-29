@@ -7,6 +7,7 @@
 #include "UI/UIScript.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/RmlUiBridge.h"
 #include "Core/Reflection/PropertyText.h"
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
@@ -590,7 +591,7 @@ namespace Lumina
                     case EUIVarType::Int:
                     {
                         int Value = std::atoi(*Current);
-                        if (ImGui::DragInt("##v", &Value))
+                        if (ImGuiX::DragInt("##v", &Value))
                         {
                             Current = std::to_string(Value).c_str();
                             bChanged = true;
@@ -601,7 +602,7 @@ namespace Lumina
                     case EUIVarType::Double:
                     {
                         float Value = (float)std::atof(*Current);
-                        if (ImGui::DragFloat("##v", &Value, 0.1f))
+                        if (ImGuiX::DragFloat("##v", &Value, 0.1f))
                         {
                             Current = std::to_string(Value).c_str();
                             bChanged = true;
@@ -656,7 +657,7 @@ namespace Lumina
             int Rows = List.Rows.Num();
             ImGui::SetNextItemWidth(90.0f);
             const bool bClassBacked = ModelIndex < DesignObjectModels.Num() && DesignObjectModels[ModelIndex] != nullptr;
-            if (ImGui::InputInt("rows", &Rows))
+            if (ImGuiX::InputInt("rows", &Rows))
             {
                 Rows = std::clamp(Rows, 0, 64);
                 DesignRowCounts[RmlDataPanel::DesignMemberKey(Model.Name, List.Name)] = Rows;

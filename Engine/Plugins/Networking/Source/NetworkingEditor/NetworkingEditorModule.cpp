@@ -1,7 +1,5 @@
 #include "NetworkingEditorModule.h"
 
-// Engine headers reach for the ECS; the Runtime PCH supplies it there, not here.
-
 #include "NetworkEditorTool.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Module/ModuleManager.h"
@@ -9,14 +7,10 @@
 #include "Log/Log.h"
 #include "UI/EditorUI.h"
 #include "UI/Tools/ToolsMenuRegistry.h"
-#include "Tools/UI/ImGui/ImGuiModule.h"   // LUMINA_MODULE_IMGUI
 
 using namespace Lumina;
 
 IMPLEMENT_MODULE(FNetworkingEditorModule, "NetworkingEditor");
-
-// ImGui is a StaticLib, so without this the DLL gets its own null context and faults.
-LUMINA_MODULE_IMGUI();
 
 void FNetworkingEditorModule::StartupModule()
 {

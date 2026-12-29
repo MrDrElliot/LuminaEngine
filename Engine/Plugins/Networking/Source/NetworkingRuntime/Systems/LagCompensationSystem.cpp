@@ -4,7 +4,7 @@
 #include "Components/RepTransformComponent.h"
 #include "Config/NetworkSettings.h"
 #include "Core/Object/ObjectCore.h"
-#include "Systems/NetMovementInterpSystem.h"
+#include "World/Net/NetInterpolation.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -78,8 +78,8 @@ namespace Lumina
         {
             return 0.0;
         }
-        const FRepTransform* Rep = Registry.IsValid(Target) ? Registry.TryGet<FRepTransform>(Target) : nullptr;
-        const double Delay = Rep != nullptr && Rep->SmoothedInterpDelay > 0.0 ? Rep->SmoothedInterpDelay : (double)GetDefault<CNetworkSettings>()->InterpDelay;
+        const FNetInterpolation* Remote = Registry.IsValid(Target) ? Registry.TryGet<FNetInterpolation>(Target) : nullptr;
+        const double Delay = Remote != nullptr && Remote->Delay > 0.0 ? Remote->Delay : (double)Clock->Smoothing.Delay;
         return Clock->ServerPlaybackTime - Delay;
     }
 

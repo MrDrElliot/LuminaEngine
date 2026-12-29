@@ -711,6 +711,10 @@ internal sealed class TypeLibrary
         {
             return Result.Count > 0 ? Result : null;
         }
+        if (Meta.Has(ESpecifier.Required))
+        {
+            Result.Add(new(nameof(ESpecifier.Required), ""));
+        }
         if (Meta.Has(ESpecifier.Bind))
         {
             Result.Add(new(nameof(ESpecifier.Bind), Meta.Bind ?? ""));
@@ -765,12 +769,12 @@ internal sealed class TypeDescription
         HasInputBindings = InputBindings.Count > 0;
     }
 
-    // EFunctionFlags bits, mirroring Function.h.
-    private const uint RpcBroadcastFlag = 1u << 7;
-    private const uint RpcHostFlag = 1u << 8;
-    private const uint RpcOwnerFlag = 1u << 9;
-    private const uint NetUnreliableFlag = 1u << 10;
-    private const uint NetAnyCallerFlag = 1u << 11;
+    [NativeConstant("EFunctionFlags.RpcBroadcast")] private const uint RpcBroadcastFlag = 1u << 7;
+    [NativeConstant("EFunctionFlags.RpcHost")] private const uint RpcHostFlag = 1u << 8;
+    [NativeConstant("EFunctionFlags.RpcOwner")] private const uint RpcOwnerFlag = 1u << 9;
+    [NativeConstant("EFunctionFlags.NetUnreliable")] private const uint NetUnreliableFlag = 1u << 10;
+    [NativeConstant("EFunctionFlags.NetAnyCaller")] private const uint NetAnyCallerFlag = 1u << 11;
+    [NativeConstant("EFunctionFlags.UIBind")] private const uint UIBindFlag = 1u << 12;
 
     // A [Function], an [Rpc] method, or a method a [Property] names, each of which native calls through a reflected frame.
     private static bool IsReflectedMethod(MethodInfo Method, HashSet<string> NamedByProperty)
@@ -819,9 +823,6 @@ internal sealed class TypeDescription
         }
         return Result;
     }
-
-    // EFunctionFlags::UIBind, mirroring Function.h.
-    private const uint UIBindFlag = 1u << 12;
 
     // Button and ToolTip are ordinary function metadata, the same keys FUNCTION(Button = ..., ToolTip = ...) writes.
     private static IReadOnlyList<KeyValuePair<string, string>>? FunctionMetaOf(MethodInfo Method)

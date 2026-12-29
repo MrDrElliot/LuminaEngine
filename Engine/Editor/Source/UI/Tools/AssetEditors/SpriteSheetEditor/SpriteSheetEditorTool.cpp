@@ -2,6 +2,7 @@
 
 #include "Assets/AssetTypes/Textures/Texture.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Properties/PropertyTable.h"
 #include "imgui.h"
 
@@ -279,7 +280,7 @@ namespace Lumina
             }
         }
 
-        if (ImGui::DragFloat("FPS", &Clip->FPS, 0.25f, 0.0f, 240.0f, "%.2f"))
+        if (ImGuiX::DragFloat("FPS", &Clip->FPS, 0.25f, 0.0f, 240.0f, "%.2f"))
         {
             MarkEdited();
         }

@@ -89,6 +89,20 @@ namespace Lumina::DotNet
         });
     }
 
+    // A package compiles optimized, into copies of its own that leave the ones an open editor loads alone. A prebuilt assembly stays where its author put it.
+    void MoveCompiledAssembliesForPackaging(TVector<FScriptUnit>& Units)
+    {
+        for (FScriptUnit& Unit : Units)
+        {
+            bool bCompiled = false;
+            ForEachScriptSource(Unit.DiskDir, Unit.ExcludedDir, [&bCompiled](FStringView) { bCompiled = true; });
+            if (bCompiled && !Unit.IntermediateDir.IsEmpty())
+            {
+                Unit.AssemblyPath = Unit.IntermediateDir + "/Package/" + Unit.Name + ".dll";
+            }
+        }
+    }
+
     bool HasAuthoredScripts(const FScriptUnit& Unit)
     {
         // Reflector bindings only mirror C++ types for scripts to use, so alone they are not scripts.
@@ -292,6 +306,10 @@ namespace Lumina::DotNet
             AddUnitWithEditorHalf(Units, Move(Engine), {});
         }
 
+        if (Global::GEngine != nullptr && Global::GEngine->IsPackaging())
+        {
+            MoveCompiledAssembliesForPackaging(Units);
+        }
         return Units;
     }
 

@@ -20,6 +20,7 @@
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Properties/PropertyTable.h"
 #include "World/Entity/Components/CameraComponent.h"
 #include "World/Entity/Components/DirtyComponent.h"
@@ -61,7 +62,7 @@ namespace Lumina
 
         CreateToolWindow(PropertiesWindowName, [this](bool bFocused)
         {
-            DrawDetailsPanel(bFocused);
+            DrawDetailsPanel(Details);
         });
 
         CreateAssetExtensionsWindow();
@@ -93,6 +94,7 @@ namespace Lumina
         }
 
         DrawAddCollisionMenuItem(Entity);
+        DrawPasteComponentMenuItem(Entity);
         DrawEntityStateMenuItems(Entity);
 
         DrawPrefabInstanceMenuItems(Entity);
@@ -232,10 +234,9 @@ namespace Lumina
         ReapplySelectionTags();
         ResyncSelectionFromRegistry();
 
-        // Component pointers in Details.Tables are stale after the registry serialize.
+        // The registry serialize left the details panel's component pointers stale.
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
-        Details.Entity = ECS::NullEntity;
+        MarkDetailsDirty();
 
         // Undoing past a light changes whether the prefab lights itself, but the rig choice stays theirs.
         SyncPreviewLighting(false);
@@ -433,23 +434,8 @@ namespace Lumina
         ProcessDestroyRequests();
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
+        EntityScripts::EditorUpdate(Registry, (float)UpdateContext.GetDeltaTime());
         EntityScripts::DebugDraw(Registry);
-
-        const ECS::FEntity LastSelected = GetLastSelectedEntity();
-        if (Registry.IsValid(LastSelected))
-        {
-            // RebuildPropertyTables sets Details.Entity + clears Details.bDirty internally.
-            if (LastSelected != Details.Entity || Details.bDirty)
-            {
-                RebuildPropertyTables(LastSelected);
-            }
-        }
-        else if (!Details.Tables.IsEmpty() || Details.Entity != ECS::NullEntity)
-        {
-            Details.Tables.Reset();
-            Details.Entity = ECS::NullEntity;
-            Details.bDirty = false;
-        }
 
         // Drain queued reflected-component removals (the shared DrawComponentHeader pushes here).
         ProcessComponentEditRequests();
@@ -523,7 +509,7 @@ namespace Lumina
     void FPrefabEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
         SaveOpenOutlinerRows(GetScenePackage());
-        Details.Tables.Reset();
+        DropDetails();
         SelectedEntities.Reset();
     }
 
@@ -644,12 +630,8 @@ namespace Lumina
             return;
         }
 
-        const SCameraComponent& Camera = Registry.Get<SCameraComponent>(EditorEntity);
-        const float HalfFov  = Math::Radians(Camera.GetFOV() * 0.5f);
-        const float Distance = (Radius / Math::Tan(Math::Max(HalfFov, Math::Radians(1.0f)))) * 1.5f;
-
         STransformComponent& EditorTransform = Registry.Get<STransformComponent>(EditorEntity);
-        EditorTransform.SetLocation(Center - EditorTransform.GetForward() * Distance);
+        EditorTransform.SetLocation(Center - EditorTransform.GetForward() * EditorCamera.GetFramingDistance(Radius));
     }
 
     bool FPrefabEditorTool::IsOutlinerEntityVisible(ECS::FEntity Entity) const
@@ -753,7 +735,7 @@ namespace Lumina
             // Existing entity was modified in-place (e.g. material override applied to mesh slot).
             EndTransaction("Drop Asset");
             Asset->MarkPackageDirty();
-            Details.bDirty = true;
+            MarkDetailsDirty();
         }
         else
         {
@@ -954,9 +936,9 @@ namespace Lumina
             }
 
             ImGui::Checkbox("Snap", &GizmoSettings.bSnap);
-            ImGui::DragFloat("Translate Step", &GizmoSettings.TranslateStep, 0.01f, 0.001f, 100.0f);
-            ImGui::DragFloat("Rotate Step (deg)", &GizmoSettings.RotateStepDegrees, 0.5f, 0.1f, 90.0f);
-            ImGui::DragFloat("Scale Step", &GizmoSettings.ScaleStep, 0.01f, 0.001f, 10.0f);
+            ImGuiX::DragFloat("Translate Step", &GizmoSettings.TranslateStep, 0.01f, 0.001f, 100.0f);
+            ImGuiX::DragFloat("Rotate Step (deg)", &GizmoSettings.RotateStepDegrees, 0.5f, 0.1f, 90.0f);
+            ImGuiX::DragFloat("Scale Step", &GizmoSettings.ScaleStep, 0.01f, 0.001f, 10.0f);
 
             ImGui::EndMenu();
         }

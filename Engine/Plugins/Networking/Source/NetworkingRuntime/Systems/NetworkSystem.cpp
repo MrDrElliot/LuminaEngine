@@ -1,5 +1,6 @@
 #include "RuntimePCH.h"
 #include "NetworkSystem.h"
+#include "Config/NetworkSettings.h"
 #include "Net/NetworkSystemInternal.h"
 
 #include "Components/NetworkComponent.h"
@@ -10,13 +11,12 @@
 #include "Log/Log.h"
 #include "LuminaNetworkRuntime.h"
 #include "Net/NetCountingTransport.h"
-#include "Net/NetMessages.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetReplication.h"
 #include "Net/NetReplicationGraph.h"
 #include "Net/NetSimulation.h"
 #include "Net/NetWorldState.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 #include "Physics/PhysicsScene.h"
 #include "Platform/Process/PlatformProcess.h"
 #include "Platform/Time/PlatformTime.h"
@@ -47,29 +47,6 @@ namespace Lumina
             return "Unknown";
         }
 
-        const char* MessageName(uint32 Type)
-        {
-            switch (static_cast<ENetMessage>(Type))
-            {
-                case ENetMessage::TransformSnapshot: return "transform";
-                case ENetMessage::ScriptRpc:         return "rpc";
-                case ENetMessage::OwnershipUpdate:   return "ownership";
-                case ENetMessage::SpawnEntity:       return "spawn";
-                case ENetMessage::DespawnEntity:     return "despawn";
-                case ENetMessage::TearOffEntity:     return "tearoff";
-                case ENetMessage::EventMessage:      return "message";
-                case ENetMessage::LoadSubLevel:
-                case ENetMessage::UnloadSubLevel:    return "sublevel";
-                case ENetMessage::PropertyUpdate:
-                case ENetMessage::PropertyPacket:    return "property";
-                case ENetMessage::MoveAck:           return "moveack";
-                case ENetMessage::ObjectExport:      return "objects";
-                case ENetMessage::AssetExport:       return "assets";
-                case ENetMessage::NameExport:        return "names";
-                default:                             return "other";
-            }
-        }
-
         void LogStats(FNetWorldState& State, float DeltaTime)
         {
             static const float Interval = (float)Global::GCommandLine->GetInt("netstats").Get(0);
@@ -90,23 +67,27 @@ namespace Lumina
             }
 
             const FNetworkStats Totals = State.Transport->GetStats();
-            TVector<FConnectionStats> Peers;
-            State.Transport->GetConnectionStats(Peers);
-            uint32 RttSum = 0, RttMax = 0, BacklogMax = 0;
+            uint32 PeerCount = 0, RttSum = 0, RttMax = 0, BacklogMax = 0;
             float LossMax = 0.0f;
-            for (const FConnectionStats& Peer : Peers)
+            for (const auto& [Connection, View] : State.ClientViews)
             {
+                FConnectionStats Peer;
+                if (!State.Transport->GetConnectionStats(FConnectionHandle{ Connection }, Peer))
+                {
+                    continue;
+                }
+                ++PeerCount;
                 RttSum += Peer.RoundTripTimeMs;
                 RttMax = Math::Max(RttMax, Peer.RoundTripTimeMs);
                 LossMax = Math::Max(LossMax, Peer.PacketLoss);
-                BacklogMax = Math::Max(BacklogMax, State.Transport->GetReliableBacklogBytes(FConnectionHandle{ Peer.ConnectionId }));
+                BacklogMax = Math::Max(BacklogMax, State.Transport->GetReliableBacklogBytes(FConnectionHandle{ Connection }));
             }
             const float Seconds = State.StatsTimer;
             LOG_DISPLAY("[Net][Stats] clients {}  tick {:.0f} Hz  out {:.1f} KB/s  in {:.1f} KB/s  rtt avg {} max {} ms  relevant avg {} max {}  work avg {:.2f} max {:.2f} ms  backlog max {:.1f} KB  loss max {:.1f}%  memory {} MB  net receive {:.2f} send avg {:.2f} max {:.2f} ms",
                 State.ConnectedClients, (double)State.StatsFrames / State.StatsTimer,
                 (double)(Totals.TotalSentBytes - State.StatsLastSent) / 1024.0 / Seconds,
                 (double)(Totals.TotalReceivedBytes - State.StatsLastReceived) / 1024.0 / Seconds,
-                Peers.IsEmpty() ? 0u : RttSum / (uint32)Peers.Num(), RttMax,
+                RttSum / Math::Max(PeerCount, 1u), RttMax,
                 State.Stats.RelevantAvg, State.Stats.RelevantMax,
                 State.StatsFrames ? State.StatsFrameMsSum / State.StatsFrames : 0.0, State.StatsFrameMsMax,
                 BacklogMax / 1024.0, LossMax * 100.0f, Platform::GetProcessMemoryUsageMegaBytes(),
@@ -121,7 +102,7 @@ namespace Lumina
                 {
                     if (Bytes[Type] > 0)
                     {
-                        Breakdown += *Format("  {} {:.1f}", MessageName(Type), (double)Bytes[Type] / 1024.0 / Seconds);
+                        Breakdown += *Format("  {} {:.1f}", Net::MessageName(Type), (double)Bytes[Type] / 1024.0 / Seconds);
                     }
                 }
                 LOG_DISPLAY("[Net][Stats] out KB/s by type{}", *Breakdown);
@@ -178,16 +159,9 @@ namespace Lumina
                         LUMINA_PROFILE_SECTION("Net/DynamicLifetime");
                         MaintainDynamicLifetime(Registry, State);
                     }
-
-                    // Broadcast inside ServerReplicateRelevant, after the spawns mint and export their indices.
-                    TVector<uint8> ReliableBatch;
-                    ReplicateStableDespawns(Registry, State, ReliableBatch);
-                    State.PendingProperties.Reset();
-                    State.PendingPropertyBytes.Reset();
-                    ReplicateDirtyProperties(Registry, State, Context.GetTime());
-
-                    ServerReplicateRelevant(Registry, State, WorldSettings,
-                        Context.GetDeltaTime(), static_cast<float>(Context.GetTime()), ReliableBatch);
+                    SendEarlyCalls(Registry, State);
+                    ReplicateStableDespawns(Registry, State);
+                    ServerReplicateRelevant(Registry, State, WorldSettings, Context.GetDeltaTime(), Context.GetTime());
                     LUMINA_PROFILE_SECTION("Net/Acks");
                     NetPrediction::SendAcks(Registry, State, Context.GetDeltaTime());
                 }
@@ -200,6 +174,7 @@ namespace Lumina
             {
                 TickClientSession(World, State);
 
+                SendStateRequests(State);
                 if (State.bClientConnected)
                 {
                     SendOwnedTransforms(Registry, State, Context.GetDeltaTime());
@@ -213,9 +188,11 @@ namespace Lumina
                 }
             }
 
+            // A host reads nothing else from a client until it says it is ready, so what this one sent sooner would be lost.
+            if (bServer || State.bClientReadySent)
             {
-                LUMINA_PROFILE_SECTION("Net/FlushRpcs");
-                FlushRpcs(State);
+                LUMINA_PROFILE_SECTION("Net/FlushMessages");
+                FlushMessages(State);
             }
             {
                 LUMINA_PROFILE_SECTION("Net/TransportFlush");
@@ -258,18 +235,21 @@ namespace Lumina
         }
 
         // Host to client only, so a client that sends one of these is ignored.
-        void DispatchHostMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, uint32 Sender, ENetMessage Type, const uint8* Msg, SIZE_T MsgSize)
+        void DispatchHostMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, ENetMessage Type, const uint8* Msg, SIZE_T MsgSize)
         {
             switch (Type)
             {
             case ENetMessage::TransformSnapshot: ApplyTransformSnapshot(Registry, State, Msg, MsgSize); break;
             case ENetMessage::OwnershipUpdate:   ApplyOwnershipUpdate(Registry, State, Msg, MsgSize); break;
-            case ENetMessage::SpawnEntity:       ApplySpawnEntity(Registry, State, Sender, Msg, MsgSize); break;
+            case ENetMessage::SpawnEntity:       ApplySpawnEntity(Registry, State, Msg, MsgSize); break;
             case ENetMessage::DespawnEntity:     ApplyDespawnEntity(Registry, State, Msg, MsgSize); break;
             case ENetMessage::TearOffEntity:     ApplyTearOff(Registry, World, State, Msg, MsgSize); break;
-            case ENetMessage::PropertyUpdate:    ApplyPropertyUpdate(Registry, State, Sender, Msg, MsgSize); break;
-            case ENetMessage::PropertyPacket:    ApplyPropertyPacket(Registry, State, Sender, Msg, MsgSize); break;
+            case ENetMessage::PropertyUpdate:    ApplyPropertyUpdate(Registry, State, Msg, MsgSize); break;
+            case ENetMessage::PropertyPacket:    ApplyPropertyPacket(Registry, State, Msg, MsgSize); break;
             case ENetMessage::PropertyFence:     ApplyPropertyFence(State, Msg, MsgSize); break;
+            case ENetMessage::ObjectExport:      Net::ApplyObjectExport(State.InObjects, Msg, MsgSize); break;
+            case ENetMessage::AssetExport:       Net::ApplyAssetExport(State.InAssets, Msg, MsgSize); break;
+            case ENetMessage::NameExport:        Net::ApplyNameExport(State.InNames, Msg, MsgSize); break;
             case ENetMessage::MoveAck:
                 if (Physics::IPhysicsScene* Scene = World->GetPhysicsScene())
                 {
@@ -288,6 +268,7 @@ namespace Lumina
             switch (Type)
             {
             case ENetMessage::PropertyAck:     ApplyPropertyAck(State, Sender, Msg, MsgSize); break;
+            case ENetMessage::StateRequest:    ApplyStateRequest(State, Sender, Msg, MsgSize); break;
             case ENetMessage::ClientTransform: ApplyClientTransform(Registry, State, Sender, ServerNow, Msg, MsgSize); break;
             case ENetMessage::MoveCommands:
                 if (Physics::IPhysicsScene* Scene = World->GetPhysicsScene())
@@ -322,14 +303,8 @@ namespace Lumina
 
             switch (Type)
             {
-            // The index space is sender-owned, and the host needs a client's for the references in its RPC arguments.
-            case ENetMessage::ObjectExport: Net::ApplyObjectExport(State.InObjects[Sender], Msg, MsgSize); break;
-            case ENetMessage::AssetExport:  Net::ApplyAssetExport(State.InAssets[Sender], Msg, MsgSize); break;
-            case ENetMessage::NameExport:   Net::ApplyNameExport(State.InNames[Sender], Msg, MsgSize); break;
             case ENetMessage::ScriptRpc:    ReceiveScriptRpc(Registry, State, bServer, Sender, Msg, MsgSize); break;
-            case ENetMessage::EventMessage:
-                NetMessages::Apply(State, FLuminaNetworkRuntime::Get().GetScriptNetMessages(), bServer ? Sender : 0u, Msg, MsgSize);
-                break;
+            case ENetMessage::EventMessage: ApplyEventMessage(State, bServer ? Sender : 0u, Msg, MsgSize); break;
             default:
                 if (bServer)
                 {
@@ -337,7 +312,7 @@ namespace Lumina
                 }
                 else
                 {
-                    DispatchHostMessage(World, Registry, State, Sender, Type, Msg, MsgSize);
+                    DispatchHostMessage(World, Registry, State, Type, Msg, MsgSize);
                 }
                 break;
             }
@@ -381,7 +356,6 @@ namespace Lumina
             State->Events   = &Context.GetEvents();
             LOG_DISPLAY("[Net] World '{}' net mode = {}", *World->GetName(), NetModeToString(NetMode));
         }
-        Clock->bNetworked = true;
 
         const bool bServer = IsServerMode(NetMode);
 
@@ -419,7 +393,7 @@ namespace Lumina
 
         if (Context.GetUpdateStage() == EUpdateStage::FrameEnd)
         {
-            TrackScriptSync(Registry);
+            TrackScriptSync(Registry, bServer);
             const double SendStart = PlatformTime::Seconds();
             SendFrame(World, Registry, *State, Context, bServer);
             const float SendMs = static_cast<float>((PlatformTime::Seconds() - SendStart) * 1000.0);
@@ -473,13 +447,14 @@ namespace Lumina
         }
 
         Clock->LatestServerTime = State->LatestServerTime;
+        Clock->Smoothing        = GetDefault<CNetworkSettings>()->GetSmoothing();
         State->StatsReceiveMsSum += (PlatformTime::Seconds() - State->StatsTickStart) * 1000.0;
 
         // Roles fall out of net mode + ownership; recompute every tick (cheap, few networked entities).
         RefreshNetRoles(Registry, *State, bServer);
         NetPrediction::RefreshDrives(World, Registry, bServer);
 
-        // Smoothing back onto the transform is done by CNetMovementInterpSystem, not here.
+        // Smoothing back onto the transform is done by CNetInterpolationSystem, not here.
         EnsureRepTransforms(Registry);
 
         if (!bServer)

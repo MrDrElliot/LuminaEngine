@@ -33,7 +33,6 @@ TEST(NetReplTypeTable, SkipsBoundEventStructsAndStillReplicatesASpawn)
     {
         EXPECT_NE(Entry.Struct->GetComponentOps(), nullptr);
     }
-    EXPECT_EQ(Net::GetProtocolHash(ServerState.ReplTypes), Net::GetProtocolHash(FReplTypeTable()));
 
     ECS::FRegistry Server;
     const ECS::FEntity Source = Server.Create();
@@ -45,7 +44,7 @@ TEST(NetReplTypeTable, SkipsBoundEventStructsAndStillReplicatesASpawn)
 
     ECS::FRegistry Client;
     FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();
-    NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, 1, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+    NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
 
     const ECS::FEntity Spawned = ClientState.GuidTable.Find(SNetGUID{ Guid });
     ASSERT_NE(Spawned, ECS::NullEntity);
@@ -79,13 +78,15 @@ TEST(NetReplTypeTable, ANewSessionSeesATypeReboundAfterTheLastOne)
     Rebound->Link();
 
     FNetWorldState First;
+    const FNetSchema Before = FNetSchema::Build(Net::WireFormat);
     RegisterComponentOps(Rebound, Ops);
     FNetWorldState Second;
+    const FNetSchema During = FNetSchema::Build(Net::WireFormat);
     RegisterComponentOps(Original, Ops);
     Rebound->SetComponentOps(nullptr);
 
     EXPECT_EQ(StructAt(First.ReplTypes, TypeId), Original);
     EXPECT_EQ(StructAt(Second.ReplTypes, TypeId), Rebound);
-    EXPECT_NE(Net::GetProtocolHash(First.ReplTypes), Net::GetProtocolHash(Second.ReplTypes));
-    EXPECT_EQ(Net::GetProtocolHash(First.ReplTypes), Net::GetProtocolHash(FReplTypeTable()));
+    EXPECT_NE(Before.Components, During.Components);
+    EXPECT_EQ(Before, FNetSchema::Build(Net::WireFormat));
 }

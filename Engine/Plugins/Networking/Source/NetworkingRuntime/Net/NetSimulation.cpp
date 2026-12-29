@@ -46,6 +46,20 @@ namespace Lumina
             }
         }
 
+        // Sizes Out only once the message is known to hold that much, since the count came off the wire.
+        template<typename T>
+        bool ReadBytes(FNetArchive& Reader, TVector<T>& Out, int32 Count)
+        {
+            if (Reader.HasError() || Count > Reader.TotalSize() - Reader.Tell())
+            {
+                Reader.SetHasError(true);
+                return false;
+            }
+            Out.SetNum(Count);
+            Reader.Serialize(Out.GetData(), Count);
+            return !Reader.HasError();
+        }
+
         // Every ready client but the one a message came from.
         template<typename TFunc>
         void ForEachSimClient(const FNetWorldState& State, uint32 Except, TFunc&& Func)
@@ -194,13 +208,11 @@ namespace Lumina
             uint16 TickRate = 0, Checksums = 0, NameLength = 0;
             Reader << Seed << NumPlayers << Slot << Mode << TickRate << Delay << Rollback << Checksums << NameLength;
             TVector<char> NameBytes;
-            NameBytes.SetNum(NameLength);
-            Reader.Serialize(NameBytes.GetData(), NameLength);
-            const FString StructName(NameBytes.GetData(), NameLength);
-            if (bServer || Reader.HasError())
+            if (bServer || !ReadBytes(Reader, NameBytes, NameLength))
             {
                 return true;
             }
+            const FString StructName(NameBytes.GetData(), NameLength);
 
             const CStruct* InputStruct = FindObject<CStruct>(FName(*StructName));
             if (Sim == nullptr || InputStruct == nullptr)
@@ -246,9 +258,7 @@ namespace Lumina
             Run.Player = Player;
             Reader << Run.FirstTick << NumTicks << InputSize;
             Run.NumTicks = NumTicks;
-            Run.Bytes.SetNum((int32)NumTicks * InputSize);
-            Reader.Serialize(Run.Bytes.GetData(), Run.Bytes.Num());
-            if (Reader.HasError())
+            if (!ReadBytes(Reader, Run.Bytes, (int32)NumTicks * InputSize))
             {
                 return true;
             }

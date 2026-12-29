@@ -10,6 +10,7 @@
 #include "Renderer/Format.h"
 #include "World/Terrain/TerrainHeightImage.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/SplineComponent.h"
 #include "World/Entity/Components/TerrainAreaComponent.h"
@@ -644,7 +645,7 @@ namespace Lumina
 
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-FLT_MIN);
-                ImGui::DragFloat("##UVScale", &L.UVScale, 0.001f, 1.0f / 1024.0f, 1.0f, "%.4f", ImGuiSliderFlags_Logarithmic);
+                ImGuiX::DragFloat("##UVScale", &L.UVScale, 0.001f, 1.0f / 1024.0f, 1.0f, "%.4f", ImGuiSliderFlags_Logarithmic);
                 TrackLayerEditTransaction("Edit Terrain Layer UV Scale");
 
                 ImGui::TableNextColumn();
@@ -920,7 +921,7 @@ namespace Lumina
 
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(-FLT_MIN);
-                ImGui::InputInt("##Priority", &Row.Priority, 0, 0);
+                ImGuiX::InputInt("##Priority", &Row.Priority, 0, 0);
                 bWrite = bWrite || ImGui::IsItemDeactivatedAfterEdit();
                 ImGui::SetItemTooltip("Higher priorities shape the ground the lower ones left.");
 

@@ -9,6 +9,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 
 namespace Lumina
 {
@@ -934,9 +935,9 @@ namespace Lumina
 
             ImGui::Separator();
 
-            ImGui::SliderFloat("Font Scale", &Settings.FontScale, 0.7f, 2.0f, "%.1f");
+            ImGuiX::SliderFloat("Font Scale", &Settings.FontScale, 0.7f, 2.0f, "%.1f");
 
-            if (ImGui::SliderInt("Scrollback", &Settings.ScrollbackLimit, 500, 50000))
+            if (ImGuiX::SliderInt("Scrollback", &Settings.ScrollbackLimit, 500, 50000, "%d"))
             {
                 // Existing tabs keep their current limit until they restart, which is cheap and predictable.
             }

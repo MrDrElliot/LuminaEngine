@@ -534,6 +534,134 @@ struct FMeshletBonePalette
     uint Count;
 };
 
+// One vertex's blend shape offsets, as SNORM16 pairs.
+struct FMorphDelta
+{
+    uint PositionXY;
+    uint PositionZNormalX;
+    uint NormalYZ;
+};
+
+// The blocks of one meshlet, one for each shape that moves any of it.
+struct FMorphRange
+{
+    uint FirstBlock;
+    uint NumBlocks;
+};
+
+struct FMorphBlock
+{
+    uint  Shape;
+    float Scale;
+    // The farthest the shape moves any of the meshlet's vertices.
+    float Reach;
+    uint  FirstDelta;
+    uint2 MovedMask;
+    uint2 _Pad;
+};
+
+struct FMorphHeader
+{
+    FMorphRange* Ranges;
+    FMorphBlock* Blocks;
+    FMorphDelta* Deltas;
+    uint         NumShapes;
+    // How many bone records an instance's weights take up ahead of its bones.
+    uint         WeightRecords;
+};
+
+//~ Mirrors of the cloth structs in Cloth.h.
+
+struct FClothPiece
+{
+    uint  FirstParticle;
+    // Pinned particles come first and only follow the bones.
+    uint  NumPinned;
+    uint  NumParticles;
+    uint  FirstBatch;
+    uint  NumStretchBatches;
+    uint  NumBatches;
+    uint  Slot;
+    // How far apart its particles are at rest.
+    float Spacing;
+};
+
+struct FClothParticle
+{
+    float3 Position;
+    float  Looseness;
+    uint   Joints[2];
+    uint   Weights;
+    uint   Tether;
+    float  TetherLength;
+    uint   FirstFan;
+    uint   NumFans;
+    uint   Heading;
+
+    property uint4 Bones { get { return uint4(Joints[0] & 0xFFFFu, Joints[0] >> 16u, Joints[1] & 0xFFFFu, Joints[1] >> 16u); } }
+};
+
+struct FClothConstraint
+{
+    uint  Pair;
+    float Rest;
+
+    property uint A { get { return Pair & 0xFFFFu; } }
+    property uint B { get { return Pair >> 16u; } }
+};
+
+struct FClothBatch
+{
+    uint First;
+    uint Count;
+};
+
+struct FClothFan
+{
+    uint Pair;
+
+    property uint B { get { return Pair & 0xFFFFu; } }
+    property uint C { get { return Pair >> 16u; } }
+};
+
+struct FClothBinding
+{
+    uint Words[3];
+
+    property bool   bBound    { get { return (Words[0] & 0xFFFFu) != 0xFFFFu; } }
+    property uint3  Particles { get { return uint3(Words[0] & 0xFFFFu, Words[0] >> 16u, Words[1] & 0xFFFFu); } }
+    property float3 Weights
+    {
+        get
+        {
+            const float2 Last = float2(uint2(Words[1] >> 16u, Words[2] & 0xFFFFu)) / 65535.0;
+            return float3(1.0 - Last.x - Last.y, Last);
+        }
+    }
+};
+
+struct FClothRange
+{
+    // 0xFFFFFFFF when none of the meshlet is cloth.
+    uint  FirstBinding;
+    float Reach;
+
+    property bool bAny { get { return FirstBinding != 0xFFFFFFFFu; } }
+};
+
+struct FClothHeader
+{
+    FClothPiece*      Pieces;
+    FClothParticle*   Particles;
+    FClothConstraint* Constraints;
+    FClothBatch*      Batches;
+    FClothFan*        Fans;
+    FClothRange*      Ranges;
+    FClothBinding*    Bindings;
+    uint              NumPieces;
+    uint              NumParticles;
+};
+
 // Mirror of Lumina::FMeshletHeaderGPU, with loose distance-field floats since C++ may over-align FVector3 to 16.
 struct FMeshletHeader
 {
@@ -591,9 +719,15 @@ struct FMeshletHeader
     // Bindless slot of the emissive atlas, 0 when the bake saw no emission, and the brightness its texels are fractions of.
     uint            ImpostorEmissiveIndex;
     float           ImpostorEmissiveScale;
-    uint            _ImpostorPad0;
-    uint            _ImpostorPad1;
 
+    // Read only while Flags carries MESH_HEADER_FLAG_MORPHS.
+    FMorphHeader*   Morph;
+    // Read only while Flags carries MESH_HEADER_FLAG_CLOTH.
+    FClothHeader*   Cloth;
+    uint2           _Pad;
+
+    property bool bMorphs { get { return (Flags & MESH_HEADER_FLAG_MORPHS) != 0u; } }
+    property bool bCloth { get { return (Flags & MESH_HEADER_FLAG_CLOTH) != 0u; } }
     property bool bClusterLOD { get { return (Flags & MESH_HEADER_FLAG_CLUSTER_LOD) != 0u; } }
 
     property float3 DistanceFieldMin  { get { return float3(DistanceFieldMinX,  DistanceFieldMinY,  DistanceFieldMinZ);  } }
@@ -753,6 +887,25 @@ struct FTransform3x4
         return float4x4(Row0, Row1, Row2, float4(0.0, 0.0, 0.0, 1.0));
     }
 };
+
+float3 RotateByQuat(float4 Q, float3 V)
+{
+    return V + 2.0 * cross(Q.xyz, cross(Q.xyz, V) + Q.w * V);
+}
+
+// Four 16-bit signed normalized components, two to a word, sign-extended by the arithmetic shifts.
+float4 UnpackSnorm4(uint2 P)
+{
+    const int4 V = int4(int(P.x << 16) >> 16, int(P.x) >> 16, int(P.y << 16) >> 16, int(P.y) >> 16);
+    return max(float4(V) / 32767.0, -1.0);
+}
+
+// The inverse of UnpackSnorm4.
+uint2 PackSnorm4(float4 V)
+{
+    const int4 Q = int4(round(clamp(V, -1.0, 1.0) * 32767.0));
+    return uint2((uint(Q.x) & 0xFFFFu) | (uint(Q.y) << 16), (uint(Q.z) & 0xFFFFu) | (uint(Q.w) << 16));
+}
 
 // The inverse of PackImpostorRotation, an (x, y, z, w) quaternion.
 float4 UnpackImpostorRotation(uint Packed)

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Core/Engine/Engine.h"
-#include "Core/Threading/Thread.h"
 #include "Memory/SmartPtr.h"
+#include "Module/BuildTool.h"
 #include "Particles/ParticleCompileScheduler.h"
 #include "Platform/Process/PlatformProcess.h"
 #include "Service/EditorService.h"
@@ -15,6 +15,7 @@ namespace Lumina
     class CPackage;
     class FEditorEngine;
     class FPackageJob;
+    class FPackageRun;
 
     namespace Global
     {
@@ -52,29 +53,13 @@ namespace Lumina
         IDevelopmentToolUI* CreateDevelopmentTools() override;
         #endif
 
-        /**
-         * Creates a new project on disk from the Blank template.
-         * Returns true on success and fills OutProjectFile with the absolute
-         * path to the generated .lproject. On failure, returns false and
-         * writes a human-readable reason into OutError.
-         */
-        bool CreateProject(FStringView NewProjectName, FStringView NewProjectPath, FFixedString& OutProjectFile, FString& OutError);
-
-        /**
-         * Scaffolds a new project-local plugin from the Plugin template into
-         * <ProjectPath>/Plugins/<NewPluginName>/, emitting the .lplugin and a
-         * Runtime + Editor module pair with their Build.cs. Requires a loaded
-         * project. Returns true and fills OutPluginDir with the plugin folder;
-         * on failure returns false with a reason in OutError. Regenerate the
-         * project (GenerateProjectFiles) afterward so the new modules build.
-         */
-        bool CreatePlugin(FStringView NewPluginName, FStringView Description, FFixedString& OutPluginDir, FString& OutError);
-
-        // Runs this engine's build tool on a worker and streams its output to the log. False when it cannot start.
-        bool GenerateProjectFiles(FStringView ProjectDirectory);
+        // Starts new projects and plugins, which keeps working after the dialog that asked has closed.
+        FBuildTool& GetBuildTool() { return BuildTool; }
 
         // Claims the --Project one before any window opens. False when another editor has it, which then gets focus.
         bool ClaimStartupProject();
+
+        bool IsPackaging() const override;
 
     protected:
 
@@ -90,16 +75,16 @@ namespace Lumina
 
     private:
 
-        void StopGeneratingProjectFiles();
         void PruneDerivedData();
 
-        FThread                 ProjectFilesWorker;
+        FBuildTool              BuildTool;
         Platform::FInstanceLock ProjectLock;
         FFixedString            LockedProjectDirectory;
 
         TUniquePtr<FMaterialCompileScheduler> MaterialCompiles;
         TUniquePtr<FParticleCompileScheduler> ParticleCompiles;
         TUniquePtr<FPackageJob>               PackageJob;
+        TUniquePtr<FPackageRun>               PackageRun;
         FEditorService                        Service;
         TUniquePtr<FHeadlessToolHost>         HeadlessTools;
         FOnceFlag                             ThumbnailsOnce;

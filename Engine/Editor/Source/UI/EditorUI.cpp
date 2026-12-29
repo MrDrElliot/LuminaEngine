@@ -57,6 +57,11 @@ namespace Lumina
     static TConsoleVar<bool> CVarPIEClientBots("Net.PIEClientBots", false,
         "Play-in-editor players past the first run as bots instead of reading input.");
 
+    FEditorUI::FEditorUI()
+        : ProjectDialogs(ModalManager, Global::GEditorEngine->GetBuildTool(), [this](FStringView ProjectFile) { LoadProject(ProjectFile); })
+    {
+    }
+
     bool FEditorUI::OnShortcutEvent(FEvent& Event)
     {
         if (!Event.IsA<FKeyPressedEvent>())
@@ -76,6 +81,13 @@ namespace Lumina
         if (Key.GetKeyCode() == EKey::F8 && !Key.IsRepeat() && WorldEditorTool != nullptr)
         {
             WorldEditorTool->SetEjectedFromPlay(!WorldEditorTool->IsEjectedFromPlay());
+            return true;
+        }
+
+        // Repeats, so holding the key plays the game back slowly.
+        if (Key.GetKeyCode() == EKey::F10 && WorldEditorTool != nullptr && WorldEditorTool->HasSimulatingWorld())
+        {
+            WorldEditorTool->StepPlaySession();
             return true;
         }
         return false;
@@ -487,6 +499,11 @@ namespace Lumina
         if (IO.KeyCtrl && IO.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S, false))
         {
             SaveAllDirtyPackages();
+        }
+
+        if (IO.KeyCtrl && IO.KeyShift && ImGui::IsKeyPressed(ImGuiKey_P, false))
+        {
+            ShowCommandPalette();
         }
 
         // The code workspace has a quick open and a reload binding of its own.

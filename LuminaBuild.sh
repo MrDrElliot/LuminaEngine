@@ -35,14 +35,13 @@ fi
 # Always rebuild: the no-op case is well under a second, and a stale tool silently produces stale
 # rules behaviour that is very hard to diagnose.
 if [ -z "${LUMINA_SKIP_TOOL_BUILD:-}" ]; then
-    # Skipping the restore is a third of this step, and a fresh clone falls back to the full build below.
-    if ! dotnet build "$BuildToolProject" -v quiet --nologo --no-restore 1>&2         && ! dotnet build "$BuildToolProject" -v quiet --nologo 1>&2; then
-        exit 1
+    # Skipping the restore is a third of this step. A fresh clone has nothing restored to build from yet.
+    if [ ! -f "$(dirname "$BuildToolProject")/obj/project.assets.json" ] ||
+        ! dotnet build "$BuildToolProject" -v quiet --nologo --no-restore 1>&2; then
+        dotnet build "$BuildToolProject" -v quiet --nologo 1>&2 || exit 1
     fi
 fi
 
-# Two different failures, and saying "did not produce" for the second one sends the reader off
-# looking at a build that never ran.
 if [ ! -f "$BuildToolDll" ]; then
     if [ -n "${LUMINA_SKIP_TOOL_BUILD:-}" ]; then
         echo "error: LuminaBuildTool is missing at \"$BuildToolDll\" and LUMINA_SKIP_TOOL_BUILD is set." >&2
@@ -53,4 +52,5 @@ if [ ! -f "$BuildToolDll" ]; then
     exit 1
 fi
 
-exec dotnet "$BuildToolDll" "$@" -EngineRoot="$LuminaRoot"
+# First, so one given explicitly wins and nothing lands behind a "--".
+exec dotnet "$BuildToolDll" -EngineRoot="$LuminaRoot" "$@"

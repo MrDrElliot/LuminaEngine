@@ -1,6 +1,8 @@
 #pragma once
 
 #include "SaveGame.h"
+#include "SaveStorage.h"
+#include "Containers/HashTable.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectHandleTyped.h"
@@ -126,5 +128,73 @@ namespace Lumina
 
         int32 BeforeSaveCount = 0;
         int32 AfterLoadCount = 0;
+    };
+
+    // Keeps saves in memory, and answers at once or when a test says so.
+    REFLECT()
+    class RUNTIME_API CSaveStorageTest : public CSaveStorage
+    {
+        GENERATED_BODY()
+
+    public:
+
+        struct FHeld
+        {
+            ESaveStorageAction Action;
+            SSaveRequest       Request;
+        };
+
+        bool ShouldCreate() override { return bCreate; }
+        void OnWrite(const SSaveRequest& Request) override { Take(ESaveStorageAction::Write, Request); }
+        void OnRead(const SSaveRequest& Request) override { Take(ESaveStorageAction::Read, Request); }
+        void OnDelete(const SSaveRequest& Request) override { Take(ESaveStorageAction::Delete, Request); }
+        void OnList(const SSaveRequest& Request) override { Take(ESaveStorageAction::List, Request); }
+
+        void Take(ESaveStorageAction Action, const SSaveRequest& Request)
+        {
+            LastUserIndex = Request.UserIndex;
+            Held.Add({ Action, Request });
+            if (bAnswersNow)
+            {
+                AnswerFirst();
+            }
+        }
+
+        void AnswerFirst() { Answer(0); }
+
+        void Answer(int32 Index)
+        {
+            const FHeld Next = Held[Index];
+            Held.RemoveAt(Index);
+            const FString& Slot = Next.Request.SlotName;
+            switch (Next.Action)
+            {
+                case ESaveStorageAction::Write:
+                    Slots.Add(Slot, Next.Request.Bytes);
+                    Finish(Next.Request.Id, true);
+                    break;
+                case ESaveStorageAction::Read:
+                    Slots.Contains(Slot) ? FinishRead(Next.Request.Id, Slots[Slot]) : Finish(Next.Request.Id, false);
+                    break;
+                case ESaveStorageAction::Delete:
+                    Finish(Next.Request.Id, Slots.Remove(Slot) > 0);
+                    break;
+                case ESaveStorageAction::List:
+                    for (const auto& [Name, Bytes] : Slots)
+                    {
+                        AddSlotName(Next.Request.Id, Name);
+                    }
+                    Finish(Next.Request.Id, true);
+                    break;
+            }
+        }
+
+        // Set on the default object by a test that wants its saves here, and off for every other.
+        bool bCreate = false;
+        bool bAnswersNow = true;
+
+        THashMap<FString, TVector<uint8>> Slots;
+        TVector<FHeld>                    Held;
+        int32                             LastUserIndex = 0;
     };
 }

@@ -251,10 +251,41 @@ namespace Lumina
             return true;
         }
 
+        // Writes the blend shape weights ahead of the slice's bones, and reports them for upload only when they changed.
+        void PackMorphsIntoSlice(FScenePrimitive& Tracked, const SSkeletalMeshComponent& MeshComponent, uint32 BoneSlice,
+                                 TVector<FBoneTransform>& Arena, TVector<FUIntVector2>& UploadRanges)
+        {
+            static_assert(sizeof(FBoneTransform) == kMorphWordsPerRecord * sizeof(uint32), "Weights are packed into bone records.");
+
+            const uint32 Records = Tracked.MorphRecordCount;
+            const FMeshResource* Resource = Records != 0u && BoneSlice != kNoBoneSlice ? MeshComponent.SkeletalMesh->TryGetMeshResource() : nullptr;
+            // A mesh whose shapes changed since this primitive synced gets a slice of the new size next frame.
+            if (Resource == nullptr || BoneSlice > (uint32)Arena.Num() || GetMorphWeightRecords(Resource->Morphs.GetNumShapes()) != Records)
+            {
+                return;
+            }
+
+            TInlineVector<float, 128> Weights;
+            Weights.SetNum(Resource->Morphs.Targets.Num());
+            MeshComponent.ResolveMorphWeights(Resource->Morphs, Weights);
+
+            FBoneTransform* Dst = Arena.GetData() + (BoneSlice - Records);
+            PackMorphWeights(Resource->Morphs, Weights, reinterpret_cast<uint32*>(Dst));
+
+            const uint64 WeightHash = Hash::GetHash64(Dst, Records * sizeof(FBoneTransform)) ^ BoneSlice;
+            if (WeightHash != Tracked.UploadedMorphHash)
+            {
+                Tracked.UploadedMorphHash = WeightHash;
+                UploadRanges.Add(FUIntVector2{ BoneSlice - Records, Records });
+            }
+        }
+
         // Writes the pose into its slice unless the arena already holds it, and reports the range to upload.
         void PackPoseIntoSlice(FScenePrimitive& Tracked, SSkeletalMeshComponent& MeshComponent, uint32 BoneSlice,
                                TVector<FBoneTransform>& Arena, TVector<FUIntVector2>& UploadRanges)
         {
+            PackMorphsIntoSlice(Tracked, MeshComponent, BoneSlice, Arena, UploadRanges);
+
             const uint32 BoneCount = Tracked.BoneCount;
             if (BoneCount == 0u || BoneSlice == kNoBoneSlice || static_cast<int64>(BoneSlice) + BoneCount > Arena.Num())
             {
@@ -574,13 +605,14 @@ namespace Lumina
 
                     // Only the entity and bone count are read here, which nothing in this pass writes.
                     const uint32 Leader = LastLeader;
+                    // A follower with blend shapes or cloth needs its own records ahead of its bones, so it keeps its own slice.
                     const bool bCanLend = Leader < NumPrimitives && Leader != Index && LayoutPrims[Leader].Entity == LastLeaderEntity &&
-                                          LayoutPrims[Leader].BoneCount == Prim.BoneCount;
+                                          LayoutPrims[Leader].BoneCount == Prim.BoneCount && Prim.GetLeadRecords() == 0u;
                     Shared.Add(FUIntVector2(Index, bCanLend ? Leader : Constants::kIndexNoneU32));
                     continue;
                 }
 
-                const uint32 Base = ScenePrimitives.TouchBoneSlice(Index, Prim.BoneCount, BoneSliceFrameNumber);
+                const uint32 Base = ScenePrimitives.TouchBoneSlice(Index, BoneSliceFrameNumber);
                 BoneSliceByPrimitive[Index] = Base;
                 if (Base == kNoBoneSlice)
                 {
@@ -595,7 +627,7 @@ namespace Lumina
             for (uint32 n = 0; n < NumPending; ++n)
             {
                 const uint32 Index = PendingSliceAllocs[n];
-                BoneSliceByPrimitive[Index] = ScenePrimitives.AcquireBoneSlice(Index, LayoutPrims[Index].BoneCount, BoneSliceFrameNumber);
+                BoneSliceByPrimitive[Index] = ScenePrimitives.AcquireBoneSlice(Index, BoneSliceFrameNumber);
             }
             PendingSliceCursor.store(0, std::memory_order_relaxed);
         };
@@ -616,7 +648,7 @@ namespace Lumina
             LastLeader = Leader;
             if (LayoutPrims[Leader].BoneSliceFrame != BoneSliceFrameNumber)
             {
-                const uint32 Base = ScenePrimitives.AcquireBoneSlice(Leader, LayoutPrims[Leader].BoneCount, BoneSliceFrameNumber);
+                const uint32 Base = ScenePrimitives.AcquireBoneSlice(Leader, BoneSliceFrameNumber);
                 BoneSliceByPrimitive[Leader] = Base;
                 if (Base != kNoBoneSlice)
                 {
@@ -751,9 +783,20 @@ namespace Lumina
                 BoneArenaBase = BoneSlice;
 
                 // A borrowed slice belongs to the leader, whose own gather or the layout pass packs it.
-                if (!BoneSliceBorrowed[i] && !EmitGpuPose(MutablePrims[i], *MeshComponent, BoneSlice, Local.GpuPoseRequests, Local.GpuPoseSamples))
+                if (!BoneSliceBorrowed[i])
                 {
-                    PackPoseIntoSlice(MutablePrims[i], *MeshComponent, BoneSlice, ArenaMirror, Local.BoneUploadRanges);
+                    if (EmitGpuPose(MutablePrims[i], *MeshComponent, BoneSlice, Local.GpuPoseRequests, Local.GpuPoseSamples))
+                    {
+                        PackMorphsIntoSlice(MutablePrims[i], *MeshComponent, BoneSlice, ArenaMirror, Local.BoneUploadRanges);
+                    }
+                    else
+                    {
+                        PackPoseIntoSlice(MutablePrims[i], *MeshComponent, BoneSlice, ArenaMirror, Local.BoneUploadRanges);
+                    }
+                    if (Prim.ClothRecordCount != 0u)
+                    {
+                        Local.ClothRequests.Emplace(i, BoneSlice, Math::Sqrt(DistSq));
+                    }
                 }
             }
 
@@ -818,6 +861,7 @@ namespace Lumina
             }
             GpuPoseSamples.Append(Local.GpuPoseSamples);
         }
+        GatherCloth(ThreadLocal);
 
         FSceneBatchRegistry& Registry = ScenePrimitives.GetBatches();
         const uint32 NumBatches = Registry.Num();

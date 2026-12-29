@@ -21,6 +21,18 @@ public sealed class EngineAssociationTests : IDisposable
     }
 
     [Fact]
+    public void FindProjectFile_RefusesToChooseBetweenTwo()
+    {
+        Assert.Null(EngineAssociation.FindProjectFile(TempDirectory));
+
+        string Only = MakeProjectFile();
+        Assert.Equal(Only, EngineAssociation.FindProjectFile(TempDirectory));
+
+        File.WriteAllText(Path.Combine(TempDirectory, "Copy.lproject"), "{}");
+        Assert.Throws<BuildException>(() => EngineAssociation.FindProjectFile(TempDirectory));
+    }
+
+    [Fact]
     public void WriteThenReadAssociation_RoundTripsValue()
     {
         string ProjectFile = MakeProjectFile();

@@ -36,7 +36,7 @@ namespace
             Net::WriteEntityComponents(Writer, Server, ServerEntity, &Comps);
 
             FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
-            Net::BindReaders(Reader, ClientState, 1);
+            Net::BindReaders(Reader, ClientState);
             Net::ReadEntityComponents(Reader, Client, ClientState, ClientEntity);
             ASSERT_FALSE(Reader.HasError());
         }

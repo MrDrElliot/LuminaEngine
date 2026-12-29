@@ -39,6 +39,13 @@ namespace Lumina
         GENERATED_BODY()
     };
 
+    // Keeps this entity and what hangs under it to the peer that made them, even under a networked parent, such as a muzzle flash or first person arms.
+    REFLECT(Component, Category = "Networking")
+    struct RUNTIME_API SNetLocalTag
+    {
+        GENERATED_BODY()
+    };
+
     // A proxy whose transform that peer also streams, so local movement leaves it alone.
     REFLECT(Component, HideInComponentList)
     struct RUNTIME_API SNetDrivenTransformTag

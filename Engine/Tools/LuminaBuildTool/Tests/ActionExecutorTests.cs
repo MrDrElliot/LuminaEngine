@@ -52,6 +52,20 @@ public sealed class ActionExecutorTests
         return Executor.ExecuteAsync(Outdated, CancellationToken.None);
     }
 
+    // Without the mark the Windows compiler reads a response file in the machine's codepage and finds no path with an accent in it.
+    [Fact]
+    public void ResponseFilesAreMarkedAsUnicodeOnWindows()
+    {
+        BuildAction Action = new(ActionType.Compile, "Test") { ResponseFilePath = MissingFile, ResponseFileContents = "C:/Jos\u00e9/a.cpp" };
+
+        ActionExecutor.WriteResponseFile(Action);
+
+        byte[] Written = File.ReadAllBytes(MissingFile);
+        File.Delete(MissingFile);
+        Assert.Equal(OperatingSystem.IsWindows(), Written.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }));
+        Assert.EndsWith("Jos\u00e9/a.cpp", System.Text.Encoding.UTF8.GetString(Written));
+    }
+
     [Fact]
     public async Task FailedDependencyBlocksDiamondJoin()
     {

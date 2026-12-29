@@ -211,6 +211,16 @@ namespace Lumina::Platform
         return GetModulePath(nullptr);
     }
 
+    void ShowStartFailure(const FString& Message)
+    {
+        // A program with a console has already printed the message to it.
+        const FString Arguments = StringUtils::FromWideString(::GetCommandLineW());
+        if (::GetStdHandle(STD_OUTPUT_HANDLE) == nullptr && !Arguments.Contains("headless") && !Arguments.Contains("unattended"))
+        {
+            ::MessageBoxW(nullptr, *StringUtils::ToWideString(Message), L"Lumina", MB_OK | MB_ICONERROR);
+        }
+    }
+
     bool SetEnvVariable(const FString& Name, const FString& Value)
     {
         // An empty or '='-bearing name trips the CRT invalid-parameter handler, which aborts in debug.

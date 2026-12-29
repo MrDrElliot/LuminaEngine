@@ -5,11 +5,12 @@
 #include "SaveGame.h"
 #include "SaveGameArchive.h"
 #include "SaveGameEvents.h"
+#include "SaveStorage.h"
+#include "Containers/Algorithm.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Object/Class.h"
 #include "Core/Serialization/MemoryArchiver.h"
 #include "Paths/Paths.h"
-#include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Scripting/ScriptableObject.h"
 
 namespace Lumina
@@ -18,7 +19,6 @@ namespace Lumina
     {
         constexpr uint32 SlotMagic         = 0x5641534C;
         constexpr uint32 SlotFormatVersion = 1;
-        constexpr FStringView SlotExtension = ".sav";
 
         bool IsSlotCharacter(char Character)
         {
@@ -49,6 +49,34 @@ namespace Lumina
         {
             return FStringView(*String, String.Len());
         }
+
+        // Null when the name has nothing a file name can use, which every storage may then rely on.
+        TSharedPtr<const FSaveTicket> AskSlot(ESaveStorageAction Action, const FString& SlotName, int32 UserIndex, TVector<uint8> Bytes = {})
+        {
+            SSaveRequest Request;
+            Request.SlotName  = SanitizeSlotName(SlotName);
+            Request.UserIndex = UserIndex;
+            Request.Bytes     = Move(Bytes);
+            if (Request.SlotName.IsEmpty() && Action != ESaveStorageAction::List)
+            {
+                LOG_WARN("Save game slot name '{}' has nothing a file name can use.", SlotName);
+                return nullptr;
+            }
+
+            // A tool that runs no engine still saves to files.
+            const TStrongObjectPtr<CSaveStorage> Storage = Global::GEngine != nullptr ? Global::GEngine->GetSaveStorage().Get() : NewObject<CSaveStorage>();
+            return Storage->Ask(Action, Move(Request));
+        }
+
+        bool Succeeded(const TSharedPtr<const FSaveTicket>& Ticket)
+        {
+            if (Ticket != nullptr && !Ticket->bAnswered.load(std::memory_order_acquire))
+            {
+                LOG_ERROR("The project's save storage has not answered yet, so this call cannot tell how it went. Save and load through World.SaveGames, which waits.");
+                return false;
+            }
+            return Ticket != nullptr && Ticket->bSucceeded;
+        }
     }
 
     FString SaveGame::GetSaveGameDirectory(int32 UserIndex)
@@ -78,7 +106,7 @@ namespace Lumina
             LOG_WARN("Save game slot name '{}' has nothing a file name can use.", *SlotName);
             return FString();
         }
-        return GetSaveGameDirectory(UserIndex) + "/" + Clean + FString(SlotExtension.GetData(), SlotExtension.Len());
+        return GetSaveGameDirectory(UserIndex) + "/" + Clean + FString(kSlotExtension);
     }
 
     TVector<uint8> SaveGame::SaveGameToBytes(CSaveGame* SaveGame)
@@ -153,83 +181,42 @@ namespace Lumina
         return SaveGame;
     }
 
+    TSharedPtr<const FSaveTicket> SaveGame::BeginSaveToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex)
+    {
+        TVector<uint8> Bytes = SaveGameToBytes(SaveGame);
+        return Bytes.IsEmpty() ? nullptr : AskSlot(ESaveStorageAction::Write, SlotName, UserIndex, Move(Bytes));
+    }
+
+    TSharedPtr<const FSaveTicket> SaveGame::BeginLoadFromSlot(const FString& SlotName, int32 UserIndex)
+    {
+        return AskSlot(ESaveStorageAction::Read, SlotName, UserIndex);
+    }
+
     bool SaveGame::SaveGameToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex)
     {
-        const FString Path = GetSlotFilePath(SlotName, UserIndex);
-        if (Path.IsEmpty())
-        {
-            return false;
-        }
-        const TVector<uint8> Bytes = SaveGameToBytes(SaveGame);
-        if (Bytes.IsEmpty())
-        {
-            return false;
-        }
-
-        Filesystem::MakeParentDirectoryTree(View(Path));
-        if (!Filesystem::AtomicWriteFile(View(Path), Bytes))
-        {
-            LOG_ERROR("Could not write the save game to {}.", *Path);
-            return false;
-        }
-        LOG_INFO("Saved game slot '{}' to {} ({} bytes).", *SlotName, *Path, Bytes.Num());
-        return true;
+        return Succeeded(BeginSaveToSlot(SaveGame, SlotName, UserIndex));
     }
 
     TStrongObjectPtr<CSaveGame> SaveGame::LoadGameFromSlot(const FString& SlotName, int32 UserIndex)
     {
-        const FString Path = GetSlotFilePath(SlotName, UserIndex);
-        if (Path.IsEmpty() || !Filesystem::IsFile(View(Path)))
-        {
-            return nullptr;
-        }
-
-        TVector<uint8> Bytes;
-        if (!Filesystem::ReadFile(Bytes, View(Path)))
-        {
-            LOG_ERROR("Could not read the save game at {}.", *Path);
-            return nullptr;
-        }
-        return LoadGameFromBytes(Bytes);
+        const TSharedPtr<const FSaveTicket> Ticket = BeginLoadFromSlot(SlotName, UserIndex);
+        return Succeeded(Ticket) ? LoadGameFromBytes(Ticket->Bytes) : nullptr;
     }
 
     bool SaveGame::DoesSaveGameExist(const FString& SlotName, int32 UserIndex)
     {
-        const FString Path = GetSlotFilePath(SlotName, UserIndex);
-        return !Path.IsEmpty() && Filesystem::IsFile(View(Path));
+        // Names that differ only by case are one file on Windows, so they are one slot everywhere.
+        return Algo::AnyOf(GetSlotNames(UserIndex), [Clean = SanitizeSlotName(SlotName)](const FString& Slot) { return Slot.EqualsIgnoreCase(Clean); });
     }
 
     bool SaveGame::DeleteGameInSlot(const FString& SlotName, int32 UserIndex)
     {
-        const FString Path = GetSlotFilePath(SlotName, UserIndex);
-        return !Path.IsEmpty() && Filesystem::IsFile(View(Path)) && Filesystem::RemoveFile(View(Path));
+        return Succeeded(AskSlot(ESaveStorageAction::Delete, SlotName, UserIndex));
     }
 
     TVector<FString> SaveGame::GetSlotNames(int32 UserIndex)
     {
-        TVector<FString> Slots;
-        const FString Directory = GetSaveGameDirectory(UserIndex);
-        if (!Filesystem::IsDirectory(View(Directory)))
-        {
-            return Slots;
-        }
-
-        TVector<TPair<int64, FString>> Found;
-        Filesystem::IterateDirectory(View(Directory), [&](const Filesystem::FDirectoryEntry& Entry)
-        {
-            const FStringView Name = Entry.Name;
-            if (!Entry.IsDirectory() && Name.Len() > SlotExtension.Len() && Name.EndsWith(SlotExtension))
-            {
-                const FStringView Slot = Name.Mid(0, Name.Len() - SlotExtension.Len());
-                Found.Add({ Entry.LastModifyTime, FString(Slot.GetData(), Slot.Len()) });
-            }
-        });
-
-        Algo::Sort(Found, [](const auto& A, const auto& B) { return A.Key > B.Key; });
-        for (auto& [ModifyTime, Slot] : Found)
-        {
-            Slots.Add(Move(Slot));
-        }
-        return Slots;
+        const TSharedPtr<const FSaveTicket> Ticket = AskSlot(ESaveStorageAction::List, {}, UserIndex);
+        return Succeeded(Ticket) ? Ticket->SlotNames : TVector<FString>();
     }
 }

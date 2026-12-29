@@ -195,6 +195,10 @@ namespace Lumina
         // Prefab only, minting a child prefab that inherits from this one.
         void DrawCreateVariantMenuItem(const FTileItem* ContentItem);
 
+        // The starred files and folders above the folder tree.
+        void DrawFavorites();
+        void DrawFavoriteMenuItem(FStringView VirtualPath);
+
         // Every navigation goes through NavigateTo, so back and forward stay honest.
         void NavigateTo(FStringView Path);
         void NavigateBack();
@@ -237,6 +241,16 @@ namespace Lumina
         TVector<FListingEntry>      Listing;
         FFixedString                ListingFolder;
         bool                        bListingStale = true;
+
+        struct FFavorite
+        {
+            FString Path;
+            FString Label;
+            bool    bFolder = false;
+        };
+        // Only those on disk right now, so one that comes back with a branch switch is starred again.
+        TVector<FFavorite>          Favorites;
+        bool                        bFavoritesStale = true;
         bool                        bListingRecursive = false;
 
         TUniquePtr<FPropertyTable>  ImportSettingsTable;

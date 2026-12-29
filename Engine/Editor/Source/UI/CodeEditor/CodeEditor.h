@@ -7,6 +7,11 @@
 #include "Core/Delegates/Delegate.h"
 #include <imgui.h>
 
+namespace Lumina::DragDrop
+{
+    struct FPayload;
+}
+
 namespace Lumina
 {
     struct EDITOR_API FCodeEditorPalette
@@ -102,6 +107,8 @@ namespace Lumina
         void SetCompletionSource(FCodeCompletionSource Source) { CompletionSource = Move(Source); }
         // Receives a definition in another file. Without one, or for this document, the caret jumps there itself.
         void SetDefinitionHandler(TFunction<void(const FCodeLocation& Location)> Handler) { DefinitionHandler = Move(Handler); }
+        // Names what a dropped entity, asset or file writes, with bDeclare while Ctrl is held. An empty answer refuses the drop.
+        void SetDropHandler(TFunction<FString(const DragDrop::FPayload& Payload, bool bDeclare)> Handler) { DropHandler = Move(Handler); }
         void SetChangeCallback(TFunction<void()> Callback, float DelaySeconds);
         // Problems the host found, shown beside the language's own.
         void SetExternalDiagnostics(TVector<FCodeDiagnostic> Diagnostics);
@@ -364,6 +371,7 @@ namespace Lumina
         void ComputeLayout(const ImVec2& Size);
         void HandleKeyboard();
         void HandleMouse();
+        void HandleDrop();
         void HandleCompletionKeys(bool& bConsumed);
         FCodePosition PositionAtScreen(const ImVec2& Screen, bool bRoundToNearest) const;
         ImVec2 ScreenAtPosition(FCodePosition Position) const;
@@ -436,6 +444,7 @@ namespace Lumina
         double                       DiagnosticsNotBefore = 0.0;
         TFunction<void(const FCodeLocation&)> DefinitionHandler;
 
+        TFunction<FString(const DragDrop::FPayload&, bool)> DropHandler;
         TFunction<void()>            ChangeCallback;
         float                        ChangeDelay = 0.0f;
         uint64                       ReportedVersion = 0;
@@ -449,6 +458,7 @@ namespace Lumina
 
         double                       CursorBlinkStart = 0.0;
         bool                         bFocused = false;
+        bool                         bDropHovered = false;
         bool                         bFocusRequested = false;
         bool                         bEnsureCursorVisible = false;
         int32                        CenterLineRequest = -1;

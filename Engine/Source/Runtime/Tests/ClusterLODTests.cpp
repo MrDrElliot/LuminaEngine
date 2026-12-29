@@ -233,6 +233,72 @@ TEST(ClusterLOD, SurfaceSeamStaysSealedAtEveryLevel)
     }
 }
 
+TEST(ClusterLOD, ASeamSplitByRoundingStaysShutAtEveryTolerance)
+{
+    // The right half gets its own copy of the seam a hair away, as an exporter closing a circle leaves it.
+    FMeshResource Resource;
+    BuildTerrain(Resource, false);
+    const uint32 N    = kGridSize;
+    const uint32 Seam = N / 2u;
+    Resource.ResizeVertices(N * N + N);
+    for (uint32 z = 0; z < N; ++z)
+    {
+        const uint32 From = z * N + Seam;
+        const uint32 To   = N * N + z;
+        Resource.Positions[To] = Resource.Positions[From] + FVector3(4.0e-6f, 0.0f, 0.0f);
+        Resource.Normals[To]   = Resource.Normals[From];
+        Resource.SetUVAt(To, FVector2(0.0f, 0.5f));
+        Resource.SetUV1At(To, FVector2(0.0f, 0.0f));
+        Resource.Colors[To] = 0xFFFFFFFFu;
+    }
+    ASSERT_NE(Resource.Positions[N * N].x, Resource.Positions[Seam].x);
+    for (int32 i = 0; i < Resource.Indices.Num(); ++i)
+    {
+        const uint32 QuadX = static_cast<uint32>(i) / 6u % (N - 1u);
+        if (QuadX >= Seam && Resource.Indices[i] % N == Seam)
+        {
+            Resource.Indices[i] = N * N + Resource.Indices[i] / N;
+        }
+    }
+    Import::Mesh::GenerateMeshlets(Resource);
+
+    const FMeshletData& MD = Resource.MeshletData;
+    const auto OnSeam = [](const FVector3& P) { return Math::Abs(P.x - static_cast<float>(kGridSize / 2u)) < 1.0e-3f; };
+    for (const float ErrorScale : { 1000.0f, 30.0f, 10.0f, 3.0f, 1.0f, 0.3f, 0.1f })
+    {
+        THashMap<uint64, uint32> SeamEdges;
+        for (int32 m = 0; m < MD.Meshlets.Num(); ++m)
+        {
+            if (!InCut(MD.MeshletLODBounds[m], ErrorScale))
+            {
+                continue;
+            }
+            const FMeshlet& M = MD.Meshlets[m];
+            for (uint32 t = 0; t < M.TriangleCount; ++t)
+            {
+                const uint32 Packed = MD.MeshletTriangles[M.TriangleOffset + t];
+                for (uint32 c = 0; c < 3u; ++c)
+                {
+                    const FVector3 A = GetMeshletVertexPosition(MD, M, (Packed >> (c * 8u)) & 0xFFu, false);
+                    const FVector3 B = GetMeshletVertexPosition(MD, M, (Packed >> ((c + 1u) % 3u * 8u)) & 0xFFu, false);
+                    if (OnSeam(A) && OnSeam(B))
+                    {
+                        const uint64 From = static_cast<uint64>(Math::Round(Math::Min(A.z, B.z) * 16.0f));
+                        const uint64 To   = static_cast<uint64>(Math::Round(Math::Max(A.z, B.z) * 16.0f));
+                        ++SeamEdges.FindOrAdd(From << 32u | To);
+                    }
+                }
+            }
+        }
+        uint32 NumOpen = 0;
+        for (const auto& [Edge, Count] : SeamEdges)
+        {
+            NumOpen += Count != 2u ? 1u : 0u;
+        }
+        EXPECT_EQ(NumOpen, 0u) << "of " << SeamEdges.Num() << " seam edges at scale " << ErrorScale;
+    }
+}
+
 #endif
 
 #if WITH_EDITOR

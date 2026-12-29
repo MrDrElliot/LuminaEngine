@@ -3,6 +3,7 @@
 #include "Core/Math/Math.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -651,12 +652,12 @@ namespace Lumina
             ImGui::Checkbox("Time", &bSnapTime);
             ImGui::SameLine(80.0f);
             ImGui::SetNextItemWidth(80.0f);
-            ImGui::DragFloat("##TimeSnap", &TimeSnapStep, 0.005f, 0.0001f, 1000.0f, "%.3f");
+            ImGuiX::DragFloat("##TimeSnap", &TimeSnapStep, 0.005f, 0.0001f, 1000.0f, "%.3f");
 
             ImGui::Checkbox("Value", &bSnapValue);
             ImGui::SameLine(80.0f);
             ImGui::SetNextItemWidth(80.0f);
-            ImGui::DragFloat("##ValueSnap", &ValueSnapStep, 0.005f, 0.0001f, 1000.0f, "%.3f");
+            ImGuiX::DragFloat("##ValueSnap", &ValueSnapStep, 0.005f, 0.0001f, 1000.0f, "%.3f");
             ImGui::EndPopup();
         }
 
@@ -672,7 +673,7 @@ namespace Lumina
 
             float Time = Key.Time;
             ImGui::SetNextItemWidth(90.0f);
-            if (ImGui::DragFloat("Time", &Time, 0.01f, 0.0f, 0.0f, "%.3f"))
+            if (ImGuiX::DragFloat("Time", &Time, 0.01f, 0.0f, 0.0f, "%.3f"))
             {
                 Key.Time = Time;
                 ResortAndRemapSelection();
@@ -683,7 +684,7 @@ namespace Lumina
             ImGui::SameLine();
             float Value = Key.Value;
             ImGui::SetNextItemWidth(90.0f);
-            if (ImGui::DragFloat("Value", &Value, 0.01f, 0.0f, 0.0f, "%.3f"))
+            if (ImGuiX::DragFloat("Value", &Value, 0.01f, 0.0f, 0.0f, "%.3f"))
             {
                 Curve->Keys[ActiveKey].Value = Value;
                 Curve->ComputeAutoTangents();

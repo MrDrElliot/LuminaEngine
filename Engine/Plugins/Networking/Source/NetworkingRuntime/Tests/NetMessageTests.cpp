@@ -3,13 +3,15 @@
 #include "Components/NetworkComponent.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Memory/Memcpy.h"
-#include "Net/NetMessages.h"
 #include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
+#include "Net/NetworkSystemInternal.h"
 #include "SaveGame/SaveGameEvents.h"
+#include "Scripting/ManagedTypeRegistry.h"
 #include "Systems/NetworkSystem.h"
 #include "World/ECS/EventQueue.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 
@@ -51,13 +53,44 @@ namespace
         }
         return Out;
     }
+
+    class NetSyncChanges : public testing::Test
+    {
+    protected:
+
+        // The engine binds every component type at startup, which a test run on its own has not done.
+        static void SetUpTestSuite()
+        {
+            SNameComponent::StaticStruct();
+            SNetworkComponent::StaticStruct();
+            SCharacterControllerComponent::StaticStruct();
+        }
+
+        ECS::FEntity CreateNetworked()
+        {
+            const ECS::FEntity Entity = Server.Create();
+            Server.Emplace<SNetworkComponent>(Entity).NetGUID = State.GuidTable.AllocateDynamic();
+            return Entity;
+        }
+
+        // One host tick, returning how many entities it had news of.
+        int32 Send()
+        {
+            NetworkSystemInternal::MarkSyncChanges(Server, State);
+            NetworkSystemInternal::ReplicateDirtyProperties(Server, State);
+            return State.ChangedGuids.Num();
+        }
+
+        const TVector<Net::FComponentRepOut>& LastComponents() const { return State.ReplicationScratch.Comps; }
+
+        ECS::FRegistry Server;
+        FNetWorldState State;
+    };
 }
 
 // A pure ECS game writes its replicated components like any others, and the host still finds what to resend.
-TEST(NetSyncChanges, AWriteToASyncFieldMarksItsEntityDirty)
+TEST_F(NetSyncChanges, AWriteToASyncFieldMarksItsEntityDirty)
 {
-    ECS::FRegistry Server;
-    FNetWorldState State;
     const ECS::FEntity Networked = Server.Create();
     Server.Emplace<SNameComponent>(Networked);
     Server.Emplace<SNetworkComponent>(Networked);
@@ -77,14 +110,122 @@ TEST(NetSyncChanges, AWriteToASyncFieldMarksItsEntityDirty)
     EXPECT_TRUE(Server.HasAll<FNetDirty>(Networked));
 }
 
+// The host reads every networked entity each tick to place it, which is not news of any of them.
+TEST_F(NetSyncChanges, GatheringWhereEverythingIsMarksNothingChanged)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    Server.EmplaceOrReplace<STransformComponent>(Networked);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
+    Server.Remove<FNetDirty>(Networked);
+
+    FNetExtract Extract;
+    THashMap<uint32, uint32> OwnerToRecord;
+    NetGraph::BuildExtract(Server, Extract, OwnerToRecord);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
+    EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked));
+}
+
+// Moving a character writes components that sync nothing, which must not send an update to every player who sees it.
+TEST_F(NetSyncChanges, AWriteToAComponentWithNothingToSyncSendsNothing)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    Server.Emplace<SCharacterControllerComponent>(Networked);
+    ASSERT_EQ(Send(), 1);
+    Server.Patch<SCharacterControllerComponent>(Networked);
+    ASSERT_EQ(Send(), 0);
+
+    Server.Patch<SCharacterControllerComponent>(Networked);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
+    EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked)) << "it is not even compared";
+
+    Server.Patch<SNetworkComponent>(Networked);
+    EXPECT_EQ(Send(), 0) << "a synced component written with the value it had is no news either";
+    EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked));
+
+    Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
+    EXPECT_EQ(Send(), 1);
+}
+
+TEST_F(NetSyncChanges, GainingOrLosingAComponentWithNothingToSyncIsSent)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    Send();
+    ASSERT_EQ(Send(), 0);
+
+    Server.Emplace<SCharacterControllerComponent>(Networked);
+    ASSERT_EQ(Send(), 1);
+    ASSERT_EQ(LastComponents().Num(), 1) << "the clients already here learn of it, as a later joiner would";
+    EXPECT_FALSE(LastComponents()[0].bRemoved);
+    EXPECT_EQ(Send(), 0);
+
+    Server.Remove<SCharacterControllerComponent>(Networked);
+    ASSERT_EQ(Send(), 1);
+    ASSERT_EQ(LastComponents().Num(), 1);
+    EXPECT_TRUE(LastComponents()[0].bRemoved);
+    EXPECT_EQ(Send(), 0);
+}
+
+// The host may run many frames between sends, and the ECS keeps a removal for only two of them.
+TEST_F(NetSyncChanges, ARemovalOlderThanTheLogIsStillSent)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    Server.Emplace<SCharacterControllerComponent>(Networked);
+    ASSERT_EQ(Send(), 1);
+
+    Server.Remove<SCharacterControllerComponent>(Networked);
+    for (int32 Frame = 0; Frame < 4; ++Frame)
+    {
+        Server.RotateRemovals();
+    }
+    ASSERT_EQ(Send(), 1);
+    ASSERT_EQ(LastComponents().Num(), 1);
+    EXPECT_TRUE(LastComponents()[0].bRemoved);
+    EXPECT_EQ(Send(), 0);
+}
+
+// Watching a pool stamps all of it, and a write that lands on that same tick is still a change.
+TEST_F(NetSyncChanges, AWriteRightAfterTheFirstSendIsSent)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    ASSERT_EQ(Send(), 1);
+    Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
+    EXPECT_EQ(Send(), 1);
+    EXPECT_EQ(Send(), 0);
+}
+
+// A spawn is one client's news, and the clients already here are still owed the change it was written with.
+TEST_F(NetSyncChanges, SpawningAnEntityForOneClientKeepsTheChangeTheOthersAreOwed)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    ASSERT_EQ(Send(), 1);
+
+    Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
+    TVector<uint8> Spawn;
+    NetworkSystemInternal::WriteSpawnMessage(Server, State, Networked, Server.Get<ECS::Read<SNetworkComponent>>(Networked).NetGUID.Value, 0,
+        FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
+    EXPECT_EQ(Send(), 1);
+}
+
+TEST_F(NetSyncChanges, AttachingAnEntityIsSentThoughNoFieldChanged)
+{
+    const ECS::FEntity Child  = CreateNetworked();
+    const ECS::FEntity Parent = CreateNetworked();
+    ASSERT_EQ(Send(), 2);
+
+    Server.AttachChild(Child, Parent);
+    Server.EmplaceOrReplace<FNetDirty>(Child);
+    EXPECT_EQ(Send(), 1);
+
+    Server.EmplaceOrReplace<FNetDirty>(Child);
+    EXPECT_EQ(Send(), 0);
+}
+
 // A C# message crosses as raw bytes, so its sender is rewritten and its entity travels as a net GUID.
 TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
 {
     const ECS::FComponentTypeID TypeID = ECS::AcquireScriptEventType(FName("cs:NetMessageTests.Ping"), sizeof(FScriptPing), alignof(FScriptPing));
     ASSERT_NE(TypeID, ECS::InvalidComponentTypeID);
-    FScriptNetMessages Scripts;
-    const uint32 EntityOffsets[] = { kTargetOffset };
-    Scripts.Register(TypeID, kSenderOffset, TSpan<const uint32>(EntityOffsets, 1));
+    Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(TypeID, { .SenderOffset = kSenderOffset, .EntityOffsets = { kTargetOffset } }, "Sender:UInt32;Target:FEntity;Payload:UInt32;");
 
     ECS::FRegistry Server;
     FNetWorldState ServerState;
@@ -99,18 +240,22 @@ TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
     {
         TVector<uint8> Spawn;
         NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Crate, GuidOf(Server, Crate), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
-        NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, 1, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
+        NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
     }
     const ECS::FEntity ClientCrate = ClientState.GuidTable.Find(SNetGUID{ GuidOf(Server, Crate) });
     ASSERT_NE(ClientCrate, ECS::NullEntity);
 
     const FScriptPing Sent{ .Sender = 99u, .Target = static_cast<uint32>(Crate.Value), .Payload = 0xC0FFEEu };
     TVector<uint8> Msg;
-    ASSERT_TRUE(NetMessages::Write(ServerState, Scripts, TypeID, &Sent, Msg));
+    FNetArchive Writer(Msg);
+    Net::BindEntityIds(Writer, ServerState);
+    uint8 Type = static_cast<uint8>(ENetMessage::EventMessage);
+    Writer << Type;
+    ASSERT_TRUE(NetMessages::Write(Writer, TypeID, &Sent));
 
     ECS::FEventQueues Events(Client);
     ClientState.Events = &Events;
-    NetMessages::Apply(ClientState, Scripts, kClientConnection, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+    NetworkSystemInternal::ApplyEventMessage(ClientState, kClientConnection, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
 
     const TVector<FScriptPing> Arrived = ReadPings(Events, TypeID);
     ASSERT_EQ(Arrived.Num(), 1);
@@ -123,24 +268,42 @@ TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
 TEST(NetMessages, AnEngineEventIsNeitherSentNorRaised)
 {
     const ECS::FComponentTypeID EngineEvent = ECS::GetComponentTypeID<SSaveGameRequestEvent>();
-    FScriptNetMessages Scripts;
     FNetWorldState State;
     SSaveGameRequestEvent Request;
     TVector<uint8> Msg;
-    EXPECT_FALSE(NetMessages::Write(State, Scripts, EngineEvent, &Request, Msg));
+    FNetArchive Refused(Msg);
+    EXPECT_FALSE(NetMessages::Write(Refused, EngineEvent, &Request));
 
     TVector<uint8> Forged;
     FNetArchive Writer(Forged);
     uint8 Type = static_cast<uint8>(ENetMessage::EventMessage);
     Writer << Type;
-    uint32 Hash = static_cast<uint32>(ECS::FComponentTypeRegistry::Get().GetInfo(EngineEvent).Name.GetStableHash());
-    Writer.SerializeBits(&Hash, 32);
+    uint32 WireId = FNetMessageTypes::WireIdOf(ECS::FComponentTypeRegistry::Get().GetInfo(EngineEvent).Name);
+    Writer.SerializeBits(&WireId, 32);
 
     ECS::FRegistry Registry;
     ECS::FEventQueues Events(Registry);
     State.Events = &Events;
-    NetMessages::Apply(State, Scripts, kClientConnection, Forged.GetData(), static_cast<SIZE_T>(Forged.Num()));
+    NetworkSystemInternal::ApplyEventMessage(State, kClientConnection, Forged.GetData(), static_cast<SIZE_T>(Forged.Num()));
     Events.Commit();
     uint64 Cursor = 0;
     EXPECT_EQ(Events.Get(EngineEvent).Read(Cursor).Num(), 0u);
+}
+
+// A peer whose C# struct has other fields must not know the message at all, since the same bytes would mean something else to it.
+TEST(NetMessages, AScriptMessageWithOtherFieldsGoesByAnotherId)
+{
+    const ECS::FComponentTypeID TypeID = ECS::AcquireScriptEventType(FName("cs:NetMessageTests.Reshaped"), sizeof(FScriptPing), alignof(FScriptPing));
+    FNetMessageTypes Types;
+    Types.RegisterScript(TypeID, { .SenderOffset = kSenderOffset }, "Sender:UInt32;Health:Single;");
+    FScriptNetMessageLayout Before;
+    ASSERT_TRUE(Types.FindScript(TypeID, Before));
+    EXPECT_EQ(Types.FindByWireId(Before.WireId), TypeID);
+
+    Types.RegisterScript(TypeID, { .SenderOffset = kSenderOffset }, "Sender:UInt32;Health:Int32;");
+    FScriptNetMessageLayout After;
+    ASSERT_TRUE(Types.FindScript(TypeID, After));
+    EXPECT_NE(After.WireId, Before.WireId);
+    EXPECT_EQ(Types.FindByWireId(After.WireId), TypeID);
+    EXPECT_EQ(Types.FindByWireId(Before.WireId), ECS::InvalidComponentTypeID) << "a reload leaves the old id behind";
 }

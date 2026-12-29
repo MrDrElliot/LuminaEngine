@@ -84,7 +84,7 @@ public sealed class ActionGraphTests : IDisposable
         foreach (BuildAction Action in Actions)
         {
             History.RecordCommand(Action.HistoryKey, Action.GetCommandKey());
-            History.RecordInputFingerprint(Action.HistoryKey, ActionGraph.ComputeInputFingerprint(Action, Dependencies));
+            History.RecordFingerprint(Action.HistoryKey, ActionGraph.ComputeFingerprint(Action, Dependencies));
         }
 
         Assert.Empty(Graph.DetermineOutdatedActions(History, Dependencies));
@@ -176,7 +176,7 @@ public sealed class ActionGraphTests : IDisposable
         // The tool is rebuilt and that rebuild is absorbed, so its newer timestamp is already recorded.
         File.SetLastWriteTimeUtc(Tool.Location, BaseTime.AddMinutes(10));
         Tool.Invalidate();
-        History.RecordInputFingerprint(Action.HistoryKey, ActionGraph.ComputeInputFingerprint(Action, Dependencies));
+        History.RecordFingerprint(Action.HistoryKey, ActionGraph.ComputeFingerprint(Action, Dependencies));
         Assert.False(ActionGraph.IsOutdated(Action, History, Dependencies, out _));
 
         // The header is edited after that, but a sync or snapshot can still leave its own stamp short of the tool's.
@@ -186,6 +186,29 @@ public sealed class ActionGraphTests : IDisposable
 
         Assert.True(ActionGraph.IsOutdated(Action, History, Dependencies, out string Reason));
         Assert.Equal("'Header.h' changed", Reason);
+    }
+
+    [Fact]
+    public void OutputReplacedBySomethingElseIsBuiltAgain()
+    {
+        BuildAction First = Compile("First.cpp", "First.h");
+        BuildUpToDate(First);
+
+        // Newer than every input, so only the record of what this action wrote can tell.
+        WriteFile("First.obj", "an object another build put here");
+
+        Assert.True(ActionGraph.IsOutdated(First, History, Dependencies, out string Reason));
+        Assert.Contains("First.obj", Reason);
+    }
+
+    [Fact]
+    public void InputEditedAfterACompileStartedIsNoticed()
+    {
+        BuildAction First = Compile("First.cpp", "First.h");
+        DateTime Edited = FileItem.Get(Path.Combine(TempDirectory, "First.h")).Timestamp;
+
+        Assert.True(ActionGraph.WasInputEditedSince(First, Dependencies, Edited.AddSeconds(-1)));
+        Assert.False(ActionGraph.WasInputEditedSince(First, Dependencies, Edited.AddSeconds(1)));
     }
 
     [Fact]

@@ -19,6 +19,7 @@
 #include "GUID/GUID.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Renderer/SkeletonResource.h"
+#include "Renderer/SkinnedSurface.h"
 #include "TaskSystem/ThreadedCallback.h"
 #include "Tools/Import/GLTFImporter.h"
 #include "Tools/Import/ImportPipeline.h"
@@ -546,6 +547,46 @@ namespace LuminaImportPipelineTests
         EXPECT_EQ(SkeletonOf(Meshes[0]), Skeleton);
         EXPECT_EQ(Fixture.FirstClip()->Skeleton.Get(), Skeleton);
         EXPECT_EQ(Fixture.CountSkeletons(), 1);
+    }
+
+    TEST(ImportPipeline, PaintedClothSurvivesAReimportAndAnImportOver)
+    {
+        FRigFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 1);
+        CSkeletalMesh* Skinned = Cast<CSkeletalMesh>(Meshes[0]);
+        const FSkinnedSurface Surface(Skinned->GetMeshResource());
+        FClothMap Map;
+        Map.Resize(Surface.NumVertices());
+        Algo::Fill(Map.Pieces, uint8(0));
+        Map.Looseness[1] = 200;
+        const FVector3 Loose = Surface.Positions[1];
+        Skinned->SetClothPieces(Move(Map), { SClothSettings{} });
+
+        const auto ExpectPainted = [&](const char* After)
+        {
+            const FClothMap& Kept = Skinned->GetMeshResource().Cloth;
+            const FSkinnedSurface Now(Skinned->GetMeshResource());
+            ASSERT_EQ(Kept.NumVertices(), Now.NumVertices()) << After;
+            for (uint32 v = 0; v < Now.NumVertices(); ++v)
+            {
+                EXPECT_EQ(Kept.Looseness[v], Math::Length(Now.Positions[v] - Loose) < 1.0e-3f ? 200 : 0) << After;
+                EXPECT_EQ(Kept.Pieces[v], 0) << After;
+            }
+            EXPECT_EQ(Skinned->ClothPieces.Num(), 1) << After;
+        };
+
+        FImportRequest Request;
+        FString Error;
+        CImporter* Reimporter = ImportPipeline::CreateReimporter(Skinned, FStringView(), Request, Error);
+        ASSERT_NE(Reimporter, nullptr) << *Error;
+        ASSERT_TRUE(Reimporter->ParseSource(Request, Error, nullptr)) << *Error;
+        EXPECT_TRUE(Reimporter->Reimport(Skinned, Request, nullptr));
+        CImporter::DestroyImporter(Reimporter);
+        ExpectPainted("reimport");
+
+        Fixture.ImportOver(LegFirst());
+        ExpectPainted("import over");
     }
 
     TEST(ImportPipeline, ImportingADifferentRigOverASkinnedMeshBringsItsSkeleton)

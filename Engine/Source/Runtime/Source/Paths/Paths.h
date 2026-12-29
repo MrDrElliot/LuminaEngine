@@ -41,6 +41,9 @@ namespace Lumina::Paths
     // Holds a package's loose files, one folder for each mount they overlay.
     inline constexpr const char* LooseContentDirectory = "Loose";
 
+    // Holds the paks a package only mounts when the game asks for them.
+    inline constexpr const char* ContentPackDirectory = "Packs";
+
     // A packaged game's engine resources live in its pak, and its engine directory is the data folder.
     RUNTIME_API bool IsPackagedGame();
 

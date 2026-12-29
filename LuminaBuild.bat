@@ -30,9 +30,14 @@ set INCLUDE=
 rem Always rebuild: MSBuild no-ops in well under a second, and a stale tool silently produces
 rem stale rules behavior that is very hard to diagnose. Set LUMINA_SKIP_TOOL_BUILD=1 to opt out.
 if not defined LUMINA_SKIP_TOOL_BUILD (
-    rem Skipping the restore is a third of this step, and a fresh clone falls back to the full build below.
-    dotnet build "%BUILD_TOOL_PROJECT%" -v quiet --nologo --no-restore 1>&2
-    if errorlevel 1 (
+    rem Skipping the restore is a third of this step. A fresh clone has nothing restored to build from yet.
+    set RESTORED=1
+    if exist "%LUMINA_ROOT%Engine\Tools\LuminaBuildTool\obj\project.assets.json" (
+        dotnet build "%BUILD_TOOL_PROJECT%" -v quiet --nologo --no-restore 1>&2 || set RESTORED=
+    ) else (
+        set RESTORED=
+    )
+    if not defined RESTORED (
         dotnet build "%BUILD_TOOL_PROJECT%" -v quiet --nologo 1>&2
         if errorlevel 1 exit /b 1
     )
@@ -50,5 +55,6 @@ if not exist "%BUILD_TOOL_DLL%" (
     exit /b 1
 )
 
-dotnet "%BUILD_TOOL_DLL%" %* -EngineRoot="%LUMINA_ROOT:~0,-1%"
+rem First, so one given explicitly wins and nothing lands behind a "--".
+dotnet "%BUILD_TOOL_DLL%" -EngineRoot="%LUMINA_ROOT:~0,-1%" %*
 exit /b %errorlevel%

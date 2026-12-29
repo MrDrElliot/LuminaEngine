@@ -201,7 +201,7 @@ namespace Lumina::ImGuiX
     RUNTIME_API bool SliderInt(const char* Label, int32* Value, int32 Min, int32 Max, ESliderFlags Flags = ESliderFlags::None, const char* Format = "%d", const FSliderStyle* Style = nullptr);
     
     // Filter input with a trailing clear button. Returns true when the text changed, including via the button.
-    RUNTIME_API bool SearchBar(const char* StrId, ImGuiTextFilter& Filter, const char* Hint = nullptr);
+    RUNTIME_API bool SearchBar(const char* StrId, ImGuiTextFilter& Filter, const char* Hint = nullptr, float Width = 0.0f);
 
     // ImGuiTextFilter only splits on commas, so this treats spaces as separators too and requires every word.
     RUNTIME_API bool PassSearchFilter(FStringView Query, FStringView Text);
@@ -209,6 +209,9 @@ namespace Lumina::ImGuiX
 
     // Pass OutCreatedText to let the user add entries, and that pick lands there while the return stays Constants::kIndexNone.
     RUNTIME_API int32 SearchableCombo(const char* StrId, const char* Preview, int32 ItemCount, int32 CurrentIndex, const TFunction<FFixedString(int32)>& GetItemLabel, const char* ItemIcon = nullptr, FFixedString* OutCreatedText = nullptr);
+
+    // A list of items that are each on or off, which stays open while they are clicked. Returns the one to flip.
+    RUNTIME_API int32 SearchableCheckCombo(const char* StrId, const char* Preview, int32 ItemCount, const TFunction<FFixedString(int32)>& GetItemLabel, const TFunction<bool(int32)>& IsChecked);
 
     // Whether that combo's list is open, so a caller can skip gathering items nobody can see.
     RUNTIME_API bool IsSearchableComboOpen(const char* StrId);

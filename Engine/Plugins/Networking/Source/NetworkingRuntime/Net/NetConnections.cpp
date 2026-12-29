@@ -13,6 +13,7 @@
 #include "Net/NetReplication.h"
 #include "Net/NetSimulation.h"
 #include "Net/ScriptRepState.h"
+#include "Networking/INetworkRuntime.h"
 #include "Platform/Time/PlatformTime.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
@@ -49,7 +50,6 @@ namespace Lumina
             return bKnown ? static_cast<ENetLeaveReason>(Code) : ENetLeaveReason::None;
         }
 
-        // The part of an address that names the player's machine or account, which a ban holds on to.
         FString BanKey(const INetworkTransport& Transport, FConnectionHandle Connection)
         {
             return FURL::Parse(Transport.GetRemoteAddress(Connection)).Host;
@@ -77,6 +77,9 @@ namespace Lumina
                 View->bJoined = false;
             }
             State.PendingJoins.Remove(Connection);
+
+            // What the client was already owed goes first, such as a message about why.
+            FlushMessages(State, Connection);
             State.Transport->Disconnect(FConnectionHandle{ Connection }, static_cast<uint32>(Reason), false);
         }
 
@@ -154,12 +157,12 @@ namespace Lumina
             Buffer.Reset();
             FNetArchive Welcome(Buffer);
             Type = static_cast<uint8>(ENetMessage::Welcome);
-            uint32 Protocol = Net::GetProtocolHash(State.ReplTypes);
             uint8  Reload   = bReload ? 1 : 0;
             uint16 Length   = static_cast<uint16>(Math::Min<int32>(MapPath.Len(), MaxMapPathBytes - 1));
             Welcome << Type;
-            Welcome << Protocol;
+            State.Schema.Serialize(Welcome);
             Welcome << Reload;
+            Welcome << State.MapSerial;
             Welcome << Length;
             if (Length > 0)
             {
@@ -179,6 +182,7 @@ namespace Lumina
             {
                 State.Transport         = Move(Carry.Transport);
                 State.CountingTransport = Carry.CountingTransport;
+                State.MapSerial         = Carry.MapSerial + 1;
             }
             else
             {
@@ -220,6 +224,7 @@ namespace Lumina
             Params.Port           = Port;
             Params.MaxConnections = State.MaxClients + RefusalSlots;
             Params.ChannelCount   = NetChannelCount;
+            Params.MaxPerAddress  = static_cast<uint32>(Math::Max(Global::GCommandLine->GetInt("maxperaddress").Get(GetDefault<CNetworkSettings>()->MaxClientsPerAddress), 0));
             if (State.Transport->StartServer(Params))
             {
                 LOG_DISPLAY("[Net] Hosting on port {} for up to {} clients", Port, State.MaxClients);
@@ -240,6 +245,7 @@ namespace Lumina
                 State.CountingTransport = Carry.CountingTransport;
                 State.ServerConnection  = Carry.ServerConnection;
                 State.LocalPeerId       = Carry.LocalPeerId;
+                State.MapSerial         = Carry.MapSerial;
                 State.bClientConnected  = true;
                 State.bWelcomed         = true;
                 LOG_DISPLAY("[Net] Client kept its connection across the map change (peer id {})", State.LocalPeerId);
@@ -264,6 +270,7 @@ namespace Lumina
         void StartSession(CWorld* World, FNetWorldState& State, bool bServer)
         {
             const FWorldContext* Context = ContextOf(World);
+            State.Schema = FNetSchema::Build(Net::WireFormat);
             if (bServer)
             {
                 StartHost(World, State, Context);
@@ -302,11 +309,11 @@ namespace Lumina
             const uint32 Id = Connection.Value;
             State.ConnectedClients = Math::Max(State.ConnectedClients - 1, 0);
             State.OwnershipJoiners.Remove(Id);
-            State.PendingRpcReliable.Remove(Id);
-            State.PendingRpcUnreliable.Remove(Id);
-            State.InObjects.Remove(Id);
-            State.InAssets.Remove(Id);
-            State.InNames.Remove(Id);
+            State.PendingUnreliable.Remove(Id);
+            {
+                TScopeLock Scope(State.MessageLock);
+                State.PendingMessages.Remove(Id);
+            }
             State.PendingJoins.Remove(Id);
 
             // Only a client that finished joining was ever told to gameplay, so only that one is told leaving.
@@ -327,7 +334,6 @@ namespace Lumina
         {
             const bool bWasConnected = State.bClientConnected;
             State.bClientConnected = false;
-            State.LocalPeerId      = ServerPeerId;
             LOG_DISPLAY("[Net][Client] Disconnected from server");
 
             ENetLeaveReason Reason = State.PendingLeaveReason;
@@ -385,17 +391,16 @@ namespace Lumina
         void ApplyWelcome(CWorld* World, FNetWorldState& State, FConnectionHandle Connection, const uint8* Data, SIZE_T Size)
         {
             FNetArchive Reader(Data, Size);
-            uint8  Type     = 0;
-            uint32 Protocol = 0;
-            uint16 Length   = 0;
+            uint8      Type   = 0;
+            uint16     Length = 0;
+            FNetSchema Host;
             Reader << Type;
-            Reader << Protocol;
+            Host.Serialize(Reader);
 
             // The type table, RPC ids and field order all assume both peers run the same build.
-            const uint32 Local = Net::GetProtocolHash(State.ReplTypes);
-            if (Reader.HasError() || Protocol != Local)
+            if (Reader.HasError() || Host != State.Schema)
             {
-                LOG_ERROR("[Net][Client] The host runs a different build (host {:#x}, this client {:#x}), so the session is refused.", Protocol, Local);
+                LOG_ERROR("[Net][Client] The host runs a different build, whose {} differ, so the session is refused.", *State.Schema.Difference(Host));
                 State.PendingLeaveReason = ENetLeaveReason::ProtocolMismatch;
                 State.Transport->Disconnect(Connection, static_cast<uint32>(ENetLeaveReason::ProtocolMismatch), false);
                 return;
@@ -403,6 +408,7 @@ namespace Lumina
 
             uint8 Reload = 0;
             Reader << Reload;
+            Reader << State.MapSerial;
             Reader << Length;
             FString MapPath;
             if (!Reader.HasError() && Length > 0 && Length < MaxMapPathBytes)
@@ -419,6 +425,8 @@ namespace Lumina
                 State.bWelcomed = true;
                 return;
             }
+            // Not ready until the world that replaces this one says so, even if this one was about to.
+            State.bWelcomed = false;
             LOG_DISPLAY("[Net][Client] Loading the host's map '{}'", *MapPath);
             Global::GEngine->Travel(FStringView(*MapPath, MapPath.Len()), World);
         }
@@ -430,11 +438,11 @@ namespace Lumina
 
             TVector<uint8> Buffer;
             FNetArchive Writer(Buffer);
-            uint8  Type     = static_cast<uint8>(ENetMessage::ClientReady);
-            uint32 Protocol = Net::GetProtocolHash(State.ReplTypes);
-            uint16 Length   = static_cast<uint16>(Math::Min<int32>(Options.Len(), MaxJoinOptionsBytes));
+            uint8  Type   = static_cast<uint8>(ENetMessage::ClientReady);
+            uint16 Length = static_cast<uint16>(Math::Min<int32>(Options.Len(), MaxJoinOptionsBytes));
             Writer << Type;
-            Writer << Protocol;
+            State.Schema.Serialize(Writer);
+            Writer << State.MapSerial;
             Writer << Length;
             if (Length > 0)
             {
@@ -481,17 +489,10 @@ namespace Lumina
                 State.Transport->Send(Connection, Exports.GetData(), static_cast<SIZE_T>(Exports.Num()), 0, ESendMode::Reliable);
             }
 
-            // The joiner loaded the map fresh, so it still has the map entities this host destroyed since.
-            if (!State.DestroyedStableGuids.IsEmpty())
+            // The joiner loaded the map fresh, so it still has the map entities this host destroyed or tore off since.
+            if (!State.MapRemovals.IsEmpty())
             {
-                TVector<uint8> Despawns;
-                for (uint32 Guid : State.DestroyedStableGuids)
-                {
-                    Message.Reset();
-                    WriteDespawnMessage(Guid, Message);
-                    Net::AppendFramedMessage(Despawns, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
-                }
-                State.Transport->Send(Connection, Despawns.GetData(), static_cast<SIZE_T>(Despawns.Num()), 0, ESendMode::Reliable);
+                State.Transport->Send(Connection, State.MapRemovals.GetData(), static_cast<SIZE_T>(State.MapRemovals.Num()), 0, ESendMode::Reliable);
             }
 
             // A joiner far from a map entity would otherwise only catch up once it comes into view.
@@ -511,17 +512,24 @@ namespace Lumina
             }
 
             FNetArchive Reader(Data, Size);
-            uint8  Type     = 0;
-            uint32 Protocol = 0;
+            uint8      Type = 0;
+            FNetSchema Client;
             Reader << Type;
-            Reader << Protocol;
+            Client.Serialize(Reader);
 
             // A mismatched client would corrupt the host's view of the world, so it goes before anything of its is accepted.
-            if (Reader.HasError() || Protocol != Net::GetProtocolHash(State.ReplTypes))
+            if (Reader.HasError() || Client != State.Schema)
             {
-                LOG_WARN("[Net][Server] Refusing client {}, which runs a different build ({:#x}, host {:#x})", Connection.Value, Protocol,
-                    Net::GetProtocolHash(State.ReplTypes));
+                LOG_WARN("[Net][Server] Refusing client {}, which runs a different build, whose {} differ", Connection.Value, *State.Schema.Difference(Client));
                 RefuseClient(State, Connection.Value, ENetLeaveReason::ProtocolMismatch);
+                return;
+            }
+
+            // Ready for a map this host has left since, so it is on its way here and will say so again.
+            uint32 Serial = 0;
+            Reader << Serial;
+            if (Serial != State.MapSerial)
+            {
                 return;
             }
 
@@ -553,6 +561,33 @@ namespace Lumina
             SendSessionEvent(World, ENetSessionEventKind::ClientJoined, Connection.Value, ENetLeaveReason::None);
         }
 
+        void SendTransfer(FNetWorldState& State, uint32 Connection, FStringView Address)
+        {
+            TVector<uint8> Buffer;
+            FNetArchive Writer(Buffer);
+            uint8 Type = static_cast<uint8>(ENetMessage::Transfer);
+            FString Text(Address.GetData(), Address.Len());
+            Writer << Type;
+            Writer << Text;
+
+            // Queued with the rest, since the client leaves as soon as it reads this.
+            TScopeLock Scope(State.MessageLock);
+            Net::AppendFramedMessage(State.PendingMessages[Connection], Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()));
+        }
+
+        void ApplyTransfer(CWorld* World, const uint8* Data, SIZE_T Size)
+        {
+            FNetArchive Reader(Data, Size);
+            uint8 Type = 0;
+            FString Address;
+            Reader << Type;
+            Reader << Address;
+            if (!Reader.HasError())
+            {
+                FollowTransfer(World, Address);
+            }
+        }
+
         bool HandleSessionMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, FConnectionHandle Connection,
             ENetMessage Type, const uint8* Data, SIZE_T Size)
         {
@@ -574,6 +609,12 @@ namespace Lumina
                 if (bServer)
                 {
                     ApplyClientReady(World, Registry, State, Connection, Data, Size);
+                }
+                return true;
+            case ENetMessage::Transfer:
+                if (!bServer)
+                {
+                    ApplyTransfer(World, Data, Size);
                 }
                 return true;
             case ENetMessage::LoadSubLevel:

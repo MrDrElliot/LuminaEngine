@@ -15,8 +15,8 @@ namespace Lumina
         void Deinitialize(const FUpdateContext& UpdateContext) override;
         void OnEndFrame(const FUpdateContext& UpdateContext) override;
 
-        RUNTIME_API bool IsOpen() const { return Console.IsOpen(); }
-        RUNTIME_API void SetOpen(bool bInOpen) { Console.SetOpen(bInOpen); }
+        bool IsOpen() const { return Console.IsOpen(); }
+        void SetOpen(bool bInOpen) { Console.SetOpen(bInOpen); }
 
         // Saves the next presented frame, overlay included, under the project's Saved/Screenshots.
         RUNTIME_API void RequestScreenshot();

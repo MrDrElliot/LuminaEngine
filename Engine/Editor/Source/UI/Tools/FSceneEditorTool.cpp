@@ -36,7 +36,10 @@
 #include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "imgui_internal.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Tools/UI/ImGui/EditorColors.h"
+#include "UI/Widgets/SectionHeader.h"
+#include "UI/Properties/Customizations/ValueFields.h"
 #include "UI/Properties/PropertyEditContexts.h"
 #include "World/Entity/Components/AnimationGraphComponent.h"
 #include "Scene/SceneOps.h"
@@ -56,6 +59,7 @@
 #include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/Component.h"
+#include "UI/Properties/PropertyKeyer.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/World.h"
 #include "World/Entity/Components/LightComponent.h"
@@ -78,11 +82,7 @@ namespace Lumina
     FSceneEditorTool::FSceneEditorTool(IEditorToolContext* Context, const FString& DisplayName, CObject* InAsset, CWorld* InWorld)
         : FAssetEditorTool(Context, DisplayName)
     {
-        PickCtx.Broker = MakeShared<FEntityPickBroker>();
-        PropertyContext.Provide(&SocketCtx);
-        PropertyContext.Provide(&AnimGraphCtx);
-        PropertyContext.Provide(&WorldCtx);
-        PropertyContext.Provide(&PickCtx);
+        ProvidePropertyContexts();
         Asset = InAsset;
         World = InWorld;
         SetupOutliner();
@@ -91,21 +91,30 @@ namespace Lumina
     FSceneEditorTool::FSceneEditorTool(IEditorToolContext* Context, const FString& DisplayName, CWorld* InWorld)
         : FAssetEditorTool(Context, DisplayName)
     {
-        PickCtx.Broker = MakeShared<FEntityPickBroker>();
-        PropertyContext.Provide(&SocketCtx);
-        PropertyContext.Provide(&AnimGraphCtx);
-        PropertyContext.Provide(&WorldCtx);
-        PropertyContext.Provide(&PickCtx);
+        ProvidePropertyContexts();
 
         // The editor owns the world's lifetime, so a second owning ref here would corrupt the refcount.
         World = InWorld;
         SetupOutliner();
     }
 
+    void FSceneEditorTool::ProvidePropertyContexts()
+    {
+        PickCtx.Broker = MakeShared<FEntityPickBroker>();
+        PropertyContext.Provide(&SocketCtx);
+        PropertyContext.Provide(&AnimGraphCtx);
+        PropertyContext.Provide(&WorldCtx);
+        PropertyContext.Provide(&PickCtx);
+        WorldCtx.PressScriptButton = [this](CEntityScript& Script, const FFunction& Button)
+        {
+            ScriptButtonRequests.Add(FScriptButtonRequest{ WorldCtx.FocusEntity, TStrongObjectPtr<CEntityScript>(&Script), Button.GetFunctionName() });
+        };
+    }
+
     void FSceneEditorTool::OnScriptsReloaded(const Scripting::FScriptReload& Reload)
     {
         Super::OnScriptsReloaded(Reload);
-        Details.bScriptsReloaded = true;
+        MarkDetailsDirty();
     }
 
     void FSceneEditorTool::OnSave()
@@ -526,7 +535,7 @@ namespace Lumina
         }
 
         SetSingleSelectedEntity(DropTarget);
-        Details.bDirty = true;
+        MarkDetailsDirty();
         Outliner.List.MarkTreeDirty();
     }
 
@@ -754,10 +763,35 @@ namespace Lumina
         return Type != nullptr && Type->HasMeta("HideInDetails");
     }
 
-    void FSceneEditorTool::DrawComponentSearchBar()
+    void FSceneEditorTool::DrawComponentSearchBar(FDetails& Panel)
     {
+        const float ButtonWidth = ImGui::GetFrameHeight();
+        const bool bHasLock = Panel.Window == nullptr;
+        const float TrailingWidth = bHasLock ? 2.0f * (ButtonWidth + ImGui::GetStyle().ItemSpacing.x) : 0.0f;
+
         // Each table restores its own collapse state when its filter goes inactive.
-        ImGuiX::SearchBar("##DetailsSearch", Details.Filter, LE_ICON_MAGNIFY " Search components and properties...");
+        DrawPropertySearchBar("##DetailsSearch", LE_ICON_MAGNIFY " Search components and properties...", Panel.Filter, Panel.bOnlyChanged, TrailingWidth);
+        if (bHasLock)
+        {
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, Panel.bLocked ? EditorColors::Accent() : EditorColors::TextMuted());
+            if (ValueFields::RowButton(Panel.bLocked ? LE_ICON_LOCK "###Lock" : LE_ICON_LOCK_OPEN_OUTLINE "###Lock", ButtonWidth))
+            {
+                Panel.bLocked = !Panel.bLocked;
+                Panel.bDirty = true;
+            }
+            ImGui::PopStyleColor();
+            ImGuiX::TextTooltip("{}", Panel.bLocked ? "Locked to this entity. Click to follow the selection again." : "Stay on this entity while you select others.");
+
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::TextMuted());
+            if (ValueFields::RowButton(LE_ICON_OPEN_IN_NEW "##OwnWindow", ButtonWidth))
+            {
+                RequestDetailsWindow({ Panel.Entity, ImGui::GetCurrentWindow()->Rect() });
+            }
+            ImGui::PopStyleColor();
+            ImGuiX::TextTooltip("{}", "Open this entity in a window of its own, to compare it with another.");
+        }
 
         ImGui::Spacing();
     }
@@ -782,20 +816,22 @@ namespace Lumina
         }
     }
 
-    void FSceneEditorTool::DrawComponentList(ECS::FEntity Entity)
+    void FSceneEditorTool::DrawComponentList(FDetails& Panel)
     {
-        const bool bFiltering = Details.Filter.IsActive();
+        SyncKeyControls(Panel);
+
+        const FPropertySearch Search{ FStringView(Panel.Filter.InputBuf), Panel.bOnlyChanged };
+        const bool bFiltering = Search.IsActive();
         uint32 VisibleCount = 0;
 
-        for (FComponentTableEntry& Entry : Details.Tables)
+        for (FComponentTableEntry& Entry : Panel.Tables)
         {
             if (bFiltering)
             {
                 // Drawing an empty header leaves sections to scroll past, which is what a search removes.
-                const FStringView Text(Details.Filter.InputBuf);
                 const bool bVisible = Entry.Table
-                    ? Entry.Table->MatchesSearch(Text, *Entry.Title)
-                    : ImGuiX::PassSearchFilter(Text, *Entry.Title);
+                    ? Entry.Table->MatchesSearch(Search, *Entry.Title)
+                    : !Search.bOnlyChanged && ImGuiX::PassSearchFilter(Search.Text, *Entry.Title);
                 if (!bVisible)
                 {
                     continue;
@@ -803,7 +839,7 @@ namespace Lumina
             }
             else if (Entry.Table)
             {
-                Entry.Table->SetSearchText(FStringView());
+                Entry.Table->SetSearch({});
             }
 
             ++VisibleCount;
@@ -820,7 +856,7 @@ namespace Lumina
             }
 
             const float SectionTop = ImGui::GetCursorPosY();
-            DrawComponentHeader(Entry, Entity);
+            DrawComponentHeader(Panel, Entry);
             ImGui::Spacing();
             Entry.LastDrawnHeight = ImGui::GetCursorPosY() - SectionTop;
         }
@@ -828,16 +864,13 @@ namespace Lumina
         if (bFiltering && VisibleCount == 0)
         {
             ImGui::Spacing();
-            ImGui::TextDisabled("   No components or properties match.");
+            ImGui::TextDisabled("   %s", Search.Text.IsEmpty() ? "Everything here is at its default." : "No components or properties match.");
         }
     }
 
     namespace SceneEditorToolInternal
     {
         const char* PickerCategoryIcon(const FString& Name);
-
-        // The object picker's button size, so a component header uses the same controls as the rest of the panel.
-        constexpr ImVec2 GHeaderButtonSize(42, 0);
 
         // "SkyLightComponent" reads as "Sky Light".
         FString FriendlyComponentName(const FString& Title)
@@ -876,11 +909,78 @@ namespace Lumina
         }
 
         // Reflected fields only, so the runtime state a component keeps beside them survives.
-        void ApplyComponentValues(const CStruct* Type, void* Data, const TVector<uint8>& In)
+        void ApplyComponentValues(ECS::FRegistry& Registry, ECS::FEntity Entity, CStruct* Type, const TVector<uint8>& In)
         {
-            FMemoryReader Reader(In);
-            FObjectProxyArchiver Ar(Reader, true);
-            Type->SerializeProperties(Ar, Data);
+            // Loading over the live list drops its scripts, so they detach first.
+            if (Type == SEntityScriptComponent::StaticStruct())
+            {
+                EntityScripts::DetachAll(Registry, Entity);
+            }
+
+            // A detaching script may destroy its own entity.
+            const FComponentOps* Ops = Type->GetComponentOps();
+            void* Data = Ops != nullptr && Registry.IsValid(Entity) ? Ops->GetUnmarked(Registry, Entity) : nullptr;
+            if (Data == nullptr)
+            {
+                return;
+            }
+
+            {
+                SceneOps::FPropertyEditScope Edit(Registry, Entity, Type, Data, nullptr, nullptr);
+                FMemoryReader Reader(In);
+                FObjectProxyArchiver Ar(Reader, true);
+                Type->SerializeProperties(Ar, Data);
+            }
+            Ops->Patch(Registry, Entity);
+        }
+    }
+
+    const FComponentClipboard* FSceneEditorTool::GetPasteableComponent(const TVector<ECS::FEntity>& Targets) const
+    {
+        const FComponentClipboard* Clipboard = ToolContext != nullptr ? &ToolContext->GetComponentClipboard() : nullptr;
+        if (Clipboard == nullptr || Clipboard->Type == nullptr || Targets.IsEmpty())
+        {
+            return nullptr;
+        }
+
+        const bool bCanAdd = !Clipboard->Type->HasMeta("HideInComponentList");
+        ECS::FRegistry& Registry = GetSceneRegistry();
+        return Algo::AllOf(Targets, [&](ECS::FEntity Target)
+        {
+            return Registry.IsValid(Target) && (bCanAdd || ECS::Utils::HasComponent(Registry, Target, Clipboard->Type));
+        }) ? Clipboard : nullptr;
+    }
+
+    void FSceneEditorTool::PasteComponent(const FComponentClipboard& Clipboard, const TVector<ECS::FEntity>& Targets)
+    {
+        ECS::FRegistry& Registry = GetSceneRegistry();
+        BeginComponentTransaction(Targets, Clipboard.Type);
+        RecordPrefabOverrideSnapshot(Targets);
+        SceneOps::ApplyAddComponent(Registry, SceneOps::PlanAddComponent(Registry, Targets, Clipboard.Type), Clipboard.Type);
+        for (ECS::FEntity Target : Targets)
+        {
+            SceneEditorToolInternal::ApplyComponentValues(Registry, Target, Clipboard.Type, Clipboard.Bytes);
+        }
+        EndTransaction("Paste Component");
+
+        MarkSceneEntitiesDirty();
+        Outliner.List.MarkTreeDirty();
+        MarkDetailsDirty();
+    }
+
+    void FSceneEditorTool::DrawPasteComponentMenuItem(ECS::FEntity Entity)
+    {
+        const TVector<ECS::FEntity> Targets = GetComponentEditTargets(Entity);
+        const FComponentClipboard* Clipboard = GetPasteableComponent(Targets);
+        if (Clipboard == nullptr)
+        {
+            return;
+        }
+
+        const FString Name = SceneEditorToolInternal::FriendlyComponentName(*Clipboard->Type->MakeDisplayName());
+        if (ImGui::MenuItem(*Format(LE_ICON_CONTENT_PASTE " Paste {}", Name)))
+        {
+            PasteComponent(*Clipboard, Targets);
         }
     }
 
@@ -897,7 +997,7 @@ namespace Lumina
 
         MarkSceneEntitiesDirty();
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     void FSceneEditorTool::DrawAddCollisionMenuItem(ECS::FEntity Entity)
@@ -920,7 +1020,7 @@ namespace Lumina
     void FSceneEditorTool::DrawStaticMeshCollisionHint(ECS::FEntity Entity, const SStaticMeshComponent& MeshComponent)
     {
         CStaticMesh* Mesh = MeshComponent.StaticMesh.Get();
-        if (Mesh == nullptr || SceneOps::HasCollider(GetSceneRegistry(), Entity))
+        if (Mesh == nullptr || Physics::HasCollider(GetSceneRegistry(), Entity))
         {
             return;
         }
@@ -953,8 +1053,23 @@ namespace Lumina
         ImGuiX::TextTooltip("{}", "Collide against the mesh's exact triangles. Right for static level geometry, but it can never move.");
     }
 
-    void FSceneEditorTool::DrawComponentHeader(FComponentTableEntry& Entry, ECS::FEntity Entity)
+    void FSceneEditorTool::DrawComponentWarnings(const CStruct* Component, ECS::FEntity Entity)
     {
+        for (const FEntityWarning& Warning : GetEntityWarnings(Entity))
+        {
+            if (Warning.Component == Component)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::Warning());
+                ImGui::TextWrapped(LE_ICON_ALERT " %s", *Warning.Text);
+                ImGui::PopStyleColor();
+            }
+        }
+    }
+
+    void FSceneEditorTool::DrawComponentHeader(FDetails& Panel, FComponentTableEntry& Entry)
+    {
+        const ECS::FEntity Entity = Panel.Entity;
+
         // Existence check via meta; drop this row if the entity no longer holds the component.
         if (IsComponentHiddenInDetails(Entry.ReflectedType))
         {
@@ -980,46 +1095,22 @@ namespace Lumina
 
         ImGui::PushID(&Entry);
 
-        const float Spacing     = ImGui::GetStyle().ItemSpacing.x;
-        const float HeaderRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        const int32 ButtonCount = bIsRequired ? 1 : 2;
-        const float ButtonsLeft = HeaderRight - SceneEditorToolInternal::GHeaderButtonSize.x * ButtonCount - Spacing * (ButtonCount - 1);
-
-        // The script header's proportions, so every collapsible section in the panel reads the same.
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 6.0f));
-        ImGui::PushStyleColor(ImGuiCol_Header, EditorColors::ComponentHeader());
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, EditorColors::Lighten(EditorColors::ComponentHeader(), 0.05f));
-        ImGui::PushStyleColor(ImGuiCol_HeaderActive, EditorColors::Lighten(EditorColors::ComponentHeader(), 0.08f));
         const FString Label = Format("{} {}##ComponentHeader", SceneEditorToolInternal::PickerCategoryIcon(Category), Friendly);
-        const bool bIsOpen = ImGui::CollapsingHeader(*Label, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
-        ImGui::PopStyleColor(3);
-        ImGui::PopStyleVar();
+        const bool bHasBody = Entry.Table != nullptr && !Entry.Table->IsEmpty();
+        const bool bIsOpen = EditorWidgets::SectionHeader(*Label, bHasBody ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_Leaf);
         ImGuiX::TextTooltip("{}", Entry.Title);
 
-        ImGui::SameLine(ButtonsLeft);
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorColors::WithAlpha(EditorColors::TextPrimary(), 0.10f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorColors::WithAlpha(EditorColors::TextPrimary(), 0.16f));
-        if (ImGui::Button(LE_ICON_DOTS_VERTICAL "##ComponentOptions", SceneEditorToolInternal::GHeaderButtonSize))
+        switch (EditorWidgets::SectionActions(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), bIsRequired ? nullptr : "Remove this component."))
         {
+        case EditorWidgets::ESectionAction::Options:
             ImGui::OpenPopup("ComponentOptions");
+            break;
+        case EditorWidgets::ESectionAction::Remove:
+            ComponentDestroyRequests.Enqueue(FComponentDestroyRequest{ Entry.ReflectedType, Entity });
+            break;
+        case EditorWidgets::ESectionAction::None:
+            break;
         }
-        ImGuiX::TextTooltip("{}", "Component options.");
-
-        if (!bIsRequired)
-        {
-            ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::Danger());
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorColors::WithAlpha(EditorColors::Danger(), 0.22f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, EditorColors::WithAlpha(EditorColors::Danger(), 0.32f));
-            if (ImGui::Button(LE_ICON_CLOSE_CIRCLE "##RemoveComponent", SceneEditorToolInternal::GHeaderButtonSize))
-            {
-                ComponentDestroyRequests.Enqueue(FComponentDestroyRequest{ Entry.ReflectedType, Entity });
-            }
-            ImGui::PopStyleColor(3);
-            ImGuiX::TextTooltip("{}", "Remove this component.");
-        }
-        ImGui::PopStyleColor(3);
 
         if (ImGui::BeginPopup("ComponentOptions"))
         {
@@ -1029,22 +1120,19 @@ namespace Lumina
             auto ApplyTransacted = [&](FName StepLabel, const TVector<uint8>& Values)
             {
                 BeginComponentTransaction({ Entity }, Type);
-                {
-                    SceneOps::FPropertyEditScope Edit(Registry, Entity, Type, Data, nullptr, nullptr);
-                    SceneEditorToolInternal::ApplyComponentValues(Type, Data, Values);
-                }
+                SceneEditorToolInternal::ApplyComponentValues(Registry, Entity, Type, Values);
                 EndTransaction(StepLabel);
                 MarkSceneEntitiesDirty();
-                Details.bDirty = true;
+                MarkDetailsDirty();
             };
 
-            if (ImGui::MenuItem(LE_ICON_CONTENT_COPY " Copy Values", nullptr, false, Data != nullptr))
+            if (ImGui::MenuItem(LE_ICON_CONTENT_COPY " Copy Component", nullptr, false, Data != nullptr))
             {
                 Clipboard.Type = Type;
                 SceneEditorToolInternal::CaptureComponentValues(Type, Data, Clipboard.Bytes);
             }
 
-            const bool bCanPaste = Data != nullptr && Clipboard.Type == Type && !Clipboard.Bytes.IsEmpty();
+            const bool bCanPaste = Data != nullptr && Clipboard.Type == Type;
             if (ImGui::MenuItem(LE_ICON_CONTENT_PASTE " Paste Values", nullptr, false, bCanPaste))
             {
                 ApplyTransacted("Paste Component Values", Clipboard.Bytes);
@@ -1071,7 +1159,9 @@ namespace Lumina
             ImGui::EndPopup();
         }
 
-        if (bIsOpen && Entry.Table != nullptr)
+        DrawComponentWarnings(Type, Entity);
+
+        if (bIsOpen && bHasBody)
         {
             ImGui::Spacing();
 
@@ -1087,7 +1177,8 @@ namespace Lumina
             SocketCtx = FSocketEditContext();
             BuildSocketPickerData(Entity, SocketCtx);
             WorldCtx.World = World.Get();
-            WorldCtx.Entity = SelectedEntities.Num() > 1 ? ECS::NullEntity : Entity;
+            WorldCtx.Entity = Panel.OtherEntities.IsEmpty() ? Entity : ECS::NullEntity;
+            WorldCtx.FocusEntity = Entity;
 
             // Lets a parameter picker on a component list the graph that entity actually runs.
             const SAnimationGraphComponent* AnimGraph = GetSceneRegistry().TryGet<SAnimationGraphComponent>(Entity);
@@ -1321,11 +1412,7 @@ namespace Lumina
             // The prefab asset is untouched, so the inherited versus added test stays valid.
             CPrefab::NoteComponentRemoved(GetSceneRegistry(), Entity, const_cast<CStruct*>(ComponentType));
 
-            // Mark dirty; next DrawEntityEditor pass rebuilds Details.Tables. Avoids tearing down handles mid-draw.
-            if (Entity == Details.Entity)
-            {
-                Details.bDirty = true;
-            }
+            MarkDetailsDirty();
             MarkSceneEntitiesDirty();
         }
         else
@@ -1334,8 +1421,85 @@ namespace Lumina
         }
     }
 
+    void FSceneEditorTool::ProcessScriptButtonRequests()
+    {
+        const TVector<FScriptButtonRequest> Requests = Move(ScriptButtonRequests);
+        ScriptButtonRequests.Reset();
+        for (const FScriptButtonRequest& Request : Requests)
+        {
+            // Looked up again, since a script reload may have replaced the function in the meantime.
+            const FFunction* Button = Request.Script->GetClass()->FindFunction(Request.Button);
+            if (Button != nullptr)
+            {
+                RunTransacted(Request.Button, [&] { EntityScripts::CallInEditor(GetSceneRegistry(), Request.Entity, Request.Script.Get(), *Button); });
+            }
+        }
+    }
+
+    void FSceneEditorTool::SyncKeyControls(FDetails& Panel)
+    {
+        // One entity at a time, since a track drives one.
+        const bool bShowKeys = Panel.OtherEntities.IsEmpty() && GetPropertyKeyer() != nullptr;
+        for (FComponentTableEntry& Entry : Panel.Tables)
+        {
+            if (Entry.Table != nullptr && Entry.bShowsKeys != bShowKeys)
+            {
+                Entry.bShowsKeys = bShowKeys;
+                const auto DrawControl = [this, Entity = Panel.Entity, Component = Entry.ReflectedType](FProperty*, FStringView Path) { DrawKeyControl(Entity, Component, Path); };
+                Entry.Table->SetTrailingControl(bShowKeys ? FPropertyTrailingControlFn(DrawControl) : nullptr, ImGui::GetFrameHeight(), true);
+            }
+        }
+    }
+
+    void FSceneEditorTool::DrawKeyControl(ECS::FEntity Entity, const CStruct* Component, FStringView Path)
+    {
+        struct FLook
+        {
+            const char* Icon;
+            ImVec4      Color;
+            const char* Tooltip;
+        };
+
+        const IPropertyKeyer* Keyer = GetPropertyKeyer();
+        const EPropertyKeyState State = Keyer != nullptr ? Keyer->GetKeyState(World.Get(), Entity, Component, Path) : EPropertyKeyState::NotKeyable;
+        FLook Look;
+        switch (State)
+        {
+        case EPropertyKeyState::NotAnimated: Look = { LE_ICON_RHOMBUS_OUTLINE "##Key", EditorColors::TextDim(), "Animate this with a key at the playhead" }; break;
+        case EPropertyKeyState::Animated:    Look = { LE_ICON_RHOMBUS_OUTLINE "##Key", EditorColors::Accent(),  "Add a key at the playhead" }; break;
+        case EPropertyKeyState::Keyed:       Look = { LE_ICON_RHOMBUS "##Key",         EditorColors::Accent(),  "Remove the key at the playhead" }; break;
+        case EPropertyKeyState::Changed:     Look = { LE_ICON_RHOMBUS "##Key",         EditorColors::Warning(), "Edited since it was keyed. Click to update the key at the playhead" }; break;
+        default: return;
+        }
+
+        ImGui::PushStyleColor(ImGuiCol_Text, Look.Color);
+        if (ImGuiX::FlatButton(Look.Icon, ImVec2(0.0f, ImGui::GetFrameHeight())))
+        {
+            PropertyKeyRequests.Add({ Entity, Component, FString(Path) });
+        }
+        ImGui::PopStyleColor();
+        ImGuiX::TextTooltip("{}", Look.Tooltip);
+    }
+
+    void FSceneEditorTool::ProcessPropertyKeyRequests()
+    {
+        const TVector<FPropertyKeyRequest> Requests = Move(PropertyKeyRequests);
+        PropertyKeyRequests.Reset();
+        for (const FPropertyKeyRequest& Request : Requests)
+        {
+            if (IPropertyKeyer* Keyer = GetPropertyKeyer())
+            {
+                Keyer->ToggleKey(World.Get(), Request.Entity, Request.Component, Request.Path);
+            }
+        }
+    }
+
     void FSceneEditorTool::ProcessComponentEditRequests()
     {
+        ProcessDetailsWindows();
+        ProcessScriptButtonRequests();
+        ProcessPropertyKeyRequests();
+
         if (ComponentDestroyRequests.IsEmpty())
         {
             return;
@@ -1399,115 +1563,76 @@ namespace Lumina
         EndTransaction("Remove Component");
     }
 
-    void FSceneEditorTool::BeginPropertyEditTransaction(CStruct* ComponentType)
+    void FSceneEditorTool::OnPostPropertyChangeEvent(const FDetails& Panel, const FPropertyChangedEvent& Event)
     {
         ECS::FRegistry& Registry = GetSceneRegistry();
-
-        // Exactly the set OnPostPropertyChangeEvent writes, the focus plus the selection it replicates to.
-        TVector<ECS::FEntity> Targets;
-        if (Registry.IsValid(Details.Entity))
-        {
-            Targets.Add(Details.Entity);
-        }
-
-        Registry.View<FSelectedInEditorComponent>().ForEach([&](ECS::FEntity Entity)
-        {
-            if (Entity != Details.Entity)
-            {
-                Targets.Add(Entity);
-            }
-        });
-
-        BeginComponentTransaction(Targets, ComponentType);
-    }
-
-    void FSceneEditorTool::OnPostPropertyChangeEvent(const FPropertyChangedEvent& Event)
-    {
-
-        // A reset can fire with no outer component type, so bail before dereferencing it.
-        if (Event.OuterType == nullptr)
+        CStruct* const Type = Event.OuterType;
+        // A reset can fire with no outer component type.
+        const FComponentOps* Ops = Type != nullptr ? Type->GetComponentOps() : nullptr;
+        if (Ops == nullptr || !Registry.IsValid(Panel.Entity))
         {
             return;
         }
 
-        ECS::FRegistry& Registry = GetSceneRegistry();
-        CStruct* WantType = Event.OuterType;
-        const FComponentOps* WantOps = WantType->GetComponentOps();
-        if (WantOps == nullptr)
+        // The table stored into this instance directly, on every op and not only the commit, so the renderer sees a live scrub.
+        const auto Settle = [&](ECS::FEntity Entity)
         {
-            return;
-        }
-
-        // Null for script-defined structs, which carry no compile-time struct ops.
-        FStructOps* PeerOps = Event.OuterType->GetStructOps();
-
-        // The focus entity is what the bound table edited, so locate its instance to replicate from.
-        void* FocusInstance = nullptr;
-        if (Event.Property != nullptr && Registry.IsValid(Details.Entity))
-        {
-            FocusInstance = WantOps->Get(Registry, Details.Entity);
-        }
-
-        // The table stored into the focus instance directly, on every op and not only the commit, so the renderer sees a live scrub.
-        Registry.MarkChangedRaw(WantOps->GetTypeID(), Details.Entity);
-
-        auto View = Registry.View<FSelectedInEditorComponent>();
-        View.ForEach([&](ECS::FEntity Entity)
-        {
-            if (WantOps->Has(Registry, Entity) == 0)
-            {
-                return;
-            }
-
-            // Copy the edited property from the focus instance onto this one.
-            if (FocusInstance != nullptr && Entity != Details.Entity)
-            {
-                void* DestInstance = WantOps->Get(Registry, Entity);
-
-                // Offset-addressed, since a nested row's property is offset within its own struct.
-                if (DestInstance != nullptr && DestInstance != FocusInstance && Event.ValueOffset >= 0)
-                {
-                    Event.Property->CopyCompleteValue(static_cast<uint8*>(DestInstance) + Event.ValueOffset,
-                                                      static_cast<const uint8*>(FocusInstance) + Event.ValueOffset);
-
-                    // The copy above is a raw store, so the peer needs the commit hook the focus instance got.
-                    if (Event.bIsCommit && PeerOps != nullptr && PeerOps->HasPostEdit())
-                    {
-                        PeerOps->PostEdit(DestInstance, Event);
-                    }
-                }
-            }
-
-            Registry.MarkChangedRaw(WantOps->GetTypeID(), Entity);
+            Registry.MarkChangedRaw(Ops->GetTypeID(), Entity);
 
             // A back-to-prefab edit leaves zero divergent leaves, which clears the override record.
-            CPrefab::RecaptureComponentOverrides(Registry, Entity, Event.OuterType);
+            CPrefab::RecaptureComponentOverrides(Registry, Entity, Type);
 
             // The edit was a raw store, so listeners such as navigation hear of it through the update signal once it is committed.
             if (Event.bIsCommit)
             {
-                WantOps->Patch(Registry, Entity);
+                Ops->Patch(Registry, Entity);
             }
-        });
+        };
+
+        // Null for script-defined structs, which carry no compile-time struct ops.
+        FStructOps* PeerOps = Type->GetStructOps();
+        const uint8* Focus = static_cast<const uint8*>(Ops->Get(Registry, Panel.Entity));
+        for (ECS::FEntity Entity : Panel.OtherEntities)
+        {
+            uint8* Peer = Registry.IsValid(Entity) ? static_cast<uint8*>(Ops->Get(Registry, Entity)) : nullptr;
+            if (Peer == nullptr)
+            {
+                continue;
+            }
+
+            // Offset-addressed, since a nested row's property is offset within its own struct.
+            if (Focus != nullptr && Event.Property != nullptr && Event.ValueOffset >= 0)
+            {
+                Event.Property->CopyCompleteValue(Peer + Event.ValueOffset, Focus + Event.ValueOffset);
+
+                // The copy above is a raw store, so the peer needs the commit hook the focus instance got.
+                if (Event.bIsCommit && PeerOps != nullptr && PeerOps->HasPostEdit())
+                {
+                    PeerOps->PostEdit(Peer, Event);
+                }
+            }
+            Settle(Entity);
+        }
+        Settle(Panel.Entity);
     }
 
-    bool FSceneEditorTool::AreDetailsTablesCurrent() const
+    bool FSceneEditorTool::AreDetailsTablesCurrent(const FDetails& Panel) const
     {
         ECS::FRegistry& Registry = GetSceneRegistry();
-        for (const FComponentTableEntry& Entry : Details.Tables)
+        for (const FComponentTableEntry& Entry : Panel.Tables)
         {
             const FComponentOps* Ops = Entry.ReflectedType != nullptr ? Entry.ReflectedType->GetComponentOps() : nullptr;
             if (Ops == nullptr)
             {
                 continue;
             }
-            if (Ops->GetUnmarked(Registry, Details.Entity) != Entry.Instance)
+            if (Ops->GetUnmarked(Registry, Panel.Entity) != Entry.Instance)
             {
                 return false;
             }
-            for (int32 Index = 0; Index < Entry.OtherInstances.Num() && Index < Details.OtherEntities.Num(); ++Index)
+            for (int32 Index = 0; Index < Entry.OtherInstances.Num() && Index < Panel.OtherEntities.Num(); ++Index)
             {
-                if (Ops->GetUnmarked(Registry, Details.OtherEntities[Index]) != Entry.OtherInstances[Index])
+                if (Ops->GetUnmarked(Registry, Panel.OtherEntities[Index]) != Entry.OtherInstances[Index])
                 {
                     return false;
                 }
@@ -1516,15 +1641,13 @@ namespace Lumina
         return true;
     }
 
-    void FSceneEditorTool::RebuildPropertyTables(ECS::FEntity Entity)
+    void FSceneEditorTool::RebuildPropertyTables(FDetails& Panel, ECS::FEntity Entity)
     {
-
-        Details.Tables.Reset();
-        Details.OtherEntities.Reset();
-
-        // Track owning entity so the details panel can detect staleness; null on invalid input forces a rebuild next time.
-        Details.Entity = (Entity != ECS::NullEntity && GetSceneRegistry().IsValid(Entity)) ? Entity : ECS::NullEntity;
-        Details.bDirty = false;
+        Panel.Tables.Reset();
+        Panel.OtherEntities.Reset();
+        Panel.Entity = Entity;
+        Panel.PrefabGeneration = CPrefab::GetDataGeneration();
+        Panel.bDirty = false;
 
         if (GetSceneRegistry().IsValid(Entity))
         {
@@ -1541,9 +1664,8 @@ namespace Lumina
             };
 
             // Shows the intersection of components and compares each value across the whole selection.
-            const bool bMultiSelect = SelectedEntities.Num() > 1 && IsEntitySelected(Entity);
+            const bool bMultiSelect = !Panel.bLocked && SelectedEntities.Num() > 1 && IsEntitySelected(Entity);
 
-            TVector<ECS::FEntity> OtherTargets;
             TVector<THashMap<const CStruct*, void*>> OtherReflected;
             if (bMultiSelect)
             {
@@ -1553,8 +1675,7 @@ namespace Lumina
                     {
                         continue;
                     }
-                    OtherTargets.Add(Selected);
-                    Details.OtherEntities.Add(Selected);
+                    Panel.OtherEntities.Add(Selected);
 
                     THashMap<const CStruct*, void*> ReflectedMap;
                     ECS::Utils::ForEachComponent(Registry, Selected, [&](void* Component, ECS::FSparseSet&, CStruct* Struct)
@@ -1639,10 +1760,10 @@ namespace Lumina
                     : MakeUnique<FPropertyTable>(Row.Data, Row.Layout);
                 // The panel owns ONE search box, or a per-table box would sit above each component header.
                 Entry.Table->SetShowSearchBar(false);
-                Entry.Table->SetOwnerHeading(FName(*SceneEditorToolInternal::FriendlyComponentName(Row.Title)));
-                Entry.Table->SetPostEditCallback([&](const FPropertyChangedEvent& Event)   { OnPostPropertyChangeEvent(Event); MarkSceneEntitiesDirty(); });
-                Entry.Table->SetStartEditCallback([this, Layout = Row.Layout](const FPropertyChangedEvent& Event) { BeginPropertyEditTransaction(Layout); });
-                Entry.Table->SetFinishEditCallback([&](const FPropertyChangedEvent& Event) { EndTransaction(Event.PropertyName); });
+                Entry.Table->SetHeading(FName(*SceneEditorToolInternal::FriendlyComponentName(Row.Title)));
+                Entry.Table->SetPostEditCallback([this, &Panel](const FPropertyChangedEvent& Event) { OnPostPropertyChangeEvent(Panel, Event); MarkSceneEntitiesDirty(); });
+                Entry.Table->SetStartEditCallback([this, &Panel, Layout = Row.Layout](const FPropertyChangedEvent&) { BeginComponentTransaction(GetDetailsTargets(Panel), Layout); });
+                Entry.Table->SetFinishEditCallback([this](const FPropertyChangedEvent& Event) { EndTransaction(Event.PropertyName); });
 
                 // Multi-edit value compare; propagation handled in OnPostPropertyChangeEvent.
                 if (!Row.OtherInstances.IsEmpty())
@@ -1663,7 +1784,7 @@ namespace Lumina
                 }
                 Entry.Table->MarkDirty();
 
-                Details.Tables.Emplace(Move(Entry));
+                Panel.Tables.Emplace(Move(Entry));
             }
         }
     }
@@ -2789,7 +2910,7 @@ namespace Lumina
 
         MarkSceneEntitiesDirty();
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     void FSceneEditorTool::RunCreationTransacted(FName Label, const TFunction<void()>& Mutate)
@@ -2805,7 +2926,7 @@ namespace Lumina
 
         MarkSceneEntitiesDirty();
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     void FSceneEditorTool::RunDestroyTransacted(FName Label, const TVector<ECS::FEntity>& Doomed,
@@ -2822,7 +2943,7 @@ namespace Lumina
 
         MarkSceneEntitiesDirty();
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     FString FSceneEditorTool::GetReparentRefusal(ECS::FEntity Entity, ECS::FEntity NewParent)
@@ -2880,7 +3001,7 @@ namespace Lumina
 
         MarkSceneEntitiesDirty();
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     void FSceneEditorTool::RemoveComponentTransacted(FName Label, ECS::FEntity Entity, CStruct* ComponentType)
@@ -2890,7 +3011,7 @@ namespace Lumina
         EndTransaction(Label);
 
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     ECS::FEntity FSceneEditorTool::SpawnEntityTransacted(FName Name, FName TransactionLabel,
@@ -3028,7 +3149,7 @@ namespace Lumina
 
         MarkSceneEntitiesDirty();
         Outliner.List.MarkTreeDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
     }
 
     namespace SceneEditorToolInternal
@@ -3366,7 +3487,7 @@ namespace Lumina
             ImGui::Separator();
             
             ImGui::TextUnformatted("Movement Speed");
-            if (ImGui::SliderFloat("##Speed", &Speed, 0.1f, 100.0f, "%.1fx"))
+            if (ImGuiX::SliderFloat("##Speed", &Speed, 0.1f, 100.0f, "%.1fx"))
             {
                 EditorCamera.Speed = Speed;
             }
@@ -3385,7 +3506,7 @@ namespace Lumina
             ImGui::SameLine();
             ImGuiX::TextTooltip("Translation (Location)");
             FVector3 CameraLocation = World->GetEntityTransform(EditorEntity).GetLocation();
-            if (ImGui::DragFloat3("T", Math::ValuePtr(CameraLocation), 0.01f))
+            if (ImGuiX::DragFloat3("T", Math::ValuePtr(CameraLocation), 0.01f))
             {
                 CameraTransform.SetLocation(CameraLocation);
             }
@@ -3402,7 +3523,7 @@ namespace Lumina
                 CameraEulerRotationSource = CameraRotation;
             }
 
-            if (ImGui::DragFloat3("R", Math::ValuePtr(CameraEulerDegrees), 0.01f))
+            if (ImGuiX::DragFloat3("R", Math::ValuePtr(CameraEulerDegrees), 0.01f))
             {
                 CameraTransform.SetRotationFromEuler(CameraEulerDegrees);
                 CameraEulerRotationSource = CameraTransform.GetRotation();
@@ -3461,7 +3582,7 @@ namespace Lumina
             if (ImGui::Button("5.0")) { GizmoSettings.TranslateStep = 5.0f; bAnySettingDirty = true; } ImGui::SameLine();
             if (ImGui::Button("10"))  { GizmoSettings.TranslateStep = 10.0f; bAnySettingDirty = true; } ImGui::SameLine();
             if (ImGui::Button("50"))  { GizmoSettings.TranslateStep = 50.0f; bAnySettingDirty = true; }
-            if (ImGui::DragFloat("Value##Translation", &GizmoSettings.TranslateStep, 0.1f, 0.01f, 1000.0f, "%.2f units")) { bAnySettingDirty = true; }
+            if (ImGuiX::DragFloat("Value##Translation", &GizmoSettings.TranslateStep, 0.1f, 0.01f, 1000.0f, "%.2f units")) { bAnySettingDirty = true; }
             ImGui::EndDisabled();
             ImGui::Unindent();
             ImGui::PopID();
@@ -3478,7 +3599,7 @@ namespace Lumina
             if (ImGui::Button("15 " LE_ICON_ANGLE_ACUTE)) { GizmoSettings.RotateStepDegrees = 15.0f; bAnySettingDirty = true; } ImGui::SameLine();
             if (ImGui::Button("45 " LE_ICON_ANGLE_ACUTE)) { GizmoSettings.RotateStepDegrees = 45.0f; bAnySettingDirty = true; } ImGui::SameLine();
             if (ImGui::Button("90 " LE_ICON_ANGLE_ACUTE)) { GizmoSettings.RotateStepDegrees = 90.0f; bAnySettingDirty = true; }
-            if (ImGui::DragFloat("Value##Rotation", &GizmoSettings.RotateStepDegrees, 0.5f, 0.1f, 180.0f, "%.1f " LE_ICON_ANGLE_ACUTE)) { bAnySettingDirty = true; }
+            if (ImGuiX::DragFloat("Value##Rotation", &GizmoSettings.RotateStepDegrees, 0.5f, 0.1f, 180.0f, "%.1f " LE_ICON_ANGLE_ACUTE)) { bAnySettingDirty = true; }
             ImGui::EndDisabled();
             ImGui::Unindent();
             ImGui::PopID();
@@ -3494,7 +3615,7 @@ namespace Lumina
             if (ImGui::Button("0.25")) { GizmoSettings.ScaleStep = 0.25f; bAnySettingDirty = true; } ImGui::SameLine();
             if (ImGui::Button("0.5"))  { GizmoSettings.ScaleStep = 0.5f; bAnySettingDirty = true; } ImGui::SameLine();
             if (ImGui::Button("1.0"))  { GizmoSettings.ScaleStep = 1.0f; bAnySettingDirty = true; }
-            if (ImGui::DragFloat("Value##Scale", &GizmoSettings.ScaleStep, 0.01f, 0.01f, 10.0f, "%.2f")) { bAnySettingDirty = true; }
+            if (ImGuiX::DragFloat("Value##Scale", &GizmoSettings.ScaleStep, 0.01f, 0.01f, 10.0f, "%.2f")) { bAnySettingDirty = true; }
             ImGui::EndDisabled();
             ImGui::Unindent();
             ImGui::PopID();
@@ -4071,15 +4192,94 @@ namespace Lumina
         }, 32);
     }
 
-    void FSceneEditorTool::DrawDetailsPanel(bool bFocused)
+    ECS::FEntity FSceneEditorTool::GetDetailsEntity(const FDetails& Panel) const
     {
-        const ECS::FEntity Entity = GetLastSelectedEntity();
+        const ECS::FEntity Entity = Panel.bLocked ? Panel.Entity : GetLastSelectedEntity();
+        return GetSceneRegistry().IsValid(Entity) ? Entity : ECS::NullEntity;
+    }
 
-        // Details.Tables hold raw component pointers; rebuild before drawing on focus change, invalidation, or dirty mark.
-        const bool bEntityValid = (Entity != ECS::NullEntity) && GetSceneRegistry().IsValid(Entity);
+    TVector<ECS::FEntity> FSceneEditorTool::GetDetailsTargets(const FDetails& Panel)
+    {
+        TVector<ECS::FEntity> Targets = Panel.OtherEntities;
+        Targets.Insert(Panel.Entity, 0);
+        return Targets;
+    }
+
+    void FSceneEditorTool::MarkDetailsDirty()
+    {
+        Details.bDirty = true;
+        for (const TUniquePtr<FDetails>& Panel : DetailsWindows)
+        {
+            Panel->bDirty = true;
+        }
+    }
+
+    void FSceneEditorTool::DropDetails()
+    {
+        const auto Drop = [](FDetails& Panel)
+        {
+            Panel.Tables.Reset();
+            Panel.OtherEntities.Reset();
+            Panel.Entity = ECS::NullEntity;
+            Panel.bLocked = false;
+            Panel.bDirty = true;
+        };
+        Drop(Details);
+        for (const TUniquePtr<FDetails>& Panel : DetailsWindows)
+        {
+            Drop(*Panel);
+        }
+    }
+
+    FName FSceneEditorTool::MakeDetailsWindowName(const FDetails& Panel) const
+    {
+        const SNameComponent* Name = GetSceneRegistry().TryGet<SNameComponent>(Panel.Entity);
+        // What follows the marks is the window's identity, so its place survives a change of entity.
+        return FName(*Format("{}###Details{}", Name != nullptr ? Name->Name : FName("Entity"), Panel.WindowNumber));
+    }
+
+    void FSceneEditorTool::ProcessDetailsWindows()
+    {
+        DetailsWindows.RemoveAll([this](const TUniquePtr<FDetails>& Panel)
+        {
+            if (!Panel->Window->bOpen || !Panel->bLocked || GetDetailsEntity(*Panel) == ECS::NullEntity)
+            {
+                CloseToolWindow(Panel->Window);
+                return true;
+            }
+            Panel->Window->Name = MakeDetailsWindowName(*Panel);
+            return false;
+        });
+
+        const FDetailsWindowRequest Request = DetailsWindowRequest;
+        DetailsWindowRequest = {};
+        if (!GetSceneRegistry().IsValid(Request.Entity))
+        {
+            return;
+        }
+
+        int32 Number = 2;
+        while (Algo::AnyOf(DetailsWindows, [Number](const TUniquePtr<FDetails>& Panel) { return Panel->WindowNumber == Number; }))
+        {
+            ++Number;
+        }
+
+        FDetails& Panel = *DetailsWindows.EmplaceGetRef(MakeUnique<FDetails>());
+        Panel.Entity = Request.Entity;
+        Panel.WindowNumber = Number;
+        Panel.bLocked = true;
+        Panel.bDirty = true;
+        Panel.Window = CreateToolWindow(MakeDetailsWindowName(Panel), [this, &Panel](bool) { DrawDetailsPanel(Panel); }, { .FloatBeside = Request.Beside });
+    }
+
+    void FSceneEditorTool::DrawDetailsPanel(FDetails& Panel)
+    {
+        Panel.bLocked = Panel.bLocked && GetSceneRegistry().IsValid(Panel.Entity);
+        const ECS::FEntity Entity = GetDetailsEntity(Panel);
+        const bool bEntityValid = Entity != ECS::NullEntity;
         if (bEntityValid)
         {
-            DrawComponentSearchBar();
+            DrawComponentSearchBar(Panel);
         }
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorColors::PanelBg());
@@ -4087,38 +4287,15 @@ namespace Lumina
 
         ImGui::BeginChild("Property Editor", ImVec2(0, 0), true);
 
-        // A C# reload or a prefab refresh frees what a built table points at.
-        const uint32 PrefabGeneration = CPrefab::GetDataGeneration();
-        if (Details.bScriptsReloaded || PrefabGeneration != Details.PrefabGeneration)
+        // Last, since a script reload or a prefab refresh frees what a built table points at.
+        if (Panel.bDirty || Panel.Entity != Entity || Panel.PrefabGeneration != CPrefab::GetDataGeneration() || !AreDetailsTablesCurrent(Panel))
         {
-            Details.bScriptsReloaded = false;
-            Details.PrefabGeneration = PrefabGeneration;
-
-            // Dropped rather than rebuilt, since the old tables must not be touched again.
-            Details.Tables.Reset();
-            Details.Entity = ECS::NullEntity;
-            Details.bDirty = true;
-        }
-
-        if (!bEntityValid)
-        {
-            if (Details.Entity != ECS::NullEntity || !Details.Tables.IsEmpty())
-            {
-                Details.Tables.Reset();
-                Details.Entity = ECS::NullEntity;
-            }
-            Details.bDirty = false;
-        }
-        else if (Details.Entity != Entity || Details.bDirty || !AreDetailsTablesCurrent())
-        {
-            RebuildPropertyTables(Entity);
-            Details.Entity = Entity;
-            Details.bDirty = false;
+            RebuildPropertyTables(Panel, Entity);
         }
 
         if (bEntityValid)
         {
-            DrawEntityProperties(Entity);
+            DrawEntityProperties(Panel);
         }
         else
         {
@@ -4330,9 +4507,11 @@ namespace Lumina
         ImGui::Spacing();
     }
 
-    void FSceneEditorTool::DrawEntityProperties(ECS::FEntity Entity)
+    void FSceneEditorTool::DrawEntityProperties(FDetails& Panel)
     {
-        const bool bMultiSelect = SelectedEntities.Num() > 1 && IsEntitySelected(Entity);
+        const ECS::FEntity Entity = Panel.Entity;
+        const TVector<ECS::FEntity> Targets = GetDetailsTargets(Panel);
+        const bool bMultiSelect = Targets.Num() > 1;
 
         SNameComponent* NameComponent = GetSceneRegistry().TryGet<SNameComponent>(Entity);
         FName EntityName = NameComponent ? NameComponent->Name : Format("{}", (uint32)Entity);
@@ -4360,7 +4539,7 @@ namespace Lumina
             ImGuiX::Font::PushFont(ImGuiX::Font::EFont::LargeBold);
             if (bMultiSelect)
             {
-                ImGuiX::Text("{} Entities Selected", (uint32)SelectedEntities.Num());
+                ImGuiX::Text("{} Entities Selected", Targets.Num());
             }
             else
             {
@@ -4397,7 +4576,19 @@ namespace Lumina
             {
                 ImGui::SetTooltip("Add Component");
             }
-            DrawAddToEntityOrWorldPopup(Entity);
+            DrawAddToEntityOrWorldPopup(Targets);
+
+            if (const FComponentClipboard* Clipboard = GetPasteableComponent(Targets))
+            {
+                if (ImGui::Button(LE_ICON_CONTENT_PASTE, ActionSize))
+                {
+                    PasteComponent(*Clipboard, Targets);
+                }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                {
+                    ImGui::SetTooltip("Paste %s", *SceneEditorToolInternal::FriendlyComponentName(*Clipboard->Type->MakeDisplayName()));
+                }
+            }
 
             ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::Success());
             const bool bTagPressed = ImGui::Button(LE_ICON_TAG, ActionSize);
@@ -4470,7 +4661,7 @@ namespace Lumina
 
         DrawTagSection(Entity);
 
-        DrawComponentList(Entity);
+        DrawComponentList(Panel);
     }
 
     int32 FSceneEditorTool::CountOutlinerEntities() const
@@ -4586,7 +4777,7 @@ namespace Lumina
                 DrawList->AddText(TextPos, EditorColors::U32(EditorColors::TextMuted()), LE_ICON_FILE_SEARCH " Search entities...");
             }
             ImGui::SetItemTooltip("Finds names holding every word, in the whole scene.\n"
-                "c:Light  has a component\ntag:Enemy  has a tag\nis:disabled  also hidden, prefab, script or selected\n"
+                "c:Light  has a component\ntag:Enemy  has a tag\nis:disabled  also hidden, prefab, script, selected or warning\n"
                 "-c:Light  leaves out what matches\ncrate | c:Light  finds either, as OR does");
 
             ImGui::SameLine();
@@ -4664,9 +4855,10 @@ namespace Lumina
         }
     }
 
-    void FSceneEditorTool::DrawAddToEntityOrWorldPopup(ECS::FEntity Entity)
+    void FSceneEditorTool::DrawAddToEntityOrWorldPopup(const TVector<ECS::FEntity>& Targets)
     {
-        
+        const ECS::FEntity Entity = Targets.IsEmpty() ? ECS::NullEntity : Targets[0];
+
         ImGui::SetNextWindowViewport(ImGui::GetWindowViewport()->ID);
         ImGui::SetNextWindowSize(ImVec2(450.0f, 550.0f), ImGuiCond_Always);
 
@@ -4677,10 +4869,9 @@ namespace Lumina
                 ImGui::TextColored(EditorColors::SectionHeader(), LE_ICON_PLUS " Create New Entity");
                 ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             }
-            else if (SelectedEntities.Num() > 1 && IsEntitySelected(Entity))
+            else if (Targets.Num() > 1)
             {
-                ImGui::TextColored(EditorColors::AccentAlt(), LE_ICON_SELECT_GROUP " Add to %llu selected entities",
-                    (unsigned long long)SelectedEntities.Num());
+                ImGui::TextColored(EditorColors::AccentAlt(), LE_ICON_SELECT_GROUP " Add to %d selected entities", Targets.Num());
                 ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             }
 
@@ -4841,10 +5032,7 @@ namespace Lumina
                                             EndTransaction("Set Primitive Mesh");
 
                                             Outliner.List.MarkTreeDirty();
-                                            if (Entity == Details.Entity)
-                                            {
-                                                Details.bDirty = true;
-                                            }
+                                            MarkDetailsDirty();
                                         }
                                     }
                                     else
@@ -4865,9 +5053,6 @@ namespace Lumina
 
                 CStruct*              PickedMetaType = nullptr;
                 CStruct*              PickedStruct = nullptr;
-
-                // Resolved before the list is drawn so it can gray out what these targets already have.
-                TVector<ECS::FEntity> Targets = GetComponentEditTargets(Entity);
 
                 if (DrawAddableComponentList(AddEntityComponentFilter, Targets, PickedMetaType, PickedStruct, Targets.IsEmpty() ? &bDraggingOut : nullptr))
                 {

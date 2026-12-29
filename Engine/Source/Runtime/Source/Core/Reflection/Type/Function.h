@@ -56,6 +56,10 @@ namespace Lumina
 
         // declared at namespace scope, so it belongs to an FFunctionNamespace rather than a type
         Namespaced      = BIT(13),
+
+        // where a call runs, and what both peers must read alike about it
+        RpcMask         = RpcBroadcast | RpcHost | RpcOwner,
+        NetMask         = RpcMask | NetUnreliable | NetAnyCaller,
     };
 
     ENUM_CLASS_FLAGS(EFunctionFlags);
@@ -106,7 +110,7 @@ namespace Lumina
         NODISCARD bool HasReturn() const        { return EnumHasAnyFlags(Flags, EFunctionFlags::HasReturn); }
         NODISCARD bool IsScriptImplemented() const { return EnumHasAnyFlags(Flags, EFunctionFlags::ScriptImplemented); }
         NODISCARD bool IsNamespaced() const     { return EnumHasAnyFlags(Flags, EFunctionFlags::Namespaced); }
-        NODISCARD bool IsRpc() const            { return EnumHasAnyFlags(Flags, EFunctionFlags::RpcBroadcast | EFunctionFlags::RpcHost | EFunctionFlags::RpcOwner); }
+        NODISCARD bool IsRpc() const            { return EnumHasAnyFlags(Flags, EFunctionFlags::RpcMask); }
 
         /** Brings a caller-owned frame of GetParmsSize() bytes up to a valid, default set of arguments. */
         RUNTIME_API void InitializeFrame(void* Frame) const;

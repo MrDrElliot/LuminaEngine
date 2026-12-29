@@ -3,6 +3,7 @@
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Containers/Algorithm.h"
+#include "Core/Templates/LuminaTemplate.h"
 #include "Log/Log.h"
 #include "Networking/INetworkRuntime.h"
 #include "Networking/NetworkTypes.h"
@@ -13,8 +14,10 @@
 #include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/EntityGuidComponent.h"
 #include "World/Entity/Components/LevelInstanceComponent.h"
+#include "World/Entity/Components/NavMeshComponent.h"
 #include "World/Entity/Components/TerrainComponent.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Entity/Systems/NavMeshSystem.h"
 #include "World/Entity/TransformUtils.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/World.h"
@@ -25,13 +28,8 @@ namespace Lumina
 {
     namespace
     {
-        bool IsSkippedAtCopy(const ECS::FRegistry& Source, ECS::FEntity Entity, const TVector<uint32>& HostSingletons)
+        bool IsLeftOut(const ECS::FRegistry& Source, ECS::FEntity Entity, const TVector<uint32>& HostSingletons)
         {
-            if (Source.HasAny<SDefaultWorldSettings, FEditorComponent, FTransientEntityTag>(Entity))
-            {
-                return true;
-            }
-
             // A deleted prefab's placed copies never spawn, as when a world loads.
             if (const SPrefabInstanceComponent* Instance = Source.TryGet<SPrefabInstanceComponent>(Entity))
             {
@@ -67,7 +65,7 @@ namespace Lumina
             return Types;
         }
 
-        // In the order the level file was read, which every peer and every load of one file shares.
+        // In the order the level file was read, null where this host goes without one, so every peer and every load of one file numbers them alike.
         TVector<ECS::FEntity> GatherLevelEntities(const ECS::FRegistry& Source, const ECS::FRegistry& Host)
         {
             const TVector<uint32> HostSingletons = GatherHostSingletons(Host);
@@ -77,17 +75,38 @@ namespace Lumina
             Entities.Reserve(Source.NumEntities());
             Source.ForEachEntity([&](ECS::FEntity Entity)
             {
+                bool bLeftOut = false;
                 for (ECS::FEntity Up = Entity; !Up.IsNull(); Up = Hierarchy.GetParent(Up))
                 {
-                    if (IsSkippedAtCopy(Source, Up, HostSingletons))
+                    if (Source.HasAny<SDefaultWorldSettings, FEditorComponent, FTransientEntityTag>(Up))
                     {
                         return;
                     }
+                    bLeftOut |= IsLeftOut(Source, Up, HostSingletons);
                 }
-                Entities.Add(Entity);
+                Entities.Add(bLeftOut ? ECS::NullEntity : Entity);
             });
             return Entities;
         }
+    }
+
+    template<typename TEdit>
+    void CLevelStreamingSubsystem::AtSyncPoint(TEdit&& Edit)
+    {
+        TWeakObjectPtr<CLevelStreamingSubsystem> WeakThis = this;
+        GetWorld()->EditStructure([WeakThis, Edit = Forward<TEdit>(Edit)](ECS::FRegistry&)
+        {
+            if (CLevelStreamingSubsystem* Self = WeakThis.Get())
+            {
+                Edit(*Self);
+            }
+        });
+    }
+
+    const SLevelInstanceComponent* CLevelStreamingSubsystem::FindInstance(ECS::FEntity Instance) const
+    {
+        const ECS::FRegistry& Host = GetWorld()->GetEntityRegistry();
+        return Host.IsValid(Instance) ? Host.TryGet<SLevelInstanceComponent>(Instance) : nullptr;
     }
 
     bool CLevelStreamingSubsystem::LoadLevel(ECS::FEntity Instance)
@@ -97,7 +116,19 @@ namespace Lumina
             LOG_WARN("LoadLevel: a client streams levels only as the host does, so entity {} is left as it is.", Instance.GetIndex());
             return false;
         }
-        return StreamIn(Instance);
+
+        const SLevelInstanceComponent* Component = FindInstance(Instance);
+        if (Component == nullptr)
+        {
+            LOG_WARN("LoadLevel: entity {} is not a level instance.", Instance.GetIndex());
+            return false;
+        }
+        if (Component->Level.IsNull())
+        {
+            return false;
+        }
+        AtSyncPoint([Instance](CLevelStreamingSubsystem& Self) { Self.StreamIn(Instance); });
+        return true;
     }
 
     void CLevelStreamingSubsystem::UnloadLevel(ECS::FEntity Instance)
@@ -107,7 +138,7 @@ namespace Lumina
             LOG_WARN("UnloadLevel: a client streams levels only as the host does, so entity {} is left as it is.", Instance.GetIndex());
             return;
         }
-        StreamOut(Instance);
+        AtSyncPoint([Instance](CLevelStreamingSubsystem& Self) { Self.StreamOut(Instance); });
     }
 
     void CLevelStreamingSubsystem::ApplyHostLoad(ECS::FEntity Instance)
@@ -124,7 +155,8 @@ namespace Lumina
 
     bool CLevelStreamingSubsystem::IsHostDriven() const
     {
-        return GetWorld()->GetNetMode() == ENetMode::Client;
+        // A project's own netcode tells its clients which levels to load, so nothing else drives them there.
+        return HasNetworkRuntime() && GetWorld()->GetNetMode() == ENetMode::Client;
     }
 
     void CLevelStreamingSubsystem::GetLoadedLevels(TVector<ECS::FEntity>& Out) const
@@ -136,27 +168,33 @@ namespace Lumina
                 Out.Add(Instance);
             }
         }
+        Algo::Sort(Out, [this](ECS::FEntity A, ECS::FEntity B) { return GetNestingDepth(A) < GetNestingDepth(B); });
     }
 
-    bool CLevelStreamingSubsystem::StreamIn(ECS::FEntity Instance)
+    uint32 CLevelStreamingSubsystem::GetNestingDepth(ECS::FEntity Instance) const
     {
-        CWorld* World = GetWorld();
-        ECS::FRegistry& Host = World->GetEntityRegistry();
-        const SLevelInstanceComponent* Component = Host.IsValid(Instance) ? Host.TryGet<SLevelInstanceComponent>(Instance) : nullptr;
-        if (Component == nullptr)
+        const ECS::FRegistry& Host = GetWorld()->GetEntityRegistry();
+        uint32 Depth = 0;
+        for (const SStreamedEntityComponent* Streamed = Host.TryGet<SStreamedEntityComponent>(Instance); Streamed != nullptr;
+            Streamed = Host.TryGet<SStreamedEntityComponent>(Streamed->Instance))
         {
-            LOG_WARN("LoadLevel: entity {} is not a level instance.", Instance.GetIndex());
-            return false;
+            ++Depth;
         }
-        if (Component->Level.IsNull())
+        return Depth;
+    }
+
+    void CLevelStreamingSubsystem::StreamIn(ECS::FEntity Instance)
+    {
+        const SLevelInstanceComponent* Component = FindInstance(Instance);
+        if (Component == nullptr || Component->Level.IsNull())
         {
-            return false;
+            return;
         }
 
         FLevelRecord& Record = Records[Instance];
         if (Record.State != ELevelState::Unloaded)
         {
-            return true;
+            return;
         }
 
         Record.State = ELevelState::Loading;
@@ -171,24 +209,30 @@ namespace Lumina
                 Self->OnTemplateLoaded(Instance, Serial, Template);
             }
         });
-        return true;
     }
 
     void CLevelStreamingSubsystem::StreamOut(ECS::FEntity Instance)
     {
+        // A script leaving with the level may ask for this again.
+        if (Dropping.Contains(Instance))
+        {
+            return;
+        }
+        if (GetLevelState(Instance) == ELevelState::Loaded)
+        {
+            DropEntities(Instance);
+        }
+
+        // Found only now, since such a script may also stream other levels, which moves the records.
         FLevelRecord* Record = Records.Find(Instance);
         if (Record == nullptr)
         {
             return;
         }
 
-        if (Record->State == ELevelState::Loaded)
-        {
-            DropEntities(Instance, *Record);
-        }
-
         // Kept, so an instance gameplay unloaded is not loaded again on its own, and a load that lands late is ignored.
         Record->State = ELevelState::Unloaded;
+        Record->Template.Reset();
         ++Record->Serial;
     }
 
@@ -297,7 +341,7 @@ namespace Lumina
     {
         Record.bRetired = true;
         CWorld* World = GetWorld();
-        if (World->IsGameWorld())
+        if (World->IsGameWorld() && !bRestoring)
         {
             if (const FString Key = GetSaveKey(Instance); !Key.IsEmpty())
             {
@@ -305,9 +349,9 @@ namespace Lumina
             }
         }
 
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime(); NetRuntime != nullptr && World->GetNetMode() != ENetMode::Standalone)
+        if (World->GetNetMode() != ENetMode::Standalone)
         {
-            NetRuntime->OnLevelUnloading(World, Instance, Record.Entities);
+            GetNetworkRuntime().OnLevelUnloading(World, Instance, Record.Entities);
         }
 
         SLevelUnloadedEvent Unloaded;
@@ -445,15 +489,69 @@ namespace Lumina
 
         Record->Template = Template;
 
-        // A parallel system or worker may be iterating the registry, so the copy waits for the sync point.
-        TWeakObjectPtr<CLevelStreamingSubsystem> WeakThis = this;
-        GetWorld()->EditStructure([WeakThis, Instance, Serial](ECS::FRegistry&)
+        AtSyncPoint([Instance, Serial](CLevelStreamingSubsystem& Self) { Self.Instantiate(Instance, Serial); });
+    }
+
+    void CLevelStreamingSubsystem::CopyLevel(ECS::FEntity Instance, FLevelRecord& Record, ECS::FRegistry& Source, THashMap<ECS::FEntity, ECS::FEntity>& OutMap)
+    {
+        const TGuardValue<bool> Placing(bPlacingLevel, true);
+        CWorld* World = GetWorld();
+        ECS::FRegistry& Host = World->GetEntityRegistry();
+        const TVector<ECS::FEntity> SourceEntities = GatherLevelEntities(Source, Host);
+        Record.Ids.Reset();
+        Record.Ids.Reserve(SourceEntities.Num());
+        for (ECS::FEntity SrcE : SourceEntities)
         {
-            if (CLevelStreamingSubsystem* Self = WeakThis.Get())
+            const SEntityGuidComponent* Guid = Source.IsValid(SrcE) ? Source.TryGet<SEntityGuidComponent>(SrcE) : nullptr;
+            Record.Ids.Add(Guid != nullptr ? Guid->Guid : FName());
+        }
+
+        ECS::Utils::CopyEntities(Source, Host, OutMap, &SourceEntities);
+
+        // An editor world lists what it will save, and a streamed entity never is.
+        const bool bHideFromOutliner = !World->IsGameWorld();
+        const ECS::FHierarchy& SourceHierarchy = Source.GetHierarchy();
+        TVector<ECS::FEntity>& Spawned = Record.Entities;
+        Spawned.Reset();
+        Spawned.Reserve(SourceEntities.Num());
+
+        for (uint32 LevelIndex = 0; LevelIndex < (uint32)SourceEntities.Num(); ++LevelIndex)
+        {
+            const ECS::FEntity SrcE = SourceEntities[LevelIndex];
+            const ECS::FEntity* Copied = OutMap.Find(SrcE);
+            const ECS::FEntity DestE = Copied != nullptr ? *Copied : ECS::NullEntity;
+            Spawned.Add(DestE);
+            if (DestE.IsNull())
             {
-                Self->Instantiate(Instance, Serial);
+                continue;
             }
-        });
+
+            Host.Emplace<FTransientEntityTag>(DestE);
+            if (bHideFromOutliner)
+            {
+                Host.Emplace<FHideInSceneOutliner>(DestE);
+            }
+            SStreamedEntityComponent& Streamed = Host.Emplace<SStreamedEntityComponent>(DestE);
+            Streamed.Instance = Instance;
+            Streamed.LevelIndex = LevelIndex;
+
+            if (OutMap.Find(SourceHierarchy.GetParent(SrcE)) == nullptr)
+            {
+                ECS::Utils::ReparentEntity(Host, DestE, Instance, /*bPreserveWorld*/ false);
+            }
+        }
+
+        // As when a world loads, since a placed copy saved before its prefab last changed is behind it. By index, since a refresh adopts the nodes it adds.
+        const int32 NumCopied = Spawned.Num();
+        for (int32 Index = 0; Index < NumCopied; ++Index)
+        {
+            const ECS::FEntity Entity = Record.Entities[Index];
+            const SPrefabInstanceComponent* PrefabInstance = Host.IsValid(Entity) ? Host.TryGet<SPrefabInstanceComponent>(Entity) : nullptr;
+            if (PrefabInstance != nullptr && PrefabInstance->bIsRoot && PrefabInstance->SourcePrefab != nullptr)
+            {
+                PrefabInstance->SourcePrefab->RefreshInstance(World, Entity);
+            }
+        }
     }
 
     void CLevelStreamingSubsystem::Instantiate(ECS::FEntity Instance, uint32 Serial)
@@ -485,60 +583,16 @@ namespace Lumina
 
         Record->bRetired = false;
         ECS::FRegistry& Source = Template->GetAuthoredRegistry();
-        const TVector<ECS::FEntity> SourceEntities = GatherLevelEntities(Source, Host);
-        Record->Ids.Reset();
-        Record->Ids.Reserve(SourceEntities.Num());
-        for (ECS::FEntity SrcE : SourceEntities)
-        {
-            const SEntityGuidComponent* Guid = Source.TryGet<SEntityGuidComponent>(SrcE);
-            Record->Ids.Add(Guid != nullptr ? Guid->Guid : FName());
-        }
-
         THashMap<ECS::FEntity, ECS::FEntity> Map;
-        ECS::Utils::CopyEntities(Source, Host, Map, &SourceEntities);
+        CopyLevel(Instance, *Record, Source, Map);
 
-        // An editor world lists what it will save, and a streamed entity never is.
-        const bool bHideFromOutliner = !World->IsGameWorld();
-        const ECS::FHierarchy& SourceHierarchy = Source.GetHierarchy();
-        TVector<ECS::FEntity>& Spawned = Record->Entities;
-        Spawned.Reset();
-        Spawned.Reserve(SourceEntities.Num());
-
-        for (uint32 LevelIndex = 0; LevelIndex < (uint32)SourceEntities.Num(); ++LevelIndex)
-        {
-            const ECS::FEntity SrcE = SourceEntities[LevelIndex];
-            const ECS::FEntity DestE = Map[SrcE];
-            Spawned.Add(DestE);
-
-            Host.Emplace<FTransientEntityTag>(DestE);
-            if (bHideFromOutliner)
-            {
-                Host.Emplace<FHideInSceneOutliner>(DestE);
-            }
-            SStreamedEntityComponent& Streamed = Host.Emplace<SStreamedEntityComponent>(DestE);
-            Streamed.Instance = Instance;
-            Streamed.LevelIndex = LevelIndex;
-
-            if (Map.Find(SourceHierarchy.GetParent(SrcE)) == nullptr)
-            {
-                ECS::Utils::ReparentEntity(Host, DestE, Instance, /*bPreserveWorld*/ false);
-            }
-        }
-
-        // As when a world loads, since a placed copy saved before its prefab last changed is behind it. By index, since a refresh adopts the nodes it adds.
-        const int32 NumCopied = Spawned.Num();
-        for (int32 Index = 0; Index < NumCopied; ++Index)
-        {
-            const ECS::FEntity Entity = Record->Entities[Index];
-            const SPrefabInstanceComponent* PrefabInstance = Host.IsValid(Entity) ? Host.TryGet<SPrefabInstanceComponent>(Entity) : nullptr;
-            if (PrefabInstance != nullptr && PrefabInstance->bIsRoot && PrefabInstance->SourcePrefab != nullptr)
-            {
-                PrefabInstance->SourcePrefab->RefreshInstance(World, Entity);
-            }
-        }
-
+        const FTransform Placement = ECS::Utils::ComputeWorldTransform(Host, Instance);
         for (ECS::FEntity Entity : Record->Entities)
         {
+            if (SNavMeshComponent* Volume = Host.IsValid(Entity) ? Host.TryGet<SNavMeshComponent>(Entity) : nullptr)
+            {
+                Nav::PlaceVolume(*Volume, Placement);
+            }
             if (STerrainComponent* Terrain = Host.IsValid(Entity) ? Host.TryGet<STerrainComponent>(Entity) : nullptr)
             {
                 Terrain->EnsureStore();
@@ -546,9 +600,9 @@ namespace Lumina
         }
 
         // The network runtime numbers the level's networked entities, and a client drops the host's own, before anything else sees them.
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime(); NetRuntime != nullptr && World->GetNetMode() != ENetMode::Standalone)
+        if (World->GetNetMode() != ENetMode::Standalone)
         {
-            NetRuntime->OnLevelInstantiated(World, Instance, Record->Entities);
+            GetNetworkRuntime().OnLevelInstantiated(World, Instance, Record->Entities);
             Record = Records.Find(Instance);
             if (Record == nullptr)
             {
@@ -578,27 +632,39 @@ namespace Lumina
 
         Record->State = ELevelState::Loaded;
         EntityScripts::AdoptSpawned(Host, Live);
-        SLevelLoadedEvent Loaded;
-        Loaded.Instance = Instance;
-        ECS::SendEvent(World->GetEvents(), Loaded);
+
+        // A script readying may already have streamed the level out again.
+        Record = Records.Find(Instance);
+        if (Record != nullptr && Record->Serial == Serial && !Record->bRetired)
+        {
+            SLevelLoadedEvent Loaded;
+            Loaded.Instance = Instance;
+            ECS::SendEvent(World->GetEvents(), Loaded);
+        }
 
         // Instances the level itself places stream in now, rather than a frame behind their parent level.
         FlushPending();
     }
 
-    void CLevelStreamingSubsystem::DropEntities(ECS::FEntity Instance, FLevelRecord& Record)
+    void CLevelStreamingSubsystem::DropEntities(ECS::FEntity Instance)
     {
         // Inner levels first, saved and announced while the outer level still holds them.
         RetireNestedIn(Instance);
+        FLevelRecord& Record = Records[Instance];
         if (!Record.bRetired)
         {
             Retire(Instance, Record);
         }
 
+        // Taken out of the record, which a script leaving with its entity can move by streaming another level.
+        const TVector<ECS::FEntity> Entities = Move(Record.Entities);
+        Record.Entities.Reset();
+        Record.Ids.Reset();
+
         CWorld* World = GetWorld();
         ECS::FRegistry& Host = World->GetEntityRegistry();
         Dropping.Add(Instance);
-        for (ECS::FEntity Entity : Record.Entities)
+        for (ECS::FEntity Entity : Entities)
         {
             // Destroying a parent already took its children, and a recycled id now names something else.
             const SStreamedEntityComponent* Streamed = Host.IsValid(Entity) ? Host.TryGet<SStreamedEntityComponent>(Entity) : nullptr;
@@ -608,9 +674,6 @@ namespace Lumina
             }
         }
         Dropping.Pop();
-        Record.Entities.Reset();
-        Record.Ids.Reset();
-        Record.Template.Reset();
     }
 
     FString CLevelStreamingSubsystem::GetSaveKey(ECS::FEntity Instance)
@@ -670,22 +733,33 @@ namespace Lumina
     void CLevelStreamingSubsystem::RestoreSaveState(THashMap<FString, TVector<uint8>>&& Levels)
     {
         SavedLevels = Move(Levels);
-
-        ECS::FRegistry& Host = GetWorld()->GetEntityRegistry();
-        for (auto& [Instance, Record] : Records)
         {
-            if (Record.State != ELevelState::Loaded || Record.bRetired)
+            const TGuardValue<bool> Restoring(bRestoring, true);
+            TVector<ECS::FEntity> Loaded;
+            GetLoadedLevels(Loaded);
+            for (ECS::FEntity Instance : Loaded)
             {
-                continue;
-            }
-            if (const FString Key = GetSaveKey(Instance); !Key.IsEmpty())
-            {
-                if (const TVector<uint8>* Saved = SavedLevels.Find(Key))
+                // Restoring an outer level can take a nested one with it.
+                const FLevelRecord* Record = Records.Find(Instance);
+                const FString Key = Record != nullptr && Record->State == ELevelState::Loaded && !Record->bRetired ? GetSaveKey(Instance) : FString();
+                if (Key.IsEmpty())
                 {
-                    SaveGame::ReadStreamedLevel(*Saved, Host, Record.Entities, Record.Ids);
+                    continue;
+                }
+
+                // Copied, since a script leaving with a destroyed entity can move the record.
+                const TVector<ECS::FEntity> Entities = Record->Entities;
+                const TVector<FName> Ids = Record->Ids;
+                const TVector<uint8>* Saved = SavedLevels.Find(Key);
+                if (Saved == nullptr || !SaveGame::ReadStreamedLevel(*Saved, GetWorld()->GetEntityRegistry(), Entities, Ids))
+                {
+                    // Not visited when the save was made, or missing what was there then, so it comes in again from its file.
+                    StreamOut(Instance);
+                    PendingLoads.AddUnique(Instance);
                 }
             }
         }
+        FlushPending();
     }
 
     void CLevelStreamingSubsystem::FlushPending()

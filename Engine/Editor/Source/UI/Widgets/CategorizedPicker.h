@@ -17,6 +17,8 @@ namespace Lumina
         const char* Icon = nullptr;
         // Listed but not pickable, such as a component every target already has.
         bool        bDisabled = false;
+        // Dim text at the row's right edge, such as a shortcut.
+        FString     Detail;
     };
 
     // A searchable list filed into expandable categories, where a search opens every category holding a match and preselects the best one.
@@ -39,6 +41,9 @@ namespace Lumina
 
         // The plural noun the footer counts in, such as "scripts".
         FString ItemNoun = "items";
+
+        // Before the editor's UI scale.
+        float Width = 380.0f;
 
         // A top-level category listed after the rest, such as one holding built-in entries.
         FString TrailingCategory;

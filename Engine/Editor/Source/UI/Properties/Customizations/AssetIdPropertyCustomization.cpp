@@ -69,13 +69,8 @@ namespace Lumina
         ImGui::PushID(this);
         ImGui::BeginGroup();
 
-        const FString Preview = !bHasId  ? FString("<None>")
-                              : bMissing ? FString(LE_ICON_ALERT " ") + Describe(*Id)
-                              :            Describe(*Id);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::PushStyleColor(ImGuiCol_Text, bHasId && !bMissing ? AssetPickerFilter::kMutedText : AssetPickerFilter::kEmptyText);
-        const bool bOpen = ImGui::BeginCombo("##Pick", *Preview, ImGuiComboFlags_HeightLarge | ImGuiComboFlags_PopupAlignLeft);
-        ImGui::PopStyleColor();
+        const bool bOpen = AssetPickerFilter::BeginSlotCombo(bHasId ? Describe(*Id) : FString(), AssetPickerFilter::IsSlotRequired(Property->Property), bMissing,
+            ImGuiComboFlags_HeightLarge);
 
         // A grouped asset dragged from the content browser fills the slot without loading anything.
         if (ImGui::BeginDragDropTarget())
@@ -170,45 +165,20 @@ namespace Lumina
             ImGui::EndCombo();
         }
 
-        // Outside any disabled block, since this is most useful exactly when the slot is empty.
         const SAssetId Selected = IdOf(EditorUI != nullptr ? EditorUI->GetContentBrowserSelectedAsset() : nullptr, RequiredGroup);
-        if (AssetPickerFilter::DrawUseSelectedButton(Selected.IsValid(), "Select a grouped asset in the Content Browser to use it here."))
+        const FStringView AssetPath = Data != nullptr ? FStringView(*Data->Path, Data->Path.Len()) : FStringView();
+        switch (AssetPickerFilter::DrawSlotActions(Selected.IsValid(), "Select a grouped asset in the Content Browser to use it here.", AssetPath, bHasId))
         {
-            Assign(Selected);
+        case AssetPickerFilter::ESlotAction::UseSelected: Assign(Selected); break;
+        case AssetPickerFilter::ESlotAction::Clear:       Assign({});       break;
+        case AssetPickerFilter::ESlotAction::None:        break;
         }
-
-        ImGui::SameLine();
-        AssetPickerFilter::DrawBrowseButton(Data != nullptr ? FStringView(*Data->Path, Data->Path.Len()) : FStringView());
-
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!bHasId);
-        if (AssetPickerFilter::DrawClearButton("Clear the id."))
-        {
-            Assign({});
-        }
-        ImGui::EndDisabled();
 
         ImGui::EndGroup();
         ImGui::PopID();
         ImGui::PopItemWidth();
 
-        if (bWasChanged)
-        {
-            if (bFinishPending)
-            {
-                return EPropertyChangeOp::Updated;
-            }
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(bWasChanged);
     }
 
     void FAssetIdPropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

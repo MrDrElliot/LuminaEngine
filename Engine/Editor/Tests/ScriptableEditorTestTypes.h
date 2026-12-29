@@ -2,9 +2,13 @@
 
 #include "Assets/AssetTypes/Sequence/Sequence.h"
 #include "Assets/AssetValidator.h"
+#include "Assets/PackageStep.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Reflection/PropertyCustomization/PropertyCustomizationObject.h"
 #include "imgui.h"
+#include "Scripting/EntityScript.h"
+#include "World/Entity/Components/LightComponent.h"
+#include "World/World.h"
 
 #include "ScriptableEditorTestTypes.generated.h"
 
@@ -222,5 +226,79 @@ namespace Lumina
 
         PROPERTY(Editable)
         float Kept = 2.0f;
+    };
+
+    // Ships every sequence at twice its frame rate, and only while a test has turned it on.
+    REFLECT(NoCSharp)
+    class CDoublingTestPackageStep : public CPackageStep
+    {
+        GENERATED_BODY()
+
+    public:
+
+        PROPERTY()
+        TStrongObjectPtr<CSequence> Asset;
+
+        bool ShouldCreate() override { return bCreate; }
+
+        void OnBeforeCook() override
+        {
+            AddAsset("/PackageStepTests/Clip", {});
+            AddAsset("/PackageStepTests/Snow/", "Winter");
+            AddFile("C:/Notes.txt", "/Extras/Notes.txt");
+            AddWarning("Only a test.");
+        }
+
+        void OnCookAsset() override { Asset->FrameRate *= 2; }
+        void OnPackaged() override { AddError("the upload failed"); }
+
+        bool bCreate = false;
+    };
+
+    REFLECT(NoCSharp)
+    struct SButtonTestValue
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable)
+        int32 Presses = 0;
+
+        PROPERTY(Editable, Required)
+        FString Title;
+
+        FUNCTION(Button = "Press Me")
+        void Press() { ++Presses; }
+
+        // Takes an argument, so no button can call it.
+        FUNCTION(Button)
+        void Add(int32 Count) { Presses += Count; }
+    };
+
+    // Works on the level it is placed in, which an editor world has to lend it.
+    REFLECT(NoCSharp)
+    class CEditorSideTestScript : public CEntityScript
+    {
+        GENERATED_BODY()
+
+    public:
+
+        PROPERTY(Editable, Required)
+        TStrongObjectPtr<CObject> Goal;
+
+        FUNCTION(Button)
+        void Generate()
+        {
+            GetWorld()->ConstructEntity("Generated");
+            GetWorld()->GetEntityRegistry().EmplaceOrReplace<SPointLightComponent>(GetOwningEntity());
+        }
+
+        void OnEditorUpdate(float DeltaTime) override { Updates += GetWorld() != nullptr ? 1 : 0; }
+
+        FString GetSetupWarning() override
+        {
+            return GetWorld()->GetEntityRegistry().HasAny<SPointLightComponent>(GetOwningEntity()) ? FString() : FString("Nothing generated yet.\nPress Generate.");
+        }
+
+        int32 Updates = 0;
     };
 }

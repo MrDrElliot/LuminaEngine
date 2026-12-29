@@ -98,6 +98,8 @@ struct FSceneRoot
     FTexture2D              LTCAmplitude;
     // Where each cull view's region of the draw list starts, written by BuildDrawPrefix.
     GPUSpan<uint>           ViewDrawBases;
+    // Every simulated instance's particles, this frame's and last frame's, written by ClothSimulate.slang.
+    GPUSpan<FClothVertex>   ClothVertices;
 };
 
 FSceneRoot* GetSceneRoot() { return GetSceneRootPointer<FSceneRoot>(); }
@@ -124,6 +126,7 @@ FGPUInstance*       Instances()             { return GetInstancesPointer<FGPUIns
 
 GPUSpan<FBoneTransform>      Bones()                 { return GetSceneRoot().Bones; }
 GPUSpan<FBoneTransform>      PrevBones()             { return GetSceneRoot().PrevBones; }
+GPUSpan<FClothVertex>        ClothVertices()         { return GetSceneRoot().ClothVertices; }
 GPUSpan<FTransform3x4>       PrevRetainedTransforms(){ return GetSceneRoot().PrevRetainedTransforms; }
 GPUSpan<FLight>              RetainedLights()        { return GetSceneRoot().RetainedLights; }
 GPUSpan<float4>              RetainedLightBounds()   { return GetSceneRoot().RetainedLightBounds; }
@@ -544,31 +547,63 @@ bool CanSkinMeshlet(FMeshletBonePalette Palette, uint BoneOffset)
         && (BoneOffset != kNoBoneSlice);
 }
 
-FPreSkinnedVertex SkinWithRows(FSkinSource S, FSkinRows Rows)
+// A vertex the bones have moved, still loose enough for cloth to carry on.
+struct FPosedVertex
 {
-    float4 P = float4(S.Position, 1.0);
-    float3 SkinnedPos     = float3(dot(Rows.R0, P), dot(Rows.R1, P), dot(Rows.R2, P));
-    float3 SkinnedNormal  = normalize(float3(dot(Rows.R0.xyz, S.Normal),      dot(Rows.R1.xyz, S.Normal),      dot(Rows.R2.xyz, S.Normal)));
-    float3 SkinnedTangent = normalize(float3(dot(Rows.R0.xyz, S.Tangent.xyz), dot(Rows.R1.xyz, S.Tangent.xyz), dot(Rows.R2.xyz, S.Tangent.xyz)));
+    float3 Position;
+    float3 Normal;
+    float3 Tangent;
+};
 
+float3 TransformPoint(FSkinRows Rows, float3 Point)
+{
+    const float4 P = float4(Point, 1.0);
+    return float3(dot(Rows.R0, P), dot(Rows.R1, P), dot(Rows.R2, P));
+}
+
+float3 TransformDirection(FSkinRows Rows, float3 Direction)
+{
+    return float3(dot(Rows.R0.xyz, Direction), dot(Rows.R1.xyz, Direction), dot(Rows.R2.xyz, Direction));
+}
+
+FPosedVertex PoseVertex(FSkinSource S, FSkinRows Rows)
+{
+    FPosedVertex V;
+    V.Position = TransformPoint(Rows, S.Position);
+    V.Normal   = normalize(TransformDirection(Rows, S.Normal));
+    V.Tangent  = normalize(TransformDirection(Rows, S.Tangent.xyz));
+    return V;
+}
+
+FPreSkinnedVertex PackPosedVertex(FSkinSource S, FPosedVertex V)
+{
     FPreSkinnedVertex Out;
-    Out.Px      = SkinnedPos.x;
-    Out.Py      = SkinnedPos.y;
-    Out.Pz      = SkinnedPos.z;
-    Out.Normal  = PackNormal(SkinnedNormal);
-    Out.Tangent = PackTangent(float4(SkinnedTangent, S.Tangent.w));
+    Out.Px      = V.Position.x;
+    Out.Py      = V.Position.y;
+    Out.Pz      = V.Position.z;
+    Out.Normal  = PackNormal(V.Normal);
+    Out.Tangent = PackTangent(float4(V.Tangent, S.Tangent.w));
     Out.UV      = S.UV;     // carried so the draw VS never reads the source
     Out.UV1     = S.UV1;
     Out.Color   = S.Color;
     return Out;
 }
 
+#include "MorphTargets.slang"
+#include "Cloth.slang"
+
 // The per-pass overflow path, where there is no workgroup to share a staged palette across.
 FPreSkinnedVertex SkinVertexWith(GPUSpan<FBoneTransform> BoneArray, FMeshletHeader* Header, FMeshlet M,
                                  uint MeshletIndex, uint VertexLocalIdx, uint BoneOffset)
 {
-    const FSkinSource S = LoadSkinSource(Header, M, VertexLocalIdx);
+    FSkinSource S = LoadSkinSource(Header, M, VertexLocalIdx);
     const FMeshletBonePalette Palette = GetBonePalette(Header, MeshletIndex);
+
+    const FMorphRange MorphRange = GetMorphRange(Header, MeshletIndex);
+    if (MorphRange.NumBlocks != 0u && HasMorphWeights(BoneArray, Header, BoneOffset))
+    {
+        ApplyMorphOffset(S, SumMorphOffsets(BoneArray, Header, MorphRange, VertexLocalIdx, BoneOffset));
+    }
 
     FSkinRows Rows = IdentitySkinRows();
     if (CanSkinMeshlet(Palette, BoneOffset))
@@ -581,7 +616,17 @@ FPreSkinnedVertex SkinVertexWith(GPUSpan<FBoneTransform> BoneArray, FMeshletHead
             S.Weights);
     }
 
-    return SkinWithRows(S, Rows);
+    FPosedVertex Posed = PoseVertex(S, Rows);
+    const FClothRange Cloth = GetClothRange(Header, MeshletIndex);
+    if (Cloth.bAny)
+    {
+        const FClothLink Link = GetClothLink(BoneArray, Header, BoneOffset);
+        if (Link.bActive)
+        {
+            ApplyCloth(Header, Cloth, Link, VertexLocalIdx, Posed);
+        }
+    }
+    return PackPosedVertex(S, Posed);
 }
 
 FPreSkinnedVertex SkinVertex(FMeshletHeader* Header, FMeshlet M, uint MeshletIndex, uint VertexLocalIdx,

@@ -131,6 +131,4 @@ public sealed class AdaptiveUnityState
     }
 
     public void Save() => JsonStore.Save(Location, Data);
-
-    public bool HasChanged => bDirty;
 }

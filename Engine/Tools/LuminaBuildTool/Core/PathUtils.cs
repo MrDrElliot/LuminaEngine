@@ -53,16 +53,25 @@ public static class PathUtils
         EnsureDirectory(Path.GetDirectoryName(FilePath) ?? string.Empty);
     }
 
+    public static void TryDeleteDirectory(string DirectoryPath)
+    {
+        try
+        {
+            if (Directory.Exists(DirectoryPath))
+            {
+                Directory.Delete(DirectoryPath, recursive: true);
+            }
+        }
+        catch (Exception Ex) when (Ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("Could not delete {0}: {1}", DirectoryPath, Ex.Message);
+        }
+    }
+
     /// <summary>Whether two paths name the same file, ignoring separator and case differences.</summary>
     public static bool AreSame(string Left, string Right)
     {
         return string.Equals(Normalize(Left), Normalize(Right), StringComparison.OrdinalIgnoreCase);
-    }
-
-    // Keys that are not rooted paths, such as Reflection/<Target>, name no file and never count as missing.
-    public static bool IsMissingFile(string RecordKey)
-    {
-        return Path.IsPathRooted(RecordKey) && !File.Exists(RecordKey);
     }
 
     public static bool IsUnder(string CandidatePath, string DirectoryPath)
@@ -94,12 +103,17 @@ public static class PathUtils
     // Writes beside the file and renames over it, so a reader or a killed build never sees it half written.
     public static void WriteFileAtomic(string FilePath, string Content, Encoding TextEncoding)
     {
+        WriteFileAtomic(FilePath, [.. TextEncoding.GetPreamble(), .. TextEncoding.GetBytes(Content)]);
+    }
+
+    public static void WriteFileAtomic(string FilePath, byte[] Content)
+    {
         EnsureDirectoryForFile(FilePath);
 
         string TempPath = $"{FilePath}.{Environment.ProcessId}.tmp";
         try
         {
-            File.WriteAllText(TempPath, Content, TextEncoding);
+            File.WriteAllBytes(TempPath, Content);
             File.Move(TempPath, FilePath, overwrite: true);
         }
         finally

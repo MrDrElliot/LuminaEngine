@@ -7,6 +7,7 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Profiler/Profile.h"
 #include "Input/InputViewport.h"
+#include "Networking/NetBackend.h"
 #include "Renderer/RenderManager.h"
 #include "TaskSystem/TaskSystem.h"
 
@@ -28,6 +29,7 @@ namespace Lumina
         {
             if ((*It)->World.IsValid())
             {
+                NetBackends::Stop(**It);
                 (*It)->World->TeardownWorld();
             }
         }
@@ -265,7 +267,7 @@ namespace Lumina
         }
     }
 
-    FWorldContext* FWorldManager::CreateWorldContext(CWorld* World, EWorldType Type, ENetMode NetMode, bool bBot)
+    FWorldContext* FWorldManager::CreateWorldContext(CWorld* World, EWorldType Type, ENetMode NetMode, bool bBot, CNetBackend* Backend)
     {
         LUMINA_PROFILE_SCOPE();
         if (World == nullptr)
@@ -290,6 +292,9 @@ namespace Lumina
 
         World->OwningContext = Raw;
 
+        // Before the world initializes, so its systems and scripts find the backend from their first call.
+        NetBackends::Attach(*World, *Raw, Backend);
+
         World->InitializeWorld(Type);
 
         return Raw;
@@ -306,6 +311,7 @@ namespace Lumina
         {
             if (Contexts[i]->World.Get() == World)
             {
+                NetBackends::Stop(*Contexts[i]);
                 World->TeardownWorld();
                 World->OwningContext = nullptr;
 

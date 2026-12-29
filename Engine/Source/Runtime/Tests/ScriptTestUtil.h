@@ -1,14 +1,75 @@
 #pragma once
 
+#include <gtest/gtest.h>
+
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectReinstancer.h"
+#include "Paths/Paths.h"
+#include "Scripting/DotNet/DotNetHost.h"
+#include "Scripting/ManagedTypeRegistry.h"
 #include "Scripting/ScriptTypeRegistry.h"
 #include "Scripting/ScriptStruct.h"
 #include "Scripting/ScriptableObject.h"
 
 namespace ScriptTest
 {
+    // Runs C# source through the real compiler and every native stage, as a reload in the editor does.
+    class FScriptSourceTest : public ::testing::Test
+    {
+    public:
+
+        static void SetUpTestSuite()
+        {
+            Lumina::Paths::InitializePaths();
+            Lumina::DotNet::Initialize();
+        }
+
+        static void TearDownTestSuite()
+        {
+            if (Lumina::DotNet::IsInitialized())
+            {
+                LoadScripts(Lumina::FString());
+                Lumina::DotNet::Shutdown();
+            }
+        }
+
+    protected:
+
+        void SetUp() override
+        {
+            if (!Lumina::DotNet::IsInitialized())
+            {
+                GTEST_SKIP() << "the managed host did not start in this process";
+            }
+            Lumina::RegisterPendingTypes();
+        }
+
+        static bool LoadScripts(const Lumina::FString& Source)
+        {
+            using namespace Lumina;
+            using FLoadSourceFn = int32(*)(const char*, int32);
+
+            auto* Load = (FLoadSourceFn)DotNet::ResolveManagedExport("Test_LoadScriptSource");
+            if (Load == nullptr)
+            {
+                return false;
+            }
+            Scripting::RegisterBuiltInManagedTypeStages();
+            Scripting::FManagedTypeRegistry::Get().PreUnloadAll();
+            if (Load(*Source, Source.Len()) != 0)
+            {
+                Scripting::FManagedTypeRegistry::Get().UnloadAbortedAll();
+                return false;
+            }
+            TVector<Scripting::FManagedTypeDefinition> Definitions;
+            TVector<Scripting::FManagedTypeAlias> Aliases;
+            DotNet::GatherManagedTypeDefinitions(Definitions, Aliases);
+            Scripting::FManagedTypeRegistry::Get().CompileAll(Definitions, Aliases);
+            return true;
+        }
+    };
+
     inline Lumina::Scripting::FScriptExportField ScalarField(const char* Name, Lumina::EPropertyTypeFlags Kind)
     {
         Lumina::Scripting::FScriptExportField Field;

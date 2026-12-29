@@ -118,6 +118,16 @@ namespace Lumina
         });
     }
 
+    bool FOutlinerQuery::FTerm::IsForWarnings() const
+    {
+        return Kind == ETermKind::State && StartsWithIgnoreCase(FStringView("warning"), Value.View());
+    }
+
+    bool FOutlinerQuery::AsksForWarnings() const
+    {
+        return Algo::AnyOf(Alternatives, [](const TVector<FTerm>& Terms) { return Algo::AnyOf(Terms, &FTerm::IsForWarnings); });
+    }
+
     TVector<const ECS::FSparseSet*> FOutlinerQuery::FindStorages(const ECS::FRegistry& Registry, const FTerm& Term)
     {
         TVector<const ECS::FSparseSet*> Storages;
@@ -184,7 +194,7 @@ namespace Lumina
         return Storages;
     }
 
-    TVector<ECS::FEntity> FOutlinerQuery::FindMatches(const ECS::FRegistry& Registry, TFunctionRef<bool(ECS::FEntity)> IsListed) const
+    TVector<ECS::FEntity> FOutlinerQuery::FindMatches(const ECS::FRegistry& Registry, const THashSet<ECS::FEntity>& Warned, TFunctionRef<bool(ECS::FEntity)> IsListed) const
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -199,6 +209,7 @@ namespace Lumina
         {
             const FTerm*                    Term = nullptr;
             TVector<const ECS::FSparseSet*> Storages;
+            bool                            bWarned = false;
         };
         TVector<TVector<FTest>> TestsPerAlternative;
         for (const TVector<FTerm>& Terms : Alternatives)
@@ -206,7 +217,7 @@ namespace Lumina
             TVector<FTest>& Tests = TestsPerAlternative[TestsPerAlternative.Emplace()];
             for (const FTerm& Term : Terms)
             {
-                Tests.Add(FTest{ &Term, Term.Kind == ETermKind::Name ? TVector<const ECS::FSparseSet*>() : FindStorages(Registry, Term) });
+                Tests.Add(FTest{ &Term, Term.Kind == ETermKind::Name ? TVector<const ECS::FSparseSet*>() : FindStorages(Registry, Term), Term.IsForWarnings() });
             }
         }
 
@@ -228,7 +239,7 @@ namespace Lumina
             {
                 const bool bFound = Test.Term->Kind == ETermKind::Name
                     ? ImGuiX::PassSearchFilter(Test.Term->Value.View(), *static_cast<const SNameComponent*>(Named->GetRaw(Entity))->Name)
-                    : Algo::AnyOf(Test.Storages, [Entity](const ECS::FSparseSet* Storage) { return Storage->Contains(Entity); });
+                    : (Test.bWarned && Warned.Contains(Entity)) || Algo::AnyOf(Test.Storages, [Entity](const ECS::FSparseSet* Storage) { return Storage->Contains(Entity); });
                 return bFound != Test.Term->bExcluded;
             };
             return Algo::AnyOf(TestsPerAlternative, [&Holds](const TVector<FTest>& Tests) { return Algo::AllOf(Tests, Holds); });

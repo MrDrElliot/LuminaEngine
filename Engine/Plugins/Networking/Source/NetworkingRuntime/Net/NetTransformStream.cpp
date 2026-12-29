@@ -5,7 +5,6 @@
 #include "Components/RepTransformComponent.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
-#include "Net/NetMessages.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetReplication.h"
 #include "Net/NetReplicationGraph.h"
@@ -16,6 +15,7 @@
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Net/NetInterpolation.h"
 
 namespace Lumina
 {
@@ -109,14 +109,14 @@ namespace Lumina
             }
         }
 
-        // Frames Records as messages of at most MaxRecordsPerFrame, each led by WriteHeader, and returns the largest message size.
+        // Frames Records as messages of at most RecordsPerFrame, each led by WriteHeader, and returns the largest message size.
         uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
-                                     TFunctionRef<void(FNetArchive&, uint16)> WriteHeader)
+                                     int32 RecordsPerFrame, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader)
         {
             uint32 LargestFrame = 0;
-            for (int32 Begin = 0; Begin < Records.Num(); Begin += MaxRecordsPerFrame)
+            for (int32 Begin = 0; Begin < Records.Num(); Begin += RecordsPerFrame)
             {
-                const int32 End = Math::Min(Records.Num(), Begin + MaxRecordsPerFrame);
+                const int32 End = Math::Min(Records.Num(), Begin + RecordsPerFrame);
                 Scratch.Reset();
                 FNetArchive Writer(Scratch);
                 WriteHeader(Writer, static_cast<uint16>(End - Begin));
@@ -174,6 +174,14 @@ namespace Lumina
                     && Registry.HasAll<STransformComponent>(Entity);
                 const bool bHas = Registry.HasAll<FRepTransform>(Entity);
 
+                // An entity this peer now moves would otherwise be pulled back to where another peer last had it.
+                const bool bMovedByHost = Net.LocalRole == ENetRole::Authority
+                    && (Net.OwningConnectionId == 0 || NetPrediction::IsPredictedCharacter(Registry, Entity));
+                if ((!bQualifies || bMovedByHost || Net.LocalRole == ENetRole::AutonomousProxy) && Registry.HasAll<FNetInterpolation>(Entity))
+                {
+                    Registry.Remove<FNetInterpolation>(Entity);
+                }
+
                 if (bQualifies && !bHas)
                 {
                     Registry.Emplace<FRepTransform>(Entity).NetGUID = Net.NetGUID.Value;
@@ -222,7 +230,7 @@ namespace Lumina
             });
 
             TVector<uint8> Scratch;
-            AppendTransformFrames(OutBatch, Scratch, Records, FVector3(0.0f), [](FNetArchive& Writer, uint16 Count)
+            AppendTransformFrames(OutBatch, Scratch, Records, FVector3(0.0f), MaxRecordsPerFrame, [](FNetArchive& Writer, uint16 Count)
             {
                 uint8 Type = static_cast<uint8>(ENetMessage::ClientTransform);
                 Writer << Type;
@@ -330,13 +338,11 @@ namespace Lumina
                 }
             }
 
-            FRepTransform& Rep = Registry.GetOrEmplace<FRepTransform>(Entity);
-            Rep.NetGUID = Guid;
-            Rep.Ring.Push(SampleTime, Pos, Rot, MoveState);
+            FNetInterpolation& Remote = Registry.GetOrEmplace<FNetInterpolation>(Entity);
+            Remote.Ring.Push(SampleTime, Pos, Rot, MoveState);
             if (bScale)
             {
-                Rep.CurrentScaleQ = QScale;
-                Rep.bHasScale     = true;
+                Remote.Scale = QScale.ToVector(NetQuantize::ScaleQuantum);
             }
             return true;
         }
@@ -348,15 +354,14 @@ namespace Lumina
             FNetArchive Reader(Data, Size);
             uint8 Type = 0;
             Reader << Type; // ENetMessage::TransformSnapshot (already routed by the caller)
-            float ServerTime = 0.0f;
-            Reader << ServerTime;
+            double SampleTime = 0.0;
+            Reader << SampleTime;
             uint16 Count = 0;
             Reader << Count;
             NetQuantize::FQuantizedVector QAnchor;
             QAnchor.Read(Reader);
             const FVector3 Anchor = QAnchor.ToVector(SnapshotAnchorQuantum);
 
-            const double SampleTime = static_cast<double>(ServerTime);
             State.LatestServerTime = Math::Max(SampleTime, State.LatestServerTime);
 
             for (uint16 Index = 0; Index < Count; ++Index)

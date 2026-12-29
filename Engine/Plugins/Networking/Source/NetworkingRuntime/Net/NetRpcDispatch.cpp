@@ -7,12 +7,12 @@
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
 #include "Net/NetCountingTransport.h"
-#include "Net/NetMessages.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetReplication.h"
 #include "Net/NetSimulation.h"
 #include "Net/NetWorldState.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
+#include "Networking/NetMessages.h"
 #include "Scripting/EntityScript.h"
 #include "Scripting/ScriptNet.h"
 #include "World/ECS/Registry.h"
@@ -24,132 +24,119 @@ namespace Lumina
 {
     namespace NetworkSystemInternal
     {
-        // The server always trusts its own idea of the sender, never the caller id a client wrote.
         void ReceiveScriptRpc(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, uint32 Sender, const uint8* Data, SIZE_T Size)
         {
             FNetArchive Reader(Data, Size);
-            uint8 Type = 0, TargetByte = 0, Flags = 0;
+            uint8 Type = 0;
             Reader << Type;
-            const uint32 Guid        = Net::ReadNetGuid(Reader);
-            const uint32 ScriptIndex = ReadVarUInt(Reader);
-            const uint32 RpcId       = ReadVarUInt(Reader);
-            Reader << TargetByte;
-            Reader << Flags;
-            const uint32 Caller      = ReadVarUInt(Reader);
-            const uint32 PayloadSize = ReadVarUInt(Reader);
-            if (Reader.HasError() || PayloadSize > Net::MaxFramedMessageSize)
-            {
-                return;
-            }
-
-            TVector<uint8> Payload(PayloadSize);
-            if (PayloadSize > 0)
-            {
-                Reader.Serialize(Payload.GetData(), static_cast<int64>(PayloadSize));
-                if (Reader.HasError())
-                {
-                    return;
-                }
-            }
-
+            const uint32 Guid = Net::ReadNetGuid(Reader);
+            FScriptRpcCall Call;
+            const bool bWhole = Call.Serialize(Reader);
             const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
-            if (Entity == ECS::NullEntity || !Registry.IsValid(Entity))
-            {
-                return;
-            }
-            CEntityScript* Script = Net::GetScriptAt(Registry, Entity, ScriptIndex);
-            if (Script == nullptr)
+            CWorld* const* World = Registry.Ctx().Find<CWorld*>();
+            if (!bWhole || World == nullptr || Entity == ECS::NullEntity || !Registry.IsValid(Entity))
             {
                 return;
             }
 
             // Queued, never run here, so a script's RPC body always runs at the sync point after this system.
-            auto Queue = [&](uint32 From)
-            {
-                if (CWorld* World = Script->GetWorld())
-                {
-                    ScriptNet::QueueRpc(*World, Entity, ScriptIndex, RpcId, From, Move(Payload));
-                }
-            };
-
             if (!bServer)
             {
-                Queue(Caller);
+                ScriptNet::QueueRpc(**World, Entity, Call.ScriptIndex, Call.RpcId, Call.Caller, Move(Call.Payload));
                 return;
             }
 
-            ERpcTarget Target = ERpcTarget::Broadcast;
-            if (!ScriptNet::FindRpcTarget(Script, RpcId, Target) || Target != static_cast<ERpcTarget>(TargetByte))
+            const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity);
+            const uint32 Owner = Net != nullptr ? Net->OwningConnectionId : 0u;
+            Call.Caller = Sender;
+            if (ScriptNet::AcceptRpc(**World, Entity, Owner, Call))
             {
-                return;
-            }
-            const bool bReliable = (Flags & static_cast<uint8>(ENetFlags::Unreliable)) == 0;
-            auto Relay = [&](uint32 Connection)
-            {
-                TVector<uint8>& Batch = bReliable ? State.PendingRpcReliable[Connection] : State.PendingRpcUnreliable[Connection];
-                Net::AppendScriptRpc(Batch, Guid, ScriptIndex, RpcId, Target, Flags, Sender, Payload.GetData(), PayloadSize);
-            };
-
-            switch (Target)
-            {
-            case ERpcTarget::Host:
-                Queue(Sender);
-                break;
-            case ERpcTarget::Broadcast:
-                for (uint32 Connection : State.ReadyClientIds)
-                {
-                    if (Connection != Sender && State.HoldsEntity(Connection, Guid))
-                    {
-                        Relay(Connection);
-                    }
-                }
-                Queue(Sender);
-                break;
-            case ERpcTarget::Owner:
-            {
-                const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity);
-                const uint32 Owner = Net != nullptr ? Net->OwningConnectionId : 0u;
-                if (Owner == 0)
-                {
-                    Queue(Sender);
-                }
-                else if (Owner != Sender)
-                {
-                    Relay(Owner);
-                }
-                break;
-            }
+                SendToClients(State, Guid, Owner, Call);
             }
         }
 
-        void FlushRpcs(FNetWorldState& State)
+        void SendToClients(FNetWorldState& State, uint32 Guid, uint32 Owner, FScriptRpcCall& Call)
         {
+            TVector<uint8> Message;
+            Net::AppendScriptRpc(Message, Guid, Call);
+
+            const bool bToOwner = Call.Target == ERpcTarget::Owner;
+            const TSpan<const uint32> Clients = bToOwner ? TSpan<const uint32>(&Owner, 1) : TSpan<const uint32>(State.ReadyClientIds);
+            bool bMissed = false;
             {
                 TScopeLock Scope(State.MessageLock);
-                for (auto& [Connection, Batch] : State.PendingMessages)
+                for (const uint32 Client : Clients)
                 {
-                    if (!Batch.IsEmpty())
+                    if (Client == Call.Caller || !HasJoined(State, Client))
                     {
-                        State.Transport->Send(FConnectionHandle{ Connection }, Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), 0, ESendMode::Reliable);
-                        Batch.Reset();
+                        continue;
+                    }
+                    if (State.HoldsEntity(Client, Guid))
+                    {
+                        (Call.IsReliable() ? State.PendingMessages : State.PendingUnreliable)[Client].Append(Message);
+                    }
+                    else
+                    {
+                        bMissed = true;
                     }
                 }
             }
-            for (auto& [Connection, Batch] : State.PendingRpcReliable)
+            if (bMissed && Call.IsReliable() && Guid >= NetGUID_DynamicStart)
             {
-                if (!Batch.IsEmpty())
+                State.MissedCalls.Add(FNetMissedCall{ Guid, Call.Caller, bToOwner ? Owner : 0u, State.RelevancyTick, Move(Message) });
+            }
+        }
+
+        void SendEarlyCalls(ECS::FRegistry& Registry, FNetWorldState& State)
+        {
+            for (FNetEarlyCall& Early : State.EarlyCalls)
+            {
+                const SNetworkComponent* Net = Registry.IsValid(Early.Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Early.Entity) : nullptr;
+                if (Net != nullptr && Net->NetGUID.IsValid())
                 {
-                    State.Transport->Send(FConnectionHandle{ Connection }, Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), 0, ESendMode::Reliable);
-                    Batch.Reset();
+                    SendToClients(State, Net->NetGUID.Value, Net->OwningConnectionId, Early.Call);
                 }
             }
-            for (auto& [Connection, Batch] : State.PendingRpcUnreliable)
+            State.EarlyCalls.Reset();
+        }
+
+        void ApplyEventMessage(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size)
+        {
+            FNetArchive Reader(Data, Size);
+            Net::BindEntityIds(Reader, State);
+            uint8 Type = 0;
+            Reader << Type;
+            NetMessages::Read(Reader, *State.Events, Sender);
+        }
+
+        void SendBatch(FNetWorldState& State, uint32 Connection, TVector<uint8>& Batch, uint8 Channel, ESendMode Mode)
+        {
+            if (!Batch.IsEmpty())
             {
-                if (!Batch.IsEmpty())
-                {
-                    State.Transport->Send(FConnectionHandle{ Connection }, Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), 1, ESendMode::UnreliableSequenced);
-                    Batch.Reset();
-                }
+                State.Transport->Send(FConnectionHandle{ Connection }, Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), Channel, Mode);
+                Batch.Reset();
+            }
+        }
+
+        void FlushMessages(FNetWorldState& State, uint32 Connection)
+        {
+            TScopeLock Scope(State.MessageLock);
+            if (TVector<uint8>* Batch = State.PendingMessages.Find(Connection))
+            {
+                SendBatch(State, Connection, *Batch, 0, ESendMode::Reliable);
+            }
+        }
+
+        void FlushMessages(FNetWorldState& State)
+        {
+            TScopeLock Scope(State.MessageLock);
+            for (auto& [Connection, Batch] : State.PendingMessages)
+            {
+                SendBatch(State, Connection, Batch, 0, ESendMode::Reliable);
+            }
+            for (auto& [Connection, Batch] : State.PendingUnreliable)
+            {
+                SendBatch(State, Connection, Batch, 1, ESendMode::UnreliableSequenced);
             }
         }
     }

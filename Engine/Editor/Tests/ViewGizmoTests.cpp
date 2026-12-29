@@ -430,6 +430,22 @@ TEST_P(ViewGizmoModes, FocusingTakesOverFromASnap)
     EXPECT_TRUE(Rig.Tool.GetCamera().IsGliding());
 }
 
+TEST_P(ViewGizmoModes, FramingSetsTheDistanceBySize)
+{
+    FViewGizmoRig Rig;
+    FEditorCamera& Camera = Rig.Tool.GetCamera();
+    for (const float HalfSize : { 0.1f, 10.0f })
+    {
+        Rig.Look(GetParam(), FVector3(0.0f, 1.25f, 3.25f));
+        Camera.FrameOrbit(SAABB(FVector3(-HalfSize), FVector3(HalfSize)));
+
+        const float Radius   = Math::Length(FVector3(HalfSize));
+        const float Distance = Math::Length(Rig.Camera().GetLocation());
+        EXPECT_NEAR(Distance, Camera.GetFramingDistance(Radius), Radius * 1.0e-3f);
+        EXPECT_GT(Distance, Radius);
+    }
+}
+
 TEST(ViewGizmo, FocusingFromTheTopViewKeepsLookingDown)
 {
     FViewGizmoRig Rig;

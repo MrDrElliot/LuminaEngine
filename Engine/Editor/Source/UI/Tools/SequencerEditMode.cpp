@@ -9,6 +9,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "UI/Properties/PropertyTable.h"
 #include "World/ECS/Registry.h"
@@ -29,6 +30,9 @@ namespace Lumina::SequencerEditModeInternal
 
     // Half a frame at 240fps, tight enough to keep adjacent keys apart and loose enough for float error.
     constexpr float KeyMatchEpsilon = 0.002f;
+
+    // The one property of a transform component, which a transform track drives as a whole.
+    constexpr FStringView TransformPath = "Transform";
 
     constexpr ImU32 ColPanel     = IM_COL32(24, 26, 31, 255);
     constexpr ImU32 ColRuler     = IM_COL32(19, 21, 25, 255);
@@ -145,6 +149,31 @@ namespace Lumina::SequencerEditModeInternal
         return Algo::AnyOf(Curve.Keys, [Time](const SCurveKey& Key) { return Math::Abs(Key.Time - Time) <= KeyMatchEpsilon; });
     }
 
+    void DeleteKeysNear(SKeyedCurve& Curve, float Time)
+    {
+        for (int32 Index = Curve.Keys.Num() - 1; Index >= 0; --Index)
+        {
+            if (Math::Abs(Curve.Keys[Index].Time - Time) <= KeyMatchEpsilon)
+            {
+                Curve.RemoveKey(Index);
+            }
+        }
+        Curve.ComputeAutoTangents();
+    }
+
+    // A key that is already there keeps the interpolation it was given.
+    int32 KeyCurve(SKeyedCurve& Curve, float Time, float Value, ECurveInterpMode NewKeyMode)
+    {
+        const int32 KeysBefore = Curve.Keys.Num();
+        const int32 Index = Curve.UpdateOrAddKey(Time, Value);
+        if (Curve.Keys.Num() > KeysBefore)
+        {
+            Curve.Keys[Index].InterpMode = NewKeyMode;
+        }
+        Curve.ComputeAutoTangents();
+        return Index;
+    }
+
     void KeyVector(SSequenceVectorCurve& Vector, float Time, const FVector3& Value, bool bCubic)
     {
         SCurve* Axes[3] = { &Vector.X, &Vector.Y, &Vector.Z };
@@ -187,17 +216,7 @@ namespace Lumina::SequencerEditModeInternal
 
     void DeleteTransformKeys(SSequenceTrack_Transform* Track, float AtTime)
     {
-        ForEachInlineCurve(Track, [&](SKeyedCurve& Curve)
-        {
-            for (int32 Index = Curve.Keys.Num() - 1; Index >= 0; --Index)
-            {
-                if (Math::Abs(Curve.Keys[Index].Time - AtTime) <= KeyMatchEpsilon)
-                {
-                    Curve.RemoveKey(Index);
-                }
-            }
-            Curve.ComputeAutoTangents();
-        });
+        ForEachInlineCurve(Track, [&](SKeyedCurve& Curve) { DeleteKeysNear(Curve, AtTime); });
     }
 
     // Tangents are zero on a linear key, and a zero-slope Hermite is not the arc the mode is chosen for.
@@ -529,6 +548,31 @@ namespace Lumina
         }
     }
 
+    bool FSequencerEditMode::HasMovedSinceEvaluated(CWorld* World, int32 BindingIndex) const
+    {
+        // Loose enough that the gizmo's matrix round-trip does not key, tight enough that a nudge does.
+        constexpr float PositionEpsilonSq = 1e-6f;
+        constexpr float AngleEpsilonSq    = 1e-4f;
+
+        const ECS::FEntity Entity = Instance.BoundEntities[BindingIndex];
+        if (Entity == ECS::NullEntity || !World->IsValidEntity(Entity) || AutoKeyWatch[BindingIndex].Entity != Entity)
+        {
+            return false;
+        }
+
+        const STransformComponent* Transform = World->TryGetComponent<ECS::Read<STransformComponent>>(Entity);
+        if (Transform == nullptr)
+        {
+            return false;
+        }
+
+        const FAutoKeyPose& Watched = AutoKeyWatch[BindingIndex];
+        const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(Transform->GetRotation()));
+        return Math::LengthSquared(Transform->GetLocation() - Watched.Location) > PositionEpsilonSq
+            || Math::LengthSquared(Rotation - Watched.Rotation) > AngleEpsilonSq
+            || Math::LengthSquared(Transform->GetScale() - Watched.Scale) > PositionEpsilonSq;
+    }
+
     void FSequencerEditMode::ProcessAutoKey(CWorld* World)
     {
         if (World == nullptr || !bBound || AutoKeyWatch.Num() != Instance.BoundEntities.Num())
@@ -536,32 +580,9 @@ namespace Lumina
             return;
         }
 
-        // Loose enough that the gizmo's matrix round-trip does not key, tight enough that a nudge does.
-        constexpr float PositionEpsilonSq = 1e-6f;
-        constexpr float AngleEpsilonSq    = 1e-4f;
-
         for (int32 i = 0; i < Instance.BoundEntities.Num(); ++i)
         {
-            const ECS::FEntity Entity = Instance.BoundEntities[i];
-            if (Entity == ECS::NullEntity || !World->IsValidEntity(Entity) || AutoKeyWatch[i].Entity != Entity)
-            {
-                continue;
-            }
-
-            const STransformComponent* Transform = World->TryGetComponent<ECS::Read<STransformComponent>>(Entity);
-            if (Transform == nullptr)
-            {
-                continue;
-            }
-
-            const FAutoKeyPose& Watched = AutoKeyWatch[i];
-            const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(Transform->GetRotation()));
-
-            const bool bMoved = Math::LengthSquared(Transform->GetLocation() - Watched.Location) > PositionEpsilonSq
-                             || Math::LengthSquared(Rotation - Watched.Rotation) > AngleEpsilonSq
-                             || Math::LengthSquared(Transform->GetScale() - Watched.Scale) > PositionEpsilonSq;
-
-            if (bMoved)
+            if (HasMovedSinceEvaluated(World, i))
             {
                 KeyTransform(World, i);
             }
@@ -607,6 +628,18 @@ namespace Lumina
         EvaluateAt(World, NewTime, bJumped);
     }
 
+    void FSequencerEditMode::SetSequence(CWorld* World, CSequence* NewSequence)
+    {
+        ReleaseBindings(World);
+        ResetSelection();
+        Sequence = NewSequence;
+        PlayTime = 0.0f;
+        bPlaying = false;
+        TimelineZoom = 1.0f;
+        TimelineScroll = 0.0f;
+        BindToWorld(World);
+    }
+
     void FSequencerEditMode::DrawToolbar(CWorld* World, float)
     {
         if (!ImGui::IsAnyItemActive())
@@ -625,14 +658,7 @@ namespace Lumina
         ImGui::SetNextItemWidth(240.0f);
         if (ImGuiX::AssetReferenceCombo("##Sequence", CSequence::StaticClass(), SequenceGUID, LE_ICON_FILMSTRIP))
         {
-            ReleaseBindings(World);
-            ResetSelection();
-            Sequence = Cast<CSequence>(LoadObject<CObject>(SequenceGUID));
-            PlayTime = 0.0f;
-            bPlaying = false;
-            TimelineZoom = 1.0f;
-            TimelineScroll = 0.0f;
-            BindToWorld(World);
+            SetSequence(World, Cast<CSequence>(LoadObject<CObject>(SequenceGUID)));
         }
 
         if (!Sequence.IsValid())
@@ -652,7 +678,7 @@ namespace Lumina
         if (ImGui::Button(LE_ICON_STOP "##Stop"))
         {
             bPlaying = false;
-            EvaluateAt(World, 0.0f, true);
+            Seek(World, 0.0f);
         }
 
         ImGui::SameLine();
@@ -661,7 +687,18 @@ namespace Lumina
             BindToWorld(World);
         }
         ImGuiX::TextTooltip("Re-resolve every binding against the world. Use after renaming or adding an entity.");
+    }
 
+    void FSequencerEditMode::DrawOverlay(CWorld* World, ImVec2 ViewportScreenOrigin, ImVec2 ViewportSize, const SCameraComponent&)
+    {
+        if (!Sequence.IsValid() || !SequencerEditModeInternal::IsEditorWorld(World))
+        {
+            return;
+        }
+
+        // Along the bottom of the view until it is moved, clear of the toolbar and the tabs above it.
+        ImGui::SetNextWindowPos(ImVec2(ViewportScreenOrigin.x, ViewportScreenOrigin.y + ViewportSize.y), ImGuiCond_FirstUseEver, ImVec2(0.0f, 1.0f));
+        ImGui::SetNextWindowSize(ImVec2(ViewportSize.x, ViewportSize.y * 0.35f), ImGuiCond_FirstUseEver);
         DrawSequencerWindow(World);
     }
 
@@ -747,7 +784,7 @@ namespace Lumina
         if (ImGui::Button(LE_ICON_SKIP_PREVIOUS "##Start"))
         {
             bPlaying = false;
-            EvaluateAt(World, 0.0f, true);
+            Seek(World, 0.0f);
         }
         ImGuiX::TextTooltip("Jump to the start.");
 
@@ -805,7 +842,7 @@ namespace Lumina
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90.0f);
         int32 FrameEntry = Sequence->TimeToFrame(PlayTime);
-        if (ImGui::DragInt("##Frame", &FrameEntry, 0.25f, 0, Math::Max(FrameCount, 0), "Frame %d"))
+        if (ImGuiX::DragInt("##Frame", &FrameEntry, 0.25f, 0, Math::Max(FrameCount, 0), "Frame %d"))
         {
             bPlaying = false;
             EvaluateAt(World, Math::Clamp(Sequence->FrameToTime(FrameEntry), 0.0f, Sequence->Duration), true);
@@ -817,7 +854,7 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::DragFloat("##Rate", &PlayRate, 0.01f, 0.05f, 8.0f, "Rate %.2fx");
+        ImGuiX::DragFloat("##Rate", &PlayRate, 0.01f, 0.05f, 8.0f, "Rate %.2fx");
         ImGuiX::TextTooltip("Preview playback speed. Does not affect the asset.");
 
         ImGui::SameLine();
@@ -826,7 +863,7 @@ namespace Lumina
         ImGui::SameLine();
         ImGui::SetNextItemWidth(120.0f);
         float DurationEntry = Sequence->Duration;
-        if (ImGui::DragFloat("##Duration", &DurationEntry, 0.05f, 0.1f, 3600.0f, "Length %.2fs"))
+        if (ImGuiX::DragFloat("##Duration", &DurationEntry, 0.05f, 0.1f, 3600.0f, "Length %.2fs"))
         {
             BeginDragEdit("Edit Sequence Length");
             Sequence->Duration = Math::Max(DurationEntry, 0.1f);
@@ -848,7 +885,7 @@ namespace Lumina
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
         int32 RateEntry = Sequence->FrameRate;
-        if (ImGui::DragInt("##FrameRate", &RateEntry, 0.2f, 1, 240, "%d fps"))
+        if (ImGuiX::DragInt("##FrameRate", &RateEntry, 0.2f, 1, 240, "%d fps"))
         {
             BeginDragEdit("Edit Sequence Frame Rate");
             Sequence->FrameRate = Math::Clamp(RateEntry, 1, 240);
@@ -859,7 +896,7 @@ namespace Lumina
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
         float LetterboxEntry = Sequence->LetterboxAspect;
-        if (ImGui::DragFloat("##Letterbox", &LetterboxEntry, 0.01f, 0.0f, 4.0f, LetterboxEntry > 0.0f ? "Bars %.2f" : "No bars"))
+        if (ImGuiX::DragFloat("##Letterbox", &LetterboxEntry, 0.01f, 0.0f, 4.0f, LetterboxEntry > 0.0f ? "Bars %.2f" : "No bars"))
         {
             BeginDragEdit("Edit Sequence Letterbox");
             Sequence->LetterboxAspect = Math::Clamp(LetterboxEntry, 0.0f, 4.0f);
@@ -1002,7 +1039,7 @@ namespace Lumina
 
         ImGui::SetNextItemWidth(-1.0f);
         float ScrubTime = PlayTime;
-        if (ImGui::SliderFloat("##Scrub", &ScrubTime, 0.0f, Duration, "%.2fs"))
+        if (ImGuiX::SliderFloat("##Scrub", &ScrubTime, 0.0f, Duration, "%.2fs"))
         {
             bPlaying = false;
             EvaluateAt(World, Sequence->SnapToFrame(ScrubTime), true);
@@ -1658,7 +1695,7 @@ namespace Lumina
             SCurveKey& Selected = Curve->Keys[SelectedTrackKey];
             float Value = Selected.Value;
             ImGui::SetNextItemWidth(140.0f);
-            if (ImGui::DragFloat("Value", &Value, 0.01f))
+            if (ImGuiX::DragFloat("Value", &Value, 0.01f))
             {
                 BeginDragEdit("Edit Sequence Key");
                 Selected.Value = Value;
@@ -1712,11 +1749,11 @@ namespace Lumina
 
             ImGui::SameLine();
             ImGui::SetNextItemWidth(110.0f);
-            const bool bVolumeChanged = ImGui::DragFloat("Volume", &Volume, 0.01f, 0.0f, 4.0f);
+            const bool bVolumeChanged = ImGuiX::DragFloat("Volume", &Volume, 0.01f, 0.0f, 4.0f);
 
             ImGui::SameLine();
             ImGui::SetNextItemWidth(110.0f);
-            const bool bPitchChanged = ImGui::DragFloat("Pitch", &Pitch, 0.01f, 0.01f, 4.0f);
+            const bool bPitchChanged = ImGuiX::DragFloat("Pitch", &Pitch, 0.01f, 0.01f, 4.0f);
 
             if (bVolumeChanged || bPitchChanged)
             {
@@ -1886,7 +1923,13 @@ namespace Lumina
             EntityName = NameComponent->Name;
         }
 
-        // Possession resolves by name, so a second binding of the same name could only ever find the same entity.
+        // Possession resolves by name, so of several entities sharing one only the first could ever be driven.
+        if (World->GetEntityByName(EntityName) != Entity)
+        {
+            ImGuiX::Notifications::NotifyWarning("Another entity is already named '{0}'. Rename one of them to animate this one.", EntityName);
+            return Constants::kIndexNone;
+        }
+
         const int32 Existing = Algo::IndexOf(Sequence->Bindings, EntityName, &SSequenceBinding::Name);
         if (Existing != Constants::kIndexNone)
         {
@@ -2012,6 +2055,191 @@ namespace Lumina
         Created.Rotation.bEnabled = true;
         Created.Scale.bEnabled = true;
         return &Created;
+    }
+
+    IPropertyKeyer* FSequencerEditMode::GetPropertyKeyer(const CWorld* World)
+    {
+        return Sequence.IsValid() && bBound && !bPlaying && SequencerEditModeInternal::IsEditorWorld(World) ? this : nullptr;
+    }
+
+    SSequenceTrack_Property* FSequencerEditMode::FindPropertyTrack(int32 BindingIndex, const CStruct* Component, FStringView Path) const
+    {
+        for (FSequenceTrack& Track : Sequence->Tracks)
+        {
+            SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track);
+            if (Property != nullptr && Property->BindingIndex == BindingIndex && Property->ComponentType == Component->GetName() && Property->PropertyPath.EqualsIgnoreCase(Path))
+            {
+                return Property;
+            }
+        }
+        return nullptr;
+    }
+
+    EPropertyKeyState FSequencerEditMode::GetKeyState(CWorld* World, ECS::FEntity Entity, const CStruct* Component, FStringView Path) const
+    {
+        using namespace SequencerEditModeInternal;
+
+        const int32 Binding = Algo::IndexOf(Instance.BoundEntities, Entity);
+        const float Time = Sequence->SnapToFrame(PlayTime);
+        if (Component == STransformComponent::StaticStruct())
+        {
+            if (Path != TransformPath)
+            {
+                return EPropertyKeyState::NotKeyable;
+            }
+            const SSequenceTrack_Transform* Track = FindTransformTrack(Binding);
+            if (Track == nullptr)
+            {
+                return EPropertyKeyState::NotAnimated;
+            }
+            if (!HasTransformKeyAt(Track, Time))
+            {
+                return EPropertyKeyState::Animated;
+            }
+            return HasMovedSinceEvaluated(World, Binding) ? EPropertyKeyState::Changed : EPropertyKeyState::Keyed;
+        }
+
+        const TVector<FString> Channels = SequenceProperty::FindChannels(Component, Path);
+        if (Channels.IsEmpty())
+        {
+            return EPropertyKeyState::NotKeyable;
+        }
+
+        bool bAnimated = false;
+        bool bKeyed = true;
+        bool bChanged = false;
+        for (const FString& Channel : Channels)
+        {
+            const SSequenceTrack_Property* Track = Binding != Constants::kIndexNone ? FindPropertyTrack(Binding, Component, Channel) : nullptr;
+            const bool bKeyedHere = Track != nullptr && HasKeyNear(Track->Curve.Curve, Time);
+            bAnimated |= Track != nullptr;
+            bKeyed &= bKeyedHere;
+
+            double Value = 0.0;
+            bChanged |= bKeyedHere && SequenceProperty::Read(World, Entity, Component->GetName(), Channel, Value)
+                && !Math::IsNearlyEqual((float)Value, Track->Curve.Curve.Evaluate(Time));
+        }
+
+        if (!bAnimated)
+        {
+            return EPropertyKeyState::NotAnimated;
+        }
+        if (!bKeyed)
+        {
+            return EPropertyKeyState::Animated;
+        }
+        return bChanged ? EPropertyKeyState::Changed : EPropertyKeyState::Keyed;
+    }
+
+    void FSequencerEditMode::ToggleKey(CWorld* World, ECS::FEntity Entity, const CStruct* Component, FStringView Path)
+    {
+        const EPropertyKeyState State = GetPropertyKeyer(World) != nullptr ? GetKeyState(World, Entity, Component, Path) : EPropertyKeyState::NotKeyable;
+        if (State == EPropertyKeyState::NotKeyable)
+        {
+            return;
+        }
+
+        const TVector<FString> Channels = SequenceProperty::FindChannels(Component, Path);
+        if (State == EPropertyKeyState::Keyed)
+        {
+            RemoveKeyAtPlayhead(World, Algo::IndexOf(Instance.BoundEntities, Entity), Component, Channels);
+            return;
+        }
+
+        // Read before anything is bound, since binding puts back what the sequence was driving.
+        TVector<double> Values;
+        for (const FString& Channel : Channels)
+        {
+            double& Value = Values.EmplaceGetRef(0.0);
+            SequenceProperty::Read(World, Entity, Component->GetName(), Channel, Value);
+        }
+
+        bool bAddedTrack = false;
+        EditSequence("Key Property", [&]
+        {
+            const int32 Binding = AddBinding(World, Entity);
+            if (Binding == Constants::kIndexNone)
+            {
+                return;
+            }
+            if (Component == STransformComponent::StaticStruct())
+            {
+                KeyTransform(World, Binding);
+                return;
+            }
+
+            const float Time = Sequence->SnapToFrame(PlayTime);
+            for (int32 Index = 0; Index < Channels.Num(); ++Index)
+            {
+                SSequenceTrack_Property* Track = FindPropertyTrack(Binding, Component, Channels[Index]);
+                if (Track == nullptr)
+                {
+                    Track = &Sequence->Tracks.AddDefaultedGetRef().InitializeAs<SSequenceTrack_Property>();
+                    Track->BindingIndex = Binding;
+                    Track->ComponentType = Component->GetName();
+                    Track->PropertyPath = Channels[Index];
+                    bAddedTrack = true;
+                }
+                SequencerEditModeInternal::KeyCurve(Track->Curve.Curve, Time, (float)Values[Index],
+                    SequenceProperty::InterpForNewKey(Track->ComponentType, Track->PropertyPath));
+            }
+        });
+
+        // Bound again so the value a new track is about to drive is one that gets put back.
+        if (bAddedTrack)
+        {
+            BindToWorld(World);
+        }
+        CommitEdit(World);
+    }
+
+    void FSequencerEditMode::RemoveKeyAtPlayhead(CWorld* World, int32 BindingIndex, const CStruct* Component, const TVector<FString>& Channels)
+    {
+        using namespace SequencerEditModeInternal;
+
+        // Released first, so what a track was driving is back before the track goes with its last key.
+        ReleaseBindings(World);
+        ResetSelection();
+        EditSequence("Remove Property Key", [&]
+        {
+            const float Time = Sequence->SnapToFrame(PlayTime);
+            const auto IsEmptied = [&](FSequenceTrack& Track)
+            {
+                if (Track->BindingIndex != BindingIndex)
+                {
+                    return false;
+                }
+                if (SSequenceTrack_Transform* Transform = TrackCast<SSequenceTrack_Transform>(Track))
+                {
+                    if (Component != STransformComponent::StaticStruct())
+                    {
+                        return false;
+                    }
+                    DeleteTransformKeys(Transform, Time);
+                    bool bAnyKeys = false;
+                    ForEachInlineCurve(Transform, [&](const SKeyedCurve& Curve) { bAnyKeys |= !Curve.Keys.IsEmpty(); });
+                    return !bAnyKeys;
+                }
+
+                SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track);
+                if (Property == nullptr || Property->ComponentType != Component->GetName() || !Algo::Contains(Channels, Property->PropertyPath))
+                {
+                    return false;
+                }
+                DeleteKeysNear(Property->Curve.Curve, Time);
+                return Property->Curve.Curve.Keys.IsEmpty();
+            };
+
+            for (int32 Index = Sequence->Tracks.Num() - 1; Index >= 0; --Index)
+            {
+                if (Sequence->Tracks[Index].IsValid() && IsEmptied(Sequence->Tracks[Index]))
+                {
+                    Sequence->Tracks.RemoveAt(Index);
+                }
+            }
+        });
+        BindToWorld(World);
+        CommitEdit(World);
     }
 
     void FSequencerEditMode::KeyTransform(CWorld* World, int32 BindingIndex)
@@ -2270,23 +2498,24 @@ namespace Lumina
 
         const float Time = Sequence->SnapToFrame(PlayTime);
         float Value = Curve->NumKeys() > 0 ? Curve->Evaluate(Time) : SequencerEditModeInternal::RestingValue(Track);
+        ECurveInterpMode NewKeyMode = ECurveInterpMode::Cubic;
 
         // A property keys what the entity holds now, so posing it in the details panel and keying is the workflow.
         if (const SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track))
         {
             const int32 Binding = Property->BindingIndex;
-            if (Binding >= 0 && Binding < Instance.BoundEntities.Num())
+            double Held = 0.0;
+            if (Binding >= 0 && Binding < Instance.BoundEntities.Num()
+                && SequenceProperty::Read(World, Instance.BoundEntities[Binding], Property->ComponentType, Property->PropertyPath, Held))
             {
-                Property->SampleValue(World, Instance.BoundEntities[Binding], Value);
+                Value = (float)Held;
             }
+            NewKeyMode = SequenceProperty::InterpForNewKey(Property->ComponentType, Property->PropertyPath);
         }
 
         EditSequence("Key Sequence Track", [&]
         {
-            const int32 Index = Curve->UpdateOrAddKey(Time, Value);
-            Curve->Keys[Index].InterpMode = ECurveInterpMode::Cubic;
-            Curve->ComputeAutoTangents();
-
+            const int32 Index = SequencerEditModeInternal::KeyCurve(*Curve, Time, Value, NewKeyMode);
             SelectedTrack = Algo::IndexOfIf(Sequence->Tracks, [Track](const FSequenceTrack& Other) { return &Other == Track; });
             SelectedTrackKey = Index;
         });

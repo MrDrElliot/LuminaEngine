@@ -39,6 +39,9 @@ namespace Lumina
         uint16                      ListedPort = 0;
         FSocket                     ListenSocket = NoSocket;
 
+        // Which game and build this is, taken as a socket opens so a query costs no walk of the types.
+        uint32                      GameKey = 0;
+
         FSocket                     SearchSocket = NoSocket;
         TVector<SNetSessionInfo>    Found;
         double                      SearchStarted = 0.0;

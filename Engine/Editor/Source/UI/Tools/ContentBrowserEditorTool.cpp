@@ -29,6 +29,7 @@
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Tools/Export/AssetExport.h"
 #include "World/WorldManager.h"
 #include "World/ExternalEntities/ExternalEntities.h"
@@ -71,6 +72,7 @@
 
 #include "Config/Config.h"
 #include "Core/Object/ObjectCore.h"
+#include "Settings/EditorFavorites.h"
 #include "Settings/EditorSettings.h"
 #include "Containers/StringFormat.h"
 #include "UI/CodeEditor/Languages/CSharpScriptLanguage.h"
@@ -1020,6 +1022,7 @@ namespace Lumina
     void FContentBrowserEditorTool::RefreshContentBrowser()
     {
         bListingStale = true;
+        bFavoritesStale = true;
         ContentBrowserTileView.MarkTreeDirty();
         DirectoryListView.MarkTreeDirty();
     }
@@ -2204,7 +2207,7 @@ namespace Lumina
 		if (ImGui::BeginMenu(LE_ICON_COGS " View Options"))
         {
             ImGui::SetNextItemWidth(128.0f);
-            if (ImGui::SliderFloat("##Zoom", &ContentBrowserTileSize, 46.0f, 256.0f, "Tile: %.1fx"))
+            if (ImGuiX::SliderFloat("##Zoom", &ContentBrowserTileSize, 46.0f, 256.0f, "Tile: %.1fx"))
             {
                 GetMutableDefault<CContentBrowserSettings>()->TileSize = ContentBrowserTileSize;
                 Global::GConfig->SaveSettings(CContentBrowserSettings::StaticClass());
@@ -2716,7 +2719,7 @@ namespace Lumina
         ImportDialogSettings = ImportPipeline::SaveSettings(Importer);
 
         const float TagWidth = ImGui::CalcTextSize("edited").x + ImGui::GetStyle().ItemSpacing.x;
-        ImportSettingsTable->SetTrailingControl([this, Importer](FProperty* Property)
+        ImportSettingsTable->SetTrailingControl([this, Importer](FProperty* Property, FStringView)
         {
             // Nested rows have no entry of their own in the settings, so only top-level ones are tagged.
             if (Importer->GetClass()->GetProperty(Property->GetPropertyName()) != Property)
@@ -3010,6 +3013,7 @@ namespace Lumina
         // The widget owns the popup, so pushing here is the only way it picks up the same styling.
         ImGuiX::PushMenuWindowStyle();
 
+        DrawFavorites();
         DirectoryListView.Draw(DirectoryContext);
 
         // Empty space below the tree acts on the current folder, matching the tile pane's background menu.
@@ -3036,6 +3040,88 @@ namespace Lumina
         ImGui::EndChild();
         
         ImGui::PopStyleColor();
+    }
+
+    void FContentBrowserEditorTool::DrawFavoriteMenuItem(FStringView VirtualPath)
+    {
+        const bool bFavorite = EditorFavorites::HasPath(VirtualPath);
+        if (ImGui::MenuItem(bFavorite ? LE_ICON_STAR_OFF " Remove from Favorites" : LE_ICON_STAR " Add to Favorites"))
+        {
+            EditorFavorites::TogglePath(VirtualPath);
+            bFavoritesStale = true;
+        }
+    }
+
+    void FContentBrowserEditorTool::DrawFavorites()
+    {
+        if (bFavoritesStale)
+        {
+            bFavoritesStale = false;
+            Favorites.Reset();
+            for (const FString& Path : EditorFavorites::GetPaths())
+            {
+                if (VFS::Exists(Path))
+                {
+                    const bool bFolder = VFS::IsDirectory(Path);
+                    const bool bAsset = VFS::Extension(Path) == ".lasset";
+                    const char* Icon = bFolder ? LE_ICON_FOLDER : bAsset ? LE_ICON_FILE_DOCUMENT : LE_ICON_FILE;
+                    const FStringView Name = bFolder || !bAsset ? VFS::FileName(Path) : VFS::AssetName(Path);
+                    Favorites.Add({ Path, FString(Lumina::Format("{} {}", Icon, Name)), bFolder });
+                }
+            }
+        }
+        if (Favorites.IsEmpty() || !ImGui::CollapsingHeader(LE_ICON_STAR " Favorites", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            return;
+        }
+
+        for (const FFavorite& Favorite : Favorites)
+        {
+            const FStringView Path = Favorite.Path;
+            ImGui::PushID(*Favorite.Path);
+            if (ImGui::Selectable(*Favorite.Label, SelectedPath.View() == Path, ImGuiSelectableFlags_AllowDoubleClick))
+            {
+                if (Favorite.bFolder)
+                {
+                    NavigateTo(Path);
+                }
+                else if (!ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    BrowseToAsset(Path);
+                }
+                else if (const FAssetDataPtr Asset = FAssetRegistry::Get().GetAssetByPath(Path))
+                {
+                    ToolContext->OpenAssetEditor(Asset->AssetGUID);
+                }
+                else
+                {
+                    ToolContext->OpenFileEditor(Path);
+                }
+            }
+            if (ImGui::BeginPopupContextItem())
+            {
+                ImGuiX::PushMenuItemStyle();
+                DrawFavoriteMenuItem(Path);
+                ImGuiX::PopMenuItemStyle();
+                ImGui::EndPopup();
+            }
+            if (!Favorite.bFolder && ImGui::BeginDragDropSource())
+            {
+                if (const FAssetDataPtr Asset = FAssetRegistry::Get().GetAssetByPath(Path))
+                {
+                    DragDrop::SetAssetPayload(*Asset);
+                }
+                else
+                {
+                    DragDrop::SetFilePayload(Path);
+                }
+                ImGui::TextUnformatted(*Favorite.Label);
+                ImGui::EndDragDropSource();
+            }
+            ImGuiX::TextTooltip("{}", Favorite.Path);
+            ImGui::PopID();
+        }
+        ImGui::Separator();
     }
 
     void FContentBrowserEditorTool::RevealPendingDirectory()
@@ -3852,6 +3938,8 @@ namespace Lumina
             ContentBrowserTileView.BeginInlineRename(ContentItem);
         }
 
+        DrawFavoriteMenuItem(ContentItem->GetVirtualPath());
+
         if (ContentItem->GetFileInfo().IsReadOnly())
         {
             if (ImGui::MenuItem(LE_ICON_LOCK_OPEN_VARIANT " Make Writable"))
@@ -4168,6 +4256,7 @@ namespace Lumina
         // This is what stops scripts landing outside Scripts and assets landing inside it.
         const bool bScriptDir = MountRoots::IsInFolder(FStringView(*SelectedPath, SelectedPath.Len()), MountRoots::kScripts);
 
+        DrawFavoriteMenuItem(SelectedPath);
         if (!bScriptDir && ImGui::MenuItem(LE_ICON_SYNC " Reimport Out-of-Date Assets", nullptr, false, !bImportWindowOpen && !bReimportRunning))
         {
             ReimportOutOfDate(SelectedPath);

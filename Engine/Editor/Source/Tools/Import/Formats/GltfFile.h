@@ -45,6 +45,13 @@ namespace Lumina::Import
             int32       Accessor = Constants::kIndexNone;
         };
 
+        // What one blend shape adds to a primitive's vertices, either of which it can do without.
+        struct FTarget
+        {
+            int32 Positions = Constants::kIndexNone;
+            int32 Normals   = Constants::kIndexNone;
+        };
+
         struct EDITOR_API FPrimitive
         {
             // The accessor of one attribute, or kIndexNone when the primitive has none.
@@ -54,12 +61,15 @@ namespace Lumina::Import
             int32               Indices  = Constants::kIndexNone;
             int32               Material = Constants::kIndexNone;
             TVector<FAttribute> Attributes;
+            TVector<FTarget>    Targets;
         };
 
         struct FMesh
         {
-            FStringView         Name;
-            TVector<FPrimitive> Primitives;
+            FStringView          Name;
+            TVector<FPrimitive>  Primitives;
+            // One for each blend shape, empty where the file has none.
+            TVector<FStringView> TargetNames;
         };
 
         struct FNode

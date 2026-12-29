@@ -126,3 +126,21 @@ TEST(PersistentEntities, WithoutTakePlacementTheArrivalKeepsItsOwnTransform)
     ASSERT_EQ(Arrived.Num(), 1);
     EXPECT_EQ(To->GetEntityRegistry().Get<ECS::Read<STransformComponent>>(Arrived[0]).Transform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
 }
+
+TEST(PersistentEntities, OneHeldByTheOldLevelArrivesWhereItStood)
+{
+    CWorld* From = NewTestWorld();
+    CWorld* To = NewTestWorld();
+    ECS::FRegistry& Old = From->GetEntityRegistry();
+    const ECS::FEntity Holder = MakeEntity(Old, FVector3(100.0f, 0.0f, 0.0f));
+    const ECS::FEntity Hero = MakePersistent(Old, FVector3(1.0f, 2.0f, 3.0f));
+    ECS::Utils::ReparentEntity(Old, Hero, Holder, /*bPreserveWorld*/ false);
+
+    FPersistentCarry Carry;
+    Carry.Lift(From);
+    Carry.Land(To);
+
+    const TVector<ECS::FEntity> Arrived = Heroes(To);
+    ASSERT_EQ(Arrived.Num(), 1);
+    EXPECT_EQ(To->GetEntityRegistry().Get<ECS::Read<STransformComponent>>(Arrived[0]).Transform.GetLocation(), FVector3(101.0f, 2.0f, 3.0f));
+}

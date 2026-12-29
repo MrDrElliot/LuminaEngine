@@ -44,33 +44,33 @@ public sealed class ActionHistoryTests : IDisposable
     }
 
     [Fact]
-    public void HasInputsChanged_FalseAfterRecordInputFingerprintTrueAfterForget()
+    public void HasFingerprintChanged_FalseAfterRecordFingerprintTrueAfterForget()
     {
         string Output = WriteOutput("Output.obj");
         ActionHistory History = ActionHistory.Load(HistoryFile);
 
-        Assert.True(History.HasInputsChanged(Output, "Fingerprint"));
+        Assert.True(History.HasFingerprintChanged(Output, "Fingerprint"));
 
-        History.RecordInputFingerprint(Output, "Fingerprint");
-        Assert.False(History.HasInputsChanged(Output, "Fingerprint"));
-        Assert.True(History.HasInputsChanged(Output, "OtherFingerprint"));
+        History.RecordFingerprint(Output, "Fingerprint");
+        Assert.False(History.HasFingerprintChanged(Output, "Fingerprint"));
+        Assert.True(History.HasFingerprintChanged(Output, "OtherFingerprint"));
 
         History.Forget(Output);
-        Assert.True(History.HasInputsChanged(Output, "Fingerprint"));
+        Assert.True(History.HasFingerprintChanged(Output, "Fingerprint"));
     }
 
     [Fact]
-    public void SaveLoad_RoundTripsCommandKeyAndInputFingerprint()
+    public void SaveLoad_RoundTripsCommandKeyAndFingerprint()
     {
         string Output = WriteOutput("Output.obj");
         ActionHistory History = ActionHistory.Load(HistoryFile);
         History.RecordCommand(Output, "CommandKey");
-        History.RecordInputFingerprint(Output, "Fingerprint");
+        History.RecordFingerprint(Output, "Fingerprint");
         History.Save();
 
         ActionHistory Reloaded = ActionHistory.Load(HistoryFile);
         Assert.False(Reloaded.HasCommandChanged(Output, "CommandKey"));
-        Assert.False(Reloaded.HasInputsChanged(Output, "Fingerprint"));
+        Assert.False(Reloaded.HasFingerprintChanged(Output, "Fingerprint"));
     }
 
     [Fact]

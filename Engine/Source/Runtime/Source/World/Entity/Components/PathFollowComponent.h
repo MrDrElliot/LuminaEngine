@@ -67,6 +67,7 @@ namespace Lumina
             bPathPartial = false;
             bPathTruncated = false;
             PathEpoch = 0;
+            PathVolume = ECS::NullEntity;
             Status = EPathFollowStatus::None;
             ConsecutiveFailures = 0;
             LastPathResult = ENavPathResult::NotQueried;
@@ -225,6 +226,9 @@ namespace Lumina
         /** Navmesh topology epoch the stored corners were found against. Tiles rebuilt or streamed out
          *  from under an agent leave the corners running through geometry that is no longer walkable. */
         uint64      PathEpoch = 0;
+
+        // The navmesh volume that epoch belongs to.
+        ECS::FEntity PathVolume = ECS::NullEntity;
 
         bool        bHasTarget = false;
         bool        bPathDirty = false;

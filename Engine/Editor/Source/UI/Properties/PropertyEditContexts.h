@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Function.h"
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
 #include "Memory/SmartPtr.h"
@@ -8,7 +9,9 @@
 namespace Lumina
 {
     class CAnimationGraph;
+    class CEntityScript;
     class CWorld;
+    class FFunction;
     struct FSkeletonResource;
 
     struct FSkeletonEditContext
@@ -51,8 +54,14 @@ namespace Lumina
         // The entity whose components are drawn, or null while several are edited at once.
         ECS::FEntity Entity = ECS::NullEntity;
 
+        // The same entity even while others are edited with it.
+        ECS::FEntity FocusEntity = ECS::NullEntity;
+
         // Whether an entity's transform row shows and edits its world pose instead of its local one.
         bool bShowGlobalTransform = false;
+
+        // Queues a FUNCTION(Button) of one of FocusEntity's scripts, run once the panel is drawn as one undo step over the whole level.
+        TFunction<void(CEntityScript& Script, const FFunction& Button)> PressScriptButton;
     };
 
     // Brokers the eyedropper handshake between a property widget and the viewport that services it.

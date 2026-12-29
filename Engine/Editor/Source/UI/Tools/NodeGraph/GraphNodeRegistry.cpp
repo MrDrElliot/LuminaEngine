@@ -15,7 +15,7 @@ namespace Lumina
     FGraphNodeRegistry::FGraphNodeRegistry()
     {
         // Several loading phases run AFTER the editor UI is up, so a stale palette would persist.
-        (void)FCoreDelegates::OnModuleLoaded.AddLambda([this](FModuleInfo*)
+        (void)FCoreDelegates::OnModuleLoaded.AddLambda([this]
         {
             Invalidate();
         });

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 #include "Memory/SmartPtr.h"
 #include "Containers/FunctionRef.h"
 
@@ -12,7 +12,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API bool DropsDatagram(const uint8* Data, SIZE_T Size, uint32 Salt, float LossPct);
     }
 
-    // The network simulator's latency queue; times are in ms and a peer of 0 means broadcast.
+    // The network simulator's latency queue; times are in ms.
     class NETWORKINGRUNTIME_API FNetSimQueue
     {
     public:
@@ -57,7 +57,6 @@ namespace Lumina
         void Disconnect(FConnectionHandle Connection, uint32 Reason, bool bForce) override;
 
         bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
-        void Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
 
         void Service(TVector<FNetworkEvent>& OutEvents) override;
         void Flush() override;
@@ -68,7 +67,7 @@ namespace Lumina
         FString GetRemoteAddress(FConnectionHandle Connection) const override;
 
         FNetworkStats GetStats() const override;
-        void          GetConnectionStats(TVector<FConnectionStats>& OutStats) const override;
+        bool          GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const override;
 
     private:
 

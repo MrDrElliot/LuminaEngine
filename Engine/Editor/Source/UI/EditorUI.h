@@ -5,6 +5,7 @@
 #include <imgui/imgui.h>
 #include "Events/EventProcessor.h"
 #include "Play/StandaloneLauncher.h"
+#include "Shell/EditorCommands.h"
 #include "Shell/EditorSessionTabs.h"
 #include "Shell/ExternalCodeEditor.h"
 #include "Shell/FooterDrawers.h"
@@ -38,7 +39,7 @@ namespace Lumina
     {
     public:
 
-        FEditorUI() = default;
+        FEditorUI();
         ~FEditorUI() override = default;
         LE_NO_COPYMOVE(FEditorUI);
 
@@ -213,13 +214,17 @@ namespace Lumina
         void StopGamePreviews();
 
         void DrawTitleBarMenu();
-        void DrawFileMenu();
-        void DrawProjectMenu();
-        void DrawToolsMenu();
-        void DrawHelpMenu();
 
-        // A MenuItem whose check state mirrors the panel's existence and whose click toggles it.
-        void DrawToolMenuItem(const FEditorToolPanel& Panel);
+        // Everything the title bar menus offer right now, in menu order.
+        NODISCARD FEditorCommands GatherCommands();
+        void AddFileCommands(FEditorCommands& Commands);
+        void AddToolsCommands(FEditorCommands& Commands);
+
+        // Checked while the window is open, and closes it then.
+        FEditorCommand& AddPanelCommand(FEditorCommands& Commands, const FEditorToolPanel& Panel);
+
+        // Searches the menus' commands and those of the tool in focus, and runs the one picked.
+        void ShowCommandPalette();
 
         // Confirms opening another world during PIE, taking a GUID since nothing roots the asset across frames.
         void PromptOpenWorldDuringPlay(const FGuid& AssetGUID, const FString& WorldName);
@@ -234,7 +239,7 @@ namespace Lumina
         FToolWindowRequests                 Windows;
         FFooterDrawers                      Drawers{ Windows };
         FEditorSessionTabs                  SessionTabs{ *this };
-        FProjectDialogs                     ProjectDialogs{ ModalManager, [this](FStringView ProjectFile) { LoadProject(ProjectFile); } };
+        FProjectDialogs                     ProjectDialogs;
         FUnsavedChanges                     UnsavedChanges{ *this, ModalManager };
         FExternalCodeEditor                 CodeEditor;
         FImpostorBaker                      ImpostorBaker;

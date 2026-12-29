@@ -1,4 +1,5 @@
 #include "EntityScriptComponentCustomization.h"
+#include "UI/Widgets/SectionHeader.h"
 #include "UI/Properties/Customizations/AssetPickerFilter.h"
 
 #include "imgui.h"
@@ -11,6 +12,7 @@
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/EditorColors.h"
+#include "UI/Properties/PropertyEditContexts.h"
 #include "UI/Properties/PropertyTable.h"
 #include "Session/SessionOps.h"
 #include "UI/Tools/EditorToolContext.h"
@@ -89,6 +91,7 @@ namespace Lumina
 
         View.ValueTable = MakeUnique<FPropertyTable>(static_cast<void*>(Script), static_cast<CStruct*>(Script->GetClass()));
         View.ValueTable->SetShowSearchBar(false);
+        View.ValueTable->SetHeading(Script->GetClass()->GetName());
 
         // Routed out as this customization's op, so a script edit shares the panel's transaction handling.
         View.ValueTable->SetStartEditCallback ([this](const FPropertyChangedEvent&)
@@ -106,14 +109,13 @@ namespace Lumina
         });
         View.ValueTable->SetFinishEditCallback([this](const FPropertyChangedEvent&) { NestedChangeOp = EPropertyChangeOp::Finished; });
 
-        View.Buttons.Reset();
-        for (const FFunction* Function : Script->GetClass()->GetFunctions())
+        View.ValueTable->SetButtonHandler([Script](const FFunction& Button, const FPropertyDrawArgs& Args)
         {
-            if (Function->HasMetadata("Button") && Function->GetArguments().IsEmpty())
+            if (const FWorldEditContext* WorldCtx = Args.Context.Get<FWorldEditContext>(); WorldCtx != nullptr && WorldCtx->PressScriptButton)
             {
-                View.Buttons.Add(Function);
+                WorldCtx->PressScriptButton(*Script, Button);
             }
-        }
+        });
         View.SourceFile = Script->GetClass()->HasMeta("SourceFile")
             ? Script->GetClass()->GetMeta("SourceFile")
             : DotNet::FindScriptSourceFile(Script->GetClass()->GetName().ToString());
@@ -122,32 +124,32 @@ namespace Lumina
         View.BoundClass = Script->GetClass();
     }
 
-    bool FEntityScriptComponentCustomization::ApplySearch(const TSharedPtr<FPropertyHandle>& Property, FStringView Text)
+    bool FEntityScriptComponentCustomization::ApplySearch(const TSharedPtr<FPropertyHandle>& Property, const FPropertySearch& Search)
     {
         const auto* Component = static_cast<SEntityScriptComponent*>(Property->ContainerPtr);
         SlotViews.SetNum(Component->Scripts.Num());
 
-        bool bAnyPasses = false;
+        bool bAnyPasses = !Search.IsActive();
         for (int32 Index = 0; Index < Component->Scripts.Num(); ++Index)
         {
             CEntityScript* Script = Component->Scripts[Index].Get();
             FSlotView& View = SlotViews[Index];
-            if (Text.IsEmpty() || Script == nullptr || Script->GetClass() == nullptr)
+            if (!Search.IsActive() || Script == nullptr || Script->GetClass() == nullptr)
             {
-                View.bPassesSearch = Text.IsEmpty();
+                View.bPassesSearch = !Search.IsActive();
                 if (View.ValueTable)
                 {
-                    View.ValueTable->SetSearchText(FStringView());
+                    View.ValueTable->SetSearch({});
                 }
             }
             else
             {
                 BindView(View, Script);
-                View.bPassesSearch = View.ValueTable->MatchesSearch(Text, *Script->GetClass()->GetName().ToString());
+                View.bPassesSearch = View.ValueTable->MatchesSearch(Search, *Script->GetClass()->GetName().ToString());
             }
             bAnyPasses |= View.bPassesSearch;
         }
-        return Text.IsEmpty() || bAnyPasses;
+        return bAnyPasses;
     }
 
     EPropertyChangeOp FEntityScriptComponentCustomization::DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args)
@@ -180,20 +182,10 @@ namespace Lumina
                 ? Lumina::Format("{} {}", GScriptIcon, FString(Short.GetData(), Short.Len()))
                 : FString(LE_ICON_ALERT " (missing script)");
 
-            const float Spacing     = ImGui::GetStyle().ItemSpacing.x;
-            const float HeaderRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-            const float ButtonsLeft = HeaderRight - AssetPickerFilter::kButtonSize.x * 5.0f - Spacing * 4.0f;
-
-            // Breathing room around the title, which is what stops the stack of scripts reading as one block.
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 6.0f));
             ImGui::SetNextItemOpen(true, ImGuiCond_FirstUseEver);
-            ImGui::PushStyleColor(ImGuiCol_Header, EditorColors::ComponentHeader());
-            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, EditorColors::Lighten(EditorColors::ComponentHeader(), 0.05f));
-            ImGui::PushStyleColor(ImGuiCol_HeaderActive, EditorColors::Lighten(EditorColors::ComponentHeader(), 0.08f));
-            // AllowOverlap so the buttons get their own clicks instead of the header toggling collapse.
-            const bool bOpen = ImGui::CollapsingHeader(*(HeaderLabel + "##scripthdr"), ImGuiTreeNodeFlags_AllowOverlap);
-            ImGui::PopStyleColor(3);
-            ImGui::PopStyleVar();
+            const bool bOpen = EditorWidgets::SectionHeader(*(HeaderLabel + "##scripthdr"));
+            const ImVec2 BarMin = ImGui::GetItemRectMin();
+            const ImVec2 BarMax = ImGui::GetItemRectMax();
 
             // Dragging one header onto another moves that script into its slot.
             if (ImGui::BeginDragDropSource())
@@ -224,50 +216,48 @@ namespace Lumina
                 ImGui::TextDisabled("%.*s", Namespace.Len(), Namespace.GetData());
             }
 
-            ImGui::SameLine(ButtonsLeft);
-            ImGui::BeginDisabled(Index == 0);
-            if (ImGui::Button(LE_ICON_ARROW_UP "##MoveEntityScriptUp", AssetPickerFilter::kButtonSize))
+            bool bRemove = false;
+            switch (EditorWidgets::SectionActions(BarMin, BarMax, "Remove this script."))
             {
-                QueueMove(Component, Index, Index - 1);
-                bWasChanged = true;
+            case EditorWidgets::ESectionAction::Options: ImGui::OpenPopup("##ScriptOptions"); break;
+            case EditorWidgets::ESectionAction::Remove:  bRemove = true;                      break;
+            case EditorWidgets::ESectionAction::None:    break;
             }
-            ImGui::EndDisabled();
-            ImGuiX::TextTooltip("{}", "Move up. Scripts attach, ready and update top to bottom.");
 
-            ImGui::SameLine();
-            ImGui::BeginDisabled(Index + 1 >= Component->Scripts.Num());
-            if (ImGui::Button(LE_ICON_ARROW_DOWN "##MoveEntityScriptDown", AssetPickerFilter::kButtonSize))
+            if (ImGui::BeginPopup("##ScriptOptions"))
             {
-                QueueMove(Component, Index, Index + 1);
-                bWasChanged = true;
-            }
-            ImGui::EndDisabled();
-            ImGuiX::TextTooltip("{}", "Move down. Scripts attach, ready and update top to bottom.");
-
-            ImGui::SameLine();
-            ImGui::BeginDisabled(View.SourceFile.IsEmpty());
-            if (ImGui::Button(LE_ICON_FILE_CODE "##OpenEntityScriptSource", AssetPickerFilter::kButtonSize))
-            {
-                // The Content Browser's route, which honors the script editor chosen in the editor settings.
-                if (IEditorToolContext* Tools = SessionOps::GetToolContext())
+                if (ImGui::MenuItem(LE_ICON_ARROW_UP " Move Up", nullptr, false, Index > 0))
                 {
-                    Tools->OpenScriptEditor(FStringView(*View.SourceFile, View.SourceFile.Len()));
+                    QueueMove(Component, Index, Index - 1);
+                    bWasChanged = true;
                 }
+                ImGuiX::TextTooltip("{}", "Scripts attach, ready and update top to bottom.");
+                if (ImGui::MenuItem(LE_ICON_ARROW_DOWN " Move Down", nullptr, false, Index + 1 < Component->Scripts.Num()))
+                {
+                    QueueMove(Component, Index, Index + 1);
+                    bWasChanged = true;
+                }
+                ImGuiX::TextTooltip("{}", "Scripts attach, ready and update top to bottom.");
+                ImGui::Separator();
+                if (ImGui::MenuItem(LE_ICON_FILE_CODE " Open Source", nullptr, false, !View.SourceFile.IsEmpty()))
+                {
+                    // The Content Browser's route, which honors the script editor chosen in the editor settings.
+                    if (IEditorToolContext* Tools = SessionOps::GetToolContext())
+                    {
+                        Tools->OpenScriptEditor(FStringView(*View.SourceFile, View.SourceFile.Len()));
+                    }
+                }
+                ImGuiX::TextTooltip("{}", View.SourceFile.IsEmpty() ? FString("No source file found for this script.") : View.SourceFile);
+                if (ImGui::MenuItem(LE_ICON_CONTENT_COPY " Copy Type Name", nullptr, false, bValid))
+                {
+                    ImGui::SetClipboardText(*TypeName);
+                }
+                ImGui::Separator();
+                bRemove |= ImGui::MenuItem(LE_ICON_CLOSE_CIRCLE " Remove Script");
+                ImGui::EndPopup();
             }
-            ImGui::EndDisabled();
-            ImGuiX::TextTooltip("{}", View.SourceFile.IsEmpty() ? FString("No source file found for this script.") : Lumina::Format("Open {}", View.SourceFile));
 
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!bValid);
-            if (ImGui::Button(LE_ICON_CONTENT_COPY "##CopyEntityScriptName", AssetPickerFilter::kButtonSize))
-            {
-                ImGui::SetClipboardText(*TypeName);
-            }
-            ImGui::EndDisabled();
-            ImGuiX::TextTooltip("{}", "Copy the script's type name.");
-
-            ImGui::SameLine();
-            if (AssetPickerFilter::DrawClearButton("Remove this script."))
+            if (bRemove)
             {
                 PendingMutation = [Component, Index]
                 {
@@ -289,38 +279,6 @@ namespace Lumina
                 if (View.ValueTable)
                 {
                     View.ValueTable->DrawTree(Args);
-                }
-
-                // Created on demand so a script never dispatched to still has an instance to invoke against.
-                if (!View.Buttons.IsEmpty())
-                {
-                    ImGui::Spacing();
-
-                    const float Right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-                    for (int32 ButtonIndex = 0; ButtonIndex < View.Buttons.Num(); ++ButtonIndex)
-                    {
-                        const FFunction& Button = *View.Buttons[ButtonIndex];
-                        const FCStringView Label = Button.GetMetadata("Button");
-                        const FString Text = Lumina::Format("{} {}", LE_ICON_PLAY_CIRCLE,
-                            Label.IsEmpty() ? Button.GetFunctionName().ToString() : FString(Label.GetData(), Label.Len()));
-                        const float Width = ImGui::CalcTextSize(*Text).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-
-                        // Wrapped by hand, since a row of actions should use the width it has and then break.
-                        if (ButtonIndex > 0 && ImGui::GetCursorPosX() + Width < Right)
-                        {
-                            ImGui::SameLine();
-                        }
-
-                        if (ImGui::Button(*Text))
-                        {
-                            FFunctionFrame Frame(Button);
-                            Frame.Invoke(Script);
-                        }
-                        if (const FCStringView Tooltip = Button.GetMetadata("ToolTip"); !Tooltip.IsEmpty() && ImGui::IsItemHovered())
-                        {
-                            ImGui::SetTooltip("%s", *Tooltip);
-                        }
-                    }
                 }
 
                 ImGui::Spacing();
@@ -371,19 +329,9 @@ namespace Lumina
 
         ImGui::PopID();
 
-        if (bWasChanged)
+        if (const EPropertyChangeOp Op = EditSession.Advance(bWasChanged); Op != EPropertyChangeOp::None)
         {
-            if (bFinishPending)
-            {
-                return EPropertyChangeOp::Updated;
-            }
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
+            return Op;
         }
 
         // Reported after the add and remove ops, so a structural change always wins the frame.

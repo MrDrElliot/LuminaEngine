@@ -311,6 +311,25 @@ namespace Lumina::SkeletalMeshMerge
         // Every source shares the skeleton's space, so each meshlet's hierarchy bounds carry over as they are.
         Dst.MeshletLODBounds.SetNum(TotalMeshlets);
 
+        // Each source keeps its own run of source vertices, and one with no blend shapes or cloth gets a single vertex nothing moves.
+        TVector<uint32> FirstSourceVertex(Sources.Num(), 0u);
+        uint32 NumSourceVertices = 0;
+        for (int32 m = 0; m < Sources.Num(); ++m)
+        {
+            const FMeshResource& Source = Sources[m]->GetMeshResource();
+            FirstSourceVertex[m] = NumSourceVertices;
+            Merged->Morphs.Append(Source.Morphs, NumSourceVertices);
+            Merged->Cloth.Append(Source.Cloth, NumSourceVertices);
+            NumSourceVertices += Math::Max(Source.GetNumSourceVertices(), 1u);
+            Merged->Morphs.NumVertices = NumSourceVertices;
+        }
+        if (!Merged->Cloth.IsEmpty())
+        {
+            Merged->Cloth.Resize(NumSourceVertices);
+        }
+        const bool bSourceVertices = Merged->NeedsSourceVertices();
+        Dst.MeshletSourceVertices.SetNum(bSourceVertices ? TotalVertices : 0u);
+
         // Spans every source grid, so each source's vertices re-encode onto it without clamping.
         {
             const FMeshVertexPosition GridLow  = { 0u, 0u };
@@ -368,6 +387,11 @@ namespace Lumina::SkeletalMeshMerge
                     FMeshletSkinnedVertex Vertex = Src.MeshletSkinnedVertices[v];
                     Vertex.Position = EncodeMeshPosition(Dst.PositionGrid, DecodeMeshPosition(Src.PositionGrid, Vertex.Position));
                     Dst.MeshletSkinnedVertices[VertexCursor + (v - SrcM.VertexOffset)] = Vertex;
+                    if (bSourceVertices)
+                    {
+                        Dst.MeshletSourceVertices[VertexCursor + (v - SrcM.VertexOffset)] =
+                            FirstSourceVertex[Cell.MeshIndex] + (Resource.NeedsSourceVertices() ? Src.MeshletSourceVertices[v] : 0u);
+                    }
                 }
 
                 const uint32 TriangleEnd = Math::Min(SrcM.TriangleOffset + SrcM.TriangleCount,
@@ -525,6 +549,19 @@ namespace Lumina::SkeletalMeshMerge
         for (CSkeletalMesh* Source : Sources)
         {
             OutMesh->MergeSources.Emplace(Source);
+            // The same rule FClothMap::Append goes by, so settings and paint name the same pieces.
+            if (static_cast<uint32>(OutMesh->ClothPieces.Num() + Source->ClothPieces.Num()) <= kMaxClothPieces)
+            {
+                OutMesh->ClothPieces.Append(Source->ClothPieces);
+            }
+            OutMesh->ClothBody = OutMesh->ClothBody != nullptr ? OutMesh->ClothBody : Source->ClothBody;
+            for (const SMorphPose& Pose : Source->MorphPoses)
+            {
+                if (!Algo::AnyOf(OutMesh->MorphPoses, [&](const SMorphPose& Held) { return Held.Name == Pose.Name; }))
+                {
+                    OutMesh->MorphPoses.Add(Pose);
+                }
+            }
         }
 
         // Last, because it uploads the geometry and derives the bounding box from what it was given.

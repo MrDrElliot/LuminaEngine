@@ -177,19 +177,12 @@ namespace Lumina
     {
         FString Picked = DisplayValue.Name.IsNone() ? FString() : FString(*DisplayValue.Name);
 
-        if (InputActionPicker::DrawCombo("##inputactionhandle", Picked, SearchFilter))
+        const bool bPicked = InputActionPicker::DrawCombo("##inputactionhandle", Picked, SearchFilter);
+        if (bPicked)
         {
             DisplayValue.SetName(Picked.IsEmpty() ? FName() : FName(*Picked));
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
         }
-
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(bPicked);
     }
 
     void FInputActionHandlePropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

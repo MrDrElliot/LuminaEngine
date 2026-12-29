@@ -65,12 +65,9 @@ namespace Lumina::ECS::Utils
         }
 
         // An attachment change may have to reach clients, which is the netcode's business.
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime())
+        if (CWorld** WorldPtr = Registry.Ctx().Find<CWorld*>())
         {
-            if (CWorld** WorldPtr = Registry.Ctx().Find<CWorld*>())
-            {
-                NetRuntime->OnEntityAttachmentChanged(*WorldPtr, Child);
-            }
+            GetNetworkRuntime().OnEntityAttachmentChanged(*WorldPtr, Child);
         }
     }
 

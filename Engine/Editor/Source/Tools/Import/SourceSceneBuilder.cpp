@@ -259,6 +259,13 @@ namespace Lumina::Import
         }
     }
 
+    int32 FSourceSceneBuilder::FirstPlacement(int32 SourceMesh) const
+    {
+        const uint32 Slot  = static_cast<uint32>(Algo::IndexOf(SlotToMesh, SourceMesh));
+        const auto   Found = Algo::FindIf(Data.MeshInstances, [Slot](const FSourceMeshInstance& Instance) { return Instance.SlotIndex == Slot; });
+        return Found != Data.MeshInstances.end() ? static_cast<int32>(Found->NodeIndex) : Constants::kIndexNone;
+    }
+
     void FSourceSceneBuilder::BuildMeshes(TFunctionRef<FStringView(int32)> NameOf,
                                           TFunctionRef<void(int32, FStringView, FMeshResource&, FMeshResource&)> Build)
     {
@@ -289,6 +296,7 @@ namespace Lumina::Import
             Slot.Skinned->bSkinnedMesh = true;
 
             Build(SlotToMesh[Index], Slot.Name.View(), *Slot.Static, *Slot.Skinned);
+            Slot.Skinned->Morphs.NumVertices = static_cast<uint32>(Slot.Skinned->GetNumVertices());
 
             const uint32 Done = Completed.fetch_add(1) + 1;
             Step(kGeometryProgress / static_cast<float>(Count), FormatAs<FFixedString>("Processing geometry ({}/{} meshes)...", Done, Count));

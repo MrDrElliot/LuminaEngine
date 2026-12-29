@@ -3,7 +3,7 @@ using Lumina;
 
 namespace LuminaSharp;
 
-// One file per slot, in the project's Saved/SaveGames while developing and the player's app data once shipped.
+// One file per slot, unless the project derives a CSaveStorage. One that answers later works with RequestSave and RequestLoad only.
 public static class SaveSystem
 {
     public static T Create<T>() where T : CSaveGame
@@ -11,7 +11,7 @@ public static class SaveSystem
         return ObjectFactory.New<T>() ?? throw new InvalidOperationException($"Could not create save game {typeof(T).Name}.");
     }
 
-    // Replaces what the slot held, through a temporary file, so a crash mid-write leaves the old save intact.
+    // Replaces what the slot held.
     public static bool Save(CSaveGame Game, string Slot, int UserIndex = 0)
     {
         return SaveGame.SaveGameToSlot(Game, Slot, UserIndex);
@@ -23,7 +23,7 @@ public static class SaveSystem
         return SaveGame.LoadGameFromSlot(Slot, UserIndex) as T;
     }
 
-    // Captures the running world into Game and writes it at the end of the frame, safe from any system.
+    // Captures the running world into Game and writes it at the end of the frame, safe from any system. SSaveGameCompletedEvent says once it is stored.
     public static void RequestSave(CSaveGame Game, string Slot, int UserIndex = 0)
     {
         Engine.World.SaveGames.RequestSaveGame(Game, Slot, UserIndex);

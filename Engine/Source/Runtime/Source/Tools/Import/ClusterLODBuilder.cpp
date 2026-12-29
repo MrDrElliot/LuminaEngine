@@ -234,8 +234,15 @@ namespace Lumina::Import::ClusterLOD
             }
         }
 
+        // The first vertex at each vertex's position, since one split for its normal or UV is still a single point of the surface.
+        void FindPlaces(const TVector<FVector3>& Positions, TVector<uint32>& OutPlaceOf)
+        {
+            OutPlaceOf.SetNum(Positions.Num());
+            meshopt_generatePositionRemap(OutPlaceOf.GetData(), &Positions[0].x, Positions.Num(), sizeof(FVector3));
+        }
+
         // Which clusters go together, with every cluster placed in exactly one group.
-        void PartitionLevel(const TVector<FVector3>& Positions, const TVector<FCluster>& Clusters, TVector<FGroup>& OutGroups)
+        void PartitionLevel(const TVector<FVector3>& Positions, const TVector<uint32>& PlaceOf, const TVector<FCluster>& Clusters, TVector<FGroup>& OutGroups)
         {
             TVector<uint32> Concat;
             TVector<uint32> Counts;
@@ -244,6 +251,10 @@ namespace Lumina::Import::ClusterLOD
             {
                 Concat.Append(C.Indices);
                 Counts.Add((uint32)C.Indices.Num());
+            }
+            for (uint32& Vertex : Concat)
+            {
+                Vertex = PlaceOf[Vertex];
             }
 
             TVector<uint32> Partition(Clusters.Num());
@@ -262,32 +273,39 @@ namespace Lumina::Import::ClusterLOD
             }
         }
 
-        // A vertex two groups share is pinned for every group, which is what keeps the cut watertight across them.
-        void LockSharedVertices(const TVector<uint8>& BaseLocks, int32 VertexCount, const TVector<FGroup>& Groups, TVector<uint8>& OutLocks)
+        // A place two groups share is pinned for every vertex at it, which is what keeps the cut watertight across them.
+        void LockSharedPlaces(const TVector<uint8>& BaseLocks, const TVector<uint32>& PlaceOf, const TVector<FGroup>& Groups, TVector<uint8>& OutLocks)
         {
             constexpr uint32 kUnowned = ~0u;
+            const int32     VertexCount = PlaceOf.Num();
             TVector<uint32> Owner(VertexCount, kUnowned);
 
-            OutLocks.SetNum(VertexCount);
-            for (int32 v = 0; v < VertexCount; ++v)
+            OutLocks.Init((uint8)0u, VertexCount);
+            for (int32 v = 0; v < BaseLocks.Num(); ++v)
             {
-                OutLocks[v] = v < BaseLocks.Num() ? BaseLocks[v] : (uint8)0u;
+                OutLocks[PlaceOf[v]] |= BaseLocks[v];
             }
 
             for (int32 g = 0; g < Groups.Num(); ++g)
             {
                 for (uint32 Vertex : Groups[g].Indices)
                 {
-                    uint32& Current = Owner[Vertex];
+                    const uint32 Place   = PlaceOf[Vertex];
+                    uint32&      Current = Owner[Place];
                     if (Current == kUnowned)
                     {
                         Current = (uint32)g;
                     }
                     else if (Current != (uint32)g)
                     {
-                        OutLocks[Vertex] |= meshopt_SimplifyVertex_Lock;
+                        OutLocks[Place] |= meshopt_SimplifyVertex_Lock;
                     }
                 }
+            }
+
+            for (int32 v = 0; v < VertexCount; ++v)
+            {
+                OutLocks[v] = OutLocks[PlaceOf[v]];
             }
         }
 
@@ -516,14 +534,19 @@ namespace Lumina::Import::ClusterLOD
 
         TVector<FGroup> Groups;
         TVector<uint8>  Locks;
+        TVector<uint32> PlaceOf;
         // A stuck group's clusters never coarsen again, so the neighbors they border must keep those vertices at every later level.
         TVector<uint8>  RootLocks(In.Locks.GetData(), In.Locks.Num());
 
         while (Level.Num() > 1 && Out.NumLevels < kMaxLevels)
         {
             Groups.Reset();
-            PartitionLevel(Out.Positions, Level, Groups);
-            LockSharedVertices(RootLocks, Out.Positions.Num(), Groups, Locks);
+            if (PlaceOf.Num() != Out.Positions.Num())
+            {
+                FindPlaces(Out.Positions, PlaceOf);
+            }
+            PartitionLevel(Out.Positions, PlaceOf, Level, Groups);
+            LockSharedPlaces(RootLocks, PlaceOf, Groups, Locks);
 
             Jobs::ParallelForOrSerial((uint32)Groups.Num(), 4u, [&](uint32 GroupIndex)
             {

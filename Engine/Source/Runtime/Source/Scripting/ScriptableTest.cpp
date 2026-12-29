@@ -81,4 +81,40 @@ namespace Lumina
             }
         }
     }
+
+    bool CNetBackendTest::OnConnect(const SNetAddress& Address)
+    {
+        Log.Add(Format("connect {}:{} {}", Address.Host, Address.Port, Address.GetOption("name")));
+        return bAccept;
+    }
+
+    bool CNetBackendTest::OnHost(const SNetAddress& Address)
+    {
+        Log.Add(Format("host {}", Address.Port));
+        return bAccept;
+    }
+
+    void CNetBackendTest::OnSend(const SNetPacket& Packet)
+    {
+        Sent.Add(Packet);
+        if (Host != nullptr)
+        {
+            Host->Receive(Id, Packet.Bytes);
+            return;
+        }
+        for (CNetBackendTest* Peer : Peers)
+        {
+            if (Packet.Target == ENetMessageTarget::Clients || Packet.Connection == Peer->Id)
+            {
+                Peer->Receive(0, Packet.Bytes);
+            }
+        }
+    }
+
+    bool CNetBackendTest::OnKick(uint32 Connection, bool bBan)
+    {
+        Log.Add(Format("kick {}", Connection));
+        NotifyClientLeft(Connection);
+        return true;
+    }
 }

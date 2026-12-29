@@ -5,6 +5,7 @@
 #include "Net/NetPropertyDelivery.h"
 #include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
+#include "Net/NetworkSystemInternal.h"
 #include "Net/ScriptRepState.h"
 #include "Systems/NetworkSystem.h"
 #include "World/ECS/Registry.h"
@@ -32,27 +33,46 @@ namespace
             Source = Server.Create();
             Server.Emplace<SNetworkComponent>(Source).NetGUID = SNetGUID{ kGuid };
             Server.Emplace<SProjectileComponent>(Source);
+            ServerState.GuidTable.Register(SNetGUID{ kGuid }, Source);
 
             ClientState = &Client.Ctx().Emplace<FNetWorldState>();
             TVector<uint8> Spawn;
             NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, kGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
-            NetworkSystemInternal::ApplySpawnEntity(Client, *ClientState, 1, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
+            NetworkSystemInternal::ApplySpawnEntity(Client, *ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
         }
 
         ECS::FEntity Mirror() const { return ClientState->GuidTable.Find(SNetGUID{ kGuid }); }
 
-        // The host's current state of its entity, packed as the next property packet.
-        TVector<uint8> NextPacket(uint32 Guid = kGuid)
+        // Diffs the host's entity as a send would and notes what the client is owed of it.
+        void Diff(ECS::FEntity Entity)
         {
-            TVector<uint8> Msg;
-            NetworkSystemInternal::WritePropertyResync(Server, ServerState, Source, Guid, Msg);
-            TVector<uint8> Framed;
-            Net::AppendFramedMessage(Framed, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
-            NetProperties::Queue(Delivery, Guid, Framed.GetData(), static_cast<SIZE_T>(Framed.Num()));
+            if (!Server.HasAll<FNetDirty>(Entity))
+            {
+                Server.Emplace<FNetDirty>(Entity);
+            }
+            NetworkSystemInternal::ReplicateDirtyProperties(Server, ServerState);
+            for (uint32 Guid : ServerState.ChangedGuids)
+            {
+                NetProperties::Owe(Delivery, Guid, ServerState.PropertyChange - 1, 0.0);
+            }
+        }
 
+        // Everything the client is owed, packed as the next property packet.
+        TVector<uint8> NextPacket() { return NextPacketOf(Source); }
+        TVector<uint8> NextPacketOf(ECS::FEntity Entity)
+        {
+            Diff(Entity);
+            TVector<FNetOwedPick> Picks;
+            for (const auto& [Guid, Owed] : Delivery.Owed)
+            {
+                Picks.Emplace(Guid);
+            }
             TVector<TVector<uint8>> Packets;
             int32 Count = 0;
-            NetProperties::Pack(Delivery, 0.0, Packets, Count);
+            NetProperties::Pack(Delivery, 0.0, Picks, INT32_MAX, [this](uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
+            {
+                NetworkSystemInternal::WriteStateSince(Server, ServerState, Guid, Since, OutMsg);
+            }, Packets, Count);
             return Count == 1 ? Packets[0] : TVector<uint8>();
         }
 
@@ -60,12 +80,33 @@ namespace
         {
             Net::ForEachFramedMessage(Packet.GetData(), static_cast<SIZE_T>(Packet.Num()), [&](const uint8* Msg, SIZE_T Size)
             {
-                NetworkSystemInternal::ApplyPropertyPacket(Client, *ClientState, 1, Msg, Size);
+                NetworkSystemInternal::ApplyPropertyPacket(Client, *ClientState, Msg, Size);
             });
         }
 
         float ClientFrequency() const { return Client.Get<ECS::Read<SNetworkComponent>>(Mirror()).NetUpdateFrequency; }
     };
+
+    TVector<FNetOwedPick> OweMany(FNetPropertyDelivery& Delivery, uint32 Count)
+    {
+        TVector<FNetOwedPick> Picks;
+        for (uint32 Guid = 1; Guid <= Count; ++Guid)
+        {
+            NetProperties::Owe(Delivery, Guid, 10 + Guid, 0.0);
+            Picks.Emplace(Guid);
+        }
+        return Picks;
+    }
+
+    void Write400Bytes(uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
+    {
+        OutMsg.SetNum(400, 7);
+    }
+
+    void DestroyEntity(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        Registry.Destroy(Entity);
+    }
 }
 
 TEST(NetPropertyDelivery, AcksReportTheNewestAndTheGapsBeforeIt)
@@ -85,32 +126,99 @@ TEST(NetPropertyDelivery, AcksReportTheNewestAndTheGapsBeforeIt)
 TEST(NetPropertyDelivery, PacketsStayUnderADatagramAndRememberWhatTheyCarried)
 {
     FNetPropertyDelivery Delivery;
-    TVector<uint8> Message;
-    Message.SetNum(400, 7);
-    TVector<uint8> Framed;
-    Net::AppendFramedMessage(Framed, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
-    for (uint32 Guid = 1; Guid <= 5; ++Guid)
-    {
-        NetProperties::Queue(Delivery, Guid, Framed.GetData(), static_cast<SIZE_T>(Framed.Num()));
-    }
-
+    const TVector<FNetOwedPick> Picks = OweMany(Delivery, 5);
     TVector<TVector<uint8>> Packets;
     int32 Count = 0;
-    NetProperties::Pack(Delivery, 0.0, Packets, Count);
+    NetProperties::Pack(Delivery, 0.0, Picks, INT32_MAX, &Write400Bytes, Packets, Count);
     ASSERT_EQ(Count, 3) << "two 400 byte messages fit a packet, a third does not";
     for (int32 Index = 0; Index < Count; ++Index)
     {
         EXPECT_LE(Packets[Index].Num(), NetProperties::kPacketBudgetBytes + 2);
     }
     ASSERT_EQ(Delivery.InFlight.Num(), 3);
-    EXPECT_EQ(Delivery.InFlight[2].Guids.Num(), 1);
-    EXPECT_EQ(Delivery.InFlight[2].Guids[0], 5u);
+    ASSERT_EQ(Delivery.InFlight[2].States.Num(), 1);
+    EXPECT_EQ(Delivery.InFlight[2].States[0].Guid, 5u);
+    EXPECT_TRUE(Delivery.Owed.IsEmpty());
 
     // The client got 1 and 3, so 2 is lost for good on a sequenced channel and its entities go again.
     EXPECT_EQ(NetProperties::ApplyAck(Delivery, 3, 0b10u), 1u);
     EXPECT_TRUE(Delivery.InFlight.IsEmpty());
-    EXPECT_EQ(Delivery.Resends.Num(), 2);
-    EXPECT_EQ(Delivery.Resends[0], 3u);
+    EXPECT_EQ(Delivery.Owed.Num(), 2);
+    ASSERT_NE(Delivery.Owed.Find(3u), nullptr);
+    EXPECT_EQ(Delivery.Owed.Find(3u)->Since, 13u) << "only what that packet carried is owed again";
+}
+
+TEST(NetPropertyDelivery, WhatDoesNotFitTheBudgetStaysOwed)
+{
+    FNetPropertyDelivery Delivery;
+    const TVector<FNetOwedPick> Picks = OweMany(Delivery, 5);
+    TVector<TVector<uint8>> Packets;
+    int32 Count = 0;
+    const int32 Used = NetProperties::Pack(Delivery, 0.0, Picks, 800, &Write400Bytes, Packets, Count);
+    EXPECT_EQ(Count, 1);
+    EXPECT_LE(Used, 800 + 402);
+    EXPECT_EQ(Delivery.Owed.Num(), 3);
+    EXPECT_EQ(Delivery.Owed.Find(1u), nullptr) << "the first picked went first";
+    EXPECT_NE(Delivery.Owed.Find(5u), nullptr);
+}
+
+// Losing packet after packet used to queue whole states on top of new ones until the link drowned.
+TEST(NetPropertyDelivery, LosingEverythingNeverOwesAnEntityTwice)
+{
+    FNetPropertyDelivery Delivery;
+    TVector<TVector<uint8>> Packets;
+    int32 Count = 0;
+    for (int32 Round = 0; Round < 50; ++Round)
+    {
+        const TVector<FNetOwedPick> Picks = OweMany(Delivery, 5);
+        NetProperties::Pack(Delivery, Round, Picks, INT32_MAX, &Write400Bytes, Packets, Count);
+        ASSERT_EQ(Count, 3);
+        NetProperties::Expire(Delivery, Round + 2.0, 1.0);
+        ASSERT_EQ(Delivery.Owed.Num(), 5);
+    }
+}
+
+TEST(NetPropertyDelivery, TheRateBacksOffWhilePacketsAreLostAndRecovers)
+{
+    FNetPropertyDelivery Delivery;
+    Delivery.Loss = 0.02f;
+    NetProperties::AdaptRate(Delivery, 1.0f);
+    EXPECT_FLOAT_EQ(Delivery.RateScale, 1.0f) << "a noisy link is not a full one";
+
+    Delivery.Loss = 0.5f;
+    NetProperties::AdaptRate(Delivery, 0.5f);
+    EXPECT_LT(Delivery.RateScale, 0.7f);
+    NetProperties::AdaptRate(Delivery, 60.0f);
+    EXPECT_FLOAT_EQ(Delivery.RateScale, NetProperties::kLeastRateScale);
+
+    Delivery.Loss = 0.0f;
+    NetProperties::AdaptRate(Delivery, 1.0f);
+    EXPECT_NEAR(Delivery.RateScale, NetProperties::kLeastRateScale + 0.1f, 1.0e-4f);
+}
+
+TEST(NetPropertyDelivery, OnlyFieldsThatChangedAreWritten)
+{
+    FPropertyScene Scene;
+    Scene.Server.Get<SNetworkComponent>(Scene.Source).NetUpdateFrequency = 20.0f;
+    const int32 OneField = Scene.NextPacket().Num();
+    EXPECT_GT(OneField, 0);
+
+    NetProperties::Owe(Scene.Delivery, kGuid, 0, 0.0);
+    EXPECT_GT(Scene.NextPacket().Num(), OneField) << "owed from the start, it goes whole";
+}
+
+TEST(NetPropertyDelivery, ChangesMadeWhileWaitingGoAsOne)
+{
+    FPropertyScene Scene;
+    Scene.Server.Get<SNetworkComponent>(Scene.Source).NetUpdateFrequency = 20.0f;
+    Scene.Diff(Scene.Source);
+    Scene.Server.Get<SProjectileComponent>(Scene.Source).Radius = 3.0f;
+    Scene.Diff(Scene.Source);
+    Scene.Server.Get<SNetworkComponent>(Scene.Source).NetUpdateFrequency = 25.0f;
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_EQ(Scene.ClientState->PropertyAcks.Latest, 1u);
+    EXPECT_FLOAT_EQ(Scene.ClientFrequency(), 25.0f);
+    EXPECT_FLOAT_EQ(Scene.Client.Get<ECS::Read<SProjectileComponent>>(Scene.Mirror()).Radius, 3.0f);
 }
 
 TEST(NetPropertyDelivery, APacketNoLaterOneRevealsIsGivenUpOnAfterTheTimeout)
@@ -119,12 +227,12 @@ TEST(NetPropertyDelivery, APacketNoLaterOneRevealsIsGivenUpOnAfterTheTimeout)
     FNetPropertyPacket& Packet = Delivery.InFlight.EmplaceGetRef();
     Packet.Seq = 1;
     Packet.SentAt = 10.0;
-    Packet.Guids.Add(42);
+    Packet.States.Emplace(42u, 7u);
 
     EXPECT_EQ(NetProperties::Expire(Delivery, 10.5, 1.0), 0u);
     EXPECT_EQ(NetProperties::Expire(Delivery, 11.5, 1.0), 1u);
-    ASSERT_EQ(Delivery.Resends.Num(), 1);
-    EXPECT_EQ(Delivery.Resends[0], 42u);
+    ASSERT_NE(Delivery.Owed.Find(42u), nullptr);
+    EXPECT_EQ(Delivery.Owed.Find(42u)->Since, 7u);
 }
 
 // A lost packet is followed by the entity's current state, not the old bytes, and the client acknowledges what landed.
@@ -142,9 +250,9 @@ TEST(NetPropertyDelivery, ALostPacketIsRepairedWithTheCurrentState)
     EXPECT_EQ(Scene.ClientState->PropertyAcks.Latest, 2u);
     EXPECT_EQ(Scene.ClientState->PropertyAcks.Bits, 0u) << "packet 1 never came";
     EXPECT_EQ(NetProperties::ApplyAck(Scene.Delivery, Scene.ClientState->PropertyAcks.Latest, Scene.ClientState->PropertyAcks.Bits), 1u);
-    ASSERT_EQ(Scene.Delivery.Resends.Num(), 1);
+    ASSERT_EQ(Scene.Delivery.Owed.Num(), 1);
 
-    // The host has moved on, so the resend carries what is true now.
+    // The host has moved on, so the repair carries what is true now.
     Scene.Server.Get<SNetworkComponent>(Scene.Source).NetUpdateFrequency = 45.0f;
     Scene.Deliver(Scene.NextPacket());
     EXPECT_FLOAT_EQ(Scene.ClientFrequency(), 45.0f);
@@ -155,14 +263,10 @@ TEST(NetPropertyDelivery, AResendRemovesComponentsTheEntityLost)
     FPropertyScene Scene;
     ASSERT_TRUE(Scene.Client.HasAll<SProjectileComponent>(Scene.Mirror()));
 
-    // The delta that carried the removal was lost, so only the resend can say it.
+    // The packet that carried the removal is lost, so only the repair can say it.
     Scene.Server.Remove<SProjectileComponent>(Scene.Source);
-    uint32 WireIndex = 0;
-    for (int32 Index = 0; Index < Scene.ServerState.ReplTypes.ByIndex.Num(); ++Index)
-    {
-        WireIndex = Scene.ServerState.ReplTypes.ByIndex[Index].Struct == SProjectileComponent::StaticStruct() ? static_cast<uint32>(Index) : WireIndex;
-    }
-    Scene.Server.GetOrEmplace<FComponentRepState>(Scene.Source).RemovedWireIndices.Add(WireIndex);
+    ASSERT_FALSE(Scene.NextPacket().IsEmpty());
+    EXPECT_EQ(NetProperties::Expire(Scene.Delivery, 10.0, 1.0), 1u);
 
     Scene.Deliver(Scene.NextPacket());
     EXPECT_FALSE(Scene.Client.HasAll<SProjectileComponent>(Scene.Mirror()));
@@ -194,7 +298,7 @@ TEST(NetPropertyDelivery, AFieldlessTagAddedAfterTheSpawnReachesTheClient)
     Scene.Server.Emplace<SNetworkComponent>(Parent).NetGUID = SNetGUID{ ParentGuid };
     TVector<uint8> Spawn;
     NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Parent, ParentGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
-    NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, 1, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
+    NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
 
     Scene.Server.Emplace<SScriptDisabledTag>(Scene.Source);
     Scene.Server.AttachChild(Scene.Source, Parent);
@@ -220,9 +324,13 @@ TEST(NetPropertyDelivery, ADiffNeverReportsAPresentTagAsRemoved)
 TEST(NetPropertyDelivery, AnUpdateForAnEntityNotYetSpawnedIsLeftUnacknowledged)
 {
     FPropertyScene Scene;
-    Scene.Deliver(Scene.NextPacket(kGuid + 1));
+    const ECS::FEntity Unseen = Scene.Server.Create();
+    Scene.Server.Emplace<SNetworkComponent>(Unseen).NetGUID = SNetGUID{ kGuid + 1 };
+    Scene.ServerState.GuidTable.Register(SNetGUID{ kGuid + 1 }, Unseen);
+    Scene.Deliver(Scene.NextPacketOf(Unseen));
     EXPECT_EQ(Scene.ClientState->PropertyAcks.Latest, 0u) << "the host sends it again once the spawn is here";
 
+    Scene.Server.Get<SNetworkComponent>(Scene.Source).NetUpdateFrequency = 20.0f;
     Scene.Deliver(Scene.NextPacket());
     EXPECT_EQ(Scene.ClientState->PropertyAcks.Latest, 2u);
 }
@@ -237,4 +345,69 @@ TEST(NetPropertyDelivery, PacketsOlderThanASpawnFenceAreIgnored)
     Scene.Deliver(Stale);
     EXPECT_EQ(Scene.ClientState->PropertyAcks.Latest, 0u);
     EXPECT_FLOAT_EQ(Scene.ClientFrequency(), 60.0f) << "the spawn's state stands";
+}
+
+// Believing it would write off everything in flight and send it all again, as often as a client cares to ask.
+TEST(NetPropertyDelivery, AnAckForAPacketNeverSentChangesNothing)
+{
+    FNetPropertyDelivery Delivery;
+    TVector<TVector<uint8>> Packets;
+    int32 Count = 0;
+    NetProperties::Pack(Delivery, 0.0, OweMany(Delivery, 1), INT32_MAX, &Write400Bytes, Packets, Count);
+    ASSERT_EQ(Delivery.InFlight.Num(), 1);
+
+    EXPECT_EQ(NetProperties::ApplyAck(Delivery, UINT32_MAX, 0u), 0u);
+    EXPECT_EQ(Delivery.InFlight.Num(), 1);
+    EXPECT_TRUE(Delivery.Owed.IsEmpty());
+}
+
+// Relevancy brings entities in any order, so what names one that is not here yet has to be told again once it is.
+TEST(NetPropertyDelivery, AReferenceToAnEntityNotYetHereIsAskedForOnceItArrives)
+{
+    constexpr uint32 kOwner = kGuid + 1;
+    constexpr uint32 kConnection = 7;
+    FPropertyScene Scene;
+    Scene.ServerState.Registry = &Scene.Server;
+    Scene.ClientState->ServerConnection = FConnectionHandle{ 1 };
+    const ECS::FEntity Owner = Scene.Server.Create();
+    Scene.Server.Emplace<SNetworkComponent>(Owner).NetGUID = SNetGUID{ kOwner };
+    const auto Instigator = [&] { return Scene.Client.Get<ECS::Read<SProjectileComponent>>(Scene.Mirror()).Instigator; };
+
+    Scene.Server.Get<SProjectileComponent>(Scene.Source).Instigator = Owner;
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_EQ(Instigator(), ECS::NullEntity);
+    NetworkSystemInternal::SendStateRequests(*Scene.ClientState);
+    EXPECT_TRUE(Scene.ClientState->PendingMessages.IsEmpty()) << "asking before the entity is here would only bring the same answer";
+
+    TVector<uint8> Spawn;
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Owner, kOwner, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
+    NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
+    NetworkSystemInternal::SendStateRequests(*Scene.ClientState);
+
+    FNetClientView& View = Scene.ServerState.ClientViews[kConnection];
+    View.Relevant.FindOrAdd(kGuid, FRelevantEntry{});
+    const TVector<uint8>& Request = Scene.ClientState->PendingMessages[1];
+    Net::ForEachFramedMessage(Request.GetData(), static_cast<SIZE_T>(Request.Num()), [&](const uint8* Msg, SIZE_T Size)
+    {
+        NetworkSystemInternal::ApplyStateRequest(Scene.ServerState, kConnection, Msg, Size);
+    });
+    const FNetOwedState* Asked = View.Properties.Owed.Find(kGuid);
+    ASSERT_NE(Asked, nullptr);
+    EXPECT_EQ(Asked->Since, 0u) << "it cannot say which field, so it is owed them all";
+    NetProperties::Owe(Scene.Delivery, kGuid, Asked->Since, 0.0);
+
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_EQ(Instigator(), Scene.ClientState->GuidTable.Find(SNetGUID{ kOwner }));
+}
+
+TEST(NetPropertyDelivery, AChangeHandlerMayDestroyTheEntityItRunsFor)
+{
+    FPropertyScene Scene;
+    const ECS::FEntity Mirror = Scene.Mirror();
+    Scene.Client.GetSignals<SNetworkComponent>().OnUpdate.Connect<&DestroyEntity>();
+    Scene.Client.GetSignals<SProjectileComponent>().OnUpdate.Connect<&DestroyEntity>();
+    Scene.Server.Get<SNetworkComponent>(Scene.Source).NetUpdateFrequency = 20.0f;
+    Scene.Server.Get<SProjectileComponent>(Scene.Source).Damage = 3.0f;
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_FALSE(Scene.Client.IsValid(Mirror));
 }

@@ -7,6 +7,7 @@
 #include "Containers/StringFormat.h"
 #include "Core/Math/SIMD/PackHalf.h"
 #include "Core/Math/SIMD/VInt8.h"
+#include "MorphImport.h"
 #include "Renderer/Vertex.h"
 #include "Renderer/VertexOps.h"
 #include "TaskSystem/TaskSystem.h"
@@ -264,6 +265,11 @@ namespace Lumina::Import
                 }
             }
 
+            NODISCARD FVector3 Turn(const FDVector3& V) const
+            {
+                return FVector3(FDVector3(V[From[0]] * Sign[0], V[From[1]] * Sign[1], V[From[2]] * Sign[2]));
+            }
+
             // Out needs room for the count rounded up to four.
             void Split(const FDVector3* In, int32 Count, float* const (&Out)[3]) const
             {
@@ -486,6 +492,46 @@ namespace Lumina::Import
             }
         }
 
+        // The blend shapes of a mesh, as they move its positions.
+        FMorphTargetSet ReadBlendShapes(const FFbxFile& File, const FMesh& Mesh, const FAxisMap& Axes)
+        {
+            FMorphTargetSet Morphs;
+            Morphs.NumVertices = static_cast<uint32>(Mesh.Positions.Num());
+            for (const int32 Index : Mesh.BlendChannels)
+            {
+                const FFbxFile::FBlendChannel& Channel = File.BlendChannels[Index];
+                if (Channel.Shapes.IsEmpty())
+                {
+                    continue;
+                }
+
+                const FName Name = Morphs.MakeUniqueName(MorphTargetName(Channel.Name, static_cast<uint32>(Index)));
+                FMorphTarget& Target = Morphs.Targets.AddDefaultedGetRef();
+                Target.Name = Name;
+                for (int32 i = 0; i < Channel.Shapes.Num(); ++i)
+                {
+                    const FFbxFile::FShape& Shape = File.Shapes[Channel.Shapes[i]];
+                    TVector<FMorphOffset> Offsets;
+                    Offsets.Reserve(Shape.Positions.Num());
+                    for (int32 v = 0; v < Shape.Positions.Num(); ++v)
+                    {
+                        const uint32 Position = static_cast<uint32>(Shape.Positions[v]);
+                        if (Position < Morphs.NumVertices)
+                        {
+                            Offsets.Add({ Position, Axes.Turn(Shape.Offsets[v]), Shape.Normals.IsEmpty() ? FVector3(0.0f) : Axes.Turn(Shape.Normals[v]) });
+                        }
+                    }
+
+                    constexpr float kSmallestWeight = 0.01f;
+                    FMorphFrame& Frame = Target.Frames.AddDefaultedGetRef();
+                    Frame.Weight = Math::Max(static_cast<float>(Channel.FullWeights[i] / 100.0), kSmallestWeight);
+                    Frame.Pack(Move(Offsets));
+                }
+                Algo::StableSort(Target.Frames, [](const FMorphFrame& A, const FMorphFrame& B) { return A.Weight < B.Weight; });
+            }
+            return Morphs;
+        }
+
         struct FSurface
         {
             int32 Material;
@@ -576,7 +622,7 @@ namespace Lumina::Import
         }
     }
 
-    void BuildFbxMesh(const FFbxFile& File, const FMesh& Mesh, TSpan<const int32> NodeToBone, FStringView Name,
+    void BuildFbxMesh(const FFbxFile& File, const FMesh& Mesh, TSpan<const int32> NodeToBone, FStringView Name, bool bBlendShapes,
                       TFunctionRef<int16(int32 Material)> MaterialSlot, FMeshResource& Resource)
     {
         const FAxisMap     Axes(File.Axes);
@@ -599,8 +645,26 @@ namespace Lumina::Import
             PointColumns.Add(reinterpret_cast<const uint32*>(Axis.GetData()));
         }
         Axes.Split(Mesh.Positions.GetData(), PointCount, { Points.Axis[0].GetData(), Points.Axis[1].GetData(), Points.Axis[2].GetData() });
+        FMorphTargetSet Morphs;
+        TVector<uint32> MorphKeys[2];
+        if (bBlendShapes && !Mesh.BlendChannels.IsEmpty())
+        {
+            Morphs = ReadBlendShapes(File, Mesh, Axes);
+            const TVector<uint64> Keys = Morphs.BuildVertexKeys(static_cast<uint32>(PointCount));
+            for (int32 Half = 0; Half < 2; ++Half)
+            {
+                MorphKeys[Half].SetNumUninitialized(PointCount);
+                PointColumns.Add(MorphKeys[Half].GetData());
+                for (int32 i = 0; i < PointCount; ++i)
+                {
+                    MorphKeys[Half][i] = static_cast<uint32>(Keys[i] >> (32 * Half));
+                }
+            }
+        }
+
+        const bool      bHasSkin = Resource.bSkinnedMesh && !Mesh.Skins.IsEmpty();
         TVector<uint32> Bindings[3];
-        if (Resource.bSkinnedMesh)
+        if (bHasSkin)
         {
             BindPoints(File, Mesh, NodeToBone, Points);
             for (TVector<uint32>& Binding : Bindings)
@@ -653,21 +717,28 @@ namespace Lumina::Import
 
         Resource.ResizeVertices(FirstCorners.Num());
         const uint32 NoUV = Math::PackHalf2x16(FVector2(0.0f));
+        TVector<uint32> SourcePoints(FirstCorners.Num(), 0u);
         for (int32 i = 0; i < FirstCorners.Num(); ++i)
         {
             const int32 Row   = FirstCorners[i];
             const int32 From  = FirstPoints[Columns[Point][Row]];
+            SourcePoints[i]       = static_cast<uint32>(From);
             Resource.Positions[i] = FVector3(Points.Axis[0][From], Points.Axis[1][From], Points.Axis[2][From]);
             Resource.Normals[i]   = Columns[Normal][Row];
             Resource.UVs[i]       = Columns[UV].IsEmpty() ? NoUV : Columns[UV][Row];
             // Mirroring the first set makes a material asking for the second render like the first rather than one texel.
             Resource.UVs1[i]      = Columns[UV1].IsEmpty() ? Resource.UVs[i] : Columns[UV1][Row];
             Resource.Colors[i]    = Columns[Color].IsEmpty() ? Constants::kIndexNoneU32 : Columns[Color][Row];
-            if (Resource.bSkinnedMesh)
+            if (bHasSkin)
             {
                 Resource.JointIndices[i] = Points.Joints[From];
                 Resource.JointWeights[i] = Points.Weights[From];
             }
+        }
+        if (!Morphs.IsEmpty())
+        {
+            Morphs.Expand(SourcePoints);
+            Resource.Morphs = Move(Morphs);
         }
 
         Resource.GeometrySurfaces.Reserve(Surfaces.Num());

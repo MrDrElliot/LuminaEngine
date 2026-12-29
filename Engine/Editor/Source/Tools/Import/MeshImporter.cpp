@@ -144,6 +144,7 @@ namespace Lumina
         ReleaseSourceData();
         ParsedRequest = Request;
         bParsedWithUnskinnedBones = bImportUnskinnedBones;
+        bParsedWithBlendShapes    = bImportBlendShapes;
 
         FString Reason;
         if (!ParseMeshSource(Request, SourceData, Reason, Progress))

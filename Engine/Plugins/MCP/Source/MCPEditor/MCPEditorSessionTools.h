@@ -65,6 +65,8 @@ namespace Lumina
         State,
         // Joins one more client to a running listen-server or client session, in its own window.
         AddPlayer,
+        // Runs a paused game for one frame, or pauses a running one.
+        Step,
     };
 
     REFLECT()
@@ -79,7 +81,7 @@ namespace Lumina
         PROPERTY()
         int32 Players = 0;
 
-        // Start only. standalone, listen, or client behind a hidden dedicated server. Empty keeps the current setting.
+        // Start only. standalone, listen, or client behind a hidden dedicated server. Empty with Players set is listen, or standalone in a project with no networking.
         PROPERTY()
         FString NetMode;
     };
@@ -770,7 +772,7 @@ namespace Lumina
         FUNCTION()
         static FString History(const SEditorHistoryParams& Params, SEditorHistoryResult& Result);
 
-        // Start, Stop, Pause or Resume play-in-editor on the open world, or report its State. Start can run a networked session with several players, and AddPlayer joins one more mid-session.
+        // Start, Stop, Pause, Resume or Step (one frame) play-in-editor on the open world, or report its State. Start can run a networked session with several players, and AddPlayer joins one more mid-session.
         FUNCTION()
         static FString Play(const SEditorPlayParams& Params, SPlayState& Result);
 

@@ -217,7 +217,7 @@ namespace
         const std::string* Validate = FindMetadata(Property.Metadata, "Validate");
         const bool bQuantize = FindMetadata(Property.Metadata, "Quantize") != nullptr;
         const bool bRate     = FindMetadata(Property.Metadata, "Rate") != nullptr;
-        const bool bFromOwner = Sync != nullptr && Sync->find("FromOwner") != std::string::npos;
+        const bool bFromOwner = Sync != nullptr && *Sync == "FromOwner";
 
         if (Sync == nullptr)
         {
@@ -229,6 +229,12 @@ namespace
             {
                 Fail("names a Change function without Sync or Bind, so nothing would ever call it.");
             }
+            return;
+        }
+
+        if (!bFromOwner && !Sync->empty())
+        {
+            Fail("has Sync = " + *Sync + ", which must be Sync alone or Sync = FromOwner.");
             return;
         }
 

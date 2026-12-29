@@ -2,7 +2,7 @@
 
 #include "Containers/HashTable.h"
 #include "Containers/StaticArray.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 
 class ISteamNetworkingSockets;
 struct SteamNetConnectionStatusChangedCallback_t;
@@ -32,7 +32,6 @@ namespace Lumina
         void Disconnect(FConnectionHandle Connection, uint32 Reason, bool bForce) override;
 
         bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
-        void Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
 
         void Service(TVector<FNetworkEvent>& OutEvents) override;
         void Flush() override;
@@ -42,7 +41,7 @@ namespace Lumina
         FString GetRemoteAddress(FConnectionHandle Connection) const override;
 
         FNetworkStats GetStats() const override { return Stats; }
-        void GetConnectionStats(TVector<FConnectionStats>& OutStats) const override;
+        bool GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const override;
 
         // True when the change is on one of this transport's sockets, which it then acts on.
         bool OnConnectionStatusChanged(const SteamNetConnectionStatusChangedCallback_t& Change);
@@ -70,6 +69,7 @@ namespace Lumina
         bool SendTo(FPeer& Peer, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode);
         void ConfigureSocket(uint32 Socket);
         void TryDial();
+        void ReceiveMessages();
 
         FSteamPlatform*                 Platform = nullptr;
         ISteamNetworkingSockets*        Sockets = nullptr;

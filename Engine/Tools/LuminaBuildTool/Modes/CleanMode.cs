@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using LuminaBuildTool.Configuration;
 using LuminaBuildTool.Core;
+using LuminaBuildTool.Execution;
 using LuminaBuildTool.Graph;
 using LuminaBuildTool.Platform;
+using LuminaBuildTool.ProjectFiles.VisualStudio;
 using LuminaBuildTool.Rules;
 
 namespace LuminaBuildTool.Modes;
@@ -19,12 +21,15 @@ public static class CleanMode
         {
             bool bFull = Arguments.HasFlag("Full");
 
-            bool bCleaned = CleanRoot(Directories.OutputRoot, bFull, bDryRun);
+            // Waits for a running build and lets go at once, since the lock file is part of what gets deleted.
+            BuildMode.AcquireOutputLock(Directories).Dispose();
+
+            bool bCleaned = CleanRoot(Directories, bFull, bDryRun);
 
             // A project build leaves output in both trees, so stopping at the project regenerates against a stale engine.
             if (bFull && Directories.ProjectRoot is not null)
             {
-                bCleaned &= CleanRoot(Directories.EngineRoot, bFull: true, bDryRun);
+                bCleaned &= CleanRoot(Directories.ToEngineOnly(), bFull: true, bDryRun);
             }
 
             // Every delete is attempted before this, so one locked file still reports the rest.
@@ -47,7 +52,7 @@ public static class CleanMode
         TargetInfo Info = new(TargetName, TypeValue, PlatformValue, ConfigurationValue, Directories, Options);
         BuildTarget Target = new TargetAssembler(Assembly, Directories, PlatformSupport).Assemble(TargetName, Info);
 
-        using BuildLock OutputLock = BuildMode.AcquireOutputLock(Target);
+        using BuildLock OutputLock = BuildMode.AcquireOutputLock(Directories);
 
         return CleanTarget(Target, bDryRun) ? 0 : ReportHalfCleaned();
     }
@@ -62,8 +67,10 @@ public static class CleanMode
     }
 
     /// <summary>Deletes one tree's intermediates, plus its binaries and solution files when full.</summary>
-    private static bool CleanRoot(string Root, bool bFull, bool bDryRun)
+    internal static bool CleanRoot(BuildDirectories Directories, bool bFull, bool bDryRun)
     {
+        string Root = Directories.OutputRoot;
+
         // Generated code goes with the objects, since a .generated.h for a deleted type stays includable.
         bool bDeleted = DeleteDirectory(Path.Combine(Root, "Intermediates"), bDryRun);
 
@@ -71,7 +78,11 @@ public static class CleanMode
         {
             // Non short-circuiting, so a failed binaries delete still leaves the solution cleaned up.
             bDeleted &= DeleteBinaries(Path.Combine(Root, "Binaries"), bDryRun);
-            bDeleted &= DeleteSolutionFiles(Root, bDryRun);
+            
+            foreach (string SolutionPath in SolutionWriter.GetPaths(Directories))
+            {
+                bDeleted &= DeleteFile(SolutionPath, bDryRun);
+            }
         }
 
         // A dry run already listed every path, and nothing was cleaned.
@@ -101,25 +112,6 @@ public static class CleanMode
             }
 
             bDeleted &= DeleteDirectory(Child, bDryRun);
-        }
-
-        return bDeleted;
-    }
-
-    /// <summary>Matches on the exact extension, so a sibling .sln.DotSettings.user is left alone.</summary>
-    internal static bool DeleteSolutionFiles(string Root, bool bDryRun)
-    {
-        bool bDeleted = true;
-
-        foreach (string SolutionFile in Directory.GetFiles(Root))
-        {
-            string Extension = Path.GetExtension(SolutionFile);
-
-            if (Extension.Equals(".sln", StringComparison.OrdinalIgnoreCase)
-                || Extension.Equals(".slnx", StringComparison.OrdinalIgnoreCase))
-            {
-                bDeleted &= DeleteFile(SolutionFile, bDryRun);
-            }
         }
 
         return bDeleted;
@@ -189,12 +181,7 @@ public static class CleanMode
 
         StartInfo.ArgumentList.Add("-EngineRoot=" + Directories.EngineRoot);
 
-        using Process Child = Process.Start(StartInfo)
-            ?? throw new BuildException("Could not relaunch the build tool to regenerate the engine workspace.");
-
-        Child.WaitForExit();
-
-        return Child.ExitCode;
+        return ProcessRunner.RunAttached(StartInfo);
     }
 
     // Drops positionals, clean-only options and everything after '--'.
@@ -202,41 +189,33 @@ public static class CleanMode
     {
         return Arguments
             .TakeWhile(Argument => Argument != "--")
-            .Where(Argument => OptionName(Argument) is string Option && !CleanOnlyOptions.Contains(Option));
-    }
-
-    /// <summary>Option name as CommandLine parses it, or null for a positional.</summary>
-    internal static string? OptionName(string Argument)
-    {
-        if (Argument.Length == 0 || Argument[0] is not ('-' or '/'))
-        {
-            return null;
-        }
-
-        string Body = Argument.Substring(1).TrimStart('-');
-        int Split = Body.IndexOfAny(new[] { '=', ':' });
-
-        return Split >= 0 ? Body.Substring(0, Split) : Body;
+            .Where(Argument => CommandLine.SplitOption(Argument) is (string Name, _) && !CleanOnlyOptions.Contains(Name));
     }
 
     // Attempts every delete even after one fails, and returns whether all of them succeeded.
     public static bool CleanTarget(BuildTarget Target, bool bDryRun)
     {
-        bool bDeleted = DeleteDirectory(Target.IntermediateDirectory, bDryRun);
+        IEnumerable<string> OutputDirectories = Target.Modules
+            .SelectMany(Module => new[] { Module.IntermediateDirectory, Module.GeneratedCodeDirectory })
+            .Prepend(Target.IntermediateDirectory);
 
-        foreach (BuildModule Module in Target.Modules)
+        IEnumerable<string> OutputFiles = Target.Modules
+            .Where(Module => Module.OutputFile.Length > 0)
+            .SelectMany(Module => new[] { Module.OutputFile, Module.ImportLibraryFile, Path.ChangeExtension(Module.OutputFile, ".pdb") });
+
+        // A project links the engine's own build, which a running editor and every other project share.
+        bool bOwned(string Location) => Location.Length > 0 && (Target.Directories.ProjectRoot is null || !Target.Directories.IsEngineOwned(Location));
+
+        bool bDeleted = true;
+
+        foreach (string OutputDirectory in OutputDirectories.Where(bOwned))
         {
-            // Asked per module, since engine modules share one intermediate set across targets.
-            bDeleted &= DeleteDirectory(Module.IntermediateDirectory, bDryRun);
-            bDeleted &= DeleteDirectory(Module.GeneratedCodeDirectory, bDryRun);
+            bDeleted &= DeleteDirectory(OutputDirectory, bDryRun);
+        }
 
-            bDeleted &= DeleteFile(Module.OutputFile, bDryRun);
-            bDeleted &= DeleteFile(Module.ImportLibraryFile, bDryRun);
-
-            if (Module.OutputFile.Length > 0)
-            {
-                bDeleted &= DeleteFile(Path.ChangeExtension(Module.OutputFile, ".pdb"), bDryRun);
-            }
+        foreach (string OutputFile in OutputFiles.Where(bOwned))
+        {
+            bDeleted &= DeleteFile(OutputFile, bDryRun);
         }
 
         if (bDeleted && !bDryRun)

@@ -335,6 +335,8 @@ namespace Lumina
         };
 
         Outliner.Context.Toggles.Reset();
+        Outliner.Context.Toggles.Add(FTreeRowToggle{ LE_ICON_ALERT, LE_ICON_ALERT, "", false,
+            [this](FTreeListView& Tree, FTreeNodeID Item) { SetSingleSelectedEntity(Tree.Get<FEntityListViewItemData>(Item).Entity); } });
         Outliner.Context.Toggles.Add(FTreeRowToggle{ LE_ICON_POWER, LE_ICON_POWER,
             "Turns the entity and its children off in the game. Saved with the scene.", true,
             ToggleSelection([this](ECS::FEntity Entity)
@@ -357,6 +359,7 @@ namespace Lumina
 
     void FSceneEditorTool::PrepareOutlinerRow(FTreeListView& Tree, FTreeNodeID Item)
     {
+        constexpr uint8 WarningBit = 1u << OutlinerToggle_Warning;
         constexpr uint8 EnabledBit = 1u << OutlinerToggle_Enabled;
         constexpr uint8 ScriptBit  = 1u << OutlinerToggle_Script;
         constexpr uint8 VisibleBit = 1u << OutlinerToggle_Visible;
@@ -407,7 +410,24 @@ namespace Lumina
         }
 
         State.bDimmed = ((State.OffToggles | State.InheritedOffToggles) & (EnabledBit | VisibleBit)) != 0;
-        Tree.Get<FTreeNodeDisplay>(Item).ChildCount = Registry.GetHierarchy().GetChildCount(Data.Entity);
+
+        FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Item);
+        Display.ChildCount = Registry.GetHierarchy().GetChildCount(Data.Entity);
+        Display.TooltipNotice.Reset();
+        for (const FEntityWarning& Warning : GetEntityWarnings(Data.Entity))
+        {
+            Display.TooltipNotice += Display.TooltipNotice.IsEmpty() ? "" : "\n";
+            Display.TooltipNotice += Warning.Text;
+            State.ShownToggles |= WarningBit;
+            State.OffToggles |= WarningBit;
+        }
+    }
+
+    const TVector<FEntityWarning>& FSceneEditorTool::GetEntityWarnings(ECS::FEntity Entity)
+    {
+        static const TVector<FEntityWarning> None;
+        const CWorld* Shown = GetObservedWorld();
+        return Shown != nullptr && Shown->GetWorldType() == EWorldType::Editor ? Outliner.Warnings.Get(GetSceneRegistry(), Entity) : None;
     }
 
     void FSceneEditorTool::HandleOutlinerDrop(FTreeListView& Tree, FTreeNodeID Item, ETreeDropZone Zone)
@@ -718,7 +738,7 @@ namespace Lumina
             }
         }
         MarkSceneEntitiesDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
         return true;
     }
 
@@ -765,7 +785,7 @@ namespace Lumina
 
         Outliner.List.MarkTreeDirty();
         MarkSceneEntitiesDirty();
-        Details.bDirty = true;
+        MarkDetailsDirty();
         return true;
     }
 
@@ -890,7 +910,8 @@ namespace Lumina
         const double Start = PlatformTime::Seconds();
         if (Start >= Search.NextScanTime)
         {
-            TVector<ECS::FEntity> Found = Search.Query.FindMatches(GetSceneRegistry(), [this](ECS::FEntity Entity) { return IsOutlinerEntityVisible(Entity); });
+            const THashSet<ECS::FEntity> Warned = Search.Query.AsksForWarnings() ? FEntityWarnings::FindAll(GetSceneRegistry()) : THashSet<ECS::FEntity>();
+            TVector<ECS::FEntity> Found = Search.Query.FindMatches(GetSceneRegistry(), Warned, [this](ECS::FEntity Entity) { return IsOutlinerEntityVisible(Entity); });
             if (Found.Num() != Search.Found.Num() || !Algo::Equal(Found, Search.Found))
             {
                 Search.Found = Move(Found);

@@ -35,13 +35,13 @@ namespace Lumina::BrushUI
     EDITOR_API bool Combo(const char* Label, int32* Index, const char* const Items[], int32 Count);
 
     // Size, strength as a percentage, and the falloff with its curve and a cross-section of the brush.
-    EDITOR_API void BrushSection(float& Radius, float MaxRadius, float& Strength, float& Falloff, ETerrainBrushFalloff& Shape, ImU32 Color);
+    EDITOR_API void BrushSection(float& Radius, float MaxRadius, float& Strength, float& Falloff, ETerrainBrushFalloff& Shape, ImU32 Color, float MinRadius = 1.0f, const char* RadiusFormat = "%.0f m");
 
     // Disabled text that wraps at the panel edge.
     EDITOR_API void Hint(const char* Text);
 
     // [ and ] resize, and with Shift they change strength, true when either changed so the cursor can show the new values.
-    EDITOR_API bool HandleBrushKeys(float& Radius, float MaxRadius, float& Strength);
+    EDITOR_API bool HandleBrushKeys(float& Radius, float MaxRadius, float& Strength, float MinRadius = 1.0f);
 
     // Shadowed, so it reads over bright ground beside the cursor.
     EDITOR_API void CursorLabel(ImDrawList* Draw, ImVec2 Cursor, const char* Text, ImU32 Color);

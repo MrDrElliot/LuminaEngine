@@ -1,10 +1,13 @@
 #include "LuminaNetworkRuntime.h"
 #include "Core/Engine/EngineURL.h"
 #include "Net/NetMultiTransport.h"
+#include "Core/Serialization/NetArchive.h"
 #include "Net/NetworkSystemInternal.h"
 #include "Net/NetTransportProvider.h"
+#include "Networking/NetMessages.h"
 #include "Networking/NetworkEvents.h"
 #include "Net/NetSimulation.h"
+#include "Scripting/ScriptNet.h"
 #include "World/ECS/Registry.h"
 
 #include "NetworkGlobals.h"
@@ -21,7 +24,7 @@
 #include "Systems/NetworkSystem.h"
 #include "Scripting/EntityScript.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 
 namespace Lumina
 {
@@ -292,6 +295,7 @@ namespace Lumina
         }
         Carry.Transport         = Move(State->Transport);
         Carry.CountingTransport = State->CountingTransport;
+        Carry.MapSerial         = State->MapSerial;
         TravelCarries.Add(NewWorld, Move(Carry));
     }
 
@@ -396,16 +400,9 @@ namespace Lumina
         {
             return 0;
         }
-        const uint32 Wanted = ConnectionId == 0 && !World->IsNetServer() ? State->ServerConnection.Value : ConnectionId;
-        State->Transport->GetConnectionStats(StatsScratch);
-        for (const FConnectionStats& Stats : StatsScratch)
-        {
-            if (Stats.ConnectionId == Wanted)
-            {
-                return Stats.RoundTripTimeMs;
-            }
-        }
-        return 0;
+        const FConnectionHandle Connection = ConnectionId == 0 && !World->IsNetServer() ? State->ServerConnection : FConnectionHandle{ ConnectionId };
+        FConnectionStats Stats;
+        return State->Transport->GetConnectionStats(Connection, Stats) ? Stats.RoundTripTimeMs : 0;
     }
 
     FString FLuminaNetworkRuntime::GetConnectionOption(const CWorld* World, uint32 ConnectionId, FStringView Key) const
@@ -425,7 +422,7 @@ namespace Lumina
         }
         if (bBan)
         {
-            const FString Host = FURL::Parse(State->Transport->GetRemoteAddress(FConnectionHandle{ ConnectionId })).Host;
+            const FString Host = NetworkSystemInternal::BanKey(*State->Transport, FConnectionHandle{ ConnectionId });
             if (!Host.IsEmpty() && !IsBanned(Host))
             {
                 BannedHosts.Add(Host);
@@ -433,6 +430,18 @@ namespace Lumina
         }
         LOG_DISPLAY("[Net][Server] {} client {}", bBan ? "Banning" : "Kicking", ConnectionId);
         NetworkSystemInternal::RefuseClient(*State, ConnectionId, bBan ? ENetLeaveReason::Banned : ENetLeaveReason::Kicked);
+        return true;
+    }
+
+    bool FLuminaNetworkRuntime::TransferConnection(CWorld* World, uint32 ConnectionId, FStringView Address)
+    {
+        FNetWorldState* State = StateOf(World);
+        if (State == nullptr || State->Transport == nullptr || !World->IsNetServer() || !State->ReadyClientIds.Contains(ConnectionId))
+        {
+            return false;
+        }
+        LOG_DISPLAY("[Net][Server] Sending client {} on to another host", ConnectionId);
+        NetworkSystemInternal::SendTransfer(*State, ConnectionId, Address);
         return true;
     }
 
@@ -450,7 +459,7 @@ namespace Lumina
 
     bool FLuminaNetworkRuntime::IsEntityNetworked(const CWorld* World, ECS::FEntity Entity) const
     {
-        const SNetworkComponent* Net = World != nullptr ? NetOf(World, Entity) : nullptr;
+        const SNetworkComponent* Net = World != nullptr && World->GetNetMode() != ENetMode::Standalone ? NetOf(World, Entity) : nullptr;
         // Not keyed on the id, since a freshly spawned entity runs its scripts before the host assigns one.
         return Net != nullptr && Net->bReplicates && Net->bNetLoadOnClient;
     }
@@ -509,11 +518,10 @@ namespace Lumina
     {
         FNetWorldState* State = StateOf(World);
         const bool bHost = State == nullptr || World->IsNetServer();
-        const bool bHere = bHost && (Target == ENetMessageTarget::Host || Target == ENetMessageTarget::Everyone
-                                     || (Target == ENetMessageTarget::Client && Connection == 0));
+        const bool bHere = bHost && NetMessages::IsForHost(Target, Connection);
         if (bHere)
         {
-            NetMessages::Deliver(World->GetEventQueues(), ScriptNetMessages, TypeID, Message, 0);
+            NetMessages::Deliver(World->GetEventQueues(), TypeID, Message, 0);
         }
         if (State == nullptr || State->Transport == nullptr || (bHost && Target == ENetMessageTarget::Host))
         {
@@ -526,10 +534,18 @@ namespace Lumina
         }
 
         TVector<uint8> Msg;
-        if (!NetMessages::Write(*State, ScriptNetMessages, TypeID, Message, Msg))
+        FNetArchive Writer(Msg);
+        Net::BindEntityIds(Writer, *State);
+        uint8 Type = static_cast<uint8>(ENetMessage::EventMessage);
+        Writer << Type;
+        if (!NetMessages::Write(Writer, TypeID, Message))
         {
-            LOG_WARN_ONCE("[Net] {} cannot be sent, since it neither derives from SNetMessage nor is a C# INetMessage, or it is too large.",
-                          *ECS::FComponentTypeRegistry::Get().GetInfo(TypeID).Name.ToString());
+            return false;
+        }
+        if (static_cast<SIZE_T>(Msg.Num()) > Net::MaxFramedMessageSize)
+        {
+            LOG_WARN("[Net] {} takes {} bytes and a net message holds {}, so it was not sent.",
+                *ECS::FComponentTypeRegistry::Get().GetInfo(TypeID).Name.ToString(), Msg.Num(), Net::MaxFramedMessageSize);
             return false;
         }
 
@@ -565,11 +581,6 @@ namespace Lumina
             Queue(Client);
         }
         return true;
-    }
-
-    void FLuminaNetworkRuntime::RegisterScriptNetMessage(ECS::FComponentTypeID TypeID, uint32 SenderOffset, TSpan<const uint32> EntityOffsets)
-    {
-        ScriptNetMessages.Register(TypeID, SenderOffset, EntityOffsets);
     }
 
     void FLuminaNetworkRuntime::TearOff(CWorld* World, ECS::FEntity Entity)
@@ -611,63 +622,42 @@ namespace Lumina
         return (State != nullptr && NetId != 0) ? State->GuidTable.Find(SNetGUID{ NetId }) : ECS::NullEntity;
     }
 
-    bool FLuminaNetworkRuntime::SendScriptRpc(CEntityScript* Script, uint32 RpcId, ERpcTarget Target, uint8 Flags,
-        const uint8* Payload, uint32 PayloadSize)
+    bool FLuminaNetworkRuntime::SendScriptRpc(CWorld* World, ECS::FEntity Entity, FScriptRpcCall& Call)
     {
-        CWorld* World = Script->GetWorld();
         FNetWorldState* State = StateOf(World);
-        if (State == nullptr || State->Transport == nullptr || !FEntityScriptAccess::IsAttached(*Script) || PayloadSize > Net::MaxFramedMessageSize / 2)
-        {
-            return false;
-        }
-
-        ECS::FRegistry& Registry = RegistryOf(World);
-        const ECS::FEntity Entity = Script->GetOwningEntity();
         const SNetworkComponent* Net = NetOf(World, Entity);
-        const int32 ScriptIndex = Net::FindScriptIndex(Registry, Entity, Script);
-        if (Net == nullptr || Net->NetGUID.Value == 0 || ScriptIndex == Constants::kIndexNone)
+        if (State == nullptr || State->Transport == nullptr || !IsEntityNetworked(World, Entity)
+            || static_cast<SIZE_T>(Call.Payload.Num()) > Net::MaxFramedMessageSize / 2)
         {
             return false;
         }
 
-        const bool bReliable = (Flags & static_cast<uint8>(ENetFlags::Unreliable)) == 0;
-        auto Queue = [&](uint32 Connection)
-        {
-            TVector<uint8>& Batch = bReliable ? State->PendingRpcReliable[Connection] : State->PendingRpcUnreliable[Connection];
-            Net::AppendScriptRpc(Batch, Net->NetGUID.Value, (uint32)ScriptIndex, RpcId, Target, Flags, State->LocalPeerId, Payload, PayloadSize);
-        };
-
+        const uint32 Guid = Net->NetGUID.Value;
+        Call.Caller = State->LocalPeerId;
         if (!World->IsNetServer())
         {
-            if (!State->bClientConnected)
+            if (!State->bClientConnected || Guid == 0)
             {
                 return false;
             }
-            Queue(State->ServerConnection.Value);
+            TScopeLock Scope(State->MessageLock);
+            Net::AppendScriptRpc((Call.IsReliable() ? State->PendingMessages : State->PendingUnreliable)[State->ServerConnection.Value], Guid, Call);
             return true;
         }
 
-        switch (Target)
+        const uint32 Owner = Net->OwningConnectionId;
+        if (Call.Target == ERpcTarget::Host || (Call.Target == ERpcTarget::Owner && Owner == 0))
         {
-        case ERpcTarget::Broadcast:
-            for (uint32 Connection : State->ReadyClientIds)
-            {
-                if (State->HoldsEntity(Connection, Net->NetGUID.Value))
-                {
-                    Queue(Connection);
-                }
-            }
-            return true;
-        case ERpcTarget::Owner:
-            if (Net->OwningConnectionId == 0)
-            {
-                return false;
-            }
-            Queue(Net->OwningConnectionId);
-            return true;
-        case ERpcTarget::Host:
             return false;
         }
-        return false;
+        if (Guid != 0)
+        {
+            NetworkSystemInternal::SendToClients(*State, Guid, Owner, Call);
+        }
+        else if (!State->ReadyClientIds.IsEmpty())
+        {
+            State->EarlyCalls.Add(FNetEarlyCall{ Entity, Call });
+        }
+        return true;
     }
 }

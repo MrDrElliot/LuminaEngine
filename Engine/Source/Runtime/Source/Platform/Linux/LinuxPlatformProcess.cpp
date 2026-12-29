@@ -55,6 +55,35 @@ namespace Lumina::Platform
             return Contents;
         }
 
+        // Children sit in groups of their own once they start programs they may have to kill, so a group kill alone would miss them.
+        void KillProcessTree(pid_t Root)
+        {
+            // Held still first, or it could start another while its children are being listed.
+            ::kill(Root, SIGSTOP);
+
+            char Path[128];
+            std::snprintf(Path, sizeof(Path), "/proc/%d/task", (int)Root);
+            if (DIR* Threads = ::opendir(Path))
+            {
+                while (const dirent* Thread = ::readdir(Threads))
+                {
+                    std::snprintf(Path, sizeof(Path), "/proc/%d/task/%.20s/children", (int)Root, Thread->d_name);
+                    const FString Children = ReadWholeFile(Path);
+                    const char* Cursor = *Children;
+                    char* End = nullptr;
+                    for (long Child = std::strtol(Cursor, &End, 10); End != Cursor; Child = std::strtol(Cursor, &End, 10))
+                    {
+                        KillProcessTree((pid_t)Child);
+                        Cursor = End;
+                    }
+                }
+                ::closedir(Threads);
+            }
+
+            ::kill(-Root, SIGKILL);
+            ::kill(Root, SIGKILL);
+        }
+
         TVector<FString> TokenizeArguments(const TCHAR* Params)
         {
             TVector<FString> Arguments;
@@ -319,7 +348,7 @@ namespace Lumina::Platform
                         if (bExpired || (Stop != nullptr && Stop->ShouldStop()))
                         {
                             bTimedOut = bExpired;
-                            ::kill(-Child, SIGKILL);
+                            KillProcessTree(Child);
                             return;
                         }
                     }
@@ -500,6 +529,9 @@ namespace Lumina::Platform
         }
         return FString(Info.dli_fname);
     }
+
+    // Linux programs are started from something that shows their output, which the log already goes to.
+    void ShowStartFailure(const FString&) {}
 
     FString GetCurrentProcessPath()
     {

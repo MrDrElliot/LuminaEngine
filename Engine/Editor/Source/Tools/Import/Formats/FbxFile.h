@@ -101,6 +101,24 @@ namespace Lumina::Import
             TVector<FUVSet>    UVSets;
             // Only the first one moves anything.
             TVector<int32>     Skins;
+            TVector<int32>     BlendChannels;
+        };
+
+        // A sculpted copy of a mesh, as offsets for the positions it moves. Load leaves Normals empty when they do not match.
+        struct FShape
+        {
+            TVector<int32>     Positions;
+            TVector<FDVector3> Offsets;
+            TVector<FDVector3> Normals;
+        };
+
+        // What a slider drives, which is a shape or a run of them that it goes through. FullWeights has the percentage each is reached at.
+        struct FBlendChannel
+        {
+            FStringView     Name;
+            double          Percent = 0.0;
+            TVector<int32>  Shapes;
+            TVector<double> FullWeights;
         };
 
         // What moves with one bone. Weights go with Vertices one for one, and those the mesh does not have mean nothing.
@@ -195,25 +213,35 @@ namespace Lumina::Import
             TKeys<FDVector3>   Scale;
         };
 
+        // The percentage of a blend channel over time.
+        struct FBlendTrack
+        {
+            int32         Channel = 0;
+            TKeys<double> Percent;
+        };
+
         struct FClip
         {
-            FStringView     Name;
-            double          Duration = 0.0;
-            TVector<FTrack> Tracks;
+            FStringView          Name;
+            double               Duration = 0.0;
+            TVector<FTrack>      Tracks;
+            TVector<FBlendTrack> BlendTracks;
         };
 
         bool Load(FStringView Path, FString& OutReason);
 
-        TVector<FNode>     Nodes;
-        TVector<FLight>    Lights;
-        TVector<FCamera>   Cameras;
-        TVector<FMesh>     Meshes;
-        TVector<FSkin>     Skins;
-        TVector<FCluster>  Clusters;
-        TVector<FImage>    Images;
-        TVector<FTexture>  Textures;
-        TVector<FMaterial> Materials;
-        TVector<FClip>     Clips;
+        TVector<FNode>         Nodes;
+        TVector<FLight>        Lights;
+        TVector<FCamera>       Cameras;
+        TVector<FMesh>         Meshes;
+        TVector<FSkin>         Skins;
+        TVector<FCluster>      Clusters;
+        TVector<FShape>        Shapes;
+        TVector<FBlendChannel> BlendChannels;
+        TVector<FImage>        Images;
+        TVector<FTexture>      Textures;
+        TVector<FMaterial>     Materials;
+        TVector<FClip>         Clips;
 
         // Turns the file's axes into the engine's, mirroring them when the file is right-handed.
         FDoubleMatrix3     Axes = FDoubleMatrix3(1.0);

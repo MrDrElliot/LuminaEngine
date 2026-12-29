@@ -39,8 +39,8 @@ namespace Lumina
         // Called from FRenderManager::FrameEnd, after ExtractWorlds.
         void RenderWorlds(uint8 FrameIndex);
 
-        // Creates a context for an already-constructed CWorld and calls InitializeWorld on it.
-        FWorldContext* CreateWorldContext(CWorld* World, EWorldType Type, ENetMode NetMode = ENetMode::Standalone, bool bBot = false);
+        // Creates a context for an already-constructed CWorld and calls InitializeWorld on it. Backend is the netcode a level before it handed over.
+        FWorldContext* CreateWorldContext(CWorld* World, EWorldType Type, ENetMode NetMode = ENetMode::Standalone, bool bBot = false, CNetBackend* Backend = nullptr);
 
         // Tears the world down and removes its context. Safe to call with a world that has no context.
         void DestroyWorldContext(CWorld* World);

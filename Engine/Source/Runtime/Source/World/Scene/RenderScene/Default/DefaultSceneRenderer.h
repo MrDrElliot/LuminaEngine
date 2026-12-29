@@ -27,6 +27,7 @@
 #endif
 #include "World/Scene/RenderScene/ScenePrimitiveSet.h"
 #include "World/Scene/RenderScene/SceneLightSet.h"
+#include "World/Scene/RenderScene/Default/ClothSimulation.h"
 #include "World/Scene/RenderScene/Default/GpuPoseEvaluation.h"
 #include "World/Scene/RenderScene/Default/SceneRecordSources.h"
 #include "World/Scene/RenderScene/Default/ShadowRedrawReport.h"
@@ -175,6 +176,7 @@ namespace Lumina
             TVector<FUIntVector2>               BoneUploadRanges;
             TVector<FGpuPoseRequest>            GpuPoseRequests;
             TVector<FAnimWeightedSample>        GpuPoseSamples;
+            TVector<FClothRequest>              ClothRequests;
 
             bool                                bTouched = false;
 
@@ -193,6 +195,7 @@ namespace Lumina
                 BoneUploadRanges.Reset();
                 GpuPoseRequests.Reset();
                 GpuPoseSamples.Reset();
+                ClothRequests.Reset();
                 bTouched = false;
             }
         };
@@ -465,6 +468,7 @@ namespace Lumina
                 // Meshes the GPU crowd tier poses, whose slices the GPU writes every frame instead of the upload.
                 TVector<FGpuPoseRequest>         GpuPoseRequests;
                 TVector<FAnimWeightedSample>     GpuPoseSamples;
+                FClothFrame                      Cloth;
                 // Indexed by skinned index, only gathered entries are written, and stale ones fail their frame tag.
                 TVector<FSkinnedFrameData>       SkinnedFrameData;
                 TVector<uint32>                  SkinnedIndices;
@@ -2281,6 +2285,15 @@ namespace Lumina
         // Writes the GPU-crowd poses into this slot's bone arena, after its upload and before the first pass that reads bones.
         void EvaluateGpuPoses(RHI::FCmdListH CL);
         FGpuPoseRegistry GpuPoses;
+
+        // Gives every mesh with cloth its particles for the frame and finds what is around it.
+        void GatherCloth(TVector<FThreadLocalDrawData>& ThreadLocal);
+        NODISCARD FClothLink PlaceCloth(const FClothRequest& Request, const SSkeletalMeshComponent& Component, const FMatrix4& Transform);
+        // After the poses it hangs from and before anything reads skinned vertices.
+        void SimulateCloth(RHI::FCmdListH CL, const FFrameData& Frame);
+        FClothRegistry ClothStates;
+        // Zeroed, which is how a particle nothing has simulated yet is told apart.
+        FSceneBuffer   ClothVertexBuffer { "Cloth.Vertices", 1.5f, EBufferInit::Zeroed, false };
         // Slots whose list and frame data reached the GPU this frame, zero when either buffer failed to grow.
         uint32 SkinnedSlotsUploaded = 0;
 

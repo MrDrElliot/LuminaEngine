@@ -1,4 +1,5 @@
 #include "Core/Threading/Thread.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/ECS/Registry.h"
 #include "EditorPCH.h"
 #include "ComponentVisualizer.h"
@@ -690,7 +691,7 @@ namespace Lumina
 
             float LocalSize = Box.HalfExtent[Face.Axis] * 2.0f;
             BrushUI::RowLabel("Size");
-            const bool bSizeEdited = ImGui::DragFloat("##Size", &LocalSize, 0.01f, kMinColliderExtent * 2.0f, 100000.0f, "%.3f m");
+            const bool bSizeEdited = ImGuiX::DragFloat("##Size", &LocalSize, 0.01f, kMinColliderExtent * 2.0f, 100000.0f, "%.3f m");
             if (ImGui::IsItemActivated())
             {
                 Context.BeginEdit("Resize Box Collider");

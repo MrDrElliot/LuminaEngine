@@ -707,8 +707,8 @@ namespace Lumina
         });
         RenderBootMark("RHI::CreateDevice");
 
-        // Kept beside the driver's cache, so -nopipelinecache turns both off.
-        ScenePipelineCache.LoadPrewarm(CachePath.IsEmpty() ? FString() : Paths::Parent(FStringView(*CachePath, CachePath.Len()), true) + "/PipelinePrewarm.bin");
+        // Kept beside the driver's cache, so -nopipelinecache turns both off. A process that shows nothing would only age the list out from under one that does.
+        ScenePipelineCache.LoadPrewarm(CachePath.IsEmpty() || Global::GIsHeadless ? FString() : Paths::Parent(FStringView(*CachePath, CachePath.Len()), true) + "/PipelinePrewarm.bin");
 
         WarnIfBelowRecommendedVRAM();
 

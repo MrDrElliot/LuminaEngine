@@ -70,7 +70,16 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID)
     // SkinnedBoundsBase folds in RangeBegin, so this lands inside the slot's own slice.
     const uint OutIdx = Skin.SkinnedBoundsBase + MeshletIdx;
 
-    const FMeshletSphere Bind = loadAligned<16>(Header.Spheres + MeshletIdx);
+    // Blend shapes bend vertices out of the authored sphere, and turn faces past what the authored cone allows for.
+    const float MorphReach = GetMorphReach(Bones(), Header, MeshletIdx, Skin.BoneOffset);
+    FMeshletSphere Bind = loadAligned<16>(Header.Spheres + MeshletIdx);
+    Bind.Radius += MorphReach;
+    FMeshletCone AuthoredCone = Header.Cones[MeshletIdx];
+    if (MorphReach > 0.0)
+    {
+        AuthoredCone = DisabledMeshletCone();
+    }
+
     const FMeshletBonePalette Palette = GetBonePalette(Header, MeshletIdx);
 
     // When this gate fails the vertices stay in bind pose, so the bind sphere is exact rather than a guess.
@@ -79,13 +88,13 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID)
         Pass().OutBounds.Set(OutIdx, Bind);
 
         // Bind pose is exact here, so the authored cone carries over verbatim with no widening.
-        Pass().OutCones.Set(OutIdx, Header.Cones[MeshletIdx]);
+        Pass().OutCones.Set(OutIdx, AuthoredCone);
         return;
     }
 
     const float4 BindCenter = float4(Bind.Center, 1.0);
 
-    const float4 BindCone = DecodeMeshletCone(Header.Cones[MeshletIdx]);
+    const float4 BindCone = DecodeMeshletCone(AuthoredCone);
     const float3 BindAxis = BindCone.xyz;
 
     float3 Lo = float3( 3.4e38,  3.4e38,  3.4e38);
@@ -115,6 +124,33 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID)
                                     dot(Rows.R2.xyz, BindAxis)));
     }
 
+    // Cloth hangs wherever its particles went, however far that is from the bones.
+    const FClothRange Cloth     = GetClothRange(Header, MeshletIdx);
+    const FClothLink  ClothLink = GetClothLink(Bones(), Header, Skin.BoneOffset);
+    const bool        bCloth    = Cloth.bAny && ClothLink.bActive;
+    if (bCloth)
+    {
+        const FMeshlet M = loadAligned<16>(Header.Meshlets + MeshletIdx);
+        float3 ClothLo = float3( 3.4e38,  3.4e38,  3.4e38);
+        float3 ClothHi = float3(-3.4e38, -3.4e38, -3.4e38);
+        bool   bAllBound;
+        GetClothBox(Header, Cloth, ClothLink, M.VertexCount, ClothLo, ClothHi, bAllBound);
+
+        const float ClothReach = Cloth.Reach * MaxScaledRadius / max(Bind.Radius, 1e-6);
+        if (bAllBound && ClothLink.Blend >= 1.0)
+        {
+            Lo = ClothLo;
+            Hi = ClothHi;
+            MaxScaledRadius = ClothReach;
+        }
+        else
+        {
+            Lo = min(Lo, ClothLo);
+            Hi = max(Hi, ClothHi);
+            MaxScaledRadius = max(MaxScaledRadius, ClothReach);
+        }
+    }
+
     const float3 Center = (Lo + Hi) * 0.5;
 
     FMeshletSphere Out;
@@ -124,6 +160,13 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID)
     Out.Radius = length(Hi - Center) + MaxScaledRadius;
 
     Pass().OutBounds.Set(OutIdx, Out);
+
+    // Cloth folds its faces any way it likes.
+    if (bCloth)
+    {
+        Pass().OutCones.Set(OutIdx, DisabledMeshletCone());
+        return;
+    }
 
     // An authored cutoff of 1.0 already means no cone, so nothing here can make it reject.
     if (BindCone.w >= 1.0 || dot(AxisSum, AxisSum) <= 1e-12)

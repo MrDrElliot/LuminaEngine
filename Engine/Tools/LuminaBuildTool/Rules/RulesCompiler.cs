@@ -31,10 +31,10 @@ public static class RulesCompiler
         string ExpectedHash = ComputeSourceHash(SourcePaths);
         string ToolVersion = GetToolVersion();
 
-        if (!bForceRecompile && IsCacheCurrent(ManifestPath, AssemblyPath, ExpectedHash, ToolVersion))
+        if (!bForceRecompile && LoadCached(ManifestPath, AssemblyPath, ExpectedHash, ToolVersion) is Assembly Cached)
         {
             Log.Verbose("Reusing cached rules assembly ({0} rules files)", SourcePaths.Count);
-            return LoadAssembly(AssemblyPath);
+            return Cached;
         }
 
         // Several builds can start at once, so whoever gets the lock compiles this assembly and the rest load it.
@@ -44,10 +44,10 @@ public static class RulesCompiler
             "another build to finish compiling the build rules",
             TimeSpan.FromMinutes(10));
 
-        if (!bForceRecompile && IsCacheCurrent(ManifestPath, AssemblyPath, ExpectedHash, ToolVersion))
+        if (!bForceRecompile && LoadCached(ManifestPath, AssemblyPath, ExpectedHash, ToolVersion) is Assembly Shared)
         {
             Log.Verbose("Another build compiled the rules assembly; reusing it.");
-            return LoadAssembly(AssemblyPath);
+            return Shared;
         }
 
         Log.Info("Compiling {0} build rules files...", SourcePaths.Count);
@@ -63,16 +63,24 @@ public static class RulesCompiler
         return LoadAssembly(AssemblyPath);
     }
 
-    private static bool IsCacheCurrent(string ManifestPath, string AssemblyPath, string ExpectedHash, string ToolVersion)
+    private static Assembly? LoadCached(string ManifestPath, string AssemblyPath, string ExpectedHash, string ToolVersion)
     {
-        if (!File.Exists(AssemblyPath))
-        {
-            return false;
-        }
-
         RulesCacheManifest? Cached = JsonStore.Load<RulesCacheManifest>(ManifestPath);
 
-        return Cached is not null && Cached.SourceHash == ExpectedHash && Cached.ToolVersion == ToolVersion;
+        if (Cached is null || Cached.SourceHash != ExpectedHash || Cached.ToolVersion != ToolVersion || !File.Exists(AssemblyPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return LoadAssembly(AssemblyPath);
+        }
+        catch (Exception Ex) when (Ex is BadImageFormatException or IOException)
+        {
+            Log.Warning("The compiled build rules at '{0}' are damaged and will be compiled again: {1}", AssemblyPath, Ex.Message);
+            return null;
+        }
     }
 
     /// <summary>Hash covers the file set plus each timestamp and size, so any rules edit invalidates it.</summary>
@@ -132,7 +140,7 @@ public static class RulesCompiler
             Log.Verbose("{0}", FormatDiagnostic(Warning));
         }
 
-        File.WriteAllBytes(AssemblyPath, AssemblyStream.ToArray());
+        PathUtils.WriteFileAtomic(AssemblyPath, AssemblyStream.ToArray());
         FileItem.Get(AssemblyPath).Invalidate();
     }
 
@@ -188,6 +196,8 @@ public static class RulesCompiler
     {
         // Load from bytes so the file stays writable for the next recompile.
         byte[] Bytes = File.ReadAllBytes(AssemblyPath);
-        return AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(Bytes));
+
+        // A context of its own, since one context takes a single assembly by this name and a process may load a second tree's rules.
+        return new AssemblyLoadContext("LuminaRules").LoadFromStream(new MemoryStream(Bytes));
     }
 }

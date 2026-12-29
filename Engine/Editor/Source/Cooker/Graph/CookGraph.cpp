@@ -3,14 +3,21 @@
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetRegistry/CookRoot.h"
 #include "Containers/Algorithm.h"
+#include "Containers/StringFormat.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
 
 namespace Lumina
 {
+    static const FName kSharedChunk("Main");
+
     void FCookGraph::AddRoot(const FCookRoot& Root)
     {
-        const FName Chunk = Root.Chunk.IsNone() ? FName("Main") : Root.Chunk;
+        const FName Chunk = Root.Chunk.IsNone() ? kSharedChunk : Root.Chunk;
+        if (Root.bOnDemand && Chunk != kSharedChunk)
+        {
+            Packs.Add(Chunk);
+        }
 
         // A trailing slash or an existing folder cooks everything inside it.
         const FStringView AssetView(*Root.Asset, Root.Asset.Len());
@@ -36,7 +43,7 @@ namespace Lumina
             return;
         }
 
-        VisitTarget(Data->AssetGUID, Chunk, EDependencyType::Hard);
+        AddNode(Data->AssetGUID, Chunk, true);
     }
 
     void FCookGraph::AddFolderRoot(FStringView Folder, const FName& Chunk)
@@ -66,15 +73,22 @@ namespace Lumina
         Algo::Sort(Contained, [](const FAssetDataPtr& A, const FAssetDataPtr& B) { return A->AssetGUID < B->AssetGUID; });
         for (const FAssetDataPtr& Data : Contained)
         {
-            VisitTarget(Data->AssetGUID, Chunk, EDependencyType::Hard);
+            AddNode(Data->AssetGUID, Chunk, true);
         }
     }
 
     void FCookGraph::AddRoots(const TVector<FCookRoot>& Roots)
     {
-        for (const FCookRoot& R : Roots)
+        const auto Order = [](const FCookRoot& Root) { return Root.bOnDemand ? 1 : Root.Asset.EndsWith("/") ? 2 : 0; };
+        for (const int32 Pass : { 0, 1, 2 })
         {
-            AddRoot(R);
+            for (const FCookRoot& Root : Roots)
+            {
+                if (Order(Root) == Pass)
+                {
+                    AddRoot(Root);
+                }
+            }
         }
     }
 
@@ -86,15 +100,41 @@ namespace Lumina
         if (EdgeType == EDependencyType::EditorOnly)        return false;
         if (EdgeType == EDependencyType::Generated)         return false;
 
-        auto It = Nodes.Find(TargetGUID);
-        if (It != nullptr)
+        FCookNode* const Node = Nodes.Find(TargetGUID);
+        if (Node == nullptr)
         {
-            // Already in the graph, and an owned edge wins because it pulls the target into the referrer's chunk.
-            if (EdgeType == EDependencyType::Owned)
+            return AddNode(TargetGUID, InheritedChunk, false);
+        }
+
+        // The game may have the referrer without the pack this is in, unless it was put there on purpose and is only pointed at.
+        const bool bNeeded = EdgeType == EDependencyType::Hard || EdgeType == EDependencyType::Owned;
+        if (Node->Chunk != InheritedChunk && IsPack(Node->Chunk) && (bNeeded || !Node->bRoot))
+        {
+            if (Node->bRoot)
             {
-                Rechunk(TargetGUID, InheritedChunk);
+                FCookGraphIssue Issue;
+                Issue.Source = FString(Node->Path);
+                Issue.Detail = Format("Belongs to the content pack '{}' but something in '{}' cannot load without it, so it ships with the game.", Node->Chunk, InheritedChunk);
+                Issues.Emplace(Move(Issue));
             }
-            // Soft/Script don't change chunk; first Hard root wins.
+
+            // Walked again from its new chunk, which moves what it needs in turn.
+            Node->Chunk = kSharedChunk;
+            Frontier.Add(TargetGUID);
+        }
+        // An owned edge wins because it pulls the target into the referrer's chunk, though never out of the game into a pack.
+        else if (EdgeType == EDependencyType::Owned && !IsPack(InheritedChunk))
+        {
+            Rechunk(TargetGUID, InheritedChunk);
+        }
+        // Soft/Script don't change chunk; first Hard root wins.
+        return false;
+    }
+
+    bool FCookGraph::AddNode(const FGuid& TargetGUID, const FName& Chunk, bool bRoot)
+    {
+        if (Nodes.Contains(TargetGUID))
+        {
             return false;
         }
 
@@ -134,7 +174,8 @@ namespace Lumina
         Node.AssetGUID      = Data->AssetGUID;
         Node.Path           = Data->Path;
         Node.AssetClass     = Data->AssetClass;
-        Node.Chunk          = InheritedChunk;
+        Node.Chunk          = Chunk;
+        Node.bRoot          = bRoot;
         Node.EffectiveFlags = Data->Flags;
 
         Nodes.TryAdd(TargetGUID, Move(Node));

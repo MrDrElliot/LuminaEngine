@@ -3,11 +3,20 @@
 #include "Core/Math/Math.h"
 #include "Physics/PhysicsTypes.h"
 #include "World/Net/NetGUID.h"
-#include "World/Net/NetRole.h"
 #include "NetworkComponent.generated.h"
 
 namespace Lumina
 {
+    // Per-peer authority role for a networked entity.
+    REFLECT()
+    enum class ENetRole : uint8
+    {
+        None,            // not yet resolved
+        SimulatedProxy,  // remote-owned; state arrives from the authority (interpolated)
+        AutonomousProxy, // locally-controlled proxy of an authority entity (prediction later)
+        Authority,       // this peer owns the truth (the server)
+    };
+
     // Marks an entity for networking. Runtime net state is derived per peer by CNetworkSystem and never saved.
     REFLECT(Component, Category = "Networking")
     struct NETWORKINGRUNTIME_API SNetworkComponent

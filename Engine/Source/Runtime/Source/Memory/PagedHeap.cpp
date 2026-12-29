@@ -1018,7 +1018,9 @@ namespace Lumina::Memory
         uint8 Kind;
         {
             TScopeLock Lock(ArenaLock);
-            if (After == Frontier && !ExtendFrontier(Extra))
+            // Free memory that ends at the frontier is as long as it needs to be.
+            const uint32 Free = After != Frontier && GetKind(After) == ReleasedRun ? Pages[After].NumGranules : 0;
+            if (After + Free == Frontier && Free < Extra && !ExtendFrontier(Extra - Free))
             {
                 return false;
             }

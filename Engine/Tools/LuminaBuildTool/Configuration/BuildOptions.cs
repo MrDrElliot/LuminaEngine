@@ -20,6 +20,8 @@ public sealed class BuildOptions
 
     private CommandLine? Arguments;
 
+    private readonly HashSet<string> ReadFeatures = new(StringComparer.OrdinalIgnoreCase);
+
     public static BuildOptions Empty { get; } = new();
 
     /// <summary>A copy with the PGO request dropped, for a target being built only as a prerequisite.</summary>
@@ -64,8 +66,17 @@ public sealed class BuildOptions
         return Modes.TryGetValue(Feature, out FeatureMode Mode) ? Mode : GetArgumentMode(Feature) ?? FeatureMode.Auto;
     }
 
+    // Worth asking once every rule has run, since a feature exists only by some rule reading it.
+    public IEnumerable<string> GetUnreadFeatures()
+    {
+        return Arguments is null
+            ? Enumerable.Empty<string>()
+            : Arguments.Options.Keys.Where(Name => !KnownOptions.Names.Contains(Name) && !ReadFeatures.Contains(Name));
+    }
+
     private FeatureMode? GetArgumentMode(string Feature)
     {
+        ReadFeatures.Add(Feature);
         string? Value = Arguments?.GetString(Feature);
 
         if (string.IsNullOrEmpty(Value))
@@ -117,10 +128,7 @@ public sealed class BuildOptions
                         }
                         else
                         {
-                            Log.Warning(
-                                "Ignoring feature '{0}' in '{1}': value must be auto, on or off.",
-                                Feature.Name,
-                                ConfigFile);
+                            throw new BuildException($"'{ConfigFile}': feature '{Feature.Name}' must be auto, on or off.");
                         }
                     }
                 }
@@ -138,9 +146,9 @@ public sealed class BuildOptions
                 }
             }
         }
-        catch (Exception Ex) when (Ex is IOException or JsonException)
+        catch (Exception Ex) when (Ex is IOException or JsonException or InvalidOperationException)
         {
-            Log.Warning("Could not read '{0}': {1}. Using automatic feature defaults.", ConfigFile, Ex.Message);
+            throw new BuildException($"Could not read '{ConfigFile}': {Ex.Message}");
         }
 
         // The runtime reads the same list, so a plugin the project enables is also one that gets built.
@@ -187,58 +195,50 @@ public sealed class BuildOptions
             return;
         }
 
-        string[] Descriptors;
-        try
+        string? Descriptor = EngineAssociation.FindProjectFile(Directories.ProjectRoot);
+        if (Descriptor is null)
         {
-            Descriptors = Directory.GetFiles(Directories.ProjectRoot, "*.lproject", SearchOption.TopDirectoryOnly);
-        }
-        catch (Exception Ex) when (Ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Warning("Could not scan '{0}' for a project descriptor: {1}", Directories.ProjectRoot, Ex.Message);
             return;
         }
 
-        foreach (string Descriptor in Descriptors)
+        try
         {
-            try
+            using JsonDocument Document = JsonDocument.Parse(File.ReadAllText(Descriptor));
+
+            if (Document.RootElement.TryGetProperty("Modules", out JsonElement Modules))
             {
-                using JsonDocument Document = JsonDocument.Parse(File.ReadAllText(Descriptor));
+                LoadProjectModules(Descriptor, Modules);
+            }
 
-                if (Document.RootElement.TryGetProperty("Modules", out JsonElement Modules))
-                {
-                    LoadProjectModules(Descriptor, Modules);
-                }
+            if (!Document.RootElement.TryGetProperty("Plugins", out JsonElement Plugins)
+                || Plugins.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
 
-                if (!Document.RootElement.TryGetProperty("Plugins", out JsonElement Plugins)
-                    || Plugins.ValueKind != JsonValueKind.Array)
+            foreach (JsonElement Entry in Plugins.EnumerateArray())
+            {
+                if (!Entry.TryGetProperty("Name", out JsonElement Name) || Name.ValueKind != JsonValueKind.String)
                 {
                     continue;
                 }
 
-                foreach (JsonElement Entry in Plugins.EnumerateArray())
+                string? PluginName = Name.GetString();
+                if (string.IsNullOrWhiteSpace(PluginName))
                 {
-                    if (!Entry.TryGetProperty("Name", out JsonElement Name) || Name.ValueKind != JsonValueKind.String)
-                    {
-                        continue;
-                    }
-
-                    string? PluginName = Name.GetString();
-                    if (string.IsNullOrWhiteSpace(PluginName))
-                    {
-                        continue;
-                    }
-
-                    // An entry with no Enabled member is taken as asking for the plugin.
-                    bool bEnabled = !Entry.TryGetProperty("Enabled", out JsonElement Enabled)
-                        || Enabled.ValueKind != JsonValueKind.False;
-
-                    PluginOverrides[PluginName] = bEnabled;
+                    continue;
                 }
+
+                // An entry with no Enabled member is taken as asking for the plugin.
+                bool bEnabled = !Entry.TryGetProperty("Enabled", out JsonElement Enabled)
+                    || Enabled.ValueKind != JsonValueKind.False;
+
+                PluginOverrides[PluginName] = bEnabled;
             }
-            catch (Exception Ex) when (Ex is IOException or JsonException)
-            {
-                Log.Warning("Could not read '{0}': {1}. Its plugin list is ignored.", Descriptor, Ex.Message);
-            }
+        }
+        catch (Exception Ex) when (Ex is IOException or JsonException or InvalidOperationException)
+        {
+            throw new BuildException($"Could not read '{Descriptor}': {Ex.Message}");
         }
     }
 

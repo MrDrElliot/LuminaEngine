@@ -9,6 +9,7 @@
 #include "Core/Object/Class.h"
 #include "Core/Object/Package/Package.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/NodeGraph/Audio/AudioGraphCompiler.h"
 #include "UI/Tools/NodeGraph/Audio/AudioNodeGraph.h"
 
@@ -118,7 +119,7 @@ namespace Lumina
 
             case EAudioGraphType::Float:
                 ImGui::SetNextItemWidth(160.0f);
-                if (ImGui::DragFloat(*Label, &Parameter.FloatValue, 0.01f))
+                if (ImGuiX::DragFloat(*Label, &Parameter.FloatValue, 0.01f))
                 {
                     PreviewInstance->SetFloatParameter(Parameter.Name, Parameter.FloatValue);
                 }
@@ -126,7 +127,7 @@ namespace Lumina
 
             case EAudioGraphType::Int32:
                 ImGui::SetNextItemWidth(160.0f);
-                if (ImGui::DragInt(*Label, &Parameter.IntValue))
+                if (ImGuiX::DragInt(*Label, &Parameter.IntValue))
                 {
                     PreviewInstance->SetIntParameter(Parameter.Name, Parameter.IntValue);
                 }

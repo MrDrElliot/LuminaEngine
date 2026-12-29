@@ -2,7 +2,7 @@
 
 #include "Containers/HashTable.h"
 #include "Memory/SmartPtr.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 
 namespace Lumina
 {
@@ -20,7 +20,6 @@ namespace Lumina
         void Disconnect(FConnectionHandle Connection, uint32 Reason, bool bForce) override;
 
         bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
-        void Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
 
         void Service(TVector<FNetworkEvent>& OutEvents) override;
         void Flush() override;
@@ -30,7 +29,7 @@ namespace Lumina
         FString GetRemoteAddress(FConnectionHandle Connection) const override;
 
         FNetworkStats GetStats() const override;
-        void GetConnectionStats(TVector<FConnectionStats>& OutStats) const override;
+        bool GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const override;
 
     private:
 
@@ -48,7 +47,6 @@ namespace Lumina
         TVector<THashMap<uint32, uint32>>      OuterByInner;
         THashMap<uint32, FRoute>               Routes;
         uint32                                 NextHandle = 1;
-        mutable TVector<FConnectionStats>      StatsScratch;
         TVector<FNetworkEvent>                 EventScratch;
     };
 }

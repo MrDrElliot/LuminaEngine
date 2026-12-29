@@ -10,6 +10,7 @@
 #include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Net/NetGUID.h"
+#include "World/Net/NetInterpolation.h"
 #include "Net/NetReplication.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/Entity/TransformUtils.h"
@@ -270,6 +271,12 @@ namespace Lumina::NetGraph
         }
     }
 
+    float TierPeriod(ENetLODTier Tier, const SDefaultWorldSettings& Settings)
+    {
+        const float Rate = Tier == ENetLODTier::Mid ? Settings.TierMidRate : Tier == ENetLODTier::Far ? Settings.TierFarRate : 0.0f;
+        return Rate > 0.0f ? 1.0f / Rate : 0.0f;
+    }
+
     bool IsTransformDue(const FRelevantEntry& Entry, const FNetChangeSeq& Current, bool bForceBaseline,
         const SDefaultWorldSettings& Settings, bool& bOutScale)
     {
@@ -281,9 +288,7 @@ namespace Lumina::NetGraph
         const bool bRefresh = Settings.TransformKeyframeInterval > 0.0f && Entry.TimeSinceSent >= Settings.TransformKeyframeInterval;
 
         // Near sends every changed tick, Mid and Far throttle to tier rate, and a baseline bypasses.
-        float Period = 0.0f;
-        if (Entry.Tier == ENetLODTier::Mid)      { Period = (Settings.TierMidRate > 0.0f) ? 1.0f / Settings.TierMidRate : 0.0f; }
-        else if (Entry.Tier == ENetLODTier::Far) { Period = (Settings.TierFarRate > 0.0f) ? 1.0f / Settings.TierFarRate : 0.0f; }
+        const float Period  = TierPeriod(Entry.Tier, Settings);
         const bool bCadence = (Period <= 0.0f) || (Entry.TimeSinceSent >= Period);
 
         bOutScale = bScaleChanged || bBaseline || bRefresh;

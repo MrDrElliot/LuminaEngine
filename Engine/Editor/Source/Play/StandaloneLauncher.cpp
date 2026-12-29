@@ -60,13 +60,9 @@ namespace Lumina
 
         FString BuildArguments()
         {
-            FString Args = "Build ";
-            Args += ProjectName();
-            Args += " -TargetType=Game -Configuration=";
-            Args += LUMINA_CONFIGURATION_NAME;
-            Args += " -Project=";
-            AppendQuoted(Args, *ProjectDirectory());
-            return Args;
+            const FString Directory = ProjectDirectory();
+            return Format("Build {} -TargetType=Game -Configuration={} -Project={}",
+                FBuildTool::GetTargetName(Directory, ProjectName()), LUMINA_CONFIGURATION_NAME, FBuildTool::Quote(Directory));
         }
 
         bool StartGameProcess(const FStandaloneLaunchOptions& Options, FString& OutError)
@@ -177,45 +173,22 @@ namespace Lumina
         ImGuiX::Notifications::NotifyInfo("Building the Game target for standalone play.");
 
         PendingOptions = Options;
-        bBuildDone.store(false, std::memory_order_relaxed);
-
-        const FString Tool = Paths::GetBuildToolScript();
-        const FString Args = BuildArguments();
-        const FString WorkingDirectory(Paths::GetEngineInstallDirectory());
-
-        Worker = FThread([this, Tool, Args, WorkingDirectory](const FThreadStop& Stop)
-        {
-            BuildExitCode = Platform::RunProcessAndWaitCapture(
-                UTF8_TO_TCHAR(*Tool),
-                UTF8_TO_TCHAR(*Args),
-                UTF8_TO_TCHAR(*WorkingDirectory),
-                [](FStringView Line)
-                {
-                    if (!Line.IsEmpty())
-                    {
-                        LOG_INFO("[Standalone build] {}", *FString(Line.GetData(), Line.Len()));
-                    }
-                },
-                0, &Stop);
-
-            bBuildDone.store(true, std::memory_order_release);
-        });
+        bLaunchWhenBuilt = true;
+        BuildTool.Start("Building the game", BuildArguments());
     }
 
     void FStandaloneLauncher::Tick()
     {
-        if (!IsBuilding() || !bBuildDone.load(std::memory_order_acquire))
+        if (!bLaunchWhenBuilt || BuildTool.IsRunning())
         {
             return;
         }
 
-        Worker.Join();
-
-        if (BuildExitCode != 0)
+        bLaunchWhenBuilt = false;
+        if (const FString& Problem = BuildTool.GetProblem(); !Problem.IsEmpty())
         {
-            const FString Error = Format("Game build failed (exit code {}). See the log above.", BuildExitCode);
-            LOG_ERROR("Standalone: {}", *Error);
-            ImGuiX::Notifications::NotifyError("{}", *Error);
+            LOG_ERROR("Standalone: the game did not build. {}", Problem);
+            ImGuiX::Notifications::NotifyError("The game did not build. {}", Problem);
             return;
         }
 
@@ -224,17 +197,11 @@ namespace Lumina
 
     void FStandaloneLauncher::Shutdown()
     {
-        if (!IsBuilding())
-        {
-            return;
-        }
-
-        if (!bBuildDone.load(std::memory_order_acquire))
+        if (BuildTool.IsRunning())
         {
             LOG_WARN("Standalone: stopping the game build because the editor is shutting down.");
         }
-
-        Worker.RequestStop();
-        Worker.Join();
+        bLaunchWhenBuilt = false;
+        BuildTool.Stop();
     }
 }

@@ -23,6 +23,7 @@
 #include "Core/Object/ObjectIteration.h"
 #include "Core/Object/Package/Package.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/NodeGraph/EdGraphNode.h"
 #include "UI/Tools/NodeGraph/EdNodeGraphPin.h"
 #include "UI/Tools/NodeGraph/Animation/AnimGraphPin.h"
@@ -1733,7 +1734,7 @@ namespace Lumina
 
         ImGui::SameLine(0.0f, 16.0f);
         ImGui::SetNextItemWidth(120.0f);
-        ImGui::SliderFloat("##TaskZoom", &TaskGraphZoom, 0.6f, 1.6f, "zoom %.2fx");
+        ImGuiX::SliderFloat("##TaskZoom", &TaskGraphZoom, 0.6f, 1.6f, "zoom %.2fx");
 
         ImGui::SameLine(0.0f, 16.0f);
         ImGui::Checkbox("Show skipped", &bTaskGraphShowSkipped);

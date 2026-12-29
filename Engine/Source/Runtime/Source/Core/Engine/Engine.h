@@ -15,6 +15,8 @@ namespace Lumina
 {
     class FWorldManager;
     class FPrimitiveManager;
+    class FSaveStorageOwner;
+    class FContentPacks;
     class CFont;
     class FAssetRegistry;
     class FRenderManager;
@@ -23,7 +25,6 @@ namespace Lumina
     class FApplication;
     class FWindow;
     class CWorld;
-    class INetworkTransport;
     class IDevelopmentToolUI;
     struct FCookRoot;
     struct FWorldContext;
@@ -92,6 +93,11 @@ namespace Lumina
         NODISCARD RUNTIME_API FStringView GetProjectName() const { return ProjectName; }
         NODISCARD RUNTIME_API FStringView GetProjectPath() const { return ProjectPath; }
         NODISCARD RUNTIME_API FStringView GetProjectFile() const { return ProjectFile; }
+
+#if WITH_EDITOR
+        // Closes the editor, since its own binaries cannot be relinked while loaded, and has the build tool build the project and open it. False when that cannot start.
+        RUNTIME_API static bool BuildAndReopen(FStringView ProjectFile);
+#endif
         NODISCARD RUNTIME_API FDerivedDataStore& GetDerivedData() { return DerivedData; }
 
         // The built-in primitive meshes, null before reflection is up.
@@ -100,6 +106,8 @@ namespace Lumina
         // Null on a headless engine, which draws no text.
         NODISCARD CFont* GetDefaultFont() const { return DefaultFont.Get(); }
         NODISCARD RUNTIME_API FTerrainStoreRegistry& GetTerrainStores() { return TerrainStores; }
+        NODISCARD FSaveStorageOwner& GetSaveStorage() const { return *SaveStorage; }
+        NODISCARD FContentPacks& GetContentPacks() const { return *ContentPacks; }
         NODISCARD RUNTIME_API FFixedString GetProjectContentDirectory() const;
         NODISCARD RUNTIME_API FFixedString GetProjectScriptsDirectory() const;
         NODISCARD RUNTIME_API FFixedString GetProjectShadersDirectory() const;
@@ -112,6 +120,9 @@ namespace Lumina
 
         // Whether any world runs a map that came from a file, as a started game does.
         NODISCARD RUNTIME_API bool HasOpenMap() const;
+
+        // Whether this process only makes a package, sharing the project with an editor that may be open on it.
+        NODISCARD virtual bool IsPackaging() const { return false; }
 
         // A tool's temporary frame rate cap, which wins over the saved setting until set back to a negative value.
         RUNTIME_API void SetFrameRateCapOverride(int32 Cap) { FrameRateCapOverride = Cap; }
@@ -246,6 +257,8 @@ namespace Lumina
         #endif
 
         TUniquePtr<FPrimitiveManager> PrimitiveManager;
+        TUniquePtr<FSaveStorageOwner> SaveStorage;
+        TUniquePtr<FContentPacks>     ContentPacks;
         TStrongObjectPtr<CFont>       DefaultFont;
         
         FString                     ProjectName;

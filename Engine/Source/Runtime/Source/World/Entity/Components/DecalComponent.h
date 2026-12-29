@@ -18,7 +18,7 @@ namespace Lumina
         GENERATED_BODY()
 
         /** Material to project. Must have its domain set to Decal. */
-        PROPERTY(Editable, Category = "Decal")
+        PROPERTY(Editable, Required, Category = "Decal")
         TStrongObjectPtr<CMaterialInterface> DecalMaterial;
 
         // Parameter values this decal projects its material with, shared with every draw asking for the same values.

@@ -19,8 +19,6 @@
 
 namespace Lumina
 {
-    class FNavMesh;
-
     // Follows each agent's cached path and writes a move direction into its controller, in PrePhysics so input lands the same step.
     REFLECT()
     class RUNTIME_API CPathFollowSystem : public CEntitySystem
@@ -33,14 +31,6 @@ namespace Lumina
         void OnUpdate(const SSystemContext& Context) override;
 
     private:
-
-        struct FAgentMesh
-        {
-            FName       Agent;
-            FNavMesh*   Mesh = nullptr;
-        };
-
-        static FNavMesh* MeshForAgent(const TVector<FAgentMesh>& Meshes, FName Agent);
 
         struct FRepathRequest
         {
@@ -69,7 +59,6 @@ namespace Lumina
 
         TRes<FSignificanceState> SignificanceState;
 
-        TVector<FAgentMesh>     AgentMeshes;
         TVector<FRepathBucket>  RepathBuckets;
         TVector<FRepathRequest> RepathQueue;
 

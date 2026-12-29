@@ -33,6 +33,7 @@ namespace Lumina
         // A line another program printed, colored by how it reads. Only that program's exit code says whether it failed.
         void Output(FStringView Line);
 
+        void Add(FString Text, EPackageLineKind Kind);
         void Clear();
 
         NODISCARD bool HasErrors() const;
@@ -52,8 +53,6 @@ namespace Lumina
         static EPackageLineKind Classify(FStringView Line);
 
     private:
-        void Add(FString Text, EPackageLineKind Kind);
-
         mutable FMutex        Mutex;
         TVector<FPackageLine> Lines;
         int32                 NumErrors = 0;

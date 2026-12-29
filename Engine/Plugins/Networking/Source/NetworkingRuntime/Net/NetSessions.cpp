@@ -7,6 +7,7 @@
 #include "GUID/GUID.h"
 #include "Net/NetLanSessions.h"
 #include "Net/NetWorldState.h"
+#include "Platform/Time/PlatformTime.h"
 #include "World/Subsystems/SessionSubsystem.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
@@ -16,6 +17,8 @@ namespace Lumina
 {
     namespace NetSessionsInternal
     {
+        constexpr double ListingRetrySeconds = 10.0;
+
         // The world hosting a game in this process, which the session follows from map to map.
         const FWorldContext* FindHostContext()
         {
@@ -267,7 +270,8 @@ namespace Lumina
     {
         // A dedicated server has no player to create its session, so it lists itself once it is hosting.
         const CNetworkSettings* NetSettings = GetDefault<CNetworkSettings>();
-        if (bInSession || !NetSettings->bListDedicatedServers)
+        const double Now = PlatformTime::Seconds();
+        if (bInSession || !NetSettings->bListDedicatedServers || Now < NextServerListing)
         {
             return;
         }
@@ -281,6 +285,9 @@ namespace Lumina
         {
             return;
         }
+        // A listing that fails ends the session, which would otherwise start another every frame.
+        NextServerListing = Now + NetSessionsInternal::ListingRetrySeconds;
+
         SNetSessionSettings ServerSettings;
         ServerSettings.Name       = NetSettings->ServerName;
         ServerSettings.MaxPlayers = static_cast<int32>(State->MaxClients);

@@ -131,10 +131,10 @@ namespace Lumina::BrushUI
         return bChanged;
     }
 
-    void BrushSection(float& Radius, float MaxRadius, float& Strength, float& Falloff, ETerrainBrushFalloff& Shape, ImU32 Color)
+    void BrushSection(float& Radius, float MaxRadius, float& Strength, float& Falloff, ETerrainBrushFalloff& Shape, ImU32 Color, float MinRadius, const char* RadiusFormat)
     {
         ImGui::SeparatorText("Brush");
-        Slider("Size", &Radius, 1.0f, MaxRadius, "%.0f m", Color, true);
+        Slider("Size", &Radius, MinRadius, MaxRadius, RadiusFormat, Color, true);
 
         float Percent = Strength * 100.0f;
         if (Slider("Strength", &Percent, 1.0f, 100.0f, "%.0f%%", Color))
@@ -158,7 +158,7 @@ namespace Lumina::BrushUI
         ImGui::PopTextWrapPos();
     }
 
-    bool HandleBrushKeys(float& Radius, float MaxRadius, float& Strength)
+    bool HandleBrushKeys(float& Radius, float MaxRadius, float& Strength, float MinRadius)
     {
         if (ImGui::GetIO().WantTextInput)
         {
@@ -178,7 +178,7 @@ namespace Lumina::BrushUI
         }
         else
         {
-            Radius = Math::Clamp(Radius * (Steps > 0 ? 1.1f : 1.0f / 1.1f), 1.0f, MaxRadius);
+            Radius = Math::Clamp(Radius * (Steps > 0 ? 1.1f : 1.0f / 1.1f), MinRadius, MaxRadius);
         }
         return true;
     }

@@ -20,6 +20,9 @@ namespace Lumina::DotNet
 
     // Boots the embedded runtime and runs the managed handshake.
     RUNTIME_API void Initialize();
+
+    // Makes the calling thread the one script code returns to after an await. The thread that called Initialize is, until this.
+    RUNTIME_API void AdoptGameThread();
     
     RUNTIME_API void Shutdown();
 
@@ -84,7 +87,7 @@ namespace Lumina::DotNet
         TVector<FString> References;     // absolute third-party assemblies to stage beside the unit DLL
     };
 
-    // Recompiles optimized and returns the unit graph the packager stages, restoring a debuggable build after. Empty when the project and its plugins have no scripts beyond generated bindings, and false when the scripts do not compile. Editor only, main thread only.
+    // The unit graph a packaging process stages, as it compiled them when the project opened. Empty when the project and its plugins have no scripts beyond generated bindings, and false when the scripts did not compile.
     RUNTIME_API bool GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out);
 
     // Disk paths of every .cs the script units compile, listed without reading them.
@@ -154,6 +157,13 @@ namespace Lumina::DotNet
     };
     
     RUNTIME_API bool GetRuntimeDiagnostics(FScriptDiagnostics& OutDiagnostics, bool bForceCollect = false);
+
+    // A script that drops an object still holds it until the runtime collects, which this makes it do now.
+    inline void CollectGarbage()
+    {
+        FScriptDiagnostics Ignored;
+        GetRuntimeDiagnostics(Ignored, true);
+    }
     
     RUNTIME_API int32 GetScriptGeneration();
     

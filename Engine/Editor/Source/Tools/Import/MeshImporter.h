@@ -76,6 +76,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Skeleton")
         bool bImportUnskinnedBones = false;
 
+        // A mesh with blend shapes but no bones becomes a skeletal mesh hanging from one bone, since only those can bend.
+        PROPERTY(Editable, Category = "Import", ToolTip = "Import blend shapes, also called morph targets, along with the animation curves that play them.")
+        bool bImportBlendShapes = true;
+
         /** Import skeletal animation clips. */
         PROPERTY(Editable, Category = "Import")
         bool bImportAnimations = true;
@@ -218,6 +222,9 @@ namespace Lumina
         void DrawSourcePreview() override;
         void ReleaseSourceData() override;
 
+        // What ParseSource read, until BuildAssets moves it on.
+        const Import::Mesh::FMeshImportData& GetSourceData() const { return SourceData; }
+
         bool CanReimport(const CStruct* AssetClass) const override;
         FString GetReimportSourcePath(const CObject* Asset) const override;
 
@@ -268,5 +275,6 @@ namespace Lumina
         Import::Mesh::FMeshImportData SourceData;
         FImportRequest ParsedRequest;
         bool bParsedWithUnskinnedBones = false;
+        bool bParsedWithBlendShapes = false;
     };
 }

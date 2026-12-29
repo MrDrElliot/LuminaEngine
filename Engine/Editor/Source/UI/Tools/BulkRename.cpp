@@ -8,6 +8,7 @@
 #include "Paths/Paths.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 
 namespace Lumina
 {
@@ -132,10 +133,10 @@ namespace Lumina
             ImGui::BeginDisabled(!Rule.bNumber);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(110.0f * Scale);
-            bChanged |= ImGui::InputInt("Start", &Rule.NumberStart);
+            bChanged |= ImGuiX::InputInt("Start", &Rule.NumberStart);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(110.0f * Scale);
-            bChanged |= ImGui::SliderInt("Digits", &Rule.NumberDigits, 1, kMaxNumberDigits);
+            bChanged |= ImGuiX::SliderInt("Digits", &Rule.NumberDigits, 1, kMaxNumberDigits, "%d");
             ImGui::EndDisabled();
 
             return bChanged;

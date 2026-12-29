@@ -1,6 +1,7 @@
 #include "EditorCamera.h"
 
 #include "Containers/Algorithm.h"
+#include "Core/Math/AABB.h"
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
 #include "Settings/EditorSettings.h"
@@ -161,6 +162,20 @@ namespace Lumina
         {
             Place(Orbit);
         }
+    }
+
+    void FEditorCamera::FrameOrbit(const SAABB& Bounds)
+    {
+        // First, since entering the mode takes the distance from where the camera is.
+        SetMode(EEditorCameraMode::Orbit);
+        SetOrbitTarget(Bounds.GetCenter(), Math::Max(GetFramingDistance(Math::Length(Bounds.GetSize()) * 0.5f), FOrbitView::kMinDistance));
+    }
+
+    float FEditorCamera::GetFramingDistance(float Radius) const
+    {
+        constexpr float kRoom = 1.5f;
+        const float HalfFov = Math::Radians(World->GetComponent<ECS::Read<SCameraComponent>>(Entity).GetFOV() * 0.5f);
+        return Radius * kRoom / Math::Tan(Math::Max(HalfFov, Math::Radians(1.0f)));
     }
 
     void FEditorCamera::ResetOrbitPan()

@@ -228,6 +228,8 @@ namespace Lumina
             Work.NewBoneCount      = SkelRes != nullptr ? (uint32)SkelRes->GetNumBones() : 0u;
             const FMeshResource* MeshRes = SkelMesh != nullptr ? SkelMesh->TryGetMeshResource() : nullptr;
             Prim.RequiredBoneCount = MeshRes != nullptr ? MeshRes->RequiredBoneCount : 0u;
+            Prim.MorphRecordCount  = MeshRes != nullptr ? GetMorphWeightRecords(MeshRes->Morphs.GetNumShapes()) : 0u;
+            Prim.ClothRecordCount  = MeshRes != nullptr && MeshRes->MeshBuffers.NumClothParticles != 0u ? 1u : 0u;
 
             if (Work.NewBoneCount != 0u && Prim.RequiredBoneCount > Work.NewBoneCount)
             {

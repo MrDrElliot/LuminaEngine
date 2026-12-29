@@ -6,6 +6,5 @@ public class ReflectionExampleGenerator : ModuleRules
     public ReflectionExampleGenerator(TargetInfo Target)
         : base(Target)
     {
-        HostType = ModuleHostType.Reflection;
     }
 }

@@ -85,6 +85,13 @@ namespace Lumina
 
         bool IsFading() const { return FadeFrom.IsValid() && FadeElapsed < FadeDuration; }
 
+        // How much of the playing clip shows over the one it is fading from, eased, and 1 when nothing is fading.
+        float GetFadeAlpha() const
+        {
+            const float Elapsed = IsFading() ? FadeElapsed / FadeDuration : 1.0f;
+            return Elapsed * Elapsed * (3.0f - 2.0f * Elapsed);
+        }
+
         /** True if the named point notify fired this frame. */
         FUNCTION()
         bool WasNotifyTriggered(const FName& NotifyName) const
@@ -131,17 +138,10 @@ namespace Lumina
             bLooping        = bLoop;
             bPlaying        = (InAnimation != nullptr);
             bFinished       = false;
-            bDirty          = true;
-            ActiveNotifyStates.Reset();
-        }
-
-        /** Stop playback and freeze the pose at the current time. */
-        FUNCTION()
-        void Pause()
             bReachedEnd     = false;
             ShownSerial     = ++PlaySerial;
-        {
-            bPlaying = false;
+            bDirty          = true;
+            ActiveNotifyStates.Reset();
         }
 
         // Takes up a play that another peer started, blended in from whatever was showing, or already over when it ended before this peer saw any of it.
@@ -149,6 +149,13 @@ namespace Lumina
 
         // Still has some of the clip to go, though the peer that started it may be done with it.
         bool IsAdvancing() const { return bPlaying || (bFinished && !bReachedEnd); }
+
+        /** Stop playback and freeze the pose at the current time. */
+        FUNCTION()
+        void Pause()
+        {
+            bPlaying = false;
+        }
 
         /** Resume playback from the current time without resetting it. */
         FUNCTION()

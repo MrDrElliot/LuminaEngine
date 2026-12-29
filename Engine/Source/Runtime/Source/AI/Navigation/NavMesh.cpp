@@ -43,11 +43,16 @@ namespace Lumina
                  + Math::AlignUp((int32)sizeof(dtPoly) * H->polyCount, 4);
         }
 
-        int32 ExpectedTileBlobSize(const dtMeshHeader* H)
+        int32 TileDetailVertOffset(const dtMeshHeader* H)
         {
             return TileLinkOffset(H)
                  + Math::AlignUp((int32)sizeof(dtLink)               * H->maxLinkCount, 4)
-                 + Math::AlignUp((int32)sizeof(dtPolyDetail)         * H->detailMeshCount, 4)
+                 + Math::AlignUp((int32)sizeof(dtPolyDetail)         * H->detailMeshCount, 4);
+        }
+
+        int32 ExpectedTileBlobSize(const dtMeshHeader* H)
+        {
+            return TileDetailVertOffset(H)
                  + Math::AlignUp((int32)sizeof(float) * 3            * H->detailVertCount, 4)
                  + Math::AlignUp(4                                   * H->detailTriCount, 4)
                  + Math::AlignUp((int32)sizeof(dtBVNode)             * H->bvNodeCount, 4)
@@ -1146,6 +1151,45 @@ namespace Lumina
 #else
         (void)Start; (void)End; (void)Filter;
         return false;
+#endif
+    }
+
+    void OffsetNavTile(SNavTileData& Tile, const FVector3& Offset)
+    {
+#if defined(LUMINA_HAS_RECAST)
+        if (Tile.Blob.IsEmpty())
+        {
+            return;
+        }
+        if (!ValidateTileBlob(Tile.Blob, Tile.X, Tile.Y))
+        {
+            Tile.Blob.Reset();
+            return;
+        }
+
+        float Delta[3];
+        Pack(Offset, Delta);
+        const auto MovePoints = [&Delta](void* Points, int32 Count)
+        {
+            for (float* Point = static_cast<float*>(Points); Count > 0; --Count, Point += 3)
+            {
+                dtVadd(Point, Point, Delta);
+            }
+        };
+
+        // Every position is absolute but for the BV tree's, which count from the tile's own bounds.
+        uint8* const Blob = Tile.Blob.GetData();
+        dtMeshHeader* const H = reinterpret_cast<dtMeshHeader*>(Blob);
+        MovePoints(H->bmin, 1);
+        MovePoints(H->bmax, 1);
+        MovePoints(Blob + Math::AlignUp((int32)sizeof(dtMeshHeader), 8), H->vertCount);
+        MovePoints(Blob + TileDetailVertOffset(H), H->detailVertCount);
+
+        dtOffMeshConnection* const Links = reinterpret_cast<dtOffMeshConnection*>(Blob + ExpectedTileBlobSize(H)) - H->offMeshConCount;
+        for (int32 i = 0; i < H->offMeshConCount; ++i)
+        {
+            MovePoints(Links[i].pos, 2);
+        }
 #endif
     }
 

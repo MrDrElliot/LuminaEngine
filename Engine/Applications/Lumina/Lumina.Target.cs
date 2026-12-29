@@ -21,9 +21,6 @@ public class LuminaTarget : LuminaTargetRules
         // Editor targets stay modular even in Shipping because Runtime and Editor each carry a stb_image_write copy that would collide in one image.
         bMonolithic = Target.Configuration == BuildConfiguration.Shipping && (Target.Type == TargetType.Game || Target.Type == TargetType.Server);
 
-        // Not linked, but the editor loads it at startup, so skipping it leaves C# scripting silently dead.
-        AddManagedProject(
-            "../../Source/LuminaSharp/LuminaSharp.csproj",
-            $"../../../Binaries/{Target.PlatformName}/DotNet/Managed/LuminaSharp.dll");
+        AddManagedEngine();
     }
 }

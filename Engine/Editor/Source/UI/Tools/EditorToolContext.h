@@ -23,7 +23,7 @@ namespace Lumina
     // Whole-component values, copied in one tool's details panel and pasted in any other's.
     struct FComponentClipboard
     {
-        const CStruct* Type = nullptr;
+        CStruct*       Type = nullptr;
         TVector<uint8> Bytes;
     };
 

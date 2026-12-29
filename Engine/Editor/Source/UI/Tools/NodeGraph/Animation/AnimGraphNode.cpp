@@ -6,6 +6,7 @@
 #include "Core/Object/Cast.h"
 #include "Core/Object/Package/Package.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/NodeGraph/EdNodeGraphPin.h"
 #include "imgui.h"
 
@@ -92,7 +93,7 @@ namespace Lumina
         {
             float Value = GetValuePinDefault(Pin);
             ImGui::SetNextItemWidth(GInlinePinEditorWidth);
-            if (ImGui::DragFloat("##v", &Value, Speed, 0.0f, 0.0f, Format))
+            if (ImGuiX::DragFloat("##v", &Value, Speed, 0.0f, 0.0f, Format))
             {
                 SetValuePinDefault(Pin, Value);
             }

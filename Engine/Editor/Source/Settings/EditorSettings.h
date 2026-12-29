@@ -626,6 +626,10 @@ namespace Lumina
 
         PROPERTY(Hidden)
         FString ActiveCodeFile;
+
+        // Starred files and folders of the content browser, in the order they were starred.
+        PROPERTY(Hidden)
+        TVector<FString> FavoritePaths;
     };
 
     // What the level editor adds to content placed into a world, decided per project.
@@ -717,6 +721,22 @@ namespace Lumina
         // Width of a wire between execution pins.
         PROPERTY(Editable, Category = "Wires", ClampMin = 1.0f, ClampMax = 6.0f)
         float ExecutionWireThickness = 3.25f;
+    };
+
+    // Details panel preferences, shared by every property table.
+    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Details Panel", Category = "Editor")
+    class CDetailsPanelSettings : public CDeveloperSettings
+    {
+        GENERATED_BODY()
+    public:
+
+        // Properties shown first, as Type.Property. Right-click a property and add it to favorites to list it here.
+        PROPERTY(Editable, Category = "Favorites")
+        TVector<FString> FavoriteProperties;
+
+        // Width of the name column in every property panel, or zero to fit it to the panel. Dragging the line beside the names sets it.
+        PROPERTY(Editable, Category = "Layout", ClampMin = 0.0f, ClampMax = 800.0f)
+        float LabelWidth = 0.0f;
     };
 
     // Scene Graph preferences, shared by the world and prefab editors.

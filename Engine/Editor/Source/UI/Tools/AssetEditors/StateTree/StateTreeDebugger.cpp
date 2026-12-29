@@ -8,6 +8,7 @@
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/EditorTool.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
@@ -265,7 +266,7 @@ namespace Lumina
         ImGuiX::TextTooltip("Pausing holds the outline at the selected change while the trace keeps recording.");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::SliderScalar("##Scrub", ImGuiDataType_Double, &Shown, &First, &Last, "%.3f s"))
+        if (ImGuiX::SliderScalar("##Scrub", ImGuiDataType_Double, &Shown, &First, &Last, "%.3f s"))
         {
             ScrubTo(Shown);
         }

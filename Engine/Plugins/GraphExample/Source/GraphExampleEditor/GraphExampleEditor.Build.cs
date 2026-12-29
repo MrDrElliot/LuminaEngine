@@ -6,9 +6,6 @@ public class GraphExampleEditor : LuminaModuleRules
     public GraphExampleEditor(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Editor;
-
         PublicIncludePaths.Add(".");
 
         PublicDependencyModuleNames.Add("Runtime");

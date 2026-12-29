@@ -53,6 +53,8 @@ namespace Lumina
 
         // Scaffolds into the project's Plugins folder and regenerates the project, so a project must be loaded.
         void OpenCreatePluginDialog();
+        NODISCARD bool DrawCreatePlugin();
+        NODISCARD bool DrawPluginCreated();
 
     private:
 
@@ -67,10 +69,9 @@ namespace Lumina
         // Sticky banner shown after ApplyAndPersist succeeds.
         bool     bChangesSavedBanner = false;
 
-        // Create-plugin modal state, where a non-empty CreatePluginResult switches to the done view.
-        char     NewPluginNameBuf[64]  = {};
-        char     NewPluginDescBuf[160] = {};
+        FString  NewPluginName;
+        FString  NewPluginDescription;
         FString  NewPluginError;
-        FString  CreatePluginResult;
+        bool     bCreatingPlugin = false;
     };
 }

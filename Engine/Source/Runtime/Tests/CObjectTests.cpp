@@ -329,6 +329,23 @@ TEST(CObjectLifetime, RootingHoldsOneReferenceUntilUnrooted)
     EXPECT_FALSE(Watch.IsValid()) << "unrooting the last holder must free the object";
 }
 
+TEST(CObjectLifetime, OnlyTheChosenQueuedObjectsAreDestroyedEarly)
+{
+    TStrongObjectPtr<CObject> Chosen(NewTransientTestObject());
+    TStrongObjectPtr<CObject> Other(NewTransientTestObject());
+    const CObject* const ChosenAddress = Chosen.Get();
+    Object::Internal::FlushPendingDestroys();
+    const int32 Alive = Object::Internal::GetNumAliveObjects();
+    Chosen.Reset();
+    Other.Reset();
+
+    Object::Internal::FlushPendingDestroys([ChosenAddress](const CObjectBase* Object) { return Object == ChosenAddress; });
+    EXPECT_EQ(Object::Internal::GetNumAliveObjects(), Alive - 1) << "code up the stack may still be using the other one";
+
+    Object::Internal::FlushPendingDestroys();
+    EXPECT_EQ(Object::Internal::GetNumAliveObjects(), Alive - 2);
+}
+
 TEST(CObjectLifetime, AStrongReferenceSurvivesManySlotGenerations)
 {
     TStrongObjectPtr<CObject> Held(NewTransientTestObject());

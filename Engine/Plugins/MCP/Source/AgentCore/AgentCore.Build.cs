@@ -5,9 +5,6 @@ public class AgentCore : LuminaModuleRules
     public AgentCore(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Editor;
-
         PrecompiledHeader = new PrecompiledHeaderRules("AgentCorePCH.h", "AgentCorePCH.cpp");
 
         PublicIncludePaths.Add(".");

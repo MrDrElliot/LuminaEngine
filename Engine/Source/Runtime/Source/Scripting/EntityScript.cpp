@@ -232,7 +232,19 @@ namespace Lumina
         BindComponentRefs();
     }
 
-    void CEntityScript::BindComponentRefs()
+#if USING(WITH_EDITOR)
+    void FEntityScriptAccess::BindEditorComponentRefs(CEntityScript& Script)
+    {
+        // Once is enough, since a reference also finds a component added later. Nothing is added here, as opening a level must not change it.
+        if (!Script.bEditorRefsBound)
+        {
+            Script.bEditorRefsBound = true;
+            Script.BindComponentRefs(/*bMayAdd*/ false);
+        }
+    }
+#endif
+
+    void CEntityScript::BindComponentRefs(bool bMayAdd)
     {
         if (OwningWorld == nullptr || OwningEntity == ECS::NullEntity)
         {
@@ -255,7 +267,7 @@ namespace Lumina
                 continue;
             }
 
-            const bool bAdd = Property->GetMetadata("Component") != "Get";
+            const bool bAdd = bMayAdd && Property->GetMetadata("Component") != "Get";
             Property->GetValuePtr<FComponentRef>(this)->Bind(*OwningWorld, OwningEntity, *Ops, bAdd);
         }
     }
@@ -1319,52 +1331,118 @@ namespace Lumina
     namespace EntityScripts
     {
         #if USING(WITH_EDITOR)
+        namespace
+        {
+            // An editor world never attaches its scripts, so one is lent its entity and world for the scope and they are taken back.
+            class FOwnerLoan
+            {
+            public:
+
+                FOwnerLoan(CEntityScript& InScript, ECS::FEntity Entity, CWorld* World)
+                    : Script(FEntityScriptAccess::IsAttached(InScript) ? nullptr : &InScript)
+                {
+                    if (Script != nullptr)
+                    {
+                        FEntityScriptAccess::SetOwner(*Script, Entity, World);
+                        FEntityScriptAccess::BindEditorComponentRefs(*Script);
+                    }
+                }
+
+                ~FOwnerLoan()
+                {
+                    if (Script != nullptr)
+                    {
+                        FEntityScriptAccess::SetOwner(*Script, ECS::NullEntity, nullptr);
+                    }
+                }
+
+                LE_NO_COPYMOVE(FOwnerLoan);
+
+            private:
+
+                TStrongObjectPtr<CEntityScript> Script;
+            };
+
+            CWorld* WorldOf(ECS::FRegistry& Registry)
+            {
+                CWorld** WorldPtr = Registry.Ctx().Find<CWorld*>();
+                return WorldPtr != nullptr ? *WorldPtr : nullptr;
+            }
+
+            template<typename TFunc>
+            void ForEachLentScript(ECS::FRegistry& Registry, CWorld* World, TFunc&& Func)
+            {
+                TVector<ECS::FEntity> Entities;
+                FScriptSnapshot Scripts;
+                SnapshotScriptedEntities(Registry, Entities);
+
+                for (ECS::FEntity Entity : Entities)
+                {
+                    SnapshotScripts(Registry, Entity, Scripts);
+                    for (const TStrongObjectPtr<CEntityScript>& Held : Scripts)
+                    {
+                        CEntityScript* Script = Held.Get();
+                        if (Script == nullptr || FEntityScriptAccess::IsFaulted(*Script) || !IsStillAttached(Registry, Entity, Script)
+                            || IsOutsideRealm(Script, World))
+                        {
+                            continue;
+                        }
+
+                        FOwnerLoan Loan(*Script, Entity, World);
+                        Func(*Script, Entity);
+                    }
+                }
+            }
+        }
+
         void DebugDraw(ECS::FRegistry& Registry)
         {
-            CWorld** WorldPtr = Registry.Ctx().Find<CWorld*>();
-            if (WorldPtr == nullptr || *WorldPtr == nullptr)
+            CWorld* World = WorldOf(Registry);
+            if (World == nullptr)
             {
                 return;
             }
-
-            CWorld* World = *WorldPtr;
-            TVector<ECS::FEntity> Entities;
-            FScriptSnapshot Scripts;
-            SnapshotScriptedEntities(Registry, Entities);
 
             // Editor marks, so a view that hides those hides these with them.
             ESceneOverlay NoSubsystem = ESceneOverlay::None;
             CDebugSubsystem* Debug = World->GetDebug();
             TGuardValue OverlayGuard(Debug != nullptr ? Debug->Overlay : NoSubsystem, ESceneOverlay::Editor);
 
-            for (ECS::FEntity Entity : Entities)
+            ForEachLentScript(Registry, World, [&](CEntityScript& Script, ECS::FEntity Entity)
             {
-                SnapshotScripts(Registry, Entity, Scripts);
-                const bool bSelected = Registry.HasAll<FSelectedInEditorComponent>(Entity);
-                for (const TStrongObjectPtr<CEntityScript>& Held : Scripts)
-                {
-                    CEntityScript* Script = Held.Get();
-                    if (Script == nullptr || FEntityScriptAccess::IsFaulted(*Script) || !IsStillAttached(Registry, Entity, Script)
-                        || IsOutsideRealm(Script, World))
-                    {
-                        continue;
-                    }
+                Script.OnDebugDraw(Registry.HasAll<FSelectedInEditorComponent>(Entity));
+            });
+        }
 
-                    // An editor world never attaches its scripts, so the owner is lent for the call and taken back.
-                    const bool bLendOwner = !FEntityScriptAccess::IsAttached(*Script);
-                    if (bLendOwner)
-                    {
-                        FEntityScriptAccess::SetOwner(*Script, Entity, World);
-                    }
-
-                    Script->OnDebugDraw(bSelected);
-
-                    if (bLendOwner)
-                    {
-                        FEntityScriptAccess::SetOwner(*Script, ECS::NullEntity, nullptr);
-                    }
-                }
+        void EditorUpdate(ECS::FRegistry& Registry, float DeltaTime)
+        {
+            CWorld* World = WorldOf(Registry);
+            if (World != nullptr && World->GetWorldType() == EWorldType::Editor)
+            {
+                ForEachLentScript(Registry, World, [DeltaTime](CEntityScript& Script, ECS::FEntity) { Script.OnEditorUpdate(DeltaTime); });
             }
+        }
+
+        FString GetSetupWarning(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript& Script)
+        {
+            if (FEntityScriptAccess::IsFaulted(Script))
+            {
+                return FString();
+            }
+            FOwnerLoan Loan(Script, Entity, WorldOf(Registry));
+            return Script.GetSetupWarning();
+        }
+
+        bool CallInEditor(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript* Script, const FFunction& Function)
+        {
+            if (Script == nullptr || !Registry.IsValid(Entity) || !IsStillAttached(Registry, Entity, Script))
+            {
+                return false;
+            }
+
+            FOwnerLoan Loan(*Script, Entity, WorldOf(Registry));
+            FFunctionFrame(Function).Invoke(Script);
+            return true;
         }
         #endif
 

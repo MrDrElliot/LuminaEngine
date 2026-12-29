@@ -4,7 +4,7 @@ using LuminaBuildTool.Graph;
 
 namespace LuminaBuildTool.Toolchain.Linux;
 
-public sealed class ClangToolchain : IToolchain
+public sealed class ClangToolchain : CppToolchain
 {
     private readonly UnixToolchainInstallation Installation;
 
@@ -13,85 +13,39 @@ public sealed class ClangToolchain : IToolchain
         this.Installation = Installation;
     }
 
-    public string Name => Installation.Name;
+    public override string Name => Installation.Name;
 
-    public string Description => Installation.ToString();
+    public override string Description => Installation.ToString();
 
-    public string VersionKey => $"{Installation.Name}-{Installation.Version}-{Installation.LinkerName ?? "default"}";
+    public override string VersionKey => $"{Installation.Name}-{Installation.Version}-{Installation.LinkerName ?? "default"}";
 
-    public string ProjectToolsetName => "Linux";
+    public override string ProjectToolsetName => "Linux";
 
     private bool bSupportsPrecompiledHeaders => Installation.Family == CompilerFamily.Clang;
 
 
-    public List<BuildAction> CreateCompileActions(BuildTarget Target, BuildModule Module)
+    protected override string ObjectExtension => ".o";
+
+    protected override BuildAction CreateSourceAction(BuildTarget Target, BuildModule Module, FileItem Source, bool bIsC, string? PchFile)
     {
-        List<BuildAction> Actions = new();
+        return CreateCompileAction(Target, Module, Source, bIsC, PchFile);
+    }
 
-        if (!Module.BinaryType.ProducesCompiledOutput())
+    // The header itself, since these compilers precompile it directly rather than through a source file.
+    protected override FileItem? FindPrecompiledHeaderSource(BuildModule Module)
+    {
+        if (Module.Rules.PrecompiledHeader is null || Module.Rules.bCompileAsC || !bSupportsPrecompiledHeaders)
         {
-            return Actions;
+            return null;
         }
 
-        List<FileItem> CppFiles = Module.CppCompileInputs;
-        List<FileItem> CFiles = Module.Sources.CFiles;
+        string Header = Module.Rules.PrecompiledHeader.Header;
+        FileItem InModule = FileItem.Get(Module.Rules.ModulePath(Header));
 
-        if (CppFiles.Count == 0 && CFiles.Count == 0)
-        {
-            return Actions;
-        }
-
-        BuildAction? PchAction = null;
-        string? PchFile = null;
-        FileItem? PchSourceItem = null;
-
-        bool bUsePch = Module.Rules.PrecompiledHeader is not null
-            && !Module.Rules.bCompileAsC
-            && bSupportsPrecompiledHeaders;
-
-        if (bUsePch)
-        {
-            string PchHeader = Module.Rules.ModulePath(Module.Rules.PrecompiledHeader!.Header);
-            PchSourceItem = FileItem.Get(PchHeader);
-
-            if (!PchSourceItem.Exists)
-            {
-                PchSourceItem = ResolveHeaderOnIncludePaths(Module, Module.Rules.PrecompiledHeader.Header)
-                    ?? throw new BuildException(
-                        $"Module '{Module.Name}' declares precompiled header "
-                        + $"'{Module.Rules.PrecompiledHeader.Header}', which was not found on its include paths.");
-            }
-
-            PchFile = Path.Combine(Module.IntermediateDirectory, Module.Name + ".pch");
-            PchAction = CreatePrecompiledHeaderAction(Target, Module, PchSourceItem, PchFile);
-            Actions.Add(PchAction);
-        }
-
-        foreach (FileItem Source in CppFiles)
-        {
-            BuildAction Action = CreateCompileAction(Target, Module, Source, bIsC: false, PchFile);
-
-            if (Module.SubsumedSourceFiles.TryGetValue(Source.Location, out List<FileItem>? Members))
-            {
-                Action.PrerequisiteItems.AddRange(Members);
-                Action.StatusText = $"{Source.Name} ({Members.Count} files)";
-            }
-
-            if (PchAction is not null)
-            {
-                Action.OrderDependencies.Add(PchAction);
-                Action.PrerequisiteItems.AddRange(PchAction.ProducedItems);
-            }
-
-            Actions.Add(Action);
-        }
-
-        foreach (FileItem Source in CFiles)
-        {
-            Actions.Add(CreateCompileAction(Target, Module, Source, bIsC: true, null));
-        }
-
-        return Actions;
+        return InModule.Exists
+            ? InModule
+            : ResolveHeaderOnIncludePaths(Module, Header)
+                ?? throw new BuildException($"Module '{Module.Name}' declares precompiled header '{Header}', which was not found on its include paths.");
     }
 
     private static FileItem? ResolveHeaderOnIncludePaths(BuildModule Module, string Header)
@@ -109,7 +63,7 @@ public sealed class ClangToolchain : IToolchain
         return null;
     }
 
-    private BuildAction CreatePrecompiledHeaderAction(
+    protected override BuildAction CreatePrecompiledHeaderAction(
         BuildTarget Target,
         BuildModule Module,
         FileItem Header,
@@ -155,12 +109,13 @@ public sealed class ClangToolchain : IToolchain
         };
 
         Action.PrerequisiteItems.Add(Header);
+        AddProfilePrerequisite(Target, Action);
         Action.ProducedItems.Add(FileItem.Get(PchFile));
 
         return Action;
     }
 
-    public BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source)
+    public override BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source)
     {
         BuildAction Action = CreateCompileAction(Target, Module, Source, bIsC: false, null, bUsePch: false);
         Action.ResponseFileContents += Environment.NewLine + "-fsyntax-only";
@@ -238,6 +193,7 @@ public sealed class ClangToolchain : IToolchain
         };
 
         Action.PrerequisiteItems.Add(Source);
+        AddProfilePrerequisite(Target, Action);
         Action.ProducedItems.Add(FileItem.Get(ObjectFile));
 
         return Action;
@@ -361,6 +317,15 @@ public sealed class ClangToolchain : IToolchain
         }
     }
 
+    // The compiler reads the profile without listing it, so a newly merged one would otherwise change nothing.
+    private static void AddProfilePrerequisite(BuildTarget Target, BuildAction Action)
+    {
+        if (Target.Rules.Pgo == PgoMode.Optimize)
+        {
+            Action.PrerequisiteItems.Add(FileItem.Get(Target.ClangProfileFile));
+        }
+    }
+
     private string GetLinkTimeOptimizationFlag()
     {
         return Installation.Family == CompilerFamily.Clang ? "-flto=thin" : "-flto";
@@ -400,7 +365,7 @@ public sealed class ClangToolchain : IToolchain
         }
     }
 
-    private static void AddWarningFlags(BuildTarget Target, BuildModule Module, List<string> Arguments)
+    private void AddWarningFlags(BuildTarget Target, BuildModule Module, List<string> Arguments)
     {
         if (Module.Rules.bIsThirdParty)
         {
@@ -447,33 +412,15 @@ public sealed class ClangToolchain : IToolchain
         Arguments.Add("-Wno-unknown-pragmas");
     }
 
-    /// <summary>Turns the named warning map into flags. Emitted after the raw lists so it wins.</summary>
-    private static void AddNamedWarningFlags(BuildTarget Target, BuildModule Module, List<string> Arguments)
+    protected override string? GetWarningFlag(CompilerWarningInfo Warning, WarningSeverity Severity)
     {
-        WarningSettings Merged = new();
-        Merged.Apply(Target.Rules.Warnings);
-        Merged.Apply(Module.Rules.Warnings);
-
-        foreach ((CompilerWarning Warning, WarningSeverity Level) in Merged.Entries)
+        return Warning.GccName is not string Name ? null : Severity switch
         {
-            if (CompilerWarnings.Get(Warning).GccName is not string Name)
-            {
-                continue;
-            }
-
-            string? Flag = Level switch
-            {
-                WarningSeverity.Off => "-Wno-" + Name,
-                WarningSeverity.Warning => "-W" + Name,
-                WarningSeverity.Fatal => "-Werror=" + Name,
-                _ => null,
-            };
-
-            if (Flag is not null)
-            {
-                Arguments.Add(Flag);
-            }
-        }
+            WarningSeverity.Off => "-Wno-" + Name,
+            WarningSeverity.Warning => "-W" + Name,
+            WarningSeverity.Fatal => "-Werror=" + Name,
+            _ => null,
+        };
     }
 
     private static string? TranslateWarningName(string Warning)
@@ -488,52 +435,7 @@ public sealed class ClangToolchain : IToolchain
         return Warning.StartsWith("-W", StringComparison.Ordinal) ? Warning[2..] : Warning;
     }
 
-    private static string GetObjectFilePath(BuildModule Module, FileItem Source)
-    {
-        if (Module.GeneratedCodeDirectory.Length > 0 && PathUtils.IsUnder(Source.Location, Module.GeneratedCodeDirectory))
-        {
-            return Path.Combine(Module.IntermediateDirectory, "Generated", Path.ChangeExtension(Source.Name, ".o"));
-        }
-
-        if (PathUtils.IsUnder(Source.Location, Path.Combine(Module.IntermediateDirectory, UnityBuildStep.BlobDirectoryName)))
-        {
-            return Path.ChangeExtension(Source.Location, ".o");
-        }
-
-        string Relative = PathUtils.MakeRelativeTo(Source.Location, Module.Rules.ModuleDirectory);
-
-        if (Relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(Relative))
-        {
-            Relative = Path.Combine("External", ContentHash.OfString(Source.Directory), Source.Name);
-        }
-
-        return Path.Combine(Module.IntermediateDirectory, Path.ChangeExtension(Relative, ".o"));
-    }
-
-
-    public BuildAction? CreateLinkAction(BuildTarget Target, BuildModule Module, IReadOnlyList<BuildAction> CompileActions)
-    {
-        if (!Module.BinaryType.ProducesCompiledOutput() || Module.OutputFile.Length == 0)
-        {
-            return null;
-        }
-
-        List<FileItem> ObjectFiles = CompileActions
-            .SelectMany(A => A.ProducedItems)
-            .Where(F => F.Extension.Equals(".o", StringComparison.Ordinal))
-            .ToList();
-
-        if (ObjectFiles.Count == 0)
-        {
-            return null;
-        }
-
-        return Module.BinaryType == ModuleBinaryType.StaticLibrary
-            ? CreateArchiveAction(Target, Module, ObjectFiles, CompileActions)
-            : CreateBinaryLinkAction(Target, Module, ObjectFiles, CompileActions);
-    }
-
-    private BuildAction CreateArchiveAction(
+    protected override BuildAction CreateArchiveAction(
         BuildTarget Target,
         BuildModule Module,
         IReadOnlyList<FileItem> ObjectFiles,
@@ -565,7 +467,7 @@ public sealed class ClangToolchain : IToolchain
         return Action;
     }
 
-    private BuildAction CreateBinaryLinkAction(
+    protected override BuildAction CreateBinaryLinkAction(
         BuildTarget Target,
         BuildModule Module,
         IReadOnlyList<FileItem> ObjectFiles,

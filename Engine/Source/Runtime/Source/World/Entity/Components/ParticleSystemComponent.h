@@ -75,7 +75,7 @@ namespace Lumina
         SParticleSystemComponent& operator=(SParticleSystemComponent&&) noexcept = default;
 
         /** The particle system asset that drives this emitter. */
-        PROPERTY(Editable, Sync, Category = "Particle System")
+        PROPERTY(Editable, Required, Sync, Category = "Particle System")
         TStrongObjectPtr<CParticleSystem> ParticleSystem;
 
         /** Local-space offset applied to the emitter origin relative to the entity transform. */

@@ -7,6 +7,8 @@
 #include <imgui.h>
 #include "MeshUVViewer.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
+#include "ClothEditing.h"
+#include "MorphTargetEditing.h"
 #include "SocketHierarchy.h"
 #include "UI/Tools/AssetEditors/Animation/AnimPreview.h"
 
@@ -64,6 +66,8 @@ namespace Lumina
 
         FStringView MeshPropertiesName = "MeshProperties";
         FStringView UVViewerName = "UVs";
+        FStringView BlendShapesName = "Blend Shapes";
+        FStringView ClothName = "Cloth";
         FStringView SkinningName = "Skinning";
         FStringView AnimationPreviewName = "Animation";
         FStringView HierarchyName = "Bone Hierarchy";
@@ -111,6 +115,10 @@ namespace Lumina
 
     private:
 
+        void  FrameMesh();
+        // New geometry draws some frames after it is set, on a mesh just made as much as on one imported again.
+        void  WatchGeometry();
+        void  ForgetGeometry();
         void  RebuildSkinningAnalysis();
         void  RebuildSelectedBonePoints();
         void  DrawSkinningPanel();
@@ -126,6 +134,12 @@ namespace Lumina
 
         // Rebound whenever the mesh's Skeleton changes, since its rows are that skeleton's bones.
         FSocketHierarchy SocketHierarchy;
+
+        // One past the version of the geometry the panels show, 0 before there is any.
+        uint32 SeenGeometry = 0;
+
+        FMorphTargetEditing MorphEditing;
+        FClothEditing ClothEditing;
 
         // -1 = none. Drives the viewport bone highlight and the influenced-vertex overlay.
         int32 SelectedBoneIndex = -1;

@@ -2,10 +2,10 @@
 
 #include "Core/Object/Cast.h"
 #include "Core/Object/ObjectCore.h"
+#include "Net/INetworkTransport.h"
 #include "Net/NetReplication.h"
 #include "Net/NetSimulation.h"
 #include "Net/NetWorldState.h"
-#include "Networking/INetworkTransport.h"
 #include "Scripting/ScriptableTest.h"
 #include "Simulation/Simulation.h"
 #include "World/World.h"
@@ -42,14 +42,6 @@ namespace
             Event.Channel    = Channel;
             Event.Data.Append(static_cast<const uint8*>(Data), (int32)Size);
             return true;
-        }
-
-        void Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override
-        {
-            for (uint32 Client = 1; Client < (uint32)Network->Inbox.Num(); ++Client)
-            {
-                Send(FConnectionHandle{ Client }, Data, Size, Channel, Mode);
-            }
         }
 
         void Service(TVector<FNetworkEvent>& OutEvents) override

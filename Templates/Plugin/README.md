@@ -81,10 +81,9 @@ undo and compile on change.
 
 ## Building
 
-The plugin is discovered by the owning project when it generates its IDE files.
-After creating it, run the project's `GenerateProject.bat` (or use the editor's
-New Plugin flow, which does it for you), then rebuild. The new module DLLs load
-on the next editor launch.
+Creating the plugin also added it to the project's solution. Build that, or open
+the project with `LuminaBuild Open`, and the editor loads the new modules on its
+next launch.
 
 Export a type from a module with the module's `<MODULENAME>_API` macro, as the
 generated module headers do. The build system defines it; there is no header to

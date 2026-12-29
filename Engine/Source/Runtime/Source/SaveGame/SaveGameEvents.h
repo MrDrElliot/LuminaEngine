@@ -35,7 +35,7 @@ namespace Lumina
         TStrongObjectPtr<CSaveGame> SaveGame;
     };
 
-    // Queued once a request has run. SaveGame is what was written, or what was read and restored into the world.
+    // Queued once a request has run and its storage has answered. SaveGame is what was written, or what was read and restored into the world.
     REFLECT(Event)
     struct RUNTIME_API SSaveGameCompletedEvent
     {

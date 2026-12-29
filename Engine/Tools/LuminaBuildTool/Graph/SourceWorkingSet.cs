@@ -61,7 +61,7 @@ public static class SourceWorkingSet
     private static HashSet<string>? QueryChangedFiles(string Root)
     {
         // NUL separated and rename free, so a path needs no unquoting and every record is one entry.
-        if (!RunGit(Root, "status --porcelain -uall --no-renames -z", out string Output))
+        if (!RunGit(Root, "--no-optional-locks status --porcelain -uall --no-renames -z", out string Output))
         {
             return null;
         }

@@ -59,7 +59,7 @@ TEST(NetInheritedNetworking, ASpawnedHierarchyReplicatesFromItsRoot)
         TVector<uint8> Msg;
         const uint32 Guid = Server.Get<ECS::Read<SNetworkComponent>>(Entity).NetGUID.Value;
         NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Entity, Guid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
-        NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, 1, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+        NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
     }
     auto OnClient = [&](ECS::FEntity Entity) { return ClientState.GuidTable.Find(Server.Get<ECS::Read<SNetworkComponent>>(Entity).NetGUID); };
     ASSERT_NE(OnClient(Orb), ECS::NullEntity);
@@ -83,12 +83,31 @@ TEST(NetInheritedNetworking, AFieldlessTagSpawnsWithItsEntity)
     TVector<uint8> Msg;
     const SNetGUID Guid = Server.Get<ECS::Read<SNetworkComponent>>(Mob).NetGUID;
     NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Mob, Guid.Value, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
-    NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, 1, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+    NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
 
     const ECS::FEntity Mirror = ClientState.GuidTable.Find(Guid);
     ASSERT_NE(Mirror, ECS::NullEntity);
     EXPECT_TRUE(Client.HasAll<SScriptDisabledTag>(Mirror));
     EXPECT_FLOAT_EQ(Client.Get<ECS::Read<SNetworkComponent>>(Mirror).NetUpdateFrequency, 15.0f);
+}
+
+// A muzzle flash or a hat drawn on this peer alone stays here, with everything under it.
+TEST(NetInheritedNetworking, ALocalChildStaysWithItsPeer)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Root = Registry.Create();
+    Registry.Emplace<SNetworkComponent>(Root);
+    const ECS::FEntity Shared = MakeChild(Registry, Root);
+    const ECS::FEntity Local = MakeChild(Registry, Root);
+    Registry.Emplace<SNetLocalTag>(Local);
+    const ECS::FEntity Under = MakeChild(Registry, Local);
+
+    TVector<ECS::FEntity> Added;
+    NetworkSystemInternal::InheritNetworking(Registry, Root, &Added);
+    ASSERT_EQ(Added.Num(), 1);
+    EXPECT_EQ(Added[0], Shared);
+    EXPECT_FALSE(Registry.HasAll<SNetworkComponent>(Local));
+    EXPECT_FALSE(Registry.HasAll<SNetworkComponent>(Under));
 }
 
 // A child inherits its parent's owner, and inheriting again changes nothing.

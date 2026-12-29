@@ -6,6 +6,7 @@
 #include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
 #include "FakeCharacterScene.h"
+#include "RecordingTransport.h"
 #include "Components/NetworkComponent.h"
 #include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
@@ -17,26 +18,6 @@ namespace
     constexpr uint32 OwnerA = 2;
     constexpr uint32 OwnerB = 3;
     constexpr uint32 LongSessionSeq = 36000;
-
-    struct FRecordingTransport final : INetworkTransport
-    {
-        TVector<TVector<uint8>> Sent;
-
-        bool StartServer(const FListenParams&) override { return false; }
-        FConnectionHandle ConnectToServer(const FConnectParams&) override { return {}; }
-        bool IsServer() const override { return false; }
-        void Disconnect(FConnectionHandle, uint32, bool) override {}
-        void Broadcast(const void*, SIZE_T, uint8, ESendMode) override {}
-        void Service(TVector<FNetworkEvent>&) override {}
-        EConnectionState GetConnectionState(FConnectionHandle) const override { return EConnectionState::Connected; }
-
-        bool Send(FConnectionHandle, const void* Data, SIZE_T Size, uint8, ESendMode) override
-        {
-            const uint8* Bytes = static_cast<const uint8*>(Data);
-            Sent.Add(TVector<uint8>(Bytes, Bytes + Size));
-            return true;
-        }
-    };
 
     FNetPredictionServer& ServeLongSession(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
@@ -89,6 +70,25 @@ TEST(NetPrediction, LosingTheOwnerRemovesTheHostsMoveSequence)
     NetPrediction::RefreshServerPrediction(Registry, Entity, 0);
 
     EXPECT_FALSE(Registry.HasAll<FNetPredictionServer>(Entity));
+}
+
+TEST(NetPrediction, ACharacterThatLosesItsBodyIsToldItsDriveAgainOnTheNext)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<SCharacterControllerComponent>(Entity);
+    Registry.Emplace<SCharacterMovementComponent>(Entity);
+    Registry.Emplace<SCharacterPhysicsComponent>(Entity);
+    Registry.Emplace<FNetCharacterDrive>(Entity).Drive = (uint8)Physics::ECharacterNetDrive::Commands;
+    Registry.Emplace<FNetPredictionClient>(Entity);
+
+    NetPrediction::ForgetLostCharacters(Registry);
+    EXPECT_TRUE(Registry.HasAll<FNetCharacterDrive>(Entity)) << "a body that is still there keeps its drive";
+
+    Registry.Remove<SCharacterPhysicsComponent>(Entity);
+    NetPrediction::ForgetLostCharacters(Registry);
+    EXPECT_FALSE(Registry.HasAll<FNetCharacterDrive>(Entity));
+    EXPECT_FALSE(Registry.HasAll<FNetPredictionClient>(Entity)) << "its unconfirmed moves went with it";
 }
 
 TEST(NetPrediction, ACharacterStepRecordsOnePendingMoveWithItsResult)

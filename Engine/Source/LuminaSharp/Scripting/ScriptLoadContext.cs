@@ -18,7 +18,7 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
     // Script units in THIS generation, keyed by simple name; lets a dependent unit resolve a sibling dependency to the in-ALC assembly.
     private readonly Dictionary<string, Assembly> ScriptAssemblies = new(StringComparer.OrdinalIgnoreCase);
 
-    // Third-party assemblies the units reference, keyed by simple name, loaded on first bind.
+    // Third-party assemblies and native libraries the units reference, keyed by simple name, loaded on first bind.
     private readonly Dictionary<string, string> ReferencePaths = new(StringComparer.OrdinalIgnoreCase);
 
     // Reads references into memory, leaving their files free to be rebuilt while this context holds them.
@@ -47,7 +47,7 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
         return Loaded;
     }
 
-    /// Registers a third-party assembly path so a script binding to it resolves here instead of falling through to the framework.
+    /// Registers a third-party assembly or native library path so a script binding to it resolves here instead of falling through to the framework.
     public void RegisterReference(string Path)
     {
         string Simple = System.IO.Path.GetFileNameWithoutExtension(Path);
@@ -57,10 +57,19 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
         }
     }
 
-    // A script's generated P/Invokes name engine modules the same way the engine assembly's do.
+    // A script's generated P/Invokes name engine modules the same way the engine assembly's do. A package's own name a library that came with it.
     protected override IntPtr LoadUnmanagedDll(string UnmanagedDllName)
     {
-        return Host.ModuleHandle(UnmanagedDllName);
+        IntPtr Module = Host.ModuleHandle(UnmanagedDllName);
+        if (Module != IntPtr.Zero)
+        {
+            return Module;
+        }
+
+        string Simple = UnmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || UnmanagedDllName.EndsWith(".so", StringComparison.Ordinal)
+            ? Path.GetFileNameWithoutExtension(UnmanagedDllName) : UnmanagedDllName;
+        return ReferencePaths.TryGetValue(Simple, out string? Library) || ReferencePaths.TryGetValue("lib" + Simple, out Library)
+            ? LoadUnmanagedDllFromPath(Library) : IntPtr.Zero;
     }
 
     protected override Assembly? Load(AssemblyName Name)

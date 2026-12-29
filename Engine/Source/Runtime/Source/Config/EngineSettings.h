@@ -16,6 +16,21 @@ namespace Lumina
 {
     class CWorld;
 
+    // Content that ships in a file of its own and loads once the game calls ContentPacks.Mount, such as DLC.
+    REFLECT()
+    struct SContentPackSettings
+    {
+        GENERATED_BODY()
+
+        // What the game mounts it by, and the name of its file.
+        PROPERTY(Editable)
+        FString Name;
+
+        // Everything in these content folders ships in the pack, with whatever else only it uses, such as /Game/Content/Winter.
+        PROPERTY(Editable)
+        TVector<FString> Folders;
+    };
+
     // Per-project runtime settings; persists to the project's /Config/GameSettings.json.
     REFLECT(MinimalAPI, ConfigFile = "/Config/GameSettings.json", DisplayName = "Project", Category = "Project")
     class CProjectSettings : public CDeveloperSettings
@@ -50,6 +65,9 @@ namespace Lumina
         // Content folders that always ship, for assets a game loads by names it builds at runtime, such as /Game/Content/NPCs.
         PROPERTY(Editable, Category = "Maps")
         TVector<FString> CookFolders;
+
+        PROPERTY(Editable, Category = "Maps", ToolTip = "Content that ships in its own file under the package's Packs folder and loads only when the game mounts it, such as DLC. In the editor all of it is there already, so mounting one changes nothing.")
+        TVector<SContentPackSettings> ContentPacks;
 
         // Frames per second for a process with no window, such as a dedicated server or bot clients. -tickrate overrides it.
         PROPERTY(Editable, Category = "Server", ClampMin = 1, ClampMax = 1000)
@@ -236,7 +254,7 @@ namespace Lumina
         PROPERTY(Editable, Color, Category = "Surfaces")
         FVector4 RowBgActive = FVector4(0.160f, 0.175f, 0.215f, 1.00f);
 
-        PROPERTY(Editable, Color, Category = "Surfaces", ToolTip = "Outline drawn around each property category in the details panel.")
+        PROPERTY(Editable, Color, Category = "Surfaces", ToolTip = "Line beside each property category's title in the details panel.")
         FVector4 PropertyCategoryBorder = FVector4(0.30f, 0.33f, 0.41f, 1.00f);
 
         // Kept last, since the style refresh hashes the run of colors from Accent through this one.

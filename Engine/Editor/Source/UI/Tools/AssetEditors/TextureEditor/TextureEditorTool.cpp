@@ -19,6 +19,7 @@
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiRenderer.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Core/Reflection/PropertyChangedEvent.h"
 #include "Log/Log.h"
 #include "Containers/StringFormat.h"
@@ -302,7 +303,7 @@ namespace Lumina
                 if (Layers > 1)
                 {
                     int SliceInt = (int)PreviewSlice;
-                    if (ImGui::SliderInt("##ArraySlice", &SliceInt, 0, (int)Layers - 1, "%d"))
+                    if (ImGuiX::SliderInt("##ArraySlice", &SliceInt, 0, (int)Layers - 1, "%d"))
                     {
                         PreviewSlice = (uint32)ImClamp(SliceInt, 0, (int)Layers - 1);
                     }
@@ -453,7 +454,7 @@ namespace Lumina
                     ImGui::Text("Exposure:");
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(140);
-                    ImGui::SliderFloat("##Exposure", &ExposureStops, -8.0f, 4.0f, "%+.1f stops");
+                    ImGuiX::SliderFloat("##Exposure", &ExposureStops, -8.0f, 4.0f, "%+.1f stops");
                     ImGuiX::TextTooltip("Exposure bias on the preview, in stops. The image is tone-mapped with the same transform the viewport uses, so 0 stops shows the texture as the scene sees it; dial down to read detail in bright regions.");
 
                     ImGui::SameLine(0, 20);

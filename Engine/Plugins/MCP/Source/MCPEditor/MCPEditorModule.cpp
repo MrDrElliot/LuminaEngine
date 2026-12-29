@@ -2,21 +2,16 @@
 
 #include "Core/CommandLine/CommandLine.h"
 #include "Core/Console/ConsoleVariable.h"
-#include "Core/Delegates/CoreDelegates.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Module/ModuleManager.h"
 #include "Log/Log.h"
 #include "LuminaEditor.h"
 #include "MCPHubEditorTool.h"
-#include "Tools/UI/ImGui/ImGuiModule.h"
 #include "UI/EditorUI.h"
 
 using namespace Lumina;
 
 IMPLEMENT_MODULE(FMCPEditorModule, "MCPEditor");
-
-// ImGui is a StaticLib, so without this the DLL gets its own null context and faults.
-LUMINA_MODULE_IMGUI();
 
 namespace MCPEditorModuleInternal
 {
@@ -67,13 +62,16 @@ namespace Lumina
     {
         GModule = this;
 
-        // A request still in flight when shutdown tears down reflection would serialize its reply through freed types.
-        ShutdownStartedHandle = FCoreDelegates::OnEngineShutdownStarted.AddLambda([this]() { Server.Stop(); });
-
         // The editor tears its tools down before plugins unload, so the drawer never outlives this DLL.
         if (FEditorUI* EditorUI = FEditorUI::Get())
         {
             EditorUI->CreateDrawerTool<FMCPHubEditorTool>(LE_ICON_ROBOT, "MCP", 0, EditorUI, &Server);
+        }
+
+        // A process that only makes a package has nobody to serve, and would take the port of the editor that does.
+        if (Global::GEngine != nullptr && Global::GEngine->IsPackaging())
+        {
+            return;
         }
 
         // A single dash clusters into character flags, so the switch has to be the double dash form.
@@ -106,11 +104,14 @@ namespace Lumina
         Server.Start(Settings);
     }
 
+    void FMCPEditorModule::OnEngineShutdown()
+    {
+        // A request still in flight when shutdown tears down reflection would serialize its reply through freed types.
+        Server.Stop();
+    }
+
     void FMCPEditorModule::ShutdownModule()
     {
-        // The transport owns a thread that calls back into this DLL, so it has to stop before unload.
-        FCoreDelegates::OnEngineShutdownStarted.Remove(ShutdownStartedHandle);
-        Server.Stop();
         PackageTools.Shutdown();
         ProfilerTools.Shutdown();
 

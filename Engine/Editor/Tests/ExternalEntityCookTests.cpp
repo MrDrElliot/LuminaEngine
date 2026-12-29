@@ -110,7 +110,7 @@ namespace
             FCookResult Result;
             FCookCache Cache{ FString() };
             FPackageLog Log;
-            for (int32 Done : BundleChunkAssets(Writer, { &Node }, Cache, Result, Log))
+            for (int32 Done : BundleChunkAssets(Writer, { &Node }, Cache, nullptr, Result, Log))
             {
                 EXPECT_EQ(Done, 1);
             }

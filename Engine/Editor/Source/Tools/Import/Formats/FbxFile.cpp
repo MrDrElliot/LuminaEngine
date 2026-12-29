@@ -88,6 +88,8 @@ namespace Lumina::Import
             case EKind::Camera:  ReadCamera(Object); break;
             case EKind::Mesh:    CollectMesh(Object); break;
             case EKind::Cluster: CollectCluster(Object); break;
+            case EKind::Shape:   CollectShape(Object); break;
+            case EKind::BlendChannel: Reads.Add(Document.Find(Objects[Object].Source, "FullWeights"), File.BlendChannels[ItemOf(Object)].FullWeights); break;
             default: break;
             }
         }
@@ -100,7 +102,7 @@ namespace Lumina::Import
             return false;
         }
         ReadAnimatedValues();
-        if (!ReadNodes() || !ReadMeshes() || !ReadSkins())
+        if (!ReadNodes() || !ReadMeshes() || !ReadSkins() || !ReadBlendShapes())
         {
             return false;
         }
@@ -129,6 +131,8 @@ namespace Lumina::Import
         File.Skins.SetNum(CountOf(EKind::Skin));
         File.Clusters.SetNum(CountOf(EKind::Cluster));
         ClusterArrays.SetNum(CountOf(EKind::Cluster));
+        File.Shapes.SetNum(CountOf(EKind::Shape));
+        File.BlendChannels.SetNum(CountOf(EKind::BlendChannel));
         File.Textures.SetNum(CountOf(EKind::Texture));
         File.Materials.SetNum(CountOf(EKind::Material));
         AnimatedValues.SetNum(CountOf(EKind::AnimatedValue));

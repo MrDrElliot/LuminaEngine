@@ -117,17 +117,9 @@ namespace Lumina::SceneOps
         CPrefab::RecaptureComponentOverrides(*Registry, Entity, Event.OuterType);
     }
 
-    bool HasCollider(const ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        return Registry.HasAny<SBoxColliderComponent, SSphereColliderComponent, SCapsuleColliderComponent, SCylinderColliderComponent,
-                               STaperedCapsuleColliderComponent, STaperedCylinderColliderComponent, SPlaneColliderComponent,
-                               SDynamicMeshColliderComponent, STerrainColliderComponent, SCompoundColliderComponent,
-                               SMeshColliderComponent>(Entity);
-    }
-
     bool CanAddMeshCollision(const ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        if (!Registry.IsValid(Entity) || HasCollider(Registry, Entity))
+        if (!Registry.IsValid(Entity) || Physics::HasCollider(Registry, Entity))
         {
             return false;
         }

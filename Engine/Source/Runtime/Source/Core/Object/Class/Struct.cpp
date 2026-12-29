@@ -214,9 +214,15 @@ namespace Lumina
 
     FFixedString CStruct::MakeDisplayName() const
     {
-        FFixedString DisplayName = *GetName();
-        DisplayName.RemoveAt(0, 1);
-        return DisplayName;
+        const FStringView FullName = *GetName();
+        if (const int32 Dot = FullName.FindLastOf('.'); Dot != Constants::kIndexNone)
+        {
+            return FFixedString(FullName.Mid(Dot + 1));
+        }
+
+        // A script type need not follow the prefix convention, so only a letter that is a prefix goes.
+        const bool bPrefixed = FullName.Len() >= 2 && FStringView("CSF").Contains(FullName[0]) && !std::islower(static_cast<unsigned char>(FullName[1]));
+        return FFixedString(FullName.Mid(bPrefixed ? 1 : 0));
     }
     
     FProperty* CStruct::GetProperty(const FName& Name) const
@@ -526,21 +532,6 @@ namespace Lumina
         }
     }
 
-    void CStruct::NetSerializeProperties(FNetArchive& Ar, void* Data) const
-    {
-        // Walk the same PROPERTY(Sync) fields. NetSerialize reads or writes per the archive's mode.
-        for (FProperty* Current : AllProperties)
-        {
-            if (!Current->ShouldSerialize() || Current->IsEditorOnly() || !Current->IsSync())
-            {
-                continue;
-            }
-
-            void* ValuePtr = Current->GetValuePtr<void>(Data);
-            Current->NetSerialize(Ar, ValuePtr);
-        }
-    }
-
     bool CStruct::NetSerializeCustom(FNetArchive& Ar, void* Data) const
     {
         if (StructOps && StructOps->HasNetSerializer())
@@ -554,7 +545,7 @@ namespace Lumina
     void CStruct::NetSerializeAll(FNetArchive& Ar, void* Data) const
     {
         // A struct that opts into custom/tight net packing (e.g. a quantized math type) handles itself.
-        if (NetSerializeCustom(Ar, Data))
+        if (NetSerializeCustom(Ar, Data) || !Ar.EnterStruct())
         {
             return;
         }
@@ -562,12 +553,12 @@ namespace Lumina
         // No Sync filter here, since the struct is serialized as a unit.
         for (FProperty* Current : AllProperties)
         {
-            if (!Current->ShouldSerialize())
+            if (Current->IsNetSerialized() && !Ar.HasError())
             {
-                continue;
+                Current->NetSerialize(Ar, Current->GetValuePtr<void>(Data));
             }
-            Current->NetSerialize(Ar, Current->GetValuePtr<void>(Data));
         }
+        Ar.LeaveStruct();
     }
 
     // A scratch archive mints references into the same maps the live one would.
@@ -586,7 +577,7 @@ namespace Lumina
     // Centralized so the count, the writer diff and the reader mask walk the identical set in order.
     static bool IsNetSyncField(const FProperty* P)
     {
-        return P->ShouldSerialize() && !P->IsEditorOnly() && P->IsSync();
+        return P->IsNetSerialized() && P->IsSync();
     }
 
     uint32 CStruct::GetNetSyncPropertyCount() const
@@ -656,7 +647,7 @@ namespace Lumina
         uint32 Index = 0;
         for (FProperty* Property : AllProperties)
         {
-            if (!Property->ShouldSerialize())
+            if (!Property->IsNetSerialized())
             {
                 continue;
             }
@@ -705,7 +696,7 @@ namespace Lumina
         uint32 Fields = 0;
         for (FProperty* Property : AllProperties)
         {
-            Fields += Property->ShouldSerialize() ? 1u : 0u;
+            Fields += Property->IsNetSerialized() ? 1u : 0u;
         }
 
         static thread_local TVector<uint8> Mask;
@@ -719,7 +710,7 @@ namespace Lumina
         uint32 Index = 0;
         for (FProperty* Property : AllProperties)
         {
-            if (!Property->ShouldSerialize())
+            if (!Property->IsNetSerialized())
             {
                 continue;
             }

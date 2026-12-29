@@ -122,7 +122,7 @@ namespace Lumina
             switch (Param.Type)
             {
             case EMaterialParameterType::Scalar:
-                if (ImGuiX::DragFloat("##Scalar", &Edited.Scalar, 0.01f))
+                if (ImGuiX::DragScalarTrimmed("##Scalar", ImGuiDataType_Float, &Edited.Scalar, 0.01f, nullptr, nullptr, "%.3f"))
                 {
                     Write(Param, Edited);
                 }

@@ -1047,9 +1047,28 @@ namespace Lumina::Reflection::Visitor
 	// A call reaches the network through the generated override, so an RPC it cannot override would silently run only here.
 	static void ValidateRpcSignature(const CXCursor& Cursor, const FReflectedFunction& Function)
 	{
-		if (FindMetadata(Function.Metadata, "Rpc") == nullptr)
+		const std::string* Target = FindMetadata(Function.Metadata, "Rpc");
+		const std::string* Flags  = FindMetadata(Function.Metadata, "NetFlags");
+		if (Target == nullptr)
 		{
+			if (Flags != nullptr)
+			{
+				LRT_ERROR(Cursor, Reflection::EDiagId::RpcSignature,
+					"Function '%s' sets NetFlags without Rpc, so nothing would ever read them.", Function.Name.c_str());
+			}
 			return;
+		}
+
+		// A misspelled value would otherwise leave a call that only ever runs here.
+		if (*Target != "Broadcast" && *Target != "Host" && *Target != "Owner")
+		{
+			LRT_ERROR(Cursor, Reflection::EDiagId::RpcSignature,
+				"RPC '%s' has Rpc = %s, which must be Broadcast, Host or Owner.", Function.Name.c_str(), Target->c_str());
+		}
+		if (Flags != nullptr && !ClangUtils::NamesOnly(*Flags, { "Unreliable", "AnyCaller" }))
+		{
+			LRT_ERROR(Cursor, Reflection::EDiagId::RpcSignature,
+				"RPC '%s' has NetFlags = %s, which must be Unreliable, AnyCaller or both joined with |.", Function.Name.c_str(), Flags->c_str());
 		}
 
 		if (!Function.bIsVirtual)

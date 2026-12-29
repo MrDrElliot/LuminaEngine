@@ -6,10 +6,14 @@ public sealed class BuildLock : IDisposable
     /// <summary>An exclusively opened file rather than a named mutex.</summary>
     private readonly FileStream Handle;
 
-    private BuildLock(FileStream Handle)
+    private BuildLock(FileStream Handle, bool bWaited)
     {
         this.Handle = Handle;
+        this.bWaited = bWaited;
     }
+
+    // Another process held the lock first, so files looked at before now may have changed since.
+    public bool bWaited { get; }
 
     /// <summary>Acquires the lock guarding one shared resource, waiting for whoever already holds it.</summary>
     /// <param name="OutputRoot">Root the lock file is stored under.</param>
@@ -51,11 +55,10 @@ public sealed class BuildLock : IDisposable
                     FileAccess.ReadWrite,
                     FileShare.None);
 
-                return new BuildLock(Handle);
+                return new BuildLock(Handle, bReportedWait);
             }
-            catch (IOException)
+            catch (IOException Ex) when (IsHeldElsewhere(Ex))
             {
-                // Held by another build. Anything else that cannot open it is a real problem.
                 if (DateTime.UtcNow >= Deadline)
                 {
                     throw new BuildException(
@@ -70,12 +73,15 @@ public sealed class BuildLock : IDisposable
 
                 Thread.Sleep(250);
             }
-            catch (UnauthorizedAccessException Ex)
+            catch (Exception Ex) when (Ex is IOException or UnauthorizedAccessException)
             {
                 throw new BuildException($"Could not create the build lock at '{LockFile}': {Ex.Message}");
             }
         }
     }
+
+    // The sharing and lock violations on Windows, and EAGAIN and EWOULDBLOCK on Linux and macOS.
+    private static bool IsHeldElsewhere(IOException Ex) => (Ex.HResult & 0xFFFF) is 32 or 33 or 11 or 35;
 
     public void Dispose()
     {

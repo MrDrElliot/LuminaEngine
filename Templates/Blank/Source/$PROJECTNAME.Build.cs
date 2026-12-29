@@ -1,8 +1,8 @@
 using LuminaBuildTool.Configuration;
 
-public class $PROJECTNAME : LuminaGameModuleRules
+public class $PROJECTNAMEModule : LuminaGameModuleRules
 {
-    public $PROJECTNAME(TargetInfo Target)
+    public $PROJECTNAMEModule(TargetInfo Target)
         : base(Target)
     {
         // Generated bindings go to this project's own script assembly rather than LuminaSharp.

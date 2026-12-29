@@ -4,17 +4,22 @@
 #include <filesystem>
 
 #include "ImGuiTestHarness.h"
+#include "ScriptableEditorTestTypes.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Core/Object/ObjectCore.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Scripting/EntityScript.h"
 #include "Settings/EditorSettings.h"
+#include "Core/Serialization/MemoryArchiver.h"
+#include "Core/Serialization/ObjectArchiver.h"
+#include "UI/Tools/EditorToolContext.h"
 #include "UI/Tools/FSceneEditorTool.h"
 #include "UI/Tools/OutlinerState.h"
 #include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/NameComponent.h"
+#include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/SceneFolderComponent.h"
 #include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
@@ -43,14 +48,33 @@ namespace
         using FSceneEditorTool::ClearSelectedEntities;
         using FSceneEditorTool::CreateSceneFolder;
         using FSceneEditorTool::DeleteSelection;
+        using FSceneEditorTool::Details;
+        using FSceneEditorTool::DetailsWindows;
         using FSceneEditorTool::DrawOutliner;
         using FSceneEditorTool::GetComponentEditTargets;
+        using FSceneEditorTool::GetDetailsEntity;
+        using FSceneEditorTool::GetDetailsTargets;
+        using FSceneEditorTool::DropDetails;
         using FSceneEditorTool::MoveEntitiesToFolder;
         using FSceneEditorTool::RenameEntityTransacted;
         using FSceneEditorTool::SetEntitiesDisabled;
         using FSceneEditorTool::SetEntitiesHiddenInEditor;
         using FSceneEditorTool::OutlinerToggle_Enabled;
         using FSceneEditorTool::OutlinerToggle_Visible;
+        using FSceneEditorTool::OutlinerToggle_Warning;
+        using FSceneEditorTool::OnPostPropertyChangeEvent;
+        using FSceneEditorTool::PasteComponent;
+        using FSceneEditorTool::ProcessDetailsWindows;
+        using FSceneEditorTool::ProcessScriptButtonRequests;
+        using FSceneEditorTool::RebuildPropertyTables;
+        using FSceneEditorTool::RequestDetailsWindow;
+        using FSceneEditorTool::Undo;
+
+        void PressScriptButton(ECS::FEntity Entity, CEntityScript& Script, const char* Name)
+        {
+            ScriptButtonRequests.Add(FScriptButtonRequest{ Entity, TStrongObjectPtr<CEntityScript>(&Script), FName(Name) });
+            ProcessScriptButtonRequests();
+        }
 
         void Observe(CWorld* Other)
         {
@@ -149,6 +173,7 @@ namespace
         CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
         FWorldTestAccess::CreateSingletonEntity(*World);
+        World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
         return World;
     }
 
@@ -370,6 +395,71 @@ TEST_F(SceneOutliner, SearchFindsPrefabsScriptsAndTheSelection)
     EXPECT_EQ(Tool.Rows(), FString("Picked Scripted"));
     Tool.Search("-is:selected -is:script");
     EXPECT_EQ(Tool.Rows(), FString("Placed"));
+}
+
+TEST_F(SceneOutliner, WarningsComeFromComponentsRequiredPropertiesAndScripts)
+{
+    const ECS::FEntity Body = Spawn("Body");
+    Registry.Emplace<SRigidBodyComponent>(Body);
+    const TVector<FEntityWarning> BodyWarnings = FEntityWarnings::Collect(Registry, Body);
+    ASSERT_EQ(BodyWarnings.Num(), 1);
+    EXPECT_EQ(BodyWarnings[0].Component, SRigidBodyComponent::StaticStruct());
+    Registry.Emplace<SBoxColliderComponent>(Body);
+    EXPECT_TRUE(FEntityWarnings::Collect(Registry, Body).IsEmpty());
+
+    const ECS::FEntity Scripted = Spawn("Scripted");
+    TStrongObjectPtr<CEditorSideTestScript> Script = NewObject<CEditorSideTestScript>();
+    Registry.Emplace<SEntityScriptComponent>(Scripted).Scripts.Add(Script);
+    EXPECT_EQ(FEntityWarnings::Collect(Registry, Scripted).Num(), 3) << "a line each for the script's two, and its empty Goal";
+    EXPECT_EQ(Script->GetWorld(), nullptr) << "the world is only lent for the check";
+
+    const THashSet<ECS::FEntity> All = FEntityWarnings::FindAll(Registry);
+    EXPECT_TRUE(All.Contains(Scripted) && !All.Contains(Body) && All.Num() == 1);
+
+    Tool.Search("is:warning");
+    EXPECT_EQ(Tool.Rows(), FString("Scripted"));
+    Tool.Search("-is:warning");
+    EXPECT_EQ(Tool.Rows(), FString("Body"));
+
+    constexpr uint8 WarningBit = 1u << FOutlinerTestSceneTool::OutlinerToggle_Warning;
+    EXPECT_NE(Tool.RowState(Scripted).ShownToggles & WarningBit, 0);
+    EXPECT_EQ(Tool.RowState(Body).ShownToggles & WarningBit, 0);
+
+    FWorldTestAccess::SetWorldType(*World, EWorldType::Game);
+    EXPECT_EQ(Tool.RowState(Scripted).ShownToggles & WarningBit, 0) << "a game may set things up as it runs";
+    FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
+}
+
+TEST_F(SceneOutliner, AScriptButtonChangesTheLevelAsOneUndoStep)
+{
+    const ECS::FEntity Entity = Spawn("Generator");
+    TStrongObjectPtr<CEditorSideTestScript> Script = NewObject<CEditorSideTestScript>();
+    Registry.Emplace<SEntityScriptComponent>(Entity).Scripts.Add(Script);
+
+    Tool.PressScriptButton(Entity, *Script, "Generate");
+    EXPECT_FALSE(World->GetEntityByName("Generated").IsNull());
+    EXPECT_TRUE(Registry.HasAny<SPointLightComponent>(Entity));
+    EXPECT_EQ(Script->GetWorld(), nullptr);
+
+    ASSERT_TRUE(Tool.CanUndo());
+    Tool.Undo();
+    EXPECT_TRUE(World->GetEntityByName("Generated").IsNull());
+    const ECS::FEntity Restored = World->GetEntityByName("Generator");
+    EXPECT_TRUE(Registry.IsValid(Restored) && !Registry.HasAny<SPointLightComponent>(Restored));
+    EXPECT_FALSE(Tool.CanUndo());
+}
+
+TEST_F(SceneOutliner, OnEditorUpdateRunsOnlyInAnEditorWorld)
+{
+    TStrongObjectPtr<CEditorSideTestScript> Script = NewObject<CEditorSideTestScript>();
+    Registry.Emplace<SEntityScriptComponent>(Spawn("Scripted")).Scripts.Add(Script);
+    EntityScripts::EditorUpdate(Registry, 0.1f);
+    EXPECT_EQ(Script->Updates, 1);
+
+    FWorldTestAccess::SetWorldType(*World, EWorldType::Game);
+    EntityScripts::EditorUpdate(Registry, 0.1f);
+    FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
+    EXPECT_EQ(Script->Updates, 1);
 }
 
 TEST_F(SceneOutliner, FoldersMatchOnlyByWhatIsAskedFor)
@@ -827,4 +917,113 @@ TEST_F(SceneOutliner, DISABLED_LargeSceneTimings)
         Longest = Math::Max(Longest, PlatformTime::Seconds() - FrameStart);
     }
     printf("search, 50k matches below closed rows: %d frames, %.3f ms in all, longest %.3f ms\n", Frames, (PlatformTime::Seconds() - Start) * 1000.0, Longest * 1000.0);
+}
+
+TEST_F(SceneOutliner, ALockedPanelStaysOnItsEntityAndEditsNothingElse)
+{
+    const ECS::FEntity First = Spawn("First");
+    const ECS::FEntity Second = Spawn("Second");
+    Registry.Emplace<SPointLightComponent>(First).Intensity = 1.0f;
+    Registry.Emplace<SPointLightComponent>(Second).Intensity = 2.0f;
+    Tool.AddSelectedEntity(First);
+    Tool.AddSelectedEntity(Second);
+
+    auto& Panel = Tool.Details;
+    Tool.RebuildPropertyTables(Panel, Tool.GetDetailsEntity(Panel));
+    EXPECT_EQ(Panel.Entity, Second);
+    EXPECT_EQ(Tool.GetDetailsTargets(Panel).Num(), 2);
+
+    CStruct* Type = SPointLightComponent::StaticStruct();
+    FProperty* Property = Type->GetProperty(FName("Intensity"));
+    const auto Edit = [&](float NewValue)
+    {
+        SPointLightComponent& Light = Registry.Get<SPointLightComponent>(Panel.Entity);
+        Light.Intensity = NewValue;
+        Tool.OnPostPropertyChangeEvent(Panel, FPropertyChangedEvent{ Type, Property, Property->Name, true, Type->OffsetWithin(&Light, &Light.Intensity) });
+    };
+    Edit(5.0f);
+    EXPECT_EQ(Registry.Get<SPointLightComponent>(First).Intensity, 5.0f) << "an unlocked panel edits the whole selection";
+
+    Panel.bLocked = true;
+    Tool.RebuildPropertyTables(Panel, Tool.GetDetailsEntity(Panel));
+    EXPECT_EQ(Tool.GetDetailsTargets(Panel).Num(), 1);
+    Edit(9.0f);
+    EXPECT_EQ(Registry.Get<SPointLightComponent>(Second).Intensity, 9.0f);
+    EXPECT_EQ(Registry.Get<SPointLightComponent>(First).Intensity, 5.0f);
+
+    Tool.ClearSelectedEntities();
+    Tool.AddSelectedEntity(First);
+    EXPECT_EQ(Tool.GetDetailsEntity(Panel), Second);
+    Panel.bLocked = false;
+    EXPECT_EQ(Tool.GetDetailsEntity(Panel), First);
+}
+
+TEST_F(SceneOutliner, AnEntitysOwnPanelClosesWithItOrWithTheWorld)
+{
+    const ECS::FEntity Crate = Spawn("Crate");
+    const ECS::FEntity Lamp = Spawn("Lamp");
+    Tool.RequestDetailsWindow({ Crate });
+    Tool.ProcessDetailsWindows();
+    Tool.RequestDetailsWindow({ Lamp });
+    Tool.ProcessDetailsWindows();
+    ASSERT_EQ(Tool.DetailsWindows.Num(), 2);
+    EXPECT_EQ(Tool.DetailsWindows[1]->Window->Name, FName("Lamp###Details3"));
+
+    Registry.Get<SNameComponent>(Lamp).Name = FName("Lantern");
+    World->DestroyEntity(Crate);
+    Tool.ProcessDetailsWindows();
+    ASSERT_EQ(Tool.DetailsWindows.Num(), 1);
+    EXPECT_EQ(Tool.DetailsWindows[0]->Window->Name, FName("Lantern###Details3"));
+
+    Tool.RequestDetailsWindow({ Lamp });
+    Tool.ProcessDetailsWindows();
+    ASSERT_EQ(Tool.DetailsWindows.Num(), 2);
+    EXPECT_EQ(Tool.DetailsWindows[1]->WindowNumber, 2) << "the lowest number free is used again, for the place saved with it";
+
+    Tool.DetailsWindows[1]->Window->bOpen = false;
+    Tool.ProcessDetailsWindows();
+    EXPECT_EQ(Tool.DetailsWindows.Num(), 1);
+    Tool.DropDetails();
+    Tool.ProcessDetailsWindows();
+    EXPECT_TRUE(Tool.DetailsWindows.IsEmpty());
+}
+
+TEST_F(SceneOutliner, PastingAComponentAddsItWhereItIsMissingAsOneUndoStep)
+{
+    const ECS::FEntity Lit = Spawn("Lit");
+    const ECS::FEntity Dark = Spawn("Dark");
+    Registry.Emplace<SPointLightComponent>(Lit).Intensity = 1.0f;
+
+    const auto Copy = [](CStruct* Type, void* Component)
+    {
+        FComponentClipboard Clipboard;
+        Clipboard.Type = Type;
+        FMemoryWriter Writer(Clipboard.Bytes);
+        FObjectProxyArchiver Ar(Writer, false);
+        Type->SerializeProperties(Ar, Component);
+        return Clipboard;
+    };
+    SPointLightComponent Bright;
+    Bright.Intensity = 7.0f;
+    Tool.PasteComponent(Copy(SPointLightComponent::StaticStruct(), &Bright), { Lit, Dark });
+    EXPECT_EQ(Registry.Get<SPointLightComponent>(Lit).Intensity, 7.0f);
+    ASSERT_TRUE(Registry.HasAny<SPointLightComponent>(Dark));
+    EXPECT_EQ(Registry.Get<SPointLightComponent>(Dark).Intensity, 7.0f);
+
+    Tool.Undo();
+    EXPECT_FALSE(Tool.CanUndo());
+    EXPECT_FALSE(Registry.HasAny<SPointLightComponent>(Dark));
+    EXPECT_EQ(Registry.Get<SPointLightComponent>(Lit).Intensity, 1.0f);
+
+    TStrongObjectPtr<CEditorSideTestScript> Script = NewObject<CEditorSideTestScript>();
+    SEntityScriptComponent& Scripted = Registry.Emplace<SEntityScriptComponent>(Lit);
+    Scripted.Scripts.Add(Script);
+    Script->Goal = Script.Get();
+    Tool.PasteComponent(Copy(SEntityScriptComponent::StaticStruct(), &Scripted), { Dark });
+    ASSERT_TRUE(Registry.HasAny<SEntityScriptComponent>(Dark));
+    const auto& Pasted = Registry.Get<SEntityScriptComponent>(Dark).Scripts;
+    ASSERT_EQ(Pasted.Num(), 1);
+    EXPECT_EQ(Pasted[0]->GetClass(), CEditorSideTestScript::StaticClass());
+    EXPECT_NE(Pasted[0].Get(), Script.Get()) << "each entity owns its script";
+    EXPECT_EQ(static_cast<CEditorSideTestScript*>(Pasted[0].Get())->Goal.Get(), Script.Get());
 }

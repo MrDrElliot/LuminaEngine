@@ -402,7 +402,16 @@ namespace Lumina
                     ApplyNodeExtras(Registry, Entity, Node, Static, SceneCollision);
                     if (CSkeletalMesh* Skinned = Cast<CSkeletalMesh>(MeshAt(Slot.SkinnedResource)))
                     {
-                        Registry.Emplace<SSkeletalMeshComponent>(Entity).SkeletalMesh = Skinned;
+                        // The bones already put the mesh where its first node is, so an entity under each node takes that back out.
+                        const auto Placed = Algo::FindIf(SourceData.MeshInstances, [&Node](const FSourceMeshInstance& Instance) { return (int32)Instance.SlotIndex == Node.MeshSlot; });
+                        const FMatrix4 World = Placed != SourceData.MeshInstances.end() ? Placed->WorldTransform : FMatrix4(1.0f);
+                        ECS::FEntity Holder = Entity;
+                        if (World != FMatrix4(1.0f))
+                        {
+                            Holder = MakeEntity(FName(FormatAs<FFixedString>("{}_Skin", Node.Name)), FTransform(Math::Inverse(World)));
+                            Registry.AttachChild(Holder, Entity);
+                        }
+                        Registry.Emplace<SSkeletalMeshComponent>(Holder).SkeletalMesh = Skinned;
                     }
                     break;
                 }

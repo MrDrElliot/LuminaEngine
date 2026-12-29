@@ -1,6 +1,7 @@
 ﻿#include "MaterialInput.h"
 #include "MaterialCompiler.h"
 #include "Nodes/MaterialGraphNode.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/NodeGraph/GraphEditor.h"
 
 namespace Lumina
@@ -60,7 +61,7 @@ namespace Lumina
 
         // The value is written in place, so the edit must be reported or nothing marks a recompile.
         ImGui::SetNextItemWidth(FGraphNodeStyle::EditorWidth(1));
-        if (ImGui::DragFloat("##Value", NodeValue, 0.01f, 0.0f, 0.0f, "%.3g"))
+        if (ImGuiX::DragFloat("##Value", NodeValue, 0.01f, 0.0f, 0.0f, "%.3g"))
         {
             MaterialNode->NotifyValueEdited();
         }

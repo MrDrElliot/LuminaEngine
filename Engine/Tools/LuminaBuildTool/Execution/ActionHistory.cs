@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using LuminaBuildTool.Core;
+using LuminaBuildTool.Graph;
 
 namespace LuminaBuildTool.Execution;
 
@@ -8,8 +9,8 @@ public sealed class ActionHistoryData
     /// <summary>Output file to the command key that produced it.</summary>
     public Dictionary<string, string> CommandKeys { get; set; } = new();
 
-    /// <summary>Output file to a fingerprint of every input seen when it was last produced successfully.</summary>
-    public Dictionary<string, string> InputFingerprints { get; set; } = new();
+    /// <summary>Output file to a fingerprint of that file and every input, taken when it was last produced successfully.</summary>
+    public Dictionary<string, string> Fingerprints { get; set; } = new();
 }
 
 /// <summary>Remembers the exact command that produced each output.</summary>
@@ -21,7 +22,7 @@ public sealed class ActionHistory
 
     private readonly ConcurrentDictionary<string, string> CommandKeys = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly ConcurrentDictionary<string, string> InputFingerprints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> Fingerprints = new(StringComparer.OrdinalIgnoreCase);
 
     private bool bDirty;
 
@@ -53,7 +54,7 @@ public sealed class ActionHistory
             }
 
             Dropped += LoadExisting(Data.CommandKeys, History.CommandKeys)
-                + LoadExisting(Data.InputFingerprints, History.InputFingerprints);
+                + LoadExisting(Data.Fingerprints, History.Fingerprints);
         }
 
         if (Dropped > 0)
@@ -72,7 +73,7 @@ public sealed class ActionHistory
 
         foreach ((string Output, string Value) in Recorded)
         {
-            if (PathUtils.IsMissingFile(Output))
+            if (!File.Exists(BuildAction.OutputOf(Output)))
             {
                 Dropped++;
                 continue;
@@ -109,9 +110,9 @@ public sealed class ActionHistory
             DataFor(Output).CommandKeys[Output] = Key;
         }
 
-        foreach ((string Output, string Fingerprint) in InputFingerprints.OrderBy(P => P.Key, StringComparer.OrdinalIgnoreCase))
+        foreach ((string Output, string Fingerprint) in Fingerprints.OrderBy(P => P.Key, StringComparer.OrdinalIgnoreCase))
         {
-            DataFor(Output).InputFingerprints[Output] = Fingerprint;
+            DataFor(Output).Fingerprints[Output] = Fingerprint;
         }
 
         foreach ((string HistoryFile, ActionHistoryData Data) in DataByFile)
@@ -134,28 +135,28 @@ public sealed class ActionHistory
         bDirty = true;
     }
 
-    /// <summary>Records the exact set of inputs this output was last produced from.</summary>
-    public void RecordInputFingerprint(string OutputFile, string Fingerprint)
+    /// <summary>Records the output as written and the exact set of inputs it came from.</summary>
+    public void RecordFingerprint(string OutputFile, string Fingerprint)
     {
-        InputFingerprints[OutputFile] = Fingerprint;
+        Fingerprints[OutputFile] = Fingerprint;
         bDirty = true;
     }
 
-    /// <summary>True when this output has no recorded inputs, or they are not the ones on disk now.</summary>
-    public bool HasInputsChanged(string OutputFile, string Fingerprint)
+    /// <summary>True when nothing is recorded for this output, or it or an input is not the file on disk now.</summary>
+    public bool HasFingerprintChanged(string OutputFile, string Fingerprint)
     {
-        return !InputFingerprints.TryGetValue(OutputFile, out string? Recorded) || Recorded != Fingerprint;
+        return !Fingerprints.TryGetValue(OutputFile, out string? Recorded) || Recorded != Fingerprint;
     }
 
-    public string GetInputFingerprint(string OutputFile)
+    public string GetFingerprint(string OutputFile)
     {
-        return InputFingerprints.TryGetValue(OutputFile, out string? Recorded) ? Recorded : string.Empty;
+        return Fingerprints.TryGetValue(OutputFile, out string? Recorded) ? Recorded : string.Empty;
     }
 
     public void Forget(string OutputFile)
     {
         bool bRemoved = CommandKeys.TryRemove(OutputFile, out _);
-        bRemoved |= InputFingerprints.TryRemove(OutputFile, out _);
+        bRemoved |= Fingerprints.TryRemove(OutputFile, out _);
 
         if (bRemoved)
         {

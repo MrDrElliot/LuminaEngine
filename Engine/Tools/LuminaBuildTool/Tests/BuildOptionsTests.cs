@@ -44,6 +44,37 @@ public sealed class BuildOptionsTests : IDisposable
     }
 
     [Fact]
+    public void AFeatureNoRuleReadIsReported()
+    {
+        BuildOptions Options = Load("-DevUI=off", "-DevIU=off", "-Tracy=on", "-Configuration=Debug");
+        Options.GetMode("DevUI");
+
+        Assert.Equal(["DevIU"], Options.GetUnreadFeatures());
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{ "Features": { "Tracy": "sometimes" } }""")]
+    [InlineData("""{ "Features": { "Tracy": 3 } }""")]
+    public void AConfigurationFileThatCannotBeReadStopsTheBuild(string Contents)
+    {
+        string ConfigFile = Path.Combine(TempDirectory, "Engine", "Build", "BuildConfiguration.json");
+        File.WriteAllText(ConfigFile, Contents);
+
+        Assert.Contains("BuildConfiguration.json", Assert.Throws<BuildException>(() => Load()).Message);
+    }
+
+    [Fact]
+    public void AProjectFileThatCannotBeReadStopsTheBuild()
+    {
+        string ProjectRoot = Directory.CreateDirectory(Path.Combine(TempDirectory, "Game")).FullName;
+        File.WriteAllText(Path.Combine(ProjectRoot, "Game.lproject"), """{ "Plugins": [ """);
+
+        BuildException Failed = Assert.Throws<BuildException>(() => BuildOptions.Load(BuildDirectories.Discover(TempDirectory, ProjectRoot), null));
+        Assert.Contains("Game.lproject", Failed.Message);
+    }
+
+    [Fact]
     public void MalformedValueThrowsForConfiguredFeature()
     {
         Assert.Throws<BuildException>(() => Load("-Tracy=maybe"));

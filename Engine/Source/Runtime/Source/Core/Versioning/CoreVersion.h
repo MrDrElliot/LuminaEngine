@@ -124,6 +124,12 @@ enum class ELuminaEngineVersion : uint32
 	// A world that keeps entities in their own files names the ones its world-level entities reference by id, not by handle.
 	WORLD_LEVEL_ENTITY_GUIDS,
 
+	// A skinned mesh carries its blend shapes, and which source vertex each meshlet vertex was copied from.
+	MESH_MORPH_TARGETS,
+
+	// A skinned mesh carries which of its source vertices are cloth.
+	MESH_CLOTH,
+
 	AUTOMATIC_VERSION_PLUS_ONE,
 	AUTOMATIC_VERSION = AUTOMATIC_VERSION_PLUS_ONE - 1
 };

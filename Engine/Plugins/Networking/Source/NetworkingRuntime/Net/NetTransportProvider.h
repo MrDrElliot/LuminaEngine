@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Memory/SmartPtr.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 
 namespace Lumina
 {

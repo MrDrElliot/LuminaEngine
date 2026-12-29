@@ -20,13 +20,6 @@ public static unsafe class RpcRuntime
     // Keyed weakly by type, so a hot reload's old types are not pinned. A null entry is a method that failed to bind.
     private static readonly ConditionalWeakTable<Type, Dictionary<string, FBinding?>> Bindings = new();
 
-    internal static bool IsReceiving => Lumina.ScriptNet.IsReceivingRpc();
-
-    internal static Connection CurrentCaller()
-    {
-        return IsReceiving ? new Connection(Lumina.ScriptNet.GetReceivingCaller()) : Connection.Local;
-    }
-
     // False runs the body here and only here. True means the call goes out once Call has its arguments.
     public static bool Begin(Lumina.CEntityScript Script, string Method, out RpcCall Call)
     {

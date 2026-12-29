@@ -1,6 +1,7 @@
 #include "EditorUI.h"
 
 #include "Assets/AssetTypes/Material/Material.h"
+#include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
 #include "Core/Application/Application.h"
 #include "FileSystem/FileSystem.h"
@@ -10,6 +11,7 @@
 #include "Platform/GenericPlatform.h"
 #include "Scripting/DotNet/DotNetHost.h"
 #include "Settings/EditorSettings.h"
+#include "Shell/AssetSearchDialog.h"
 #include "Shell/RecentProjects.h"
 #include "Shell/TracyLauncher.h"
 #include "Tools/CodeWorkspace/CodeWorkspaceTool.h"
@@ -33,6 +35,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "UI/CodeEditor/CodeDocument.h"
+#include "UI/Widgets/CategorizedPicker.h"
 
 namespace Lumina
 {
@@ -88,11 +91,14 @@ namespace Lumina
             }
         };
 
-        // The menu label after its icon glyph, which is what a caller can type.
+        // The menu label after its icon glyph and before its ImGui id, which is what a caller can type.
         FStringView GetNameInLabel(FStringView Label)
         {
+            Label = Label.Mid(0, static_cast<int32>(ImGui::FindRenderedTextEnd(Label.GetData(), Label.GetData() + Label.Len()) - Label.GetData()));
+
+            // A glyph is outside ASCII, so a label that starts with a letter has none.
             const int32 Space = Label.Find(" ");
-            return Space == Constants::kIndexNone ? Label : Label.Mid(Space + 1);
+            return Space == Constants::kIndexNone || static_cast<uint8>(Label[0]) < 0x80 ? Label : Label.Mid(Space + 1);
         }
 
         TVector<FToolChoice> GatherToolChoices()
@@ -143,13 +149,6 @@ namespace Lumina
             }
             OutError = Format("{} '{}'. Tools are {}.", NumPartial == 0 ? "No tool is named" : "Several tools match", Name, Names);
             return {};
-        }
-
-        void DrawMenuHeading(const char* Label)
-        {
-            ImGui::Spacing();
-            ImGui::TextColored(EditorColors::TextDim(), "%s", Label);
-            ImGui::Separator();
         }
     }
 
@@ -208,24 +207,6 @@ namespace Lumina
         return true;
     }
 
-    void FEditorUI::DrawToolMenuItem(const FEditorToolPanel& Panel)
-    {
-        FEditorTool* Existing = FindToolByTypeID(Panel.TypeID);
-        if (!ImGui::MenuItem(Panel.Label, nullptr, Existing != nullptr))
-        {
-            return;
-        }
-
-        if (Existing != nullptr)
-        {
-            CloseToolTabs({ Existing });
-        }
-        else
-        {
-            Panel.Create(*this);
-        }
-    }
-
     void FEditorUI::DrawTitleBarMenu()
     {
         const float Scale     = ImGuiX::GetUIScale();
@@ -260,19 +241,15 @@ namespace Lumina
         ImGui::PushStyleColor(ImGuiCol_Header, EditorColors::WithAlpha(EditorColors::Accent(), 0.22f));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, EditorColors::WithAlpha(EditorColors::Accent(), 0.32f));
 
-        const auto DrawMenu = [this, Scale](const char* Label, void (FEditorUI::*DrawContents)())
+        for (const char* Menu : { "File", "Project", "Tools", "Help" })
         {
             ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f * Scale, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-            if (ImGui::BeginMenu(Label))
+            if (ImGui::BeginMenu(Menu))
             {
-                (this->*DrawContents)();
+                GatherCommands().DrawMenu(Menu);
                 ImGui::EndMenu();
             }
-        };
-        DrawMenu("File", &FEditorUI::DrawFileMenu);
-        DrawMenu("Project", &FEditorUI::DrawProjectMenu);
-        DrawMenu("Tools", &FEditorUI::DrawToolsMenu);
-        DrawMenu("Help", &FEditorUI::DrawHelpMenu);
+        }
 
         ImGui::PopStyleColor(6);
         ImGui::PopStyleVar(3);
@@ -301,210 +278,215 @@ namespace Lumina
         }
     }
 
-    void FEditorUI::DrawFileMenu()
+    FEditorCommand& FEditorUI::AddPanelCommand(FEditorCommands& Commands, const FEditorToolPanel& Panel)
     {
-        // Mirrors the Ctrl+S the focused tool handles, so the menu and shortcut do the same thing.
-        if (ImGui::MenuItem(LE_ICON_ZIP_DISK " Save", "Ctrl+S", false, LastActiveTool != nullptr))
+        FEditorTool* Existing = FindToolByTypeID(Panel.TypeID);
+        FEditorCommand& Command = Commands.Add(Panel.Label, [this, &Panel]
         {
-            LastActiveTool->OnSave();
-        }
-
-        if (ImGui::MenuItem(LE_ICON_ZIP_DISK " Save All", "Ctrl+Shift+S"))
-        {
-            SaveAllDirtyPackages();
-        }
-        if (ImGui::MenuItem(LE_ICON_ZIP_DISK " Resave All Assets"))
-        {
-            ResaveAllAssets();
-        }
-        ImGui::SetItemTooltip("Saves every asset an older engine wrote in the current format, so a future engine can still read it.");
-        if (ImGui::MenuItem(LE_ICON_CHECK_CIRCLE " Validate Assets"))
-        {
-            ValidateAllAssets();
-        }
-        ImGui::SetItemTooltip("Loads every asset and lists what is wrong with it, including what the project's own validators find.");
-
-        ImGui::Separator();
-
-        // Read from the binding rather than written out, so rebinding the chord relabels the menu with it.
-        const FString ReloadChord = GetDefault<CEditorSettings>()->ReloadScriptsHotkey.GetDisplayName();
-        if (ImGui::MenuItem(LE_ICON_LANGUAGE_CSHARP " Recompile C# Assemblies", *ReloadChord))
-        {
-            DotNet::RequestScriptReload();
-        }
-
-        ImGui::Separator();
-
-        DrawToolMenuItem(kSettingsPanel);
-
-        if (ImGui::BeginMenu(LE_ICON_ROTATE_LEFT " Recent"))
-        {
-            const TVector<FString> Recents = RecentProjects::GetExisting();
-            for (const FString& ProjectFile : Recents)
+            if (FEditorTool* Open = FindToolByTypeID(Panel.TypeID))
             {
-                if (ImGui::MenuItem(*RecentProjects::GetDisplayName(ProjectFile), *ProjectFile))
+                CloseToolTabs({ Open });
+            }
+            else
+            {
+                Panel.Create(*this);
+            }
+        });
+        Command.bChecked = Existing != nullptr;
+        if (Existing != nullptr)
+        {
+            Command.Reveal = [this, &Panel]
+            {
+                if (const FEditorTool* Open = FindToolByTypeID(Panel.TypeID))
                 {
-                    LoadProject(ProjectFile);
+                    FocusTool(*Open);
                 }
-            }
-            if (Recents.IsEmpty())
-            {
-                ImGui::TextColored(EditorColors::TextMuted(), "(none)");
-            }
-            ImGui::EndMenu();
+            };
         }
-
-        ImGui::Separator();
-
-        if (ImGui::BeginMenu(LE_ICON_HAMMER " Shaders"))
-        {
-            if (ImGui::MenuItem(LE_ICON_MATERIAL_DESIGN " Recompile Default Material", "F5"))
-            {
-                CMaterial::CreateDefaultMaterial();
-            }
-
-            if (ImGui::MenuItem(LE_ICON_FOLDER " Open Shaders Directory"))
-            {
-                Platform::LaunchURL(UTF8_TO_TCHAR(*Paths::GetEngineShadersDirectory()));
-            }
-
-            ImGui::EndMenu();
-        }
-
-        ImGui::Separator();
-
-        if (ImGui::MenuItem(LE_ICON_DOOR_OPEN " Exit", "Alt+F4"))
-        {
-            FApplication::RequestExit();
-        }
+        return Command;
     }
 
-    void FEditorUI::DrawProjectMenu()
+    FEditorCommands FEditorUI::GatherCommands()
     {
-        if (ImGui::MenuItem(LE_ICON_FOLDER_PLUS " New Project..."))
-        {
-            ProjectDialogs.ShowNew();
-        }
+        FEditorCommands Commands;
+        AddFileCommands(Commands);
 
-        ImGui::Separator();
+        Commands.Menu("Project");
+        Commands.Add(LE_ICON_FOLDER_PLUS " New Project...", [this] { ProjectDialogs.ShowNew(); });
+        Commands.Group();
+        FEditorCommand& Package = AddPanelCommand(Commands, kPackagerPanel);
 
         // Packaging compiles the game target, which an installed build has no sources or toolchain for.
         if (Paths::IsInstalledBuild())
         {
-            ImGui::MenuItem(kPackagerPanel.Label, nullptr, false, false);
-            ImGui::SetItemTooltip("Packaging a game needs a source build of the engine.");
+            Package.bEnabled = false;
+            Package.ToolTip = "Packaging a game needs a source build of the engine.";
         }
-        else
-        {
-            DrawToolMenuItem(kPackagerPanel);
-        }
+
+        AddToolsCommands(Commands);
+
+        const auto AddLink = [&Commands](const char* Label, const TCHAR* URL) { Commands.Add(Label, [URL] { Platform::LaunchURL(URL); }); };
+        Commands.Menu("Help");
+        AddLink(LE_ICON_GROUP " Discord", TEXT("https://discord.gg/UhTmzB8UdY"));
+        AddLink(LE_ICON_BOOK " Documentation", TEXT("https://luminagameengine.com/"));
+        Commands.Group();
+        AddLink(LE_ICON_GITHUB " GitHub Repository", TEXT("https://github.com/MrDrElliot/LuminaEngine"));
+        AddLink(LE_ICON_BUG " Report Issue", TEXT("https://github.com/MrDrElliot/LuminaEngine/issues"));
+        Commands.Group();
+        AddLink(LE_ICON_PATREON " Support Lumina on Patreon", TEXT("https://www.patreon.com/c/DrElliot"));
+        Commands.Group();
+        AddPanelCommand(Commands, kAboutPanel);
+        return Commands;
     }
 
-    void FEditorUI::DrawToolsMenu()
+    void FEditorUI::AddFileCommands(FEditorCommands& Commands)
     {
-        DrawMenuHeading("Workspace");
+        Commands.Menu("File");
+        Commands.Add(LE_ICON_FILE_SEARCH " Open Asset...", [this] { ShowAssetSearch(*this); }, "Ctrl+P");
+        Commands.Add(LE_ICON_CONSOLE_LINE " Command Palette...", [this] { ShowCommandPalette(); }, "Ctrl+Shift+P");
 
-        DrawToolMenuItem(kTerminalPanel);
-        DrawToolMenuItem(kCodePanel);
+        Commands.Group();
 
-        DrawMenuHeading("Debug Windows");
+        // Mirrors the Ctrl+S the focused tool handles, so the menu and shortcut do the same thing.
+        Commands.Add(LE_ICON_ZIP_DISK " Save", [this]
+        {
+            if (LastActiveTool != nullptr)
+            {
+                LastActiveTool->OnSave();
+            }
+        }, "Ctrl+S").bEnabled = LastActiveTool != nullptr;
+        Commands.Add(LE_ICON_ZIP_DISK " Save All", [this] { SaveAllDirtyPackages(); }, "Ctrl+Shift+S");
+        Commands.Add(LE_ICON_ZIP_DISK " Resave All Assets", [this] { ResaveAllAssets(); }, {},
+                     "Saves every asset an older engine wrote in the current format, so a future engine can still read it.");
+        Commands.Add(LE_ICON_CHECK_CIRCLE " Validate Assets", [this] { ValidateAllAssets(); }, {},
+                     "Loads every asset and lists what is wrong with it, including what the project's own validators find.");
 
+        // Read from the binding rather than written out, so rebinding the chord relabels the menu with it.
+        Commands.Group();
+        Commands.Add(LE_ICON_LANGUAGE_CSHARP " Recompile C# Assemblies", [] { DotNet::RequestScriptReload(); },
+                     GetDefault<CEditorSettings>()->ReloadScriptsHotkey.GetDisplayName());
+
+        Commands.Group();
+        AddPanelCommand(Commands, kSettingsPanel);
+
+        Commands.Submenu(LE_ICON_ROTATE_LEFT " Recent");
+        const TVector<FString> Recents = RecentProjects::GetExisting();
+        for (const FString& ProjectFile : Recents)
+        {
+            Commands.Add(RecentProjects::GetDisplayName(ProjectFile), [this, ProjectFile] { LoadProject(ProjectFile); }, ProjectFile);
+        }
+        if (Recents.IsEmpty())
+        {
+            Commands.Add("(none)", {}).bEnabled = false;
+        }
+
+        Commands.Group();
+        Commands.Submenu(LE_ICON_HAMMER " Shaders");
+        Commands.Add(LE_ICON_MATERIAL_DESIGN " Recompile Default Material", [] { CMaterial::CreateDefaultMaterial(); }, "F5");
+        Commands.Add(LE_ICON_FOLDER " Open Shaders Directory", [] { Platform::LaunchURL(UTF8_TO_TCHAR(*Paths::GetEngineShadersDirectory())); });
+
+        Commands.Group();
+        Commands.Add(LE_ICON_DOOR_OPEN " Exit", [] { FApplication::RequestExit(); }, "Alt+F4");
+    }
+
+    void FEditorUI::AddToolsCommands(FEditorCommands& Commands)
+    {
+        Commands.Menu("Tools");
+        Commands.Group("Workspace");
+        AddPanelCommand(Commands, kTerminalPanel);
+        AddPanelCommand(Commands, kCodePanel);
+
+        Commands.Group("Debug Windows");
         for (const FEditorToolPanel& Panel : kDebugPanels)
         {
-            DrawToolMenuItem(Panel);
+            AddPanelCommand(Commands, Panel);
         }
 
-        if (!FToolsMenuRegistry::Get().IsEmpty())
+        Commands.Group("Plugins");
+        for (const FToolsMenuEntry& Entry : FToolsMenuRegistry::Get().GetEntries())
         {
-            DrawMenuHeading("Plugins");
-
-            for (const FToolsMenuEntry& Entry : FToolsMenuRegistry::Get().GetEntries())
+            if (Entry.OnToggle)
             {
-                const bool bActive = Entry.IsActive && Entry.IsActive();
-                if (ImGui::MenuItem(*Entry.Label, nullptr, bActive) && Entry.OnToggle)
-                {
-                    Entry.OnToggle();
-                }
+                Commands.Add(Entry.Label, Entry.OnToggle).bChecked = Entry.IsActive && Entry.IsActive();
             }
         }
 
-        DrawMenuHeading("ImGui Tools");
+        const auto AddFlag = [&Commands](const char* Label, bool& bFlag) { Commands.Add(Label, [&bFlag] { bFlag = !bFlag; }).bChecked = bFlag; };
+        Commands.Group("ImGui Tools");
+        AddFlag(LE_ICON_WINDOW_OPEN " ImGui Style Editor", ImGuiWindows.bStyleEditor);
+        AddFlag(LE_ICON_WINDOW_OPEN " ImGui Demo", ImGuiWindows.bDemo);
+        AddFlag(LE_ICON_CHART_BAR " ImPlot Demo", ImGuiWindows.bPlotDemo);
 
-        ImGui::MenuItem(LE_ICON_WINDOW_OPEN " ImGui Style Editor", nullptr, &ImGuiWindows.bStyleEditor);
-        ImGui::MenuItem(LE_ICON_WINDOW_OPEN " ImGui Demo", nullptr, &ImGuiWindows.bDemo);
-        ImGui::MenuItem(LE_ICON_CHART_BAR " ImPlot Demo", nullptr, &ImGuiWindows.bPlotDemo);
+        Commands.Group("External Tools");
+        Commands.Add(LE_ICON_WATCH " Tracy Profiler", [] { LaunchTracyProfiler(); }, "F7");
 
-        DrawMenuHeading("External Tools");
-
-        if (ImGui::MenuItem(LE_ICON_WATCH " Tracy Profiler", "F7"))
+        Commands.Submenu(LE_ICON_CAMERA " Screenshot");
+        Commands.Add("Save PNG (Tonemapped)", [] { Screenshot::CaptureActiveWorld(Screenshot::ECaptureSource::FinalLDR); }, "F9");
+        Commands.Add("Save HDR (Linear)", [] { Screenshot::CaptureActiveWorld(Screenshot::ECaptureSource::SceneHDR); }, "Shift+F9");
+        Commands.Add(LE_ICON_FOLDER " Open Screenshots Folder", []
         {
-            LaunchTracyProfiler();
-        }
-
-        if (ImGui::BeginMenu(LE_ICON_CAMERA " Screenshot"))
-        {
-            if (ImGui::MenuItem("Save PNG (Tonemapped)", "F9"))
-            {
-                Screenshot::CaptureActiveWorld(Screenshot::ECaptureSource::FinalLDR);
-            }
-            if (ImGui::MenuItem("Save HDR (Linear)", "Shift+F9"))
-            {
-                Screenshot::CaptureActiveWorld(Screenshot::ECaptureSource::SceneHDR);
-            }
-            ImGui::Separator();
-            if (ImGui::MenuItem(LE_ICON_FOLDER " Open Screenshots Folder"))
-            {
-                const FString Folder = Screenshot::GetScreenshotDirectory();
-                Paths::CreateDirectories(Folder);
-                Platform::LaunchURL(UTF8_TO_TCHAR(*Folder));
-            }
-            ImGui::EndMenu();
-        }
+            const FString Folder = Screenshot::GetScreenshotDirectory();
+            Paths::CreateDirectories(Folder);
+            Platform::LaunchURL(UTF8_TO_TCHAR(*Folder));
+        });
     }
 
-    void FEditorUI::DrawHelpMenu()
+    void FEditorUI::ShowCommandPalette()
     {
-        if (ImGui::MenuItem(LE_ICON_GROUP " Discord"))
+        TVector<FPickerItem> Items;
+        TVector<TFunction<void()>> Actions;
+        const auto Add = [&](FStringView Label, FString Category, const FString& Shortcut, const FString& ToolTip, TFunction<void()> Run)
         {
-            Platform::LaunchURL(TEXT("https://discord.gg/UhTmzB8UdY"));
-        }
+            Items.Add(FPickerItem{ .Name = FString(GetNameInLabel(Label)), .Key = Format("{}", Actions.Num()), .Category = Move(Category),
+                                   .Tooltip = ToolTip, .Detail = Shortcut });
+            Actions.Add(Move(Run));
+        };
 
-        if (ImGui::BeginMenu(LE_ICON_BOOK " Documentation"))
+        if (LastActiveTool != nullptr)
         {
-            if (ImGui::MenuItem(LE_ICON_GROUP " Lumina"))
+            const FString ToolName(GetNameInLabel(*LastActiveTool->GetToolName()));
+            LastActiveTool->ForEachAction([&](const FEditorAction& Action)
             {
-                Platform::LaunchURL(TEXT("https://luminagameengine.com/"));
+                if (Action.Callback)
+                {
+                    Add(Action.Name, Format("{}/{}", ToolName, Action.Category), Action.DefaultChord.ToDisplayString(), Action.Description, Action.Callback);
+                }
+            });
+        }
+
+        for (const FEditorCommand& Command : GatherCommands().GetAll())
+        {
+            if (Command.bEnabled)
+            {
+                const FStringView Submenu = GetNameInLabel(Command.Submenu);
+                Add(Command.Label, Submenu.IsEmpty() ? FString(Command.Menu) : Format("{}/{}", Command.Menu, Submenu), Command.Shortcut, Command.ToolTip,
+                    Command.Reveal ? Command.Reveal : Command.Run);
             }
-
-            ImGui::EndMenu();
         }
 
-        if (ImGui::MenuItem(LE_ICON_ACCOUNT_QUESTION " Tutorials"))
+        FCategorizedPicker Picker;
+        Picker.SearchHint = "Run a command...";
+        Picker.ItemNoun = "commands";
+        Picker.Width = 620.0f;
+
+        // Run once the palette is gone, since a command may open a dialog of its own.
+        ModalManager.CreateDialogue("Command Palette", ImVec2(0.0f, 0.0f),
+            [this, Tool = LastActiveTool, Items = Move(Items), Actions = Move(Actions), Picker = Move(Picker)]() mutable
         {
-            Platform::LaunchURL(TEXT("https://luminagameengine.com"));
-        }
-
-        ImGui::Separator();
-
-        if (ImGui::MenuItem(LE_ICON_GITHUB " GitHub Repository"))
-        {
-            Platform::LaunchURL(TEXT("https://github.com/MrDrElliot/LuminaEngine"));
-        }
-
-        if (ImGui::MenuItem(LE_ICON_BUG " Report Issue"))
-        {
-            Platform::LaunchURL(TEXT("https://github.com/MrDrElliot/LuminaEngine/issues"));
-        }
-
-        ImGui::Separator();
-
-        if (ImGui::MenuItem(LE_ICON_PATREON " Support Lumina on Patreon"))
-        {
-            Platform::LaunchURL(TEXT("https://www.patreon.com/c/DrElliot"));
-        }
-
-        ImGui::Separator();
-
-        DrawToolMenuItem(kAboutPanel);
+            const FPickerItem* Picked = Picker.DrawContents([&Items](TVector<FPickerItem>& Out) { Out = Items; });
+            if (Picked == nullptr)
+            {
+                return false;
+            }
+            ModalManager.RunWhenFree([this, Tool, Run = Move(Actions[std::atoi(*Picked->Key)])]
+            {
+                // The action may belong to a tool that closed since.
+                if (Tool == nullptr || Algo::Contains(GetTools(), Tool))
+                {
+                    Run();
+                }
+            });
+            return true;
+        });
     }
 }

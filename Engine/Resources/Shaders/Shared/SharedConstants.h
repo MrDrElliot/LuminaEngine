@@ -48,6 +48,19 @@
 #define MESH_HEADER_FLAG_CLUSTER_LOD    1u
 // The impostor's views cover the whole octahedron rather than the upper hemisphere.
 #define MESH_HEADER_FLAG_IMPOSTOR_FULL_SPHERE 2u
+// The mesh has blend shapes, reached through its header's Morph.
+#define MESH_HEADER_FLAG_MORPHS         4u
+// The mesh has cloth, reached through its header's Cloth.
+#define MESH_HEADER_FLAG_CLOTH          8u
+
+// One workgroup solves a whole piece of cloth in its shared memory, which bounds all three.
+#define CLOTH_LANES                     128
+#define CLOTH_MAX_PARTICLES             1024
+#define CLOTH_MAX_COLLIDERS             48
+
+// FClothJob::Flags.
+#define CLOTH_JOB_WORLD_COLLISION       1u
+#define CLOTH_JOB_SELF_COLLISION        2u
 
 // FCullData::VirtualGeometryFlags, the project's runtime toggles.
 #define VG_FLAG_PROXIES                 1u

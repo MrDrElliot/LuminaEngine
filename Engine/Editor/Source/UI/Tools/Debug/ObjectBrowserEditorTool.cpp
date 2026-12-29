@@ -13,6 +13,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Properties/PropertyTable.h"
 
 namespace Lumina
@@ -242,7 +243,7 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(90.0f);
-        ImGui::SliderFloat("##Interval", &RefreshInterval, 0.25f, 5.0f, "%.2fs");
+        ImGuiX::SliderFloat("##Interval", &RefreshInterval, 0.25f, 5.0f, "%.2fs");
 
         ImGui::SameLine();
         ImGui::TextDisabled("|");

@@ -2,6 +2,7 @@
 
 #include "Core/Object/ObjectMacros.h"
 #include "Config/DeveloperSettings.h"
+#include "World/Net/NetInterpolation.h"
 #include "NetworkSettings.generated.h"
 
 namespace Lumina
@@ -15,6 +16,10 @@ namespace Lumina
         // Most remote connections a server accepts.
         PROPERTY(Editable, Category = "Server", ClampMin = 1, ClampMax = 4000)
         int32 MaxClients = 64;
+
+        // Most connections one address may hold, so one machine cannot take every slot. Players behind one router share an address. Zero is no limit.
+        PROPERTY(Editable, Category = "Server", ClampMin = 0, ClampMax = 4000)
+        int32 MaxClientsPerAddress = 64;
 
         // Seconds a client waits for its host to answer before it gives up and reports TimedOut.
         PROPERTY(Editable, Category = "Session", ClampMin = 1.0f, Units = "s")
@@ -36,32 +41,25 @@ namespace Lumina
         PROPERTY(Editable, Category = "Server")
         FString ServerName;
 
-        // The kDefault values are what NetMovementInterpSystem falls back to when it runs with no settings object.
-        static constexpr float kDefaultInterpDelay = 0.04f;
-
         // Floor for how many seconds a simulated proxy renders behind the newest received server time.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0.0f, ClampMax = 1.0f)
-        float InterpDelay = kDefaultInterpDelay;
-
-        static constexpr bool kDefaultEnableExtrapolation = false;
+        float InterpDelay = SNetSmoothing().Delay;
 
         // Dead-reckons a proxy's position from its last velocity when render time runs past the newest sample.
         PROPERTY(Editable, Category = "Replication")
-        bool bEnableExtrapolation = kDefaultEnableExtrapolation;
-
-        static constexpr float kDefaultTeleportDistance = 3.0f;
+        bool bEnableExtrapolation = SNetSmoothing().bExtrapolate;
 
         // A proxy that moved farther than this between two updates snaps instead of interpolating, so a teleport stays a teleport.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0.0f, Units = "m")
-        float TeleportDistance = kDefaultTeleportDistance;
+        float TeleportDistance = SNetSmoothing().TeleportDistance;
 
         // Most entities one client holds at once, keeping the nearest. Zero holds everything in range.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0, ClampMax = 65535)
         int32 MaxRelevantPerClient = 0;
 
-        // Transform bytes per second one client may receive. Past it the stalest and nearest go first. Zero is unlimited.
+        // Bytes of movement and state per second one client may receive, less while its connection loses packets. Past it the stalest and nearest go first. Zero is unlimited.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0, Units = "B/s")
-        int32 MaxSnapshotBytesPerClient = 0;
+        int32 MaxBytesPerClient = 131072;
 
         // Furthest back the host rewinds hitboxes to judge a shot. Longer forgives worse pings and lets players be hit later behind cover.
         PROPERTY(Editable, Category = "Lag Compensation", ClampMin = 0.0f, ClampMax = 1.0f, Units = "s")
@@ -83,24 +81,27 @@ namespace Lumina
         PROPERTY(Editable, Category = "Replication", ClampMin = 1.0f, ClampMax = 120.0f, Units = "Hz")
         float MoveAckRate = 20.0f;
 
-        static constexpr float kDefaultMaxExtrapolation = 0.25f;
-
         // Most seconds a proxy extrapolates past the newest sample before it holds still.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0.0f, ClampMax = 1.0f)
-        float MaxExtrapolation = kDefaultMaxExtrapolation;
-
-        static constexpr float kDefaultInterpBufferIntervals = 1.5f;
+        float MaxExtrapolation = SNetSmoothing().MaxExtrapolation;
 
         // Interpolation buffer depth per entity, in multiples of its measured send interval.
         PROPERTY(Editable, Category = "Replication", ClampMin = 1.0f, ClampMax = 3.0f)
-        float InterpBufferIntervals = kDefaultInterpBufferIntervals;
-
-        // Property bytes collected per host tick across all entities. Over budget, the oldest changes go first next tick, so none starve. Zero is unlimited.
-        PROPERTY(Editable, Category = "Replication|Flow Control", ClampMin = 0)
-        int32 MaxPropertyBytesPerTick = 32768;
+        float InterpBufferIntervals = SNetSmoothing().BufferIntervals;
 
         // How long the host waits for a client to acknowledge a property packet before sending its entities again, when no later packet shows it lost.
         PROPERTY(Editable, Category = "Replication|Flow Control", ClampMin = 0.05f, ClampMax = 10.0f, Units = "s")
         float PropertyAckTimeout = 1.0f;
+
+        SNetSmoothing GetSmoothing() const
+        {
+            SNetSmoothing Smoothing;
+            Smoothing.Delay            = InterpDelay;
+            Smoothing.BufferIntervals  = InterpBufferIntervals;
+            Smoothing.TeleportDistance = TeleportDistance;
+            Smoothing.bExtrapolate     = bEnableExtrapolation;
+            Smoothing.MaxExtrapolation = MaxExtrapolation;
+            return Smoothing;
+        }
     };
 }

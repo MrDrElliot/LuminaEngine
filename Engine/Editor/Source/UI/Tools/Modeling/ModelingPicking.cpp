@@ -1,5 +1,6 @@
 #include "ModelingPicking.h"
 
+#include "Core/Math/Intersect.h"
 #include "Modeling/ModelMeshBuild.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 
@@ -9,33 +10,6 @@ namespace Lumina
     {
         constexpr float kVertexPickPixels = 12.0f;
         constexpr float kEdgePickPixels   = 8.0f;
-
-        bool RayTriangle(const FVector3& Origin, const FVector3& Dir, const FVector3& A, const FVector3& B, const FVector3& C, float& OutT)
-        {
-            const FVector3 E1 = B - A;
-            const FVector3 E2 = C - A;
-            const FVector3 P = Math::Cross(Dir, E2);
-            const float Det = Math::Dot(E1, P);
-            if (Math::Abs(Det) < 1e-12f)
-            {
-                return false;
-            }
-            const float InvDet = 1.0f / Det;
-            const FVector3 S = Origin - A;
-            const float U = Math::Dot(S, P) * InvDet;
-            if (U < 0.0f || U > 1.0f)
-            {
-                return false;
-            }
-            const FVector3 Q = Math::Cross(S, E1);
-            const float V = Math::Dot(Dir, Q) * InvDet;
-            if (V < 0.0f || U + V > 1.0f)
-            {
-                return false;
-            }
-            OutT = Math::Dot(E2, Q) * InvDet;
-            return OutT > 0.0f;
-        }
 
         float DistanceSq(ImVec2 A, ImVec2 B)
         {
@@ -79,13 +53,13 @@ namespace Lumina
         OutDistance = FLT_MAX;
         for (int32 Tri = 0; Tri + 2 < Triangles.Num(); Tri += 3)
         {
-            float T = 0.0f;
+            Math::FTriangleHit Hit;
             const FVector3& A = World[Mesh.Corners[Triangles[Tri]]];
             const FVector3& B = World[Mesh.Corners[Triangles[Tri + 1]]];
             const FVector3& C = World[Mesh.Corners[Triangles[Tri + 2]]];
-            if (RayTriangle(Origin, Direction, A, B, C, T) && T < OutDistance)
+            if (Math::RayTriangle(Origin, Direction, A, B, C, Hit) && Hit.Distance < OutDistance)
             {
-                OutDistance = T;
+                OutDistance = Hit.Distance;
                 OutFace = TriangleFaces[Tri / 3];
                 bHit = true;
             }

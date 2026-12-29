@@ -139,10 +139,9 @@ namespace Lumina
 
         static constexpr int32 MaxPlayers = 4;
 
-        // Another client can join only a networked play session, since a standalone one has no server to join.
-        NODISCARD bool CanAddPlayer() const { return Play.bRunning && Play.Settings.NetMode != ENetMode::Standalone; }
+        NODISCARD bool CanAddPlayer() const { return Play.bRunning; }
 
-        // Starts one more client on the next update, in its own window.
+        // Starts one more player on the next update in its own window, joined to the session unless play is standalone.
         void RequestAddPlayer() { Play.bAddPlayerRequested = CanAddPlayer(); }
 
         NODISCARD int32 GetPIEPlayerCount() const { return Play.Settings.NumPlayers; }
@@ -162,6 +161,9 @@ namespace Lumina
 
         bool IsPlaySessionPaused() const;
         void SetPlaySessionPaused(bool bPause);
+
+        // Runs every player's world for one frame, or pauses them first when they are running.
+        void StepPlaySession();
         NODISCARD bool IsEjectedFromPlay() const { return Play.Ejected.bActive; }
         void SetEjectedFromPlay(bool bEject);
         void TickEjectState();
@@ -200,7 +202,7 @@ namespace Lumina
         // Undo is blocked during play, since its transactions target the editor's source world.
         bool AllowsUndoRedo() const override;
 
-        void OnSelectionChanged() override { Details.bDirty = true; }
+        void OnSelectionChanged() override { MarkDetailsDirty(); }
         CPackage* GetScenePackage() const override;
         NODISCARD bool SupportsSceneFolders() const override { return true; }
         void DrawOutlinerWorldSelector() override;
@@ -212,6 +214,8 @@ namespace Lumina
         void SetWorldPlayInEditor(bool bShouldPlay);
         void SetWorldNewSimulate(bool bShouldSimulate);
         void DrawPlaySettingsPopup();
+        void DrawPlayNetModeSettings();
+        void DrawNetworkSimulationSettings();
 
         // Starts the game in its own process against this project, with no editor around it.
         void LaunchStandalone();
@@ -343,8 +347,7 @@ namespace Lumina
             // Client runs a hidden dedicated server for its players unless they connect to an external one.
             ENetMode    NetMode = ENetMode::Standalone;
             bool        bExternalServer = false;
-            char        ExternalHost[256] = "127.0.0.1";
-            int32       ExternalPort = 7777;
+            char        ExternalAddress[1024] = "127.0.0.1:7777";
 
             // A separate game process reads assets off disk, so it opens the edited map only once saved.
             bool        bStandaloneCurrentMap = true;
@@ -432,6 +435,7 @@ namespace Lumina
         void RegisterEditorModes();
 
         NODISCARD IWorldEditorMode* GetActiveMode() const;
+        IPropertyKeyer* GetPropertyKeyer() const override;
 
         // Also clears any half-finished gizmo or vertex snap left by the previous mode.
         void SetActiveMode(int32 NewIndex);

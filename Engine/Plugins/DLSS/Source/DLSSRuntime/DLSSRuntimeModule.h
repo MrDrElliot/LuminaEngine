@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Core/Delegates/Delegate.h"
 #include "Core/Module/ModuleInterface.h"
 #include "Memory/SmartPtr.h"
 
@@ -14,14 +13,12 @@ namespace Lumina
     public:
 
         void StartupModule() override;
-        void ShutdownModule() override;
+
+        // NGX has to go before the device does.
+        void OnEngineShutdown() override;
 
     private:
 
-        // NGX has to go before the device does, and plugins shut down after the renderer has destroyed it.
-        void ShutdownBeforeDevice();
-
         TUniquePtr<FDLSSUpscaler> Upscaler;
-        FDelegateHandle           ShutdownStartedHandle;
     };
 }

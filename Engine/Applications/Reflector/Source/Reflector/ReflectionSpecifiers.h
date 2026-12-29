@@ -87,6 +87,7 @@ namespace Lumina::Reflection
     X(EditCondition,        Value,  Editor,    "Disables the property while the expression is false. Terms are Prop or Prop compared with ==, !=, <, <=, > or >= to a value, combined with !, &&, || and parentheses.") \
     X(EditConditionHides,   Flag,   Editor,    "Hides the property instead of disabling it while its EditCondition is false.") \
     X(EditConditionReason,  Value,  Editor,    "Tooltip shown on the property while its EditCondition disables it, saying how to enable it.") \
+    X(Required,             Flag,   Editor,    "Warns in the editor while the property is empty, such as an asset slot holding nothing.") \
     X(EditValidate,         Value,  Editor,    "Names a FUNCTION on the owning type that takes one value of the property's type and returns why it is not allowed, or an empty FString when it is.") \
     X(RequiresRecook,       Flag,   Editor,    "Editing the property triggers a recook of the owning asset.") \
     X(Pin,                  Value,  Editor,    "Makes the member a pin on its node graph node, Pin = Input or Pin = Output, typed from the member's type by the graph's schema.") \

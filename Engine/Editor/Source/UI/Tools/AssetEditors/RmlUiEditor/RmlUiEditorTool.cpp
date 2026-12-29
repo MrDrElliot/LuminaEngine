@@ -7,6 +7,7 @@
 #include "Core/Delegates/CoreDelegates.h"
 #include "Core/Object/ObjectCore.h"
 #include "Settings/EditorSettings.h"
+#include "UI/CodeEditor/CodeDrop.h"
 #include "UI/Tools/EditorToolContext.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
@@ -15,6 +16,7 @@
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiRenderer.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "UI/RmlUiBridge.h"
 #include "UI/RmlUiRenderer.h"
@@ -620,6 +622,10 @@ namespace Lumina
         FAssetEditorTool::OnInitialize();
 
         CodeEditor.SetLanguage(&Language);
+        CodeEditor.SetDropHandler([this](const DragDrop::FPayload& Payload, bool bDeclare)
+        {
+            return CodeDrop::MakeText(VirtualPath, Payload, bDeclare);
+        });
         ConfigureAutoComplete();
         LoadFromDisk();
 
@@ -1327,10 +1333,10 @@ namespace Lumina
             ImGui::SameLine();
             int W = (int)CanvasWidth, H = (int)CanvasHeight;
             ImGui::SetNextItemWidth(70.0f);
-            if (ImGui::DragInt("##rml_w", &W, 4.0f, 16, 7680, "W %d")) CanvasWidth  = (uint32)Math::Max(16, W);
+            if (ImGuiX::DragInt("##rml_w", &W, 4.0f, 16, 7680, "W %d")) CanvasWidth  = (uint32)Math::Max(16, W);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(70.0f);
-            if (ImGui::DragInt("##rml_h", &H, 4.0f, 16, 4320, "H %d")) CanvasHeight = (uint32)Math::Max(16, H);
+            if (ImGuiX::DragInt("##rml_h", &H, 4.0f, 16, 4320, "H %d")) CanvasHeight = (uint32)Math::Max(16, H);
         }
 
         // Only meaningful when both dimensions are set.
@@ -1353,7 +1359,7 @@ namespace Lumina
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
         ImGui::BeginDisabled(bAutoDpi);
-        if (ImGui::SliderFloat("##rml_dpi", &PreviewDpiScale, 0.25f, 4.0f, "%.2fx"))
+        if (ImGuiX::SliderFloat("##rml_dpi", &PreviewDpiScale, 0.25f, 4.0f, "%.2fx"))
         {
             if (PreviewContext != nullptr) RmlUi::SetEditorContextDpiScale(PreviewContext, PreviewDpiScale);
         }
@@ -1364,7 +1370,7 @@ namespace Lumina
         ImGui::TextUnformatted("|  View:");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::SliderFloat("##rml_view", &ViewZoom, 0.1f, 4.0f, "%.2fx");
+        ImGuiX::SliderFloat("##rml_view", &ViewZoom, 0.1f, 4.0f, "%.2fx");
         ImGuiX::TextTooltip("Pan with middle-drag, zoom with Ctrl+wheel, double-click to reset.");
 
         ImGui::SameLine();
@@ -1399,7 +1405,7 @@ namespace Lumina
         {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(70.0f);
-            ImGui::DragFloat("##rml_grid_size", &GridSize, 1.0f, 4.0f, 512.0f, "%.0fpx");
+            ImGuiX::DragFloat("##rml_grid_size", &GridSize, 1.0f, 4.0f, 512.0f, "%.0fpx");
             ImGui::SameLine();
             ImGui::ColorEdit4("##rml_grid_color", &GridColor.x, ImGuiColorEditFlags_NoInputs);
             ImGuiX::TextTooltip("Canvas-space grid for layout alignment.");
@@ -1413,10 +1419,10 @@ namespace Lumina
         {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(80.0f);
-            ImGui::SliderFloat("##rml_safe_action", &SafeZoneAction, 0.50f, 1.0f, "Act %.2f");
+            ImGuiX::SliderFloat("##rml_safe_action", &SafeZoneAction, 0.50f, 1.0f, "Act %.2f");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(80.0f);
-            ImGui::SliderFloat("##rml_safe_title", &SafeZoneTitle, 0.50f, 1.0f, "Tit %.2f");
+            ImGuiX::SliderFloat("##rml_safe_title", &SafeZoneTitle, 0.50f, 1.0f, "Tit %.2f");
             ImGui::SameLine();
             ImGui::ColorEdit4("##rml_safe_color", &SafeZoneColor.x, ImGuiColorEditFlags_NoInputs);
             ImGuiX::TextTooltip("Inner rectangle: title-safe (text/HUD). Outer: action-safe (interactive elements).");

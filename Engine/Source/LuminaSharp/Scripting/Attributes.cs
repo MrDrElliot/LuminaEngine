@@ -300,6 +300,9 @@ public enum ESpecifier
     // C++ spells this Color, which a bare name in C# cannot, since it would collide with LuminaSharp.Color.
     ColorPicker,
 
+    // The editor warns while the property is empty, such as an asset slot holding nothing.
+    Required,
+
     Button,
 }
 

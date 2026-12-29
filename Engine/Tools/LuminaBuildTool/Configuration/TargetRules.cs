@@ -159,6 +159,9 @@ public abstract class TargetRules
     /// <summary>Linker options applied to every linked binary in the target.</summary>
     public List<string> GlobalLinkerOptions { get; } = new();
 
+    // Windows settings embedded in every program this target links, such as the code page its narrow strings are read in.
+    public string ProgramManifestFile { get; set; } = string.Empty;
+
     /// <summary>Warning numbers suppressed target wide.</summary>
     public List<string> GlobalDisabledWarnings { get; } = new();
 

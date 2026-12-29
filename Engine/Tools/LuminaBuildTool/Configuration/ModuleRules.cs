@@ -34,6 +34,8 @@ public abstract class ModuleRules
         public required string ModuleDirectory { get; init; }
 
         public required string PluginName { get; init; }
+
+        public ModuleHostType HostType { get; init; } = ModuleHostType.Runtime;
     }
 
     [ThreadStatic]
@@ -51,7 +53,11 @@ public abstract class ModuleRules
         RulesFile = Context.RulesFile;
         ModuleDirectory = Context.ModuleDirectory;
         PluginName = Context.PluginName;
+        HostType = Context.HostType;
     }
+
+    // Runs once the Build.cs constructor is done, so a shared base class can act on what it declared.
+    protected internal virtual void OnDeclared() { }
 
     /// <summary>What is being built. Read only; do not mutate from rules.</summary>
     public TargetInfo Target { get; }
@@ -70,7 +76,8 @@ public abstract class ModuleRules
 
     public ModuleBinaryType BinaryType { get; set; } = ModuleBinaryType.SharedLibrary;
 
-    public ModuleHostType HostType { get; set; } = ModuleHostType.Runtime;
+    // A plugin's module starts with the type its .lplugin lists, which its Build.cs may not contradict.
+    public ModuleHostType HostType { get; set; }
 
     // Include paths.
 

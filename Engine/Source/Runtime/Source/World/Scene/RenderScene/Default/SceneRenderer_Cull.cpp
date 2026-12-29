@@ -820,6 +820,11 @@ namespace Lumina
         SceneGlobalData.CullData.InstanceNum             = FrameVisibleInstanceCapacity;
 
         UploadBoneArena(CL, Frame);
+        if (Frame.Geometry.Cloth.NumVertices != 0u)
+        {
+            // Grown with what it holds, since the particles exist nowhere else.
+            ReserveBuffer(CL, ClothVertexBuffer, (uint64)Frame.Geometry.Cloth.NumVertices * sizeof(FClothVertex), false, true);
+        }
         UploadSkinnedFrameData(CL, Frame);
         // The arena's size, not a per-frame total, since it bounds an INDEX a stable base points into.
         SceneGlobalData.CullData.BoneNum = Math::Min(Frame.Geometry.BoneCount, BoneArenaRing[CurrentFrameSlot].CapacityOf<FBoneTransform>());
@@ -1138,6 +1143,7 @@ namespace Lumina
         {
             SceneRootShared.Bones = { GetBoneArena() };
         }
+        SceneRootShared.ClothVertices = { ClothVertexBuffer };
 
         // Last frame's snapshot, so this publishes what SnapshotMotionState left at the end of it.
         if (bPrevMotionStateValid && PrevRetainedTransformBuffer)
@@ -1599,6 +1605,7 @@ namespace Lumina
 
         // Overwrites the uploaded mirror for GPU-crowd slices, so it lands after the upload and before every bone reader.
         EvaluateGpuPoses(CL);
+        SimulateCloth(CL, Frame);
 
         // Reads RetainedStatic, so it has to sit after that upload and after the barrier publishing it.
         SkinnedMeshletBoundsPass(CL, Frame);

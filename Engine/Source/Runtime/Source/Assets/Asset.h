@@ -58,6 +58,10 @@ namespace Lumina
 
         bool IsAsset() const override { return true; }
 
+        // The file it lives in, such as /Game/Content/Winter/Snow.lasset, and empty for one made while the game runs.
+        FUNCTION()
+        NODISCARD FString GetAssetPath() const;
+
         // The first extension that is Type or derives from it.
         NODISCARD FInstancedStruct* FindExtension(const CStruct* Type);
         NODISCARD const FInstancedStruct* FindExtension(const CStruct* Type) const;

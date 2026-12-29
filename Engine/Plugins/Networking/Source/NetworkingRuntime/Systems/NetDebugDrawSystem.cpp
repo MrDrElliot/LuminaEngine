@@ -8,7 +8,7 @@
 #include "Net/LagCompensation.h"
 #include "Net/NetWorldState.h"
 #include "Platform/Time/PlatformTime.h"
-#include "Systems/NetMovementInterpSystem.h"
+#include "World/Net/NetInterpolation.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/WorldDebugInterface.h"
 #include "World/Subsystems/WorldSettings.h"
@@ -185,29 +185,28 @@ namespace Lumina
             return;
         }
 
-        const float InterpDelay = GetDefault<CNetworkSettings>()->InterpDelay;
         int32 Proxies = 0;
         int32 Extrapolating = 0;
         double DelaySum = 0.0;
-        Registry.View<SNetworkComponent, FRepTransform, ECS::Read<SGlobalTransformComponent>>().ForEach(
-            [&](ECS::FEntity, const SNetworkComponent& Net, const FRepTransform& Rep, const SGlobalTransformComponent& Transform)
+        Registry.View<SNetworkComponent, FNetInterpolation, ECS::Read<SGlobalTransformComponent>>().ForEach(
+            [&](ECS::FEntity, const SNetworkComponent& Net, const FNetInterpolation& Remote, const SGlobalTransformComponent& Transform)
         {
-            if (Net.LocalRole != ENetRole::SimulatedProxy || Rep.Ring.Count == 0)
+            if (Net.LocalRole != ENetRole::SimulatedProxy || Remote.Ring.Count == 0)
             {
                 return;
             }
 
-            const double Delay = Rep.SmoothedInterpDelay > 0.0 ? Rep.SmoothedInterpDelay : (double)InterpDelay;
+            const double Delay = Remote.Delay > 0.0 ? Remote.Delay : (double)Clock->Smoothing.Delay;
             const double RenderTime = Clock->ServerPlaybackTime - Delay;
-            const FNetInterpSample& Newest = Rep.Ring.Newest();
+            const FNetInterpSample& Newest = Remote.Ring.Newest();
             const bool bExtrapolating = RenderTime > Newest.Time;
 
             // The rendered pose trails the newest sample by the interpolation delay, red once it runs past it.
             const FVector3 Rendered = Transform.GetLocation();
             const FVector4 Color = bExtrapolating ? kExtrapolateColor : kSampleColor;
-            for (int32 Index = 0; Index < Rep.Ring.Count; ++Index)
+            for (int32 Index = 0; Index < Remote.Ring.Count; ++Index)
             {
-                Draw->DrawPoint(Rep.Ring.Logical(Index).Pos, 0.06f, kSampleColor, 1.0f, false, -1.0f);
+                Draw->DrawPoint(Remote.Ring.Logical(Index).Pos, 0.06f, kSampleColor, 1.0f, false, -1.0f);
             }
             Draw->DrawSphere(Newest.Pos, 0.12f, Color, 1.0f, false, -1.0f);
             Draw->DrawLine(Rendered, Newest.Pos, Color, 1.5f, false, -1.0f);
@@ -248,9 +247,7 @@ namespace Lumina
         Draw->DrawText(Format("Network {} | clients {} | up {} | down {} | property packets lost {}", NetModeName(World->GetNetMode()), Net->ConnectedClients,
             FormatRate(SentPerSecond), FormatRate(ReceivedPerSecond), Net->Stats.PropertyPacketsLost), kTextColor);
 
-        TVector<FConnectionStats> Connections;
-        Net->Transport->GetConnectionStats(Connections);
-        for (const FConnectionStats& Connection : Connections)
+        for (const FConnectionStats& Connection : Net->GetConnectionStats())
         {
             const FVector4 Color = Connection.PacketLoss > 0.02f || Connection.RoundTripTimeMs > 150 ? kExtrapolateColor : kTextColor;
             Draw->DrawText(Format("  connection {} | rtt {} ms | loss {:.1f}%", Connection.ConnectionId, Connection.RoundTripTimeMs,

@@ -14,6 +14,7 @@
 #include "Core/Object/ObjectIterator.h"
 #include "Core/CoreEditorDelegates.h"
 #include "Core/Object/Package/Package.h"
+#include "Networking/NetBackend.h"
 #include "World/World.h"
 #include "LuminaEditor.h"
 #include "UI/EditorUI.h"
@@ -258,21 +259,33 @@ namespace Lumina::SessionOps
         return true;
     }
 
-    bool SetPlayNetwork(int32 NumPlayers, FStringView NetMode, FString& OutError)
+    bool ParsePlayNetMode(FStringView NetMode, ENetMode& OutMode, FString& OutError)
     {
-        FWorldEditorTool* Tool = RequireSceneEditor(OutError);
-        if (Tool == nullptr)
-        {
-            return false;
-        }
-
-        ENetMode Mode;
-        if (NetMode == "standalone")     { Mode = ENetMode::Standalone; }
-        else if (NetMode == "listen")    { Mode = ENetMode::ListenServer; }
-        else if (NetMode == "client")    { Mode = ENetMode::Client; }
+        const bool bNetworked = NetBackends::IsAvailable();
+        if (NetMode.IsEmpty())            { OutMode = bNetworked ? ENetMode::ListenServer : ENetMode::Standalone; }
+        else if (NetMode == "standalone") { OutMode = ENetMode::Standalone; }
+        else if (NetMode == "listen")     { OutMode = ENetMode::ListenServer; }
+        else if (NetMode == "client")     { OutMode = ENetMode::Client; }
         else
         {
             OutError = "NetMode must be standalone, listen or client.";
+            return false;
+        }
+
+        if (OutMode != ENetMode::Standalone && !bNetworked)
+        {
+            OutError = "This project has no networking, so it can only play standalone. Enable the Networking plugin or add a CNetBackend class.";
+            return false;
+        }
+        return true;
+    }
+
+    bool SetPlayNetwork(int32 NumPlayers, FStringView NetMode, FString& OutError)
+    {
+        FWorldEditorTool* Tool = RequireSceneEditor(OutError);
+        ENetMode Mode = ENetMode::Standalone;
+        if (Tool == nullptr || !ParsePlayNetMode(NetMode, Mode, OutError))
+        {
             return false;
         }
 
@@ -300,7 +313,7 @@ namespace Lumina::SessionOps
         }
         if (!Tool->CanAddPlayer())
         {
-            OutError = "A client can only join while playing as a listen server or client. Start play with NetMode listen or client.";
+            OutError = "A player can only be added while the game is playing.";
             return false;
         }
         Tool->RequestAddPlayer();
@@ -343,6 +356,17 @@ namespace Lumina::SessionOps
             return false;
         }
         Tool->SetPlaySessionPaused(bPaused);
+        return true;
+    }
+
+    bool StepFrame(FString& OutError)
+    {
+        FWorldEditorTool* Tool = RequireSceneEditor(OutError);
+        if (Tool == nullptr)
+        {
+            return false;
+        }
+        Tool->StepPlaySession();
         return true;
     }
 

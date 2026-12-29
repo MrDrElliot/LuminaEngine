@@ -2,6 +2,7 @@
 #include "RuntimePCH.h"
 #include <iterator>
 #include "ImGuiX.h"
+#include "ImGuiXNumeric.h"
 
 #include "Core/Object/InstancedStruct.h"
 #include "EditorColors.h"
@@ -762,6 +763,11 @@ namespace Lumina::ImGuiX
             const float TrackHeight = ImMax(2.0f, SS.TrackHeight * Scale);
             const bool ReadOnly = EnumHasAnyFlags(Flags, ESliderFlags::ReadOnly);
 
+            if (!ReadOnly && IsTypingValue(ID))
+            {
+                return DrawTypedValue(Label, DataType, Value, nullptr, nullptr, Format);
+            }
+
             const float Width = ImGui::CalcItemWidth();
             const ImVec2 LabelSize = ImGui::CalcTextSize(Label, nullptr, true);
             const float RowHeight = ImMax(KnobRadius * 2.0f, g.FontSize + Style.FramePadding.y * 2.0f);
@@ -770,9 +776,8 @@ namespace Lumina::ImGuiX
             const ImRect FrameBB(Pos, Pos + ImVec2(Width, RowHeight));
             const ImRect TotalBB(FrameBB.Min, FrameBB.Max + ImVec2(LabelSize.x > 0.0f ? Style.ItemInnerSpacing.x + LabelSize.x : 0.0f, 0.0f));
 
-            const bool TempInputAllowed = !ReadOnly;
             ImGui::ItemSize(TotalBB, Style.FramePadding.y);
-            if (!ImGui::ItemAdd(TotalBB, ID, &FrameBB, TempInputAllowed ? ImGuiItemFlags_Inputable : 0))
+            if (!ImGui::ItemAdd(TotalBB, ID, &FrameBB, ReadOnly ? 0 : ImGuiItemFlags_Inputable))
             {
                 return false;
             }
@@ -783,10 +788,9 @@ namespace Lumina::ImGuiX
             }
 
             const bool Hovered = ImGui::ItemHoverable(FrameBB, ID, g.LastItemData.ItemFlags);
-            bool TempInputActive = TempInputAllowed && ImGui::TempInputIsActive(ID);
 
             // Activation by click or nav, with Ctrl and click opening the text-input box.
-            if (!ReadOnly && !TempInputActive)
+            if (!ReadOnly)
             {
                 const bool Clicked = Hovered && ImGui::IsMouseClicked(0, ImGuiInputFlags_None, ID);
                 const bool MakeActive = (Clicked || g.NavActivateId == ID);
@@ -796,25 +800,16 @@ namespace Lumina::ImGuiX
                 }
                 if (MakeActive && ((Clicked && g.IO.KeyCtrl) || (g.NavActivateId == ID && (g.NavActivateFlags & ImGuiActivateFlags_PreferInput))))
                 {
-                    TempInputActive = true;
+                    OpenTypedValue(ID, DataType, Value);
                 }
-
-                if (MakeActive)
+                else if (MakeActive)
                 {
                     memcpy(&g.ActiveIdValueOnActivation, Value, ImGui::DataTypeGetInfo(DataType)->Size);
-                }
-                if (MakeActive && !TempInputActive)
-                {
                     ImGui::SetActiveID(ID, Window);
                     ImGui::SetFocusID(ID, Window);
                     ImGui::FocusWindow(Window);
                     g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
                 }
-            }
-
-            if (TempInputActive)
-            {
-                return ImGui::TempInputScalar(FrameBB, ID, Label, DataType, Value, Format, nullptr, nullptr);
             }
 
             // Forces the usable grab range to match the knob travel, so the cursor tracks the knob exactly.
@@ -939,14 +934,14 @@ namespace Lumina::ImGuiX
         return SliderScalarStyled(Label, ImGuiDataType_S32, Value, &Min, &Max, Flags, Format, Style);
     }
 
-    bool SearchBar(const char* StrId, ImGuiTextFilter& Filter, const char* Hint)
+    bool SearchBar(const char* StrId, ImGuiTextFilter& Filter, const char* Hint, float Width)
     {
         const ImGuiStyle& Style = ImGui::GetStyle();
         const float ButtonWidth = ImGui::GetFrameHeight();
 
         // GetContentRegionAvail does not yet account for a scrollbar appearing on this same frame.
-        const float Margin = Style.FramePadding.x;
-        const float Avail  = ImGui::GetContentRegionAvail().x;
+        const float Margin = Width > 0.0f ? 0.0f : Style.FramePadding.x;
+        const float Avail  = Width > 0.0f ? Width : ImGui::GetContentRegionAvail().x;
 
         ImGui::SetNextItemWidth(Math::Max(Avail - ButtonWidth - Style.ItemSpacing.x - Margin, 48.0f));
         bool bChanged = Filter.Draw(StrId);
@@ -1020,57 +1015,48 @@ namespace Lumina::ImGuiX
         return ImGui::IsPopupOpen(ImHashStr("##ComboPopup", 0, ImGui::GetID(StrId)), ImGuiPopupFlags_None);
     }
 
-    int32 SearchableCombo(const char* StrId, const char* Preview, int32 ItemCount, int32 CurrentIndex, const TFunction<FFixedString(int32)>& GetItemLabel, const char* ItemIcon, FFixedString* OutCreatedText)
+    namespace
     {
-        int32 Result = Constants::kIndexNone;
-        if (OutCreatedText != nullptr)
-        {
-            OutCreatedText->Reset();
-        }
-        const ImGuiStyle& Style = ImGui::GetStyle();
-
-        const ImGuiID ComboId = ImGui::GetID(StrId);
-
-        // Mirror the chosen item's icon into the closed preview so it matches the open list.
-        FFixedString PreviewStr = Preview;
-        if (ItemIcon != nullptr && CurrentIndex != Constants::kIndexNone)
-        {
-            PreviewStr = ItemIcon;
-            PreviewStr += "  ";
-            PreviewStr += Preview;
-        }
+        using FComboLabelFn = TFunction<FFixedString(int32)>;
 
         // Measured only while open, and ImGui honors a size constraint rather than forcing the button width.
-        if (IsSearchableComboOpen(StrId))
+        void FitOpenCombo(const char* StrId, int32 ItemCount, const FComboLabelFn& GetItemLabel, float IconWidth)
         {
+            if (!IsSearchableComboOpen(StrId))
+            {
+                return;
+            }
+
             float ContentWidth = 0.0f;
             for (int32 i = 0; i < ItemCount; ++i)
             {
                 ContentWidth = ImMax(ContentWidth, ImGui::CalcTextSize(*GetItemLabel(i)).x);
             }
-            if (ItemIcon != nullptr)
-            {
-                ContentWidth += ImGui::CalcTextSize(ItemIcon).x + Style.ItemInnerSpacing.x * 2.0f;
-            }
 
+            const ImGuiStyle& Style = ImGui::GetStyle();
             const float Decorations = Style.FramePadding.x * 2.0f + Style.WindowPadding.x * 2.0f + Style.ScrollbarSize;
             const float MaxWidth    = ImGui::GetMainViewport()->WorkSize.x * 0.6f;
-            const float FitWidth    = ImClamp(ContentWidth + Decorations, ImGui::CalcItemWidth(), MaxWidth);
+            const float FitWidth    = ImClamp(ContentWidth + IconWidth + Decorations, ImGui::CalcItemWidth(), MaxWidth);
             ImGui::SetNextWindowSizeConstraints(ImVec2(FitWidth, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
         }
 
-        if (ImGui::BeginCombo(StrId, *PreviewStr, ImGuiComboFlags_HeightLargest))
+        // The search box of an open combo and the rows that pass it. Enter in the box takes the first one, which DrawItem is told.
+        void DrawSearchedRows(int32 ItemCount, float RowHeight, const FComboLabelFn& GetItemLabel,
+            const TFunction<void(int32 Index, const FFixedString& Label, bool bTaken)>& DrawItem, FFixedString* OutCreatedText = nullptr)
         {
+            // Cleared as each list opens, so one serves them all.
+            static ImGuiTextFilter Filter;
+
+            const ImGuiStyle& Style = ImGui::GetStyle();
             const float PopupWidth = ImGui::GetContentRegionAvail().x;
-
-            static THashMap<ImGuiID, ImGuiTextFilter> Filters;
-            ImGuiTextFilter& Filter = Filters[ComboId];
-
             if (ImGui::IsWindowAppearing())
             {
+                Filter.Clear();
                 ImGui::SetKeyboardFocusHere();
             }
             Filter.Draw("##filter", PopupWidth);
+            const bool bEnter = ImGui::IsItemDeactivated() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+            bool bTakeNext = bEnter && Filter.IsActive() && OutCreatedText == nullptr;
 
             // Gray magnify hint while the search box is empty.
             if (!Filter.IsActive())
@@ -1088,8 +1074,7 @@ namespace Lumina::ImGuiX
 
             // Reserves at least one row, so the empty-list message is never clipped.
             const int32 VisibleRows = ImClamp(ItemCount, 1, 12);
-            const float ListHeight = VisibleRows * ImGui::GetTextLineHeightWithSpacing() + Style.FramePadding.y * 2.0f;
-
+            const float ListHeight = VisibleRows * (RowHeight + Style.ItemSpacing.y) + Style.FramePadding.y * 2.0f;
             if (ImGui::BeginChild("##list", ImVec2(PopupWidth, ListHeight)))
             {
                 bool bAnyVisible = false;
@@ -1127,30 +1112,10 @@ namespace Lumina::ImGuiX
                     }
                     bAnyVisible = true;
 
-                    FFixedString Row;
-                    if (ItemIcon != nullptr)
-                    {
-                        Row = ItemIcon;
-                        Row += "  ";
-                        Row += Label;
-                    }
-                    else
-                    {
-                        Row = Label;
-                    }
-
                     ImGui::PushID(i);
-                    const bool bSelected = (i == CurrentIndex);
-                    if (ImGui::Selectable(*Row, bSelected))
-                    {
-                        Result = i;
-                        ImGui::CloseCurrentPopup();
-                    }
-                    if (bSelected)
-                    {
-                        ImGui::SetItemDefaultFocus();
-                    }
+                    DrawItem(i, Label, bTakeNext);
                     ImGui::PopID();
+                    bTakeNext = false;
                 }
 
                 if (!bAnyVisible)
@@ -1160,17 +1125,72 @@ namespace Lumina::ImGuiX
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();
+        }
+    }
 
+    int32 SearchableCombo(const char* StrId, const char* Preview, int32 ItemCount, int32 CurrentIndex, const TFunction<FFixedString(int32)>& GetItemLabel, const char* ItemIcon, FFixedString* OutCreatedText)
+    {
+        int32 Result = Constants::kIndexNone;
+        if (OutCreatedText != nullptr)
+        {
+            OutCreatedText->Reset();
+        }
+
+        const auto WithIcon = [ItemIcon](const char* Text)
+        {
+            FFixedString Row;
+            if (ItemIcon != nullptr)
+            {
+                Row = ItemIcon;
+                Row += "  ";
+            }
+            Row += Text;
+            return Row;
+        };
+
+        FitOpenCombo(StrId, ItemCount, GetItemLabel,
+            ItemIcon != nullptr ? ImGui::CalcTextSize(ItemIcon).x + ImGui::GetStyle().ItemInnerSpacing.x * 2.0f : 0.0f);
+
+        // Mirror the chosen item's icon into the closed preview so it matches the open list.
+        const FFixedString PreviewStr = CurrentIndex != Constants::kIndexNone ? WithIcon(Preview) : FFixedString(Preview);
+        if (ImGui::BeginCombo(StrId, *PreviewStr, ImGuiComboFlags_HeightLargest))
+        {
+            DrawSearchedRows(ItemCount, ImGui::GetTextLineHeight(), GetItemLabel, [&](int32 Index, const FFixedString& Label, bool bTaken)
+            {
+                const bool bSelected = Index == CurrentIndex;
+                if (ImGui::Selectable(*WithIcon(*Label), bSelected) || bTaken)
+                {
+                    Result = Index;
+                    ImGui::CloseCurrentPopup();
+                }
+                if (bSelected)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }, OutCreatedText);
             ImGui::EndCombo();
         }
 
         return Result;
     }
 
-    // True while the combo's list is showing, which is the only time it needs its candidates.
-    static bool IsComboListOpen(const char* StrId)
+    int32 SearchableCheckCombo(const char* StrId, const char* Preview, int32 ItemCount, const TFunction<FFixedString(int32)>& GetItemLabel, const TFunction<bool(int32)>& IsChecked)
     {
-        return ImGui::IsPopupOpen(ImHashStr("##ComboPopup", 0, ImGui::GetID(StrId)), ImGuiPopupFlags_None);
+        int32 Toggled = Constants::kIndexNone;
+        FitOpenCombo(StrId, ItemCount, GetItemLabel, ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
+        if (ImGui::BeginCombo(StrId, Preview, ImGuiComboFlags_HeightLargest))
+        {
+            DrawSearchedRows(ItemCount, ImGui::GetFrameHeight(), GetItemLabel, [&](int32 Index, const FFixedString& Label, bool bTaken)
+            {
+                bool bChecked = IsChecked(Index);
+                if (ImGui::Checkbox(*Label, &bChecked) || bTaken)
+                {
+                    Toggled = Index;
+                }
+            });
+            ImGui::EndCombo();
+        }
+        return Toggled;
     }
 
     bool AssetReferenceCombo(const char* StrId, CClass* FilterClass, FGuid& InOutGUID, const char* ItemIcon)
@@ -1181,7 +1201,7 @@ namespace Lumina::ImGuiX
         }
 
         // A closed combo only shows the current asset, so the registry scan waits until the list is open.
-        if (!IsComboListOpen(StrId))
+        if (!IsSearchableComboOpen(StrId))
         {
             const FAssetDataPtr Current = InOutGUID.IsValid() ? FAssetRegistry::Get().GetAssetByGUID(InOutGUID) : nullptr;
             const char* ClosedPreview = Current != nullptr ? *Current->AssetName : "Select an asset...";
@@ -1233,7 +1253,7 @@ namespace Lumina::ImGuiX
     bool ClassCombo(const char* StrId, CClass* BaseClass, CClass*& InOutClass, bool bAllowNone, const char* ItemIcon)
     {
         // A closed combo only shows the current class, so the object walk waits until the list is open.
-        if (!IsComboListOpen(StrId))
+        if (!IsSearchableComboOpen(StrId))
         {
             const FFixedString ClosedPreview = InOutClass ? FFixedString(*InOutClass->GetName())
                                                           : FFixedString(bAllowNone ? "None" : "Select a class...");
@@ -1289,7 +1309,7 @@ namespace Lumina::ImGuiX
     bool StructCombo(const char* StrId, CStruct* BaseStruct, CStruct*& InOutStruct, bool bAllowNone, const char* ItemIcon, bool bIncludeBase)
     {
         // A closed combo only shows the current struct, so the object walk waits until the list is open.
-        if (!IsComboListOpen(StrId))
+        if (!IsSearchableComboOpen(StrId))
         {
             const FFixedString ClosedPreview = InOutStruct ? FFixedString(*InOutStruct->GetName())
                                                            : FFixedString(bAllowNone ? "None" : "Select a type...");

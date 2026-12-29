@@ -4,7 +4,7 @@
     "Version": 1,
     "VersionName": "0.1.0",
     "Author": "Lumina Team",
-    "Description": "Lumina's built-in netcode: ENet transport, replication and interest management. Disable it to run without networking, or to replace it with your own INetworkRuntime.",
+    "Description": "Lumina's built-in netcode: ENet transport, replication and interest management. Disable it to run without networking, or with networking of your own, which is one class derived from CNetBackend in C++ or C#.",
     "Category": "Networking",
     "EnabledByDefault": true,
     "EditorOnly": false,

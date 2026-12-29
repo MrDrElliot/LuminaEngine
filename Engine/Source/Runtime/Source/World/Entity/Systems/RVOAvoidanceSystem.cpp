@@ -158,8 +158,8 @@ namespace Lumina
 
         // Gathered rather than tested inline, so the raycast pass is empty unless someone opted in.
         State.NavClampList.Reset();
-        FNavMesh* const NavMesh = Nav::GetReadyNavMesh(NavMeshes);
-        if (NavMesh != nullptr)
+        const Nav::FNavVolumes Volumes(NavMeshes);
+        if (!Volumes.IsEmpty())
         {
             for (int32 i = 0; i < Count; ++i)
             {
@@ -185,12 +185,13 @@ namespace Lumina
                     return;
                 }
 
-                const FVector3 From(Agents.PosX[i], 0.0f, Agents.PosZ[i]);
-                const FVector3 To(From.x + SolvedX * Lookahead, 0.0f, From.z + SolvedZ * Lookahead);
+                const FVector3 From = AvoiderView.Get<ECS::Read<SGlobalTransformComponent>>(State.Entities[i]).GetLocation();
+                const FVector3 To = From + FVector3(SolvedX, 0.0f, SolvedZ) * Lookahead;
 
                 FNavQueryFilter   Filter;
                 SNavRaycastResult Hit;
-                if (NavMesh->Raycast(From, To, Filter, Hit) && Hit.bHit)
+                const FNavMesh* const NavMesh = Volumes.FindMesh(FName(), From, To);
+                if (NavMesh != nullptr && NavMesh->Raycast(From, To, Filter, Hit) && Hit.bHit)
                 {
                     // The preferred velocity came off a navmesh path, so it is the safe thing to fall back to.
                     Agents.OutVelX[i] = Agents.PrefVelX[i];

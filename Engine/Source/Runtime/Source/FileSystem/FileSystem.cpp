@@ -2,6 +2,8 @@
 #include "FileSystem.h"
 
 #include "Containers/Function.h"
+#include "Containers/HashTable.h"
+#include "Core/Threading/Thread.h"
 #include "Core/Templates/LuminaTemplate.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
@@ -33,8 +35,31 @@ namespace Lumina::VFS
 
     namespace Detail
     {
-        using FMountList = TVector<TUniquePtr<IFileSystem>>;
-        static THashMap<FFixedString, FMountList> FileSystemStorage;
+        using FMountList  = TVector<TSharedPtr<IFileSystem>>;
+        using FMountTable = THashMap<FFixedString, FMountList>;
+
+        // The table is replaced rather than edited, so a reader keeps the one it started with and everything mounted in it.
+        struct FMounts
+        {
+            FSharedMutex                  Mutex;
+            TSharedPtr<const FMountTable> Table = MakeShared<FMountTable>();
+        };
+        static FMounts FileSystemStorage;
+
+        static TSharedPtr<const FMountTable> CurrentMounts()
+        {
+            FReadScopeLock Lock(FileSystemStorage.Mutex);
+            return FileSystemStorage.Table;
+        }
+
+        template<typename TFunc>
+        static void EditMounts(TFunc&& Edit)
+        {
+            FWriteScopeLock Lock(FileSystemStorage.Mutex);
+            const TSharedPtr<FMountTable> Next = MakeShared<FMountTable>(*FileSystemStorage.Table);
+            Edit(*Next);
+            FileSystemStorage.Table = Next;
+        }
 
         static FStringView ExtractAliasPrefix(FStringView Path)
         {
@@ -47,7 +72,7 @@ namespace Lumina::VFS
             return SecondSlash == Constants::kIndexNone ? Path : Path.Mid(0, SecondSlash);
         }
 
-        static FMountList* FindMountList(FStringView Path)
+        static const FMountList* FindMountList(const FMountTable& Mounts, FStringView Path)
         {
             FStringView Alias = ExtractAliasPrefix(Path);
             if (Alias.IsEmpty())
@@ -56,8 +81,7 @@ namespace Lumina::VFS
             }
 
             FFixedString Key(Alias.GetData(), Alias.Len());
-            auto It = FileSystemStorage.Find(Key);
-            return It == nullptr ? nullptr : &(*It);
+            return Mounts.Find(Key);
         }
 
         template<typename TFunc>
@@ -66,7 +90,8 @@ namespace Lumina::VFS
             using TResult = decltype(Func(std::declval<IFileSystem&>()));
             constexpr bool bIsVoid = std::is_same_v<TResult, void>;
 
-            FMountList* List = FindMountList(Path);
+            const TSharedPtr<const FMountTable> Mounts = CurrentMounts();
+            const FMountList* List = FindMountList(*Mounts, Path);
             if (!List)
             {
                 if constexpr (bIsVoid)
@@ -102,12 +127,9 @@ namespace Lumina::VFS
             }
         }
 
-        IFileSystem& AddFileSystemImpl(const FFixedString& Alias, TUniquePtr<IFileSystem> System)
+        void AddFileSystemImpl(const FFixedString& Alias, TSharedPtr<IFileSystem> System)
         {
-            FFixedString Normalized = Paths::Normalize(Alias);
-            FMountList& List = FileSystemStorage[Normalized];
-            List.Emplace(Move(System));
-            return *List.Last();
+            EditMounts([&](FMountTable& Mounts) { Mounts[Paths::Normalize(Alias)].Add(Move(System)); });
         }
     }
 
@@ -115,16 +137,28 @@ namespace Lumina::VFS
     {
         // Keyed by normalized FFixedString (e.g. "/Game"), same as AddFileSystemImpl.
         FFixedString Key = Paths::Normalize(Alias);
-        Detail::FileSystemStorage.Remove(Key);
+        Detail::EditMounts([&](Detail::FMountTable& Mounts) { Mounts.Remove(Key); });
+    }
+
+    void Unmount(const IFileSystem& System)
+    {
+        Detail::EditMounts([&](Detail::FMountTable& Mounts)
+        {
+            for (auto& [Alias, List] : Mounts)
+            {
+                List.RemoveAll([&](const TSharedPtr<IFileSystem>& Mounted) { return Mounted.Get() == &System; });
+            }
+        });
     }
 
     bool DoesAliasExists(const FName& Alias)
     {
-        // FileSystemStorage is keyed by normalized FFixedString (e.g. "/Game").
+        // The table is keyed by normalized FFixedString (e.g. "/Game").
         FStringView View = Alias.ToString();
         FFixedString Key = Paths::Normalize(View);
-        auto It = Detail::FileSystemStorage.Find(Key);
-        return It != nullptr && !It->IsEmpty();
+        const TSharedPtr<const Detail::FMountTable> Mounts = Detail::CurrentMounts();
+        const Detail::FMountList* List = Mounts->Find(Key);
+        return List != nullptr && !List->IsEmpty();
     }
 
     // Only the file name is searched, so a dot in a folder name is not taken for an extension.
@@ -204,7 +238,8 @@ namespace Lumina::VFS
 
     FPathString ResolvePath(FStringView Path)
     {
-        Detail::FMountList* List = Detail::FindMountList(Path);
+        const TSharedPtr<const Detail::FMountTable> Mounts = Detail::CurrentMounts();
+        const Detail::FMountList* List = Detail::FindMountList(*Mounts, Path);
         if (List == nullptr)
         {
             return {};
@@ -493,9 +528,10 @@ namespace Lumina::VFS
         FFixedString Best;
         int32 BestBaseLen = 0;
 
-        for (const auto& [Alias, MountList] : Detail::FileSystemStorage)
+        const TSharedPtr<const Detail::FMountTable> Mounts = Detail::CurrentMounts();
+        for (const auto& [Alias, MountList] : *Mounts)
         {
-            for (const TUniquePtr<IFileSystem>& FS : MountList)
+            for (const TSharedPtr<IFileSystem>& FS : MountList)
             {
                 FStringView Base = FS->GetBasePath();
                 if (Base.IsEmpty() || Base.Len() > NormalizedView.Len())

@@ -7,6 +7,7 @@
 #include "Physics/CollisionGen.h"
 #include "Physics/PhysicsScene.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/World.h"
 #include "World/Entity/Components/EnvironmentComponent.h"
 #include "World/Entity/Components/LightComponent.h"
@@ -97,7 +98,6 @@ namespace Lumina
 
         EditorCamera.Speed = 5.0f;
 
-        EditorCamera.SetMode(EEditorCameraMode::Orbit);
         FrameCollection();
         RebuildPreview();
     }
@@ -107,8 +107,7 @@ namespace Lumina
         CGeometryCollection* Collection = GetCollection();
         const bool bHasPieces = Collection != nullptr && Collection->GetNumPieces() > 0;
         const SAABB Bounds = bHasPieces ? Collection->GetFractureData().SourceBounds : SAABB(FVector3(-1.0f), FVector3(1.0f));
-        const float Radius = Math::Max(Math::Length(Bounds.GetSize() * 0.5f), 0.5f);
-        EditorCamera.SetOrbitTarget(Bounds.GetCenter(), Radius * 3.0f);
+        EditorCamera.FrameOrbit(Bounds);
         bNeedsFraming = !bHasPieces;
     }
 
@@ -461,7 +460,7 @@ namespace Lumina
 
         ImGui::BeginDisabled(bBreaking);
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::SliderFloat("##Explode", &ExplodeAmount, 0.0f, 3.0f, "Explode: %.2f"))
+        if (ImGuiX::SliderFloat("##Explode", &ExplodeAmount, 0.0f, 3.0f, "Explode: %.2f"))
         {
             ApplyExplode();
         }
@@ -474,7 +473,7 @@ namespace Lumina
         ImGui::Checkbox("Show impact point", &bShowImpact);
 
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::SliderFloat("##BreakStrength", &BreakStrength, 0.0f, 20.0f, "Break strength: %.1f m/s");
+        ImGuiX::SliderFloat("##BreakStrength", &BreakStrength, 0.0f, 20.0f, "Break strength: %.1f m/s");
         if (!bBreaking)
         {
             ImGui::BeginDisabled(Collection->GetNumPieces() == 0);

@@ -26,6 +26,7 @@
 #include "Tools/Screenshot/MovieCapture.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "Transactions/EcsRegistrySnapshotCommand.h"
 #include "Transactions/EntityComponentSnapshotCommand.h"
@@ -393,7 +394,7 @@ namespace Lumina
             {
                 ImGui::SetNextItemWidth(120.0f);
                 float Proxy = *Value;
-                if (ImGui::DragFloat(Label, &Proxy, 0.25f, 1.0f, MaxValue, "%.0f m"))
+                if (ImGuiX::DragFloat(Label, &Proxy, 0.25f, 1.0f, MaxValue, "%.0f m"))
                 {
                     Console.SetAs(Name, Proxy);
                 }
@@ -1370,11 +1371,41 @@ namespace Lumina
         return ToolWindows.EmplaceGetRef(MakeUnique<FToolWindow>(FToolWindow{ .Name = InName, .DrawFunction = DrawFunction, .Options = Options })).get();
     }
 
+    void FEditorTool::CloseToolWindow(const FToolWindow* Window)
+    {
+        ToolWindows.RemoveAll([Window](const TUniquePtr<FToolWindow>& Candidate) { return Candidate.get() == Window; });
+    }
+
+    void FEditorTool::ForEachAction(TFunctionRef<void(const FEditorAction&)> Visit) const
+    {
+        if (const TVector<FEditorAction>* ModeActions = GetModeActions())
+        {
+            for (const FEditorAction& Action : *ModeActions)
+            {
+                Visit(Action);
+            }
+        }
+        for (const FEditorAction& Action : EditorActions)
+        {
+            Visit(Action);
+        }
+    }
+
     void FEditorTool::DrawKeybindsMenu()
     {
-        const TVector<FEditorAction>* ModeActions = GetModeActions();
-        const bool bDisabled = EditorActions.IsEmpty() && (ModeActions == nullptr || ModeActions->IsEmpty());
-        ImGui::BeginDisabled(bDisabled);
+        // Group by category, preserve registration order within each.
+        TVector<FString> CategoryOrder;
+        THashMap<FString, TVector<const FEditorAction*>> ByCategory;
+        ForEachAction([&](const FEditorAction& Action)
+        {
+            if (!ByCategory.Contains(Action.Category))
+            {
+                CategoryOrder.Add(Action.Category);
+            }
+            ByCategory.FindOrAdd(Action.Category).Add(&Action);
+        });
+
+        ImGui::BeginDisabled(CategoryOrder.IsEmpty());
         const bool bOpen = ImGui::BeginMenu(LE_ICON_KEYBOARD" Keybinds");
 
         // BeginMenu already pushed the submenu window, so popping here trips ImGui's error recovery.
@@ -1383,26 +1414,6 @@ namespace Lumina
             ImGui::EndDisabled();
             return;
         }
-
-        // Group by category, preserve registration order within each.
-        TVector<FString> CategoryOrder;
-        THashMap<FString, TVector<const FEditorAction*>> ByCategory;
-        const auto Gather = [&](const TVector<FEditorAction>& Actions)
-        {
-            for (const FEditorAction& A : Actions)
-            {
-                if (!ByCategory.Contains(A.Category))
-                {
-                    CategoryOrder.Add(A.Category);
-                }
-                ByCategory.FindOrAdd(A.Category).Add(&A);
-            }
-        };
-        if (ModeActions != nullptr)
-        {
-            Gather(*ModeActions);
-        }
-        Gather(EditorActions);
 
         if (ImGui::BeginTable("KeybindsTable", 2,
             ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))

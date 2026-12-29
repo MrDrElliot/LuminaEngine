@@ -1,4 +1,5 @@
 ﻿#include "DataTableRowHandleCustomization.h"
+#include "Core/Object/Package/Package.h"
 #include "UI/Properties/Customizations/AssetPickerFilter.h"
 
 #include "Assets/AssetRegistry/AssetData.h"
@@ -55,73 +56,24 @@ namespace Lumina
             bWasChanged = true;
         };
 
-        const ImGuiStyle& Style = ImGui::GetStyle();
-        const float ControlWidth = ImGui::GetFrameHeight();
-        const float FullWidth    = ImGui::GetContentRegionAvail().x;
-        const float TextWidth    = ImMax(FullWidth - ControlWidth * 2.0f - Style.ItemSpacing.x, 60.0f);
-
         ImGui::PushID(this);
         ImGui::BeginGroup();
 
-        ImGui::SetNextItemWidth(TextWidth);
-        FFixedString TableLabel = Table != nullptr ? *Table->GetName() : "None";
-        ImGui::PushStyleColor(ImGuiCol_Text, Table != nullptr ? AssetPickerFilter::kMutedText : AssetPickerFilter::kEmptyText);
-        ImGuiX::InputText("##Table", TableLabel,
-            ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_AutoSelectAll);
-        ImGui::PopStyleColor();
-
-        if (ImGui::BeginDragDropTarget())
+        const CPackage* Package = Table != nullptr ? Table->GetPackage() : nullptr;
+        const FString TableName = Table != nullptr ? Table->GetName().ToString() : FString();
+        const FString TablePath = Package != nullptr ? Package->GetName().ToString() : FString();
+        if (const AssetPickerFilter::FAssetSlot::FEdit Edit = TableSlot.Draw(CDataTable::StaticClass(), { TableName, TablePath }))
         {
-            if (CObject* Dropped = DragDrop::AcceptAssetOfClass(CDataTable::StaticClass()))
+            if (Edit.bCleared)
             {
-                SetTable(static_cast<CDataTable*>(Dropped));
+                DisplayValue.Clear();
+                bWasChanged = true;
             }
-            ImGui::EndDragDropTarget();
-        }
-        ImGuiX::TextTooltip("Data table to read the row from. Drop one here, or pick it from the list.");
-
-        ImGui::SameLine(0, 0);
-
-        const ImVec2 DropdownSize = ImMax(ImVec2(220, 240), ImVec2(TextWidth, 320.0f));
-        if (ImGui::BeginCombo("##TablePick", "", ImGuiComboFlags_HeightLarge | ImGuiComboFlags_PopupAlignLeft | ImGuiComboFlags_NoPreview))
-        {
-            TableFilter.Draw("##Search", DropdownSize.x - 30.0f);
-            if (ImGui::IsWindowAppearing())
+            else
             {
-                ImGui::SetKeyboardFocusHere(-1);
+                SetTable(Edit.Dropped != nullptr ? static_cast<CDataTable*>(Edit.Dropped) : LoadObject<CDataTable>(Edit.Picked->AssetGUID));
             }
-
-            ImGui::SetNextWindowSizeConstraints(ImVec2(200, 200), DropdownSize);
-            if (ImGui::BeginChild("##TableList", DropdownSize, false, ImGuiChildFlags_NavFlattened))
-            {
-                for (const FAssetDataPtr& Asset : AssetsOfClass.Get(CDataTable::StaticClass()))
-                {
-                    if (!ImGuiX::PassSearchFilter(TableFilter, *Asset->AssetName))
-                    {
-                        continue;
-                    }
-
-                    if (ImGui::Selectable(*Asset->AssetName))
-                    {
-                        SetTable(LoadObject<CDataTable>(Asset->AssetGUID));
-                        ImGui::CloseCurrentPopup();
-                    }
-                    ImGuiX::TextTooltip("{}", Asset->Path);
-                }
-            }
-            ImGui::EndChild();
-            ImGui::EndCombo();
         }
-
-        ImGui::SameLine();
-        ImGui::BeginDisabled(Table == nullptr && DisplayValue.RowName.IsNone());
-        if (ImGui::Button(LE_ICON_CLOSE_CIRCLE "##Clear", ImVec2(ControlWidth, 0)))
-        {
-            DisplayValue.Clear();
-            bWasChanged = true;
-        }
-        ImGui::EndDisabled();
-        ImGuiX::TextTooltip("Clear the reference");
 
         // Row picker. Index 0 is "None" so a row can be unset without clearing the table too.
         ImGui::BeginDisabled(Table == nullptr);
@@ -139,7 +91,7 @@ namespace Lumina
 
         const char* RowPreview = DisplayValue.RowName.IsNone() ? "None" : *DisplayValue.RowName;
 
-        ImGui::SetNextItemWidth(FullWidth);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
         const int32 Picked = ImGuiX::SearchableCombo("##Row", RowPreview, RowCount + 1, CurrentIndex,
             [Table](int32 Index) -> FFixedString
             {
@@ -173,24 +125,7 @@ namespace Lumina
         ImGui::EndGroup();
         ImGui::PopID();
 
-        if (bWasChanged)
-        {
-            // A transaction from a prior change is still settling; fold this one into it.
-            if (bFinishPending)
-            {
-                return EPropertyChangeOp::Updated;
-            }
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(bWasChanged);
     }
 
     void FDataTableRowHandlePropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

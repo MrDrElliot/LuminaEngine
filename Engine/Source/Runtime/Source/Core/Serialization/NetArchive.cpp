@@ -153,6 +153,29 @@ namespace Lumina
         SerializeEntityId(EntityId);
     }
 
+    void FNetArchive::SerializeName(FName& Name)
+    {
+        if (IsWriting() && NameToNetIndex)
+        {
+            WriteVarUInt(*this, Name.IsNone() ? 0u : NameToNetIndex(Name));
+        }
+        else if (IsReading() && NetIndexToName)
+        {
+            if (const uint32 Index = ReadVarUInt(*this); Index != 0)
+            {
+                NetIndexToName(Index, Name);
+            }
+            else
+            {
+                Name = FName();
+            }
+        }
+        else
+        {
+            *this << Name;
+        }
+    }
+
     void FNetArchive::AlignToByte()
     {
         const int64 Rem = BitCursor & 7;

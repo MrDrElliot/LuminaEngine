@@ -8,6 +8,7 @@
 
 namespace Lumina
 {
+    class CNetBackend;
     class CWorld;
 
     REFLECT()
@@ -38,6 +39,12 @@ namespace Lumina
 
         // The URL options this world was opened with, which a client sends its host on joining and a host holds its clients to.
         FString                 NetOptions;
+
+        // Set once the netcode was asked to take on NetMode, and cleared to ask again when the role or address changes.
+        bool                    bNetAnswered    = false;
+
+        // The project's own netcode, which moves on to the next level's context. Null when a plugin does the job or there is none.
+        TStrongObjectPtr<CNetBackend> Backend;
 
         // PIE-only: the editor-side source world this was duplicated from.
         TWeakObjectPtr<CWorld>  SourceWorld;

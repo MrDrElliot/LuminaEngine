@@ -17,6 +17,7 @@
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/Entity/Components/EnvironmentComponent.h"
 #include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/SimpleAnimationComponent.h"
@@ -444,17 +445,17 @@ namespace Lumina
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::SliderFloat("##PlayRate", &PlayRate, 0.05f, 4.0f, "Rate %.2fx");
+        ImGuiX::SliderFloat("##PlayRate", &PlayRate, 0.05f, 4.0f, "Rate %.2fx");
 
         ImGui::SameLine();
         ImGui::SetNextItemWidth(110.0f);
-        ImGui::SliderFloat("##Zoom", &TimelineZoom, 1.0f, 16.0f, LE_ICON_MAGNIFY " %.1fx");
+        ImGuiX::SliderFloat("##Zoom", &TimelineZoom, 1.0f, 16.0f, LE_ICON_MAGNIFY " %.1fx");
 
         ImGui::SameLine();
         ImGui::Checkbox("Snap", &bSnapToFrame);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(70.0f);
-        ImGui::DragInt("##FPS", &FrameRate, 1.0f, 1, 240, "%d fps");
+        ImGuiX::DragInt("##FPS", &FrameRate, 1.0f, 1, 240, "%d fps");
 
         const int Frame      = (int)roundf(Playhead * (float)FrameRate);
         const int TotalFrame = (int)roundf(Duration * (float)FrameRate);
@@ -1370,16 +1371,16 @@ namespace Lumina
             const float ClipDuration = Segment.Animation.IsValid() ? Segment.Animation->GetDuration() : 0.0f;
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Start", &Segment.StartTime, 0.01f, 0.0f, 1000.0f, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Start", &Segment.StartTime, 0.01f, 0.0f, 1000.0f, "%.3fs")) { MarkMontageDirty(); }
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Clip Start", &Segment.ClipStartTime, 0.01f, 0.0f, ClipDuration, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Clip Start", &Segment.ClipStartTime, 0.01f, 0.0f, ClipDuration, "%.3fs")) { MarkMontageDirty(); }
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Clip End", &Segment.ClipEndTime, 0.01f, 0.0f, ClipDuration, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Clip End", &Segment.ClipEndTime, 0.01f, 0.0f, ClipDuration, "%.3fs")) { MarkMontageDirty(); }
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Rate", &Segment.PlayRate, 0.01f, 0.05f, 20.0f, "%.2fx")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Rate", &Segment.PlayRate, 0.01f, 0.05f, 20.0f, "%.2fx")) { MarkMontageDirty(); }
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragInt("Loops", &Segment.LoopCount, 0.1f, 1, 64)) { MarkMontageDirty(); }
+            if (ImGuiX::DragInt("Loops", &Segment.LoopCount, 0.1f, 1, 64)) { MarkMontageDirty(); }
             ImGui::TextDisabled("occupies %.3fs", Segment.GetTimelineLength());
             break;
         }
@@ -1411,7 +1412,7 @@ namespace Lumina
             }
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Start##Sec", &Section.StartTime, 0.01f, 0.0f, Duration, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Start##Sec", &Section.StartTime, 0.01f, 0.0f, Duration, "%.3fs")) { MarkMontageDirty(); }
 
             ImGui::SetNextItemWidth(FieldWidth);
             if (ImGui::BeginCombo("Next", Section.NextSection.IsNone() ? "<end montage>" : *Section.NextSection))
@@ -1446,7 +1447,7 @@ namespace Lumina
             DrawNameField("Name##N", Notify.Name);
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Time##N", &Notify.Time, 0.01f, 0.0f, Duration, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Time##N", &Notify.Time, 0.01f, 0.0f, Duration, "%.3fs")) { MarkMontageDirty(); }
 
             NotifyTrackCombo(Montage, Notify.Track, "Track##N");
 
@@ -1485,9 +1486,9 @@ namespace Lumina
             DrawNameField("Name##NS", State.Name);
 
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("Start##NS", &State.StartTime, 0.01f, 0.0f, State.EndTime - 0.001f, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("Start##NS", &State.StartTime, 0.01f, 0.0f, State.EndTime - 0.001f, "%.3fs")) { MarkMontageDirty(); }
             ImGui::SetNextItemWidth(FieldWidth);
-            if (ImGui::DragFloat("End##NS", &State.EndTime, 0.01f, State.StartTime + 0.001f, Duration, "%.3fs")) { MarkMontageDirty(); }
+            if (ImGuiX::DragFloat("End##NS", &State.EndTime, 0.01f, State.StartTime + 0.001f, Duration, "%.3fs")) { MarkMontageDirty(); }
 
             NotifyTrackCombo(Montage, State.Track, "Track##NS");
 

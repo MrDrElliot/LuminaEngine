@@ -57,6 +57,14 @@ namespace Lumina
         FUNCTION()
         virtual void OnDebugDraw(bool bSelected) {}
 
+        // Each frame while the level or prefab is being edited, never in play. What it changes is saved with the level and is not an undo step.
+        FUNCTION()
+        virtual void OnEditorUpdate(float DeltaTime) {}
+
+        // Says what is wrong with how the script is set up on its entity, one line per problem, which the editor shows beside it. Empty when nothing is.
+        FUNCTION()
+        virtual FString GetSetupWarning() { return FString(); }
+
         // Once, before the script leaves its entity, which every bound member handler of this script does right after it returns.
         FUNCTION()
         virtual void OnDetach() {}
@@ -100,8 +108,8 @@ namespace Lumina
             OwningWorld  = InWorld;
         }
 
-        // Points every PROPERTY(Component) reference at the owner's component, adding it unless the property says Component = Get.
-        void BindComponentRefs();
+        // Points every PROPERTY(Component) reference at the owner's component, adding it when bMayAdd unless the property says Component = Get.
+        void BindComponentRefs(bool bMayAdd = true);
 
         bool ShouldTick() const { return bReady && !bFaulted; }
 
@@ -123,6 +131,9 @@ namespace Lumina
         bool bFaulted = false;
         bool bBindingsEnded = false;
 
+        // The editor has pointed the component references once, for a script it never attaches.
+        bool bEditorRefsBound = false;
+
         int32 UpdatePriority = 0;
     };
 
@@ -131,6 +142,9 @@ namespace Lumina
     {
         static void SetOwner(CEntityScript& Script, ECS::FEntity Entity, CWorld* World) { Script.SetOwner(Entity, World); }
         static void BindComponentRefs(CEntityScript& Script) { Script.BindComponentRefs(); }
+#if USING(WITH_EDITOR)
+        static void BindEditorComponentRefs(CEntityScript& Script);
+#endif
         // OnAttach has run, so a script loaded but never adopted gets no OnDetach.
         static bool IsAttached(const CEntityScript& Script) { return Script.OwningEntity != ECS::NullEntity; }
 
@@ -196,6 +210,15 @@ namespace Lumina
         #if USING(WITH_EDITOR)
         // Runs OnDebugDraw on every script in the registry's world, lending one the editor never attached its owner for the call.
         RUNTIME_API void DebugDraw(ECS::FRegistry& Registry);
+
+        // Runs OnEditorUpdate the same way, and does nothing in a world being played.
+        RUNTIME_API void EditorUpdate(ECS::FRegistry& Registry, float DeltaTime);
+
+        // What GetSetupWarning says of a script on Entity, attached or not.
+        NODISCARD RUNTIME_API FString GetSetupWarning(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript& Script);
+
+        // Calls a parameterless function of a script on Entity, attached or not. Returns false if the script has left it.
+        RUNTIME_API bool CallInEditor(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript* Script, const FFunction& Function);
         #endif
 
         // Drains pending OnReady (PrePhysics only), then runs OnUpdate on the scripts declaring Phase.

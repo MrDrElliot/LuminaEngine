@@ -6,6 +6,7 @@
 #include "Containers/Vector.h"
 #include "Memory/SmartPtr.h"
 #include "Physics/PhysicsTypes.h"
+#include "Containers/String.h"
 #include "World/ECS/ComponentType.h"
 #include "World/Entity/Events/CollisionEvent.h"
 #include "PhysicsComponent.generated.h"
@@ -14,7 +15,13 @@ namespace Lumina
 {
     class CStaticMesh;
     class CPhysicsMaterial;
-    namespace Physics { class FCollisionShape; }
+    namespace Physics
+    {
+        class FCollisionShape;
+
+        // Whether the entity has a collider of any kind.
+        NODISCARD RUNTIME_API bool HasCollider(const ECS::FRegistry& Registry, ECS::FEntity Entity);
+    }
 
     REFLECT(Component, Category = "Physics")
     struct RUNTIME_API CACHE_ALIGN SRigidBodyComponent
@@ -70,6 +77,8 @@ namespace Lumina
         /** Whether the body is Static, Kinematic, or Dynamic. */
         PROPERTY(Editable, Category = "Physics")
         EBodyType BodyType = EBodyType::Dynamic;
+
+        FString GetSetupWarning(const ECS::FRegistry& Registry, ECS::FEntity Entity) const;
 
         /** When true, the body detects overlaps but does not produce contact responses. */
         PROPERTY(Editable, Category = "Physics")
@@ -555,6 +564,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        FString GetSetupWarning(const ECS::FRegistry& Registry, ECS::FEntity Entity) const;
+
         /** Joint type. */
         PROPERTY(Editable, Category = "Constraint")
         EPhysicsConstraintType Type = EPhysicsConstraintType::Point;
@@ -606,6 +617,8 @@ namespace Lumina
         GENERATED_BODY()
 
         using Requires = ECS::TRequires<ECS::TRequireWith<SRigidBodyComponent, &MakeStaticBody>>;
+
+        FString GetSetupWarning(const ECS::FRegistry& Registry, ECS::FEntity Entity) const;
 
         /** Mesh asset used as collision geometry. If null, the system falls back to the entity's StaticMeshComponent. */
         PROPERTY(Editable)

@@ -77,8 +77,8 @@ what the link was wired to.
 ## Drawing inside a node
 
 A node that overrides `DrawNodeBody` draws with ImGui from this DLL. ImGui is a static library, so
-put `LUMINA_MODULE_IMGUI();` after `IMPLEMENT_MODULE` in the editor module, as
-`NetworkingEditorModule.cpp` does, or the DLL draws into a context of its own and faults.
+the module's `Build.cs` has to list `ImGui`, which makes `IMPLEMENT_MODULE` share the engine's
+context with it.
 
 ## Enabling
 

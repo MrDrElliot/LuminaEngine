@@ -45,6 +45,11 @@ namespace Lumina
         // The dense ECS type id, which FRegistry::FindStorage takes.
         uint64 TypeId = ECS::InvalidComponentTypeID;
 
+#if USING(WITH_EDITOR)
+        // The type's own FString GetSetupWarning(const FRegistry&, FEntity) const, or null when it has none.
+        FString (*SetupWarning)(const void* Component, const ECS::FRegistry& Registry, ECS::FEntity Entity) = nullptr;
+#endif
+
         NODISCARD ECS::FComponentTypeID GetTypeID() const { return static_cast<ECS::FComponentTypeID>(TypeId); }
 
         // Mutable access, so a tracked pool stamps the element and treats the pointer as one a holder may cache.
@@ -100,10 +105,33 @@ namespace Lumina
 
     namespace Meta
     {
+        // Says why the component does nothing as it is set up on its entity, one line per problem, and nothing when it works.
+        template<typename TComponent>
+        concept THasSetupWarning = requires(const TComponent& Component, const ECS::FRegistry& Registry, ECS::FEntity Entity)
+        {
+            { Component.GetSetupWarning(Registry, Entity) } -> std::same_as<FString>;
+        };
+
+        template<typename TComponent>
+        FComponentOps MakeComponentOps()
+        {
+            FComponentOps Ops{ static_cast<uint64>(ECS::GetComponentTypeID<TComponent>()) };
+#if USING(WITH_EDITOR)
+            if constexpr (THasSetupWarning<TComponent>)
+            {
+                Ops.SetupWarning = +[](const void* Component, const ECS::FRegistry& Registry, ECS::FEntity Entity)
+                {
+                    return static_cast<const TComponent*>(Component)->GetSetupWarning(Registry, Entity);
+                };
+            }
+#endif
+            return Ops;
+        }
+
         template<typename TComponent>
         const FComponentOps& GetComponentOps()
         {
-            static const FComponentOps Ops{ static_cast<uint64>(ECS::GetComponentTypeID<TComponent>()) };
+            static const FComponentOps Ops = MakeComponentOps<TComponent>();
             return Ops;
         }
 

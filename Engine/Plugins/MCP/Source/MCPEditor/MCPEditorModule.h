@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Core/Delegates/Delegate.h"
 #include "Core/Module/ModuleInterface.h"
 #include "MCPEditorSessionTools.h"
 #include "MCPLookDevTools.h"
@@ -16,6 +15,7 @@ namespace Lumina
     public:
 
         void StartupModule() override;
+        void OnEngineShutdown() override;
         void ShutdownModule() override;
 
         // Null until startup has run, and null again after shutdown.
@@ -32,6 +32,5 @@ namespace Lumina
         MCP::FProfilerToolsState ProfilerTools;
         MCP::FEditorInputState EditorInput;
         MCP::FLookDevFixtureState LookDevFixture;
-        FDelegateHandle ShutdownStartedHandle;
     };
 }

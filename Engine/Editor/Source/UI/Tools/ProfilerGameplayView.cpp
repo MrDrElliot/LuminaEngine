@@ -12,6 +12,7 @@
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/Entity/Systems/SystemAccess.h"
 #include "World/WorldManager.h"
 #include "World/WorldContext.h"
@@ -326,7 +327,7 @@ namespace Lumina
 
         ImGui::AlignTextToFramePadding();
         ImGui::SetNextItemWidth(120.0f);
-        ImGui::SliderFloat("##ScheduleZoom", &ScheduleZoom, 0.6f, 1.6f, "zoom %.2fx");
+        ImGuiX::SliderFloat("##ScheduleZoom", &ScheduleZoom, 0.6f, 1.6f, "zoom %.2fx");
 
         ImGui::SameLine(0.0f, 16.0f);
         ImGui::Checkbox("Conflict edges", &bShowEdges);

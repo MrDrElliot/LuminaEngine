@@ -3,14 +3,18 @@
 #include "Containers/Vector.h"
 #include "Core/Delegates/ScriptDelegate.h"
 #include "Core/Object/ObjectMacros.h"
+#include "Networking/NetKeptMessages.h"
 #include "Networking/NetworkEvents.h"
 #include "World/ECS/Entity.h"
 #include "World/ECS/EventQueue.h"
+#include "World/Net/NetInterpolation.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "NetSubsystem.generated.h"
 
 namespace Lumina
 {
+    class CNetBackend;
+
     // Networked entities, ownership and connections, and the session events C++ and C# subscribe to.
     REFLECT()
     class RUNTIME_API CNetSubsystem : public CWorldSubsystem
@@ -100,7 +104,15 @@ namespace Lumina
         FUNCTION()
         bool Kick(uint32 ConnectionId, bool bBan = false);
 
-        // Needs an SNetworkComponent on the entity.
+        // Host only. Sends a client on to another server, such as the one that runs the next zone, whose options can carry a ticket for it to check.
+        FUNCTION()
+        bool TransferClient(uint32 ConnectionId, const FString& Address);
+
+        // The project's own netcode for this world, or null when it runs on the Networking plugin or on none.
+        FUNCTION()
+        CNetBackend* GetBackend();
+
+        // Needs an SNetworkComponent on the entity, or a CNetBackend that bound it.
         FUNCTION()
         bool IsEntityNetworked(ECS::FEntity Entity);
 
@@ -129,13 +141,47 @@ namespace Lumina
 
         bool SendMessageOfType(ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message);
 
+        // Host only. Sends Message to every client, and to each that joins later until one with the same Key takes its place or Forget drops it.
+        template<typename T>
+        bool Keep(const T& Message, uint64 Key = 0)
+        {
+            static_assert(std::is_base_of_v<SNetMessage, T>, "A net message derives from SNetMessage.");
+            return KeepMessageOfType(ECS::GetComponentTypeID<T>(), Key, &Message);
+        }
+
+        // Host only. Clients that join from now on are not told, and false when nothing was kept under Key.
+        template<typename T>
+        bool Forget(uint64 Key = 0)
+        {
+            return Kept.Forget(ECS::GetComponentTypeID<T>(), Key);
+        }
+
+        // Host only. The same for every message of T, such as when another save is loaded into the world.
+        template<typename T>
+        void ForgetAll()
+        {
+            Kept.ForgetAll(ECS::GetComponentTypeID<T>());
+        }
+
+        bool KeepMessageOfType(ECS::FComponentTypeID TypeID, uint64 Key, const void* Message);
+
+        // The C# side of Keep and Forget.
+        FUNCTION(ScriptInternal)
+        bool KeepScriptMessage(uint32 TypeId, uint64 Key, void* Message);
+
+        FUNCTION(ScriptInternal)
+        bool ForgetScriptMessage(uint32 TypeId, uint64 Key);
+
+        FUNCTION(ScriptInternal)
+        void ForgetScriptMessages(uint32 TypeId);
+
         // The C# side of Send, naming its event by queue id.
         FUNCTION(ScriptInternal)
         bool SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message);
 
-        // Where a C# message keeps its Sender and the entity ids it carries, as byte offsets.
+        // Where a C# message keeps its Sender and the entities and names it carries, as byte offsets, and what its fields are.
         FUNCTION(ScriptInternal)
-        static void RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 Count);
+        static void RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 NumEntities, void* NameOffsets, uint32 NumNames, const FString& Fields);
 
         FUNCTION()
         uint32 EntityToNetId(ECS::FEntity Entity);
@@ -151,6 +197,22 @@ namespace Lumina
         FUNCTION()
         ECS::FEntity GetOwnedPawn(uint32 ConnectionId);
 
+        // Draws Entity where another peer says it is, moving smoothly from one pose to the next while its own physics stands aside. Time is in seconds on one clock all of the world's poses share, usually the server's. Ignored for a networked entity this peer owns.
+        FUNCTION()
+        void AddRemotePose(ECS::FEntity Entity, double Time, FVector3 Location, FQuat Rotation);
+
+        // The same for a character, whose crouching and jumps then show as they do on the peer moving it.
+        FUNCTION()
+        void AddRemoteCharacterPose(ECS::FEntity Entity, double Time, FVector3 Location, FQuat Rotation, bool bCrouched, int32 JumpCount);
+
+        // This peer moves Entity again, from where it now stands.
+        FUNCTION()
+        void StopRemoteMovement(ECS::FEntity Entity);
+
+        // How far behind, and how smoothly, remote poses are drawn. The Networking plugin sets this from its own project settings.
+        FUNCTION()
+        void SetSmoothing(const SNetSmoothing& Smoothing);
+
         // Client, StandIn shows a spawn before the host makes it. Send the key with the request, 0 means a host or standalone world, which spawns for real.
         FUNCTION()
         uint32 PredictSpawn(ECS::FEntity StandIn, bool bKeepStandIn = true);
@@ -160,6 +222,9 @@ namespace Lumina
         void ConfirmPredictedSpawn(ECS::FEntity Entity, uint32 ConnectionId, uint32 Key);
 
     private:
+
+        // What the host tells each client that joins, before anyone else hears of the join.
+        FNetKeptMessages Kept;
 
         ECS::TEventReader<SNetSessionEvent> SessionEvents;
         ECS::TEventReader<SNetOwnershipChangedEvent> OwnershipEvents;

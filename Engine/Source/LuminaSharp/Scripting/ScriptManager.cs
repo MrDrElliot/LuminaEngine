@@ -109,8 +109,11 @@ internal sealed class ScriptManager
     // Names each context as it is built, which can be before the generation it becomes is known.
     private static int ContextSerial;
 
-    // With nothing running there are no current scripts to keep, so a broken unit loads its last good build instead.
-    public bool bUseLastBuildOnError => Library == null;
+    // Set in a process that makes a package, whose scripts ship optimized whatever is attached. Here rather than in the compiler, which a shipped game must never load.
+    public static bool bPackaging { get; set; }
+
+    // With nothing running there are no current scripts to keep, so a broken unit loads its last good build instead. A package would ship that old code unnoticed.
+    public bool bUseLastBuildOnError => Library == null && !bPackaging;
 
     public bool LoadOrReload(IReadOnlyList<ScriptAssemblyUnit> Units)
     {
@@ -307,7 +310,10 @@ internal sealed class ScriptManager
         {
             try
             {
-                Refs.Add(MetadataReference.CreateFromFile(Reference));
+                if (ScriptCompiler.IsManaged(Reference))
+                {
+                    Refs.Add(MetadataReference.CreateFromFile(Reference));
+                }
             }
             catch (Exception Exception)
             {

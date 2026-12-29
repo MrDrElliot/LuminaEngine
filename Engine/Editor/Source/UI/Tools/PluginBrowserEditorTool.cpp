@@ -1,3 +1,4 @@
+#include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
 #include "UI/InfoTable.h"
 #include "PluginBrowserEditorTool.h"
@@ -9,14 +10,16 @@
 #include "Core/Plugin/PluginDescriptor.h"
 #include "Core/Plugin/PluginManager.h"
 #include "Log/Log.h"
+#include "Module/BuildTool.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/FileHelper.h"
 
-#include "Paths/Paths.h"
 #include "LuminaEditor.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiAllocator.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
+#include "UI/Shell/DialogWidgets.h"
 #include "UI/Tools/EditorToolContext.h"
 
 #include "imgui.h"
@@ -590,86 +593,70 @@ namespace Lumina
             });
     }
 
-
     void FPluginBrowserEditorTool::OpenCreatePluginDialog()
     {
-        NewPluginNameBuf[0] = '\0';
-        NewPluginDescBuf[0] = '\0';
+        NewPluginName.Reset();
+        NewPluginDescription.Reset();
         NewPluginError.Reset();
-        CreatePluginResult.Reset();
+        bCreatingPlugin = false;
 
-        ToolContext->PushModal("Create Plugin", ImVec2(480, 290),
-            [this]() -> bool
+        ToolContext->PushModal("Create Plugin", ImVec2(480, 290), [this, bCreated = false]() mutable
+        {
+            const FBuildTool& BuildTool = Global::GEditorEngine->GetBuildTool();
+            if (bCreatingPlugin && !BuildTool.IsRunning())
             {
-                // Confirmation view, shown after a successful create.
-                if (!CreatePluginResult.IsEmpty())
-                {
-                    ImGui::TextWrapped("%s", *CreatePluginResult);
-                    ImGui::Spacing();
-                    ImGui::SetCursorPosX((ImGui::GetWindowWidth() - 120.0f) * 0.5f);
-                    if (ImGui::Button("OK", ImVec2(120, 0)))
-                    {
-                        CreatePluginResult.Reset();
-                        return true;
-                    }
-                    return false;
-                }
+                bCreatingPlugin = false;
+                NewPluginError = BuildTool.GetProblem();
+                bCreated = NewPluginError.IsEmpty();
+            }
+            return bCreated ? DrawPluginCreated() : DrawCreatePlugin();
+        });
+    }
 
-                ImGui::TextDisabled("Creates <Project>/Plugins/<Name>/ with a Runtime + Editor module pair.");
-                ImGui::Spacing();
+    bool FPluginBrowserEditorTool::DrawPluginCreated()
+    {
+        ImGui::TextWrapped("Created the plugin %s. It has to be built before the editor can load it.", *NewPluginName);
+        ImGui::Spacing();
 
-                ImGui::TextUnformatted("Plugin name");
-                ImGui::SetNextItemWidth(-1.0f);
-                ImGui::InputTextWithHint("##pluginname", "e.g. Combat", NewPluginNameBuf, sizeof(NewPluginNameBuf));
+        const DialogWidgets::EConfirm Choice = DialogWidgets::ConfirmRow(LE_ICON_PLAY "  Build and Restart", ImGuiX::EButtonTone::Primary);
+        return Choice == DialogWidgets::EConfirm::Cancel
+            || (Choice == DialogWidgets::EConfirm::Confirm && FEngine::BuildAndReopen(Global::GEngine->GetProjectFile()));
+    }
 
-                ImGui::TextUnformatted("Description");
-                ImGui::SetNextItemWidth(-1.0f);
-                ImGui::InputTextWithHint("##plugindesc", "Optional", NewPluginDescBuf, sizeof(NewPluginDescBuf));
+    bool FPluginBrowserEditorTool::DrawCreatePlugin()
+    {
+        ImGui::TextDisabled("Creates <Project>/Plugins/<Name>/ with a Runtime + Editor module pair.");
+        ImGui::Spacing();
 
-                if (!NewPluginError.IsEmpty())
-                {
-                    ImGui::Spacing();
-                    ImGui::TextColored(ImVec4(0.96f, 0.36f, 0.38f, 1.0f), "%s", *NewPluginError);
-                }
+        ImGui::BeginDisabled(bCreatingPlugin);
+        ImGui::TextUnformatted("Plugin name");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGuiX::InputText("##pluginname", NewPluginName, ImGuiInputTextFlags_None, "e.g. Combat");
 
-                ImGui::Spacing();
-                const float ButtonWidth = 130.0f;
-                const float TotalWidth  = ButtonWidth * 2.0f + 12.0f;
-                ImGui::SetCursorPosX((ImGui::GetWindowWidth() - TotalWidth) * 0.5f);
+        ImGui::TextUnformatted("Description");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGuiX::InputText("##plugindesc", NewPluginDescription, ImGuiInputTextFlags_None, "Optional");
 
-                const bool bNameEmpty = NewPluginNameBuf[0] == '\0';
-                if (bNameEmpty) ImGui::BeginDisabled();
-                if (ImGui::Button(LE_ICON_PUZZLE_PLUS " Create", ImVec2(ButtonWidth, 0)))
-                {
-                    FFixedString OutDir;
-                    FString Error;
-                    if (Global::GEditorEngine->CreatePlugin(NewPluginNameBuf, NewPluginDescBuf, OutDir, Error))
-                    {
-                        LOG_INFO("[PluginBrowser] Created plugin at {}", *OutDir);
+        if (!NewPluginError.IsEmpty())
+        {
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::Danger());
+            ImGui::TextWrapped("%s", *NewPluginError);
+            ImGui::PopStyleColor();
+        }
+        ImGui::Spacing();
 
-                        // Regenerates so the new modules join the project, then prompts a rebuild and restart.
-                        Global::GEditorEngine->GenerateProjectFiles(Global::GEngine->GetProjectPath());
+        const DialogWidgets::EConfirm Choice = DialogWidgets::ConfirmRow(
+            bCreatingPlugin ? LE_ICON_CLOCK_OUTLINE "  Creating..." : LE_ICON_PUZZLE_PLUS "  Create", ImGuiX::EButtonTone::Primary);
+        ImGui::EndDisabled();
 
-                        CreatePluginResult = "Created plugin '";
-                        CreatePluginResult += NewPluginNameBuf;
-                        CreatePluginResult += "'.\n\nProject files are regenerating. Rebuild the solution "
-                                              "and restart the editor to load the new modules.";
-                        NewPluginError.Reset();
-                    }
-                    else
-                    {
-                        NewPluginError = Error;
-                    }
-                }
-                if (bNameEmpty) ImGui::EndDisabled();
-
-                ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(ButtonWidth, 0)))
-                {
-                    NewPluginError.Reset();
-                    return true;
-                }
-                return false;
-            });
+        if (Choice == DialogWidgets::EConfirm::Confirm && !NewPluginName.IsEmpty() && !bCreatingPlugin)
+        {
+            bCreatingPlugin = true;
+            NewPluginError.Reset();
+            Global::GEditorEngine->GetBuildTool().Start("Creating the plugin", Format("CreatePlugin {} -Project={} -Description={}",
+                FBuildTool::Quote(NewPluginName), FBuildTool::Quote(Global::GEngine->GetProjectPath()), FBuildTool::Quote(NewPluginDescription)));
+        }
+        return Choice == DialogWidgets::EConfirm::Cancel && !bCreatingPlugin;
     }
 }

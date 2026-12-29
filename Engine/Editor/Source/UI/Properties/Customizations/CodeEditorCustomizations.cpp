@@ -14,21 +14,6 @@ namespace Lumina
     {
         constexpr double ThemeListSeconds = 2.0;
 
-        EPropertyChangeOp DiscreteEdit(bool bCommitted, bool& bFinishPending)
-        {
-            if (bCommitted)
-            {
-                bFinishPending = true;
-                return EPropertyChangeOp::Started;
-            }
-            if (bFinishPending)
-            {
-                bFinishPending = false;
-                return EPropertyChangeOp::Finished;
-            }
-            return EPropertyChangeOp::None;
-        }
-
         bool IsFileName(FStringView Name)
         {
             return !Name.IsEmpty() && Algo::NoneOf(Name.begin(), Name.end(), [](char C) { return C == '\0' || std::strchr("\\/:*?\"<>|", C) != nullptr; });
@@ -53,7 +38,7 @@ namespace Lumina
         {
             bPrimaryWasListening ? PrimaryField.Cancel() : AlternateField.Cancel();
         }
-        return DiscreteEdit(bCommitted, bFinishPending);
+        return EditSession.Advance(bCommitted);
     }
 
     void FShortcutPropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)
@@ -136,7 +121,7 @@ namespace Lumina
         ImGui::EndDisabled();
         ImGuiX::TextTooltip("{}", "Open the theme file. Code editors pick up each save.");
 
-        return DiscreteEdit(bCommitted, bFinishPending);
+        return EditSession.Advance(bCommitted);
     }
 
     void FCodeEditorThemePropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

@@ -137,10 +137,8 @@ public sealed class ActionGraph
     /// <summary>Stages prebuilt files beside the target's binaries.</summary>
     private static IEnumerable<BuildAction> CreateRuntimeDependencyCopies(BuildTarget Target)
     {
-        foreach (RuntimeDependency Dependency in Target.RuntimeDependencies)
+        foreach ((RuntimeDependency Dependency, string Destination) in Target.RuntimeDependencies)
         {
-            string Destination = Path.Combine(Target.BinariesDirectory, Path.GetFileName(Dependency.SourcePath));
-
             if (!File.Exists(Dependency.SourcePath))
             {
                 if (!Dependency.bOptional)
@@ -151,7 +149,7 @@ public sealed class ActionGraph
                 // Warning rather than Verbose, since bOptional covers a DLL held open, not a source absent entirely.
                 Log.Warning("Runtime dependency '{0}' does not exist; it will be missing from {1}. " +
                             "Anything that loads it at run time will fail.",
-                            Dependency.SourcePath, Target.BinariesDirectory);
+                            Dependency.SourcePath, Path.GetDirectoryName(Destination)!);
                 continue;
             }
 
@@ -179,7 +177,7 @@ public sealed class ActionGraph
                 {
                     throw new BuildException(
                         $"'{Produced.Location}' is produced by two actions ({Existing.StatusText} and {Action.StatusText}). "
-                        + "Two modules most likely claim the same source file.");
+                        + "Two modules claim the same source file, or one module has two whose names differ only by extension.");
                 }
 
                 ProducerByFile[Produced] = Action;
@@ -329,9 +327,9 @@ public sealed class ActionGraph
             return true;
         }
 
-        if (History.HasInputsChanged(Action.HistoryKey, ComputeInputFingerprint(Action, Dependencies)))
+        if (History.HasFingerprintChanged(Action.HistoryKey, ComputeFingerprint(Action, Dependencies)))
         {
-            Reason = DescribeInputChange(Action, Dependencies, History);
+            Reason = DescribeChange(Action, Dependencies, History);
             return true;
         }
 
@@ -339,13 +337,25 @@ public sealed class ActionGraph
         return false;
     }
 
-    /// <summary>Identity of everything this action reads.</summary>
-    public static string ComputeInputFingerprint(BuildAction Action, DependencyCache Dependencies)
+    // The primary output comes first, so a file another configuration or a killed build left there is never taken for this one's.
+    public static string ComputeFingerprint(BuildAction Action, DependencyCache Dependencies)
     {
-        // One short hash per input, so a later check can name which input moved.
+        // One short hash per file, so a later check can name which one moved.
         return string.Concat(EnumerateInputs(Action, Dependencies)
             .OrderBy(Input => Input.Location, StringComparer.OrdinalIgnoreCase)
+            .Prepend(Action.ProducedItems[0])
             .Select(HashInput));
+    }
+
+    // An edit saved while its compiler ran may or may not be in the object, so the action has to run again.
+    public static bool WasInputEditedSince(BuildAction Action, DependencyCache Dependencies, DateTime StartedUtc)
+    {
+        return Action.Type == ActionType.Compile && EnumerateInputs(Action, Dependencies).Any(Input => Input.Timestamp > StartedUtc);
+    }
+
+    public BuildAction? FindProducer(string OutputFile)
+    {
+        return ProducerByFile.GetValueOrDefault(FileItem.Get(OutputFile));
     }
 
     private const int InputHashLength = 8;
@@ -376,7 +386,7 @@ public sealed class ActionGraph
     }
 
     /// <summary>Names a likely culprit for the log.</summary>
-    private static string DescribeInputChange(BuildAction Action, DependencyCache Dependencies, ActionHistory History)
+    private static string DescribeChange(BuildAction Action, DependencyCache Dependencies, ActionHistory History)
     {
         List<FileItem> Inputs = EnumerateInputs(Action, Dependencies).ToList();
 
@@ -386,14 +396,19 @@ public sealed class ActionGraph
         }
 
         // Output stamps are no baseline since a write-if-changed tool leaves them old, so compare each input against its recorded hash.
-        HashSet<string> Recorded = History.GetInputFingerprint(Action.HistoryKey)
+        HashSet<string> Recorded = History.GetFingerprint(Action.HistoryKey)
             .Chunk(InputHashLength)
             .Select(Hash => new string(Hash))
             .ToHashSet();
         FileItem? Newest = Inputs.Where(Input => !Recorded.Contains(HashInput(Input))).MaxBy(Input => Input.Timestamp);
 
-        return Newest is not null
-            ? $"'{Newest.Name}' changed"
-            : "inputs differ from the last build";
+        if (Newest is not null)
+        {
+            return $"'{Newest.Name}' changed";
+        }
+
+        return Recorded.Contains(HashInput(Action.ProducedItems[0]))
+            ? "inputs differ from the last build"
+            : $"'{Action.ProducedItems[0].Name}' is not the file this action last wrote";
     }
 }

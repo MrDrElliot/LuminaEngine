@@ -20,6 +20,9 @@ namespace Lumina
         FName                       AssetClass;
         FName                       Chunk;         // assigned during traversal
         EAssetFlags                 EffectiveFlags = EAssetFlags::None;
+
+        // Named by a cook root, which keeps it in its chunk when something elsewhere only refers to it softly.
+        bool                        bRoot = false;
     };
 
     // Why an asset failed to enter the graph; surfaces in the cook log to fix dangling roots / missing deps before shipping.
@@ -42,7 +45,12 @@ namespace Lumina
         // Seeds every registered asset under a content folder, for code that builds asset paths at runtime.
         void AddFolderRoot(FStringView Folder, const FName& Chunk);
 
-        // Convenience: bulk add.
+        // Whether Chunk is a content pack, whose assets a game only has while it is mounted.
+        bool IsPack(const FName& Chunk) const { return Packs.Contains(Chunk); }
+
+        const THashSet<FName>& GetPacks() const { return Packs; }
+
+        // An asset named by itself keeps its chunk, then a content pack takes what its folders hold, and the other folders take the rest.
         void AddRoots(const TVector<FCookRoot>& Roots);
 
         // BFS the registry's Dependencies edges by EDependencyType: Hard/Owned inherit referrer's chunk, Soft/Script use the target's own roots, EditorOnly/Generated skipped.
@@ -60,7 +68,10 @@ namespace Lumina
         const TVector<FCookGraphIssue>& GetIssues() const { return Issues; }
 
     private:
-        // Marks target reachable, creating and enqueueing its node if new. Returns true if added.
+        // Creates and enqueues a node, unless the asset has one already or never ships. Returns true if added.
+        bool AddNode(const FGuid& TargetGUID, const FName& Chunk, bool bRoot);
+
+        // Marks target reachable from a node in InheritedChunk. Returns true if added.
         bool VisitTarget(const FGuid& TargetGUID,
                          const FName& InheritedChunk,
                          EDependencyType EdgeType);
@@ -72,5 +83,6 @@ namespace Lumina
         THashMap<FGuid, FCookNode, FGuidHash> Nodes;
         TVector<FGuid>                  Frontier;
         TVector<FCookGraphIssue>        Issues;
+        THashSet<FName>                 Packs;
     };
 }

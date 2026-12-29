@@ -4,7 +4,6 @@ using LuminaBuildTool.Core;
 using LuminaBuildTool.ProjectFiles;
 using LuminaBuildTool.ProjectFiles.VisualStudio;
 using Xunit;
-using SolutionProject = LuminaBuildTool.ProjectFiles.VisualStudio.VisualStudioGenerator.SolutionProject;
 
 namespace LuminaBuildTool.Tests;
 
@@ -64,7 +63,7 @@ public sealed class VisualStudioSolutionTests
             Dependencies = Array.Empty<string>(),
         };
 
-        return VisualStudioGenerator.CollectSolutionProjects(
+        return SolutionWriter.Collect(
             Projects, new[] { Scripts }, $"{SolutionDirectory}/Intermediates/ProjectFiles/LuminaRules.csproj", SolutionDirectory);
     }
 
@@ -86,7 +85,7 @@ public sealed class VisualStudioSolutionTests
     [Fact]
     public void SlnxDeclaresEveryConfigurationAndThePlatform()
     {
-        XDocument Slnx = XDocument.Parse(VisualStudioGenerator.BuildSolution(SolutionFormat.Slnx, Collect(), Configurations));
+        XDocument Slnx = XDocument.Parse(SolutionWriter.Build(SolutionFormat.Slnx, Collect(), Configurations));
         XElement Section = Slnx.Root!.Element("Configurations")!;
 
         Assert.Equal(new[] { "Debug Editor", "Development Game" }, Section.Elements("BuildType").Select(E => (string)E.Attribute("Name")!));
@@ -96,7 +95,7 @@ public sealed class VisualStudioSolutionTests
     [Fact]
     public void SlnxNestsProjectsInEveryFolderLevel()
     {
-        XDocument Slnx = XDocument.Parse(VisualStudioGenerator.BuildSolution(SolutionFormat.Slnx, Collect(), Configurations));
+        XDocument Slnx = XDocument.Parse(SolutionWriter.Build(SolutionFormat.Slnx, Collect(), Configurations));
 
         Assert.Equal(
             new[] { "/Games/", "/Games/Foo/", "/Games/Foo/Source/", "/Targets/", "/Engine/", "/Engine/Tests/", "/Games/Foo/Scripts/" },
@@ -110,7 +109,7 @@ public sealed class VisualStudioSolutionTests
     [Fact]
     public void SlnxListsStartupTargetFirst()
     {
-        XDocument Slnx = XDocument.Parse(VisualStudioGenerator.BuildSolution(SolutionFormat.Slnx, Collect(), Configurations));
+        XDocument Slnx = XDocument.Parse(SolutionWriter.Build(SolutionFormat.Slnx, Collect(), Configurations));
 
         Assert.Equal("Zed.vcxproj", Path.GetFileName((string)Slnx.Descendants("Project").First().Attribute("Path")!));
     }
@@ -118,7 +117,7 @@ public sealed class VisualStudioSolutionTests
     [Fact]
     public void SlnxBuildsOnlyBuildByDefaultNativeProjects()
     {
-        XDocument Slnx = XDocument.Parse(VisualStudioGenerator.BuildSolution(SolutionFormat.Slnx, Collect(), Configurations));
+        XDocument Slnx = XDocument.Parse(SolutionWriter.Build(SolutionFormat.Slnx, Collect(), Configurations));
 
         Assert.Empty(ProjectEntry(Slnx, "Zed.vcxproj").Elements());
         Assert.Empty(ProjectEntry(Slnx, "Lumina.vcxproj").Elements());
@@ -134,7 +133,7 @@ public sealed class VisualStudioSolutionTests
     [Fact]
     public void SlnxMapsManagedProjectsToDebugAnyCpuWithoutBuilding()
     {
-        XDocument Slnx = XDocument.Parse(VisualStudioGenerator.BuildSolution(SolutionFormat.Slnx, Collect(), Configurations));
+        XDocument Slnx = XDocument.Parse(SolutionWriter.Build(SolutionFormat.Slnx, Collect(), Configurations));
 
         foreach (string Managed in new[] { "Game.Scripts.csproj", "LuminaRules.csproj" })
         {
@@ -149,7 +148,7 @@ public sealed class VisualStudioSolutionTests
     public void SlnListsTheSameProjectsAsSlnx()
     {
         List<SolutionProject> Projects = Collect();
-        string Sln = VisualStudioGenerator.BuildSolution(SolutionFormat.Sln, Projects, Configurations);
+        string Sln = SolutionWriter.Build(SolutionFormat.Sln, Projects, Configurations);
 
         foreach (SolutionProject Project in Projects)
         {

@@ -79,6 +79,63 @@ TEST(FixedUpdateStage, AHitchIsClampedToMaxSteps)
     EXPECT_EQ(Fixture.Run({ 0.0 }), MaxSteps) << "the clamped hitch must not leave a backlog for later frames";
 }
 
+namespace
+{
+    struct FStepFrameContext : FUpdateContext
+    {
+        FStepFrameContext(EUpdateStage Stage, double Delta)
+        {
+            UpdateStage = Stage;
+            DeltaTime = Delta;
+        }
+    };
+
+    // Every stage in the order the engine runs them, at a rate no fixed step divides evenly.
+    void RunWorldFrame(CWorld& World)
+    {
+        for (EUpdateStage Stage : { EUpdateStage::FrameStart, EUpdateStage::Paused, EUpdateStage::PrePhysics, EUpdateStage::PostPhysics, EUpdateStage::FrameEnd })
+        {
+            World.Update(FStepFrameContext(Stage, 0.041));
+        }
+    }
+}
+
+TEST(FixedUpdateStage, AStepRunsAPausedWorldForExactlyOneFixedStep)
+{
+    FFixedUpdateWorld Fixture;
+    CWorld& World = *Fixture.World;
+    World.SetPaused(true);
+    RunWorldFrame(World);
+    ASSERT_EQ(Fixture.System->TickCount, 0) << "a paused world must not tick";
+
+    for (int32 Step = 1; Step <= 5; ++Step)
+    {
+        World.StepFrame();
+        RunWorldFrame(World);
+        EXPECT_EQ(Fixture.System->TickCount, Step);
+        EXPECT_TRUE(World.IsPaused());
+        EXPECT_NEAR(World.GetWorldDeltaTime(), kFixedDt, 1e-6);
+
+        RunWorldFrame(World);
+        EXPECT_EQ(Fixture.System->TickCount, Step) << "the world must freeze again after the step";
+    }
+}
+
+TEST(FixedUpdateStage, AStepAskedOfARunningWorldIsForgotten)
+{
+    FFixedUpdateWorld Fixture;
+    CWorld& World = *Fixture.World;
+    World.SetPaused(false);
+    World.StepFrame();
+    RunWorldFrame(World);
+    const int32 Ticks = Fixture.System->TickCount;
+    EXPECT_GT(Ticks, 0);
+
+    World.SetPaused(true);
+    RunWorldFrame(World);
+    EXPECT_EQ(Fixture.System->TickCount, Ticks);
+}
+
 // A world without a physics scene dispatches OnFixedUpdate through this shared stage rather than its own accumulator.
 TEST(FixedUpdateStage, EntityScriptsWithoutAPhysicsSceneTickThroughIt)
 {

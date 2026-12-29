@@ -83,8 +83,11 @@ namespace Lumina
             "Everything the cook roots reach (the project's, each enabled plugin's, and every asset in a "
             "REFLECT(Group = ...) class), plus assets named in C# and UI files. Editor-only data is left out.");
         DrawHelpTextRow("Steps",
-            "The C++ builds first, so a compile error shows up before the cook. The cook then runs while you keep "
-            "working, the files are put together, and the game is started once to check that it loads its startup map.");
+            "The C++ builds first, so a compile error shows up before the cook. Then the assets are cooked, the files are "
+            "put together, and the game is started once to check that it loads its startup map.");
+        DrawHelpTextRow("While it runs",
+            "A process of its own makes the package from what is saved on disk, so you can keep working here, or close "
+            "this window. The build tool makes the same package with LuminaBuild PackageGame.");
         DrawHelpTextRow("Cook Only",
             "Writes just the .pak files, which is quicker when only assets changed since the last full package.");
         DrawHelpTextRow("Chunks",
@@ -159,15 +162,14 @@ namespace Lumina
         }
 
         constexpr float kComboWidth = 220.0f;
-        constexpr const char* kConfigurations[] = { "Shipping", "Development", "Debug" };
         ImGui::SetNextItemWidth(kComboWidth);
         if (ImGui::BeginCombo("Build Configuration", *Options.BuildConfiguration))
         {
-            for (const char* Configuration : kConfigurations)
+            for (const FStringView Configuration : kPackageConfigurations)
             {
-                if (ImGui::Selectable(Configuration, Options.BuildConfiguration == Configuration))
+                if (ImGui::Selectable(Configuration.GetData(), Configuration == Options.BuildConfiguration))
                 {
-                    Options.BuildConfiguration = Configuration;
+                    Options.BuildConfiguration = FString(Configuration);
                 }
             }
             ImGui::EndCombo();
@@ -176,7 +178,7 @@ namespace Lumina
         ImGui::SetNextItemWidth(kComboWidth);
         if (ImGui::BeginCombo("Target Platform", *FString(FPackagePlatformRules::For(Options.Platform).Name)))
         {
-            for (const EPackagePlatform Platform : { EPackagePlatform::Windows64, EPackagePlatform::Linux64 })
+            for (const EPackagePlatform Platform : kPackagePlatforms)
             {
                 if (ImGui::Selectable(*FString(FPackagePlatformRules::For(Platform).Name), Options.Platform == Platform))
                 {
@@ -209,6 +211,7 @@ namespace Lumina
     void FProjectPackagerEditorTool::DrawActions()
     {
         FPackageJob& Job = Global::GEditorEngine->GetPackageJob();
+        const FPackageStatus Status = Job.GetStatus();
         constexpr ImVec2 kButtonSize(150, 32);
 
         if (Job.IsRunning())
@@ -219,10 +222,9 @@ namespace Lumina
             }
             ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
-            const FCookStep& Step = Job.GetCookStep();
-            const FString Status = Job.GetStage() == EPackageStage::Cooking && Step.AssetsTotal > 0
-                ? Format("{} of {} assets", Step.AssetsDone, Step.AssetsTotal) : Format("{:.0f} s", Job.GetElapsedSeconds());
-            ImGui::TextColored(kRunningColor, LE_ICON_PROGRESS_CLOCK " %s, %s", LexToString(Job.GetStage()), *Status);
+            const FString Progress = Status.Stage == EPackageStage::Cooking && Status.AssetsTotal > 0
+                ? Format("{} of {} assets", Status.AssetsDone, Status.AssetsTotal) : Format("{:.0f} s", Job.GetElapsedSeconds());
+            ImGui::TextColored(kRunningColor, LE_ICON_PROGRESS_CLOCK " %s, %s", LexToString(Status.Stage), *Progress);
             return;
         }
 
@@ -237,9 +239,14 @@ namespace Lumina
             Start(false);
         }
         ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_CONTENT_SAVE_ALL " Save All", kButtonSize))
+        {
+            ToolContext->SaveAllDirtyPackages();
+        }
+        ImGui::SetItemTooltip("A package holds what is saved on disk, so save first to include your latest changes.");
 
-        const EPackageStage Stage = Job.GetStage();
-        if (Stage == EPackageStage::Succeeded)
+        if (Status.Stage == EPackageStage::Succeeded)
         {
             ImGui::SameLine();
             if (ImGui::Button(LE_ICON_FOLDER_OPEN " Open Output", kButtonSize))
@@ -248,9 +255,9 @@ namespace Lumina
             }
             ImGui::TextColored(kSuccessColor, "Finished in %.0f s.", Job.GetElapsedSeconds());
         }
-        else if (Stage == EPackageStage::Failed)
+        else if (Status.Stage == EPackageStage::Failed)
         {
-            ImGui::TextColored(kErrorColor, "%s", *Job.GetError());
+            ImGui::TextColored(kErrorColor, "%s", *Status.Error);
         }
         else if (!StartError.IsEmpty())
         {
@@ -260,7 +267,7 @@ namespace Lumina
 
     void FProjectPackagerEditorTool::DrawChunks()
     {
-        const TVector<FCookChunkResult>& Chunks = Global::GEditorEngine->GetPackageJob().GetCookResult().Chunks;
+        const TVector<FCookChunkResult> Chunks = Global::GEditorEngine->GetPackageJob().GetStatus().Chunks;
         constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_BordersInner | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX;
         if (Chunks.IsEmpty() || !ImGui::BeginTable("##chunks", 4, kFlags))
         {

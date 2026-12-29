@@ -1,10 +1,15 @@
 #include <gtest/gtest.h>
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/CharacterComponent.h"
+#include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Net/NetInterpolation.h"
 
+#include "Components/NetworkComponent.h"
 #include "Components/RepTransformComponent.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Net/NetWorldState.h"
+#include "Net/NetworkSystemInternal.h"
 #include "Systems/NetworkSystem.h"
 
 using namespace Lumina;
@@ -28,8 +33,8 @@ namespace
 
         FNetArchive Reader(Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()));
         EXPECT_TRUE(ReadTransformIntoRing(Registry, State, Reader, 1.0, false, 0, FVector3(0.0f)));
-        const FRepTransform* Rep = Registry.TryGet<ECS::Read<FRepTransform>>(Entity);
-        return Rep != nullptr && Rep->Ring.Count == 1 ? Rep->Ring.Newest() : FNetInterpSample();
+        const FNetInterpolation* Remote = Registry.TryGet<ECS::Read<FNetInterpolation>>(Entity);
+        return Remote != nullptr && Remote->Ring.Count == 1 ? Remote->Ring.Newest() : FNetInterpSample();
     }
 
     FTransformSendRecord MakeRecord(ENetLODTier Tier, const FQuat& Rot)
@@ -86,4 +91,66 @@ TEST(NetTransformRecord, ACharacterRecordCarriesItsMoveStateIntoTheRing)
 
     Record.bCharacter = false;
     EXPECT_EQ(RoundTrip(Record).MoveState, 0) << "a record that is not a character's carries no movement state";
+}
+
+// A player handed an entity carries on from where it stands, so poses still queued from the host must not pull it back.
+TEST(NetTransformRecord, TakingAnEntityOverDropsThePosesItWasFollowing)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<STransformComponent>(Entity);
+    SNetworkComponent& Net = Registry.Emplace<SNetworkComponent>(Entity);
+    Net.NetGUID   = SNetGUID{ Guid };
+    Net.LocalRole = ENetRole::SimulatedProxy;
+    Registry.Emplace<FNetInterpolation>(Entity);
+
+    EnsureRepTransforms(Registry);
+    EXPECT_TRUE(Registry.HasAll<FRepTransform>(Entity));
+    EXPECT_TRUE(Registry.HasAll<FNetInterpolation>(Entity)) << "a remote entity keeps following the host";
+
+    Registry.Get<SNetworkComponent>(Entity).LocalRole = ENetRole::AutonomousProxy;
+    EnsureRepTransforms(Registry);
+    EXPECT_TRUE(Registry.HasAll<FRepTransform>(Entity)) << "its own moves still go up";
+    EXPECT_FALSE(Registry.HasAll<FNetInterpolation>(Entity));
+}
+
+// A rider's own machine places it in the seat, and that last pose must not hold it there once it walks again.
+TEST(NetTransformRecord, ThePlayerStandingUpAgainDropsTheSeatItStreamed)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Rider = Registry.Create();
+    Registry.Emplace<STransformComponent>(Rider);
+    SNetworkComponent& Net = Registry.Emplace<SNetworkComponent>(Rider);
+    Net.NetGUID            = SNetGUID{ Guid };
+    Net.LocalRole          = ENetRole::Authority;
+    Net.OwningConnectionId = 2;
+    Registry.Emplace<SCharacterControllerComponent>(Rider);
+    Registry.Emplace<FNetInterpolation>(Rider);
+
+    EnsureRepTransforms(Registry);
+    EXPECT_TRUE(Registry.HasAll<FNetInterpolation>(Rider)) << "without a body its owner says where it is";
+
+    Registry.Emplace<SCharacterPhysicsComponent>(Rider);
+    Registry.Emplace<SCharacterMovementComponent>(Rider);
+    EnsureRepTransforms(Registry);
+    EXPECT_FALSE(Registry.HasAll<FNetInterpolation>(Rider)) << "the host simulates it again";
+}
+
+TEST(NetTransformRecord, TheHostTakingAnEntityBackDropsItsOldOwnersPoses)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Crate = Registry.Create();
+    Registry.Emplace<STransformComponent>(Crate);
+    SNetworkComponent& Net = Registry.Emplace<SNetworkComponent>(Crate);
+    Net.NetGUID            = SNetGUID{ Guid };
+    Net.LocalRole          = ENetRole::Authority;
+    Net.OwningConnectionId = 2;
+    Registry.Emplace<FNetInterpolation>(Crate);
+
+    EnsureRepTransforms(Registry);
+    EXPECT_TRUE(Registry.HasAll<FNetInterpolation>(Crate));
+
+    Registry.Get<SNetworkComponent>(Crate).OwningConnectionId = 0;
+    EnsureRepTransforms(Registry);
+    EXPECT_FALSE(Registry.HasAll<FNetInterpolation>(Crate));
 }

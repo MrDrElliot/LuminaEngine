@@ -14,6 +14,8 @@ namespace Lumina
         /** Called after the DLL has been loaded and module object has been created. */
         virtual void StartupModule() { }
 
+        // The worlds, the editor and the graphics device still exist here, and none of them do by ShutdownModule.
+        virtual void OnEngineShutdown() { }
 
         /** Called before the module is unloaded, right before the module object is destroyed */
         virtual void ShutdownModule() { }

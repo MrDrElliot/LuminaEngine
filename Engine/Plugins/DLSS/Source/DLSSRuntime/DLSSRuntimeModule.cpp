@@ -1,6 +1,5 @@
 #include "DLSSRuntimeModule.h"
 
-#include "Core/Delegates/CoreDelegates.h"
 #include "Core/Module/ModuleManager.h"
 #include "DLSSUpscaler.h"
 #include "Log/Log.h"
@@ -43,28 +42,11 @@ void FDLSSRuntimeModule::StartupModule()
 
     Upscaler = MakeUnique<FDLSSUpscaler>();
     FUpscalerRegistry::Register(Upscaler.Get());
-
-    ShutdownStartedHandle = FCoreDelegates::OnEngineShutdownStarted.AddLambda([this]()
-    {
-        ShutdownBeforeDevice();
-    });
 }
 
-void FDLSSRuntimeModule::ShutdownBeforeDevice()
+void FDLSSRuntimeModule::OnEngineShutdown()
 {
-    if (Upscaler == nullptr)
-    {
-        return;
-    }
     FUpscalerRegistry::Unregister(Upscaler.Get());
     Upscaler->Shutdown();
-}
-
-void FDLSSRuntimeModule::ShutdownModule()
-{
-    FCoreDelegates::OnEngineShutdownStarted.Remove(ShutdownStartedHandle);
-
-    // A plugin unloaded mid-session still has a device to release NGX against.
-    ShutdownBeforeDevice();
     Upscaler.Reset();
 }

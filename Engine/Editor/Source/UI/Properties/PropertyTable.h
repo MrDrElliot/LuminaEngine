@@ -19,18 +19,24 @@ namespace Lumina
 {
     class CObject;
     class CStruct;
+    class FFunction;
     class FProperty;
     struct FInstancedStruct;
 
     // Whether Property's EditCondition holds for the struct or object at Container, true when it has none or it does not parse.
     EDITOR_API bool IsPropertyEditConditionMet(FProperty* Property, void* Container);
 
+    // The search above a list of properties, with the switch that leaves only what differs from its default.
+    EDITOR_API void DrawPropertySearchBar(const char* Id, const char* Hint, ImGuiTextFilter& Filter, bool& bOnlyChanged, float TrailingWidth = 0.0f);
+
     // The red line drawn under a value that its property's EditValidate function refuses.
     EDITOR_API void DrawPropertyError(FStringView Message);
 
     using FPropertyChangedEventFn = TFunction<void(const FPropertyChangedEvent&)>;
     using FPropertyMultiValueFn = TFunction<bool(FProperty*)>;
-    using FPropertyTrailingControlFn = TFunction<void(FProperty*)>;
+    // Path is dotted from the table's object, such as PostProcess.Exposure.
+    using FPropertyTrailingControlFn = TFunction<void(FProperty* Property, FStringView Path)>;
+    using FPropertyButtonFn = TFunction<void(const FFunction& Button, const FPropertyDrawArgs& Args)>;
 
     struct FPropertyChangedEventCallbacks
     {
@@ -41,7 +47,9 @@ namespace Lumina
         FPropertyChangedEventFn     FinishChangeCallback;
         FPropertyMultiValueFn       IsMultiValueFn;
         FPropertyTrailingControlFn  TrailingControlFn;
+        FName                       Heading;
         float                       TrailingControlWidth = 0.0f;
+        bool                        bTrailingOnMembers = false;
         bool                        bEditMultipleValues = false;
     };
 
@@ -68,6 +76,9 @@ namespace Lumina
         void UpdateRows();
         void MarkDirty();
 
+        // Whether drawing would show nothing, no property, button or customization.
+        bool IsEmpty();
+
         void SetObject(void* InObject, CStruct* StructType);
         void SetObject(void* InObject, CStruct* StructType, void* InDefaultObject);
         CStruct* GetType() const { return Struct; }
@@ -79,14 +90,19 @@ namespace Lumina
         void SetFinishEditCallback(FPropertyChangedEventFn Callback);
         void SetMultiValueFn(FPropertyMultiValueFn Fn);
         void SetEditMultipleValues(bool bEdit);
-        void SetTrailingControl(FPropertyTrailingControlFn Fn, float Width);
+        // Drawn beside every top level property, and with bOnMembers beside the members of its structs too.
+        void SetTrailingControl(FPropertyTrailingControlFn Fn, float Width, bool bOnMembers = false);
+
+        // Runs a pressed FUNCTION(Button) of the object. Without one the call is an edit of the object, reported and undone like a changed property.
+        void SetButtonHandler(FPropertyButtonFn Fn) { ButtonHandler = Move(Fn); }
 
         void SetContext(const FPropertyEditContext* InContext) { Context = InContext; }
         void SetShowSearchBar(bool bShow) { bShowSearchBar = bShow; }
-        void SetOwnerHeading(const FName& InHeading) { OwnerHeading = InHeading; }
-        void SetSearchText(FStringView Text);
+        // The title right above the table, which a lone category or a property of the same name then does not repeat.
+        void SetHeading(const FName& InHeading) { Callbacks.Heading = InHeading; }
+        void SetSearch(const FPropertySearch& Search);
         bool PrepareAndTestFilter();
-        bool MatchesSearch(FStringView Text, FStringView Title);
+        bool MatchesSearch(const FPropertySearch& Search, FStringView Title);
 
     private:
 
@@ -96,9 +112,14 @@ namespace Lumina
         void DropRows();
         void EnsureTreeBuilt();
         void RebuildTree();
+        bool IsFiltering() const { return bOnlyChanged || PropertyFilter.IsActive(); }
         void ApplyFilterState();
         const TSharedPtr<FPropertyHandle>& GetCustomizationHandle();
         void DrawCustomization(const FPropertyDrawArgs& Args);
+        void DrawProperties(const FPropertyDrawArgs& Args);
+        float UpdateLabelColumn();
+        void DrawButtons(const FPropertyDrawArgs& Args);
+        void PressButton(const FFunction& Button, const FPropertyDrawArgs& Args);
         PropertyTableInternal::FCategoryPropertyRow* FindOrCreateCategoryRow(const FName& CategoryName);
 
         FPropertyChangedEventCallbacks                                      Callbacks;
@@ -106,14 +127,19 @@ namespace Lumina
         TSharedPtr<IPropertyTypeCustomization>                              Customization;
         TSharedPtr<FPropertyHandle>                                         CustomizationHandle;
         ImGuiTextFilter                                                     PropertyFilter;
-        FName                                                               OwnerHeading;
+        TVector<const FFunction*>                                           Buttons;
+        FPropertyButtonFn                                                   ButtonHandler;
         FDelegateHandle                                                     ScriptsWillReloadHandle;
         const FPropertyEditContext*                                         Context = nullptr;
         CStruct*                                                            Struct = nullptr;
         void*                                                               Object = nullptr;
         void*                                                               DefaultObject = nullptr;
+        uint64                                                              BuiltFavorites = 0;
+        float                                                               LastRowsHeight = 0.0f;
         bool                                                                bDirty = true;
         bool                                                                bShowSearchBar = true;
+        bool                                                                bOnlyChanged = false;
+        bool                                                                bDraggingLabels = false;
         bool                                                                bWasFiltering = false;
         bool                                                                bCustomizationEditActive = false;
     };

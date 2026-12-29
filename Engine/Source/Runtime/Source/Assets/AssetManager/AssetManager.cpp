@@ -131,7 +131,7 @@ namespace Lumina
         auto MarkGroupsDirty = [this]() { bGroupsDirty.store(true, std::memory_order_release); };
         (void)FAssetRegistry::Get().GetOnAssetRegistryUpdated().AddLambda(MarkGroupsDirty);
         (void)FCoreDelegates::OnScriptsWillReload.AddLambda(MarkGroupsDirty);
-        (void)FCoreDelegates::OnModuleLoaded.AddLambda([MarkGroupsDirty](FModuleInfo*) { MarkGroupsDirty(); });
+        (void)FCoreDelegates::OnModuleLoaded.AddLambda([MarkGroupsDirty] { MarkGroupsDirty(); });
     }
 
     FAssetManager& FAssetManager::Get()

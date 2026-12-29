@@ -7,7 +7,6 @@
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
 #include "Log/Log.h"
-#include "Net/NetMessages.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetReplication.h"
 #include "Net/NetReplicationGraph.h"
@@ -27,6 +26,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Systems/SystemContext.h"
 #include "World/World.h"
+#include "World/Net/NetInterpolation.h"
 #include "World/WorldContext.h"
 
 namespace Lumina
@@ -38,7 +38,7 @@ namespace Lumina
             Registry.GetHierarchy().ForEachChild(Parent, [&](ECS::FEntity Child)
             {
                 // A level instance's content arrives on each peer at its own time, so it is numbered with its level.
-                if (Registry.HasAll<SLevelInstanceComponent>(Child))
+                if (Registry.HasAll<SLevelInstanceComponent>(Child) || Registry.HasAll<SNetLocalTag>(Child))
                 {
                     return;
                 }
@@ -128,8 +128,11 @@ namespace Lumina
             Net::WriteNetGuid(Writer, Guid);
             WriteVarUInt(Writer, Owner);
 
-            // The diff baselines are seeded here, so later updates carry only what changes after the spawn.
-            CollectBaseline(Registry, State, Entity, Guid, &Registry.GetOrEmplace<FComponentRepState>(Entity), nullptr);
+            // Seeded only once, since other clients may still be owed a change that seeding again would mark as sent.
+            if (!Registry.HasAll<FComponentRepState>(Entity))
+            {
+                CollectBaseline(Registry, State, Entity, Guid, &Registry.Emplace<FComponentRepState>(Entity), nullptr);
+            }
 
             Net::WriteSpawnComponents(Writer, Registry, State, Entity);
             Net::WriteScriptManifest(Writer, Registry, Entity);
@@ -205,7 +208,32 @@ namespace Lumina
             }
         }
 
-        void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State, TVector<uint8>& Batch)
+        void SendRemoval(FNetWorldState& State, uint32 Guid, const TVector<uint8>& Message)
+        {
+            for (auto& [Connection, View] : State.ClientViews)
+            {
+                if (View.bJoined && State.HoldsEntity(Connection, Guid))
+                {
+                    Net::AppendFramedMessage(View.PendingRemovals, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
+                }
+                View.Relevant.Remove(Guid);
+            }
+            if (Guid < State.SubLevelStart)
+            {
+                Net::AppendFramedMessage(State.MapRemovals, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
+            }
+            else if (FNetSubLevel* Level = Guid < NetGUID_DynamicStart ? State.FindSubLevelOf(Guid) : nullptr)
+            {
+                Net::AppendFramedMessage(Level->Removals, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
+            }
+        }
+
+        void NoteArrival(FNetWorldState& State, uint32 Guid)
+        {
+            State.StaleHolders.Append(State.References.TakeHoldersOf(Guid));
+        }
+
+        void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State)
         {
             LUMINA_PROFILE_SCOPE();
             for (int32 i = 0; i < State.KnownStableGuids.Num(); )
@@ -216,14 +244,9 @@ namespace Lumina
                 {
                     TVector<uint8> Buffer;
                     WriteDespawnMessage(Guid, Buffer);
-                    Net::AppendFramedMessage(Batch, Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()));
+                    SendRemoval(State, Guid, Buffer);
                     ++State.Stats.DespawnsSent;
-
                     State.GuidTable.Unregister(SNetGUID{ Guid });
-                    if (!RecordSubLevelDespawn(State, Guid))
-                    {
-                        State.DestroyedStableGuids.Add(Guid);
-                    }
                     State.KnownStableGuids.RemoveAt(i);
                 }
                 else
@@ -300,7 +323,7 @@ namespace Lumina
         }
 
         // Client, create + link a server-spawned entity, then apply its components.
-        void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, const uint8* Data, SIZE_T Size)
+        void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size)
         {
             LUMINA_PROFILE_SCOPE();
             FNetArchive Reader(Data, Size);
@@ -313,7 +336,7 @@ namespace Lumina
                 return; // malformed, or we already have this entity
             }
 
-            Net::BindReaders(Reader, State, SenderConn);
+            Net::BindReaders(Reader, State);
             const ECS::FEntity Entity = Registry.Create();
             Net::ReadSpawnComponents(Reader, Registry, State, Entity);
             if (!Reader.HasError())
@@ -321,6 +344,7 @@ namespace Lumina
                 const uint32 ScriptCount = Net::ReadScriptManifest(Reader, Registry, Entity);
                 Net::ReadScriptStates(Reader, Registry, Entity, ScriptCount);
             }
+            State.References.Assign(Guid);
 
             // Spawn pose
             NetQuantize::FQuantizedVector QPos;
@@ -363,6 +387,11 @@ namespace Lumina
             Net.NetGUID            = SNetGUID{ Guid };
             Net.OwningConnectionId = Owner;
             State.GuidTable.Register(Net.NetGUID, Entity);
+            NoteArrival(State, Guid);
+
+            // Taken before any script runs, so an owner's first write to a Sync field is seen as a change.
+            ScriptNet::TrackSync(Registry, Entity);
+
             // Now that this entity's NetGUID is registered, reparent any children that were waiting on it.
             Net::DrainPendingAttach(Registry, State, Guid, Entity);
 
@@ -415,22 +444,9 @@ namespace Lumina
         void StripNetworking(ECS::FRegistry& Registry, CWorld* World, FNetWorldState& State, ECS::FEntity Entity)
         {
             const TOptional<EBodyType> Authored = Registry.Get<ECS::Read<SNetworkComponent>>(Entity).AuthoredBodyType;
-            Physics::IPhysicsScene* PhysScene = World != nullptr ? World->GetPhysicsScene() : nullptr;
-            const SRigidBodyComponent* Body = Registry.TryGet<ECS::Read<SRigidBodyComponent>>(Entity);
-            if (Authored.IsSet() && PhysScene != nullptr && Body != nullptr)
-            {
-                if (Body->BodyType == *Authored)
-                {
-                    // The freeze is still queued behind the next physics step, so this has to queue after it.
-                    PhysScene->ChangeBodyMotionType(Entity, *Authored);
-                }
-                else
-                {
-                    Registry.Patch<SRigidBodyComponent>(Entity, [&](SRigidBodyComponent& Frozen) { Frozen.BodyType = *Authored; });
-                }
-            }
+            NetInterpolation::ThawBody(Registry, World != nullptr ? World->GetPhysicsScene() : nullptr, Entity, Authored);
 
-            Registry.Remove<SNetworkComponent, FRepTransform, FComponentRepState, FNetDirty, FScriptSyncState, FNetPredictionClient,
+            Registry.Remove<SNetworkComponent, FRepTransform, FNetInterpolation, FComponentRepState, FNetDirty, FScriptSyncState, FNetPredictionClient,
                             FNetPredictionServer, FNetCharacterDrive, SNetProxyTag, SNetDrivenTransformTag>(Entity);
 
             SNetEntityTornOffEvent TornOff;
@@ -475,13 +491,7 @@ namespace Lumina
                 {
                     TVector<uint8> Msg;
                     WriteTearOffMessage(Guid, Msg);
-                    for (auto& [Connection, View] : State.ClientViews)
-                    {
-                        if (View.Relevant.Remove(Guid) > 0)
-                        {
-                            Net::AppendFramedMessage(View.PendingReliable, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
-                        }
-                    }
+                    SendRemoval(State, Guid, Msg);
                     State.KnownStableGuids.RemoveSingleSwap(Guid);
                     if (State.GuidTable.Find(SNetGUID{ Guid }) == Entity)
                     {

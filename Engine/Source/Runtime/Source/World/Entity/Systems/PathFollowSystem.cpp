@@ -149,21 +149,6 @@ namespace Lumina
         }
     }
 
-    // Resolved once per tick from a handful of volumes, since followers query it from a parallel loop.
-    FNavMesh* CPathFollowSystem::MeshForAgent(const TVector<FAgentMesh>& Meshes, FName Agent)
-    {
-        FNavMesh* Fallback = nullptr;
-        for (const FAgentMesh& Entry : Meshes)
-        {
-            if (Entry.Agent == Agent)
-            {
-                return Entry.Mesh;
-            }
-            Fallback = Fallback != nullptr ? Fallback : Entry.Mesh;
-        }
-        return Agent.IsNone() ? Fallback : nullptr;
-    }
-
     void CPathFollowSystem::OnUpdate(const SSystemContext& Context)
     {
         constexpr FVector3 Lift(0.0f, 0.1f, 0.0f);
@@ -173,22 +158,14 @@ namespace Lumina
 
         const float DeltaTime = Context.GetDeltaTime();
 
-        AgentMeshes.Reset();
-        NavMeshes.ForEach([&](const SNavMeshComponent& Volume)
-        {
-            if (Volume.Runtime.Mesh && Volume.Runtime.Mesh->IsReady())
-            {
-                AgentMeshes.Emplace(Volume.Agent, Volume.Runtime.Mesh.get());
-            }
-        });
+        // Once per tick, since followers look theirs up from a parallel loop.
+        const Nav::FNavVolumes Volumes(NavMeshes);
 
         const FSignificanceState* Scores = &SignificanceState.Get();
 
         // Everything up to the repath decision. False when the follower is already settled for this tick.
         const auto Prepare = [&](ECS::FEntity Entity, SPathFollowComponent& Comp, const SGlobalTransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance, FVector3& OutGoal, FVector3& OutAgentPos, bool& bOutNeedRepath) -> bool
         {
-            FNavMesh* const NavMesh = MeshForAgent(AgentMeshes, Comp.NavAgent);
-
             Comp.TimeSinceLastPath += DeltaTime;
 
             // Cleared up front so every early return below leaves the agent stopped, not coasting.
@@ -221,8 +198,10 @@ namespace Lumina
             const bool bIntervalElapsed = Comp.TimeSinceLastPath > RepathInterval;
 
             // The epoch is mesh-wide, so one streamed tile would otherwise repath every agent alive.
-            bool bMeshChanged = false;
-            if (NavMesh && Comp.CornerCount > 0 && Comp.PathEpoch != NavMesh->GetTopologyEpoch())
+            const Nav::FNavVolume* const Volume = Comp.CornerCount > 0 ? Volumes.Find(Comp.NavAgent, AgentPos, Goal) : nullptr;
+            bool bMeshChanged = Volume != nullptr && Comp.PathVolume != Volume->Entity;
+            FNavMesh* const NavMesh = Volume != nullptr && !bMeshChanged ? Volume->Mesh : nullptr;
+            if (NavMesh && Comp.PathEpoch != NavMesh->GetTopologyEpoch())
             {
                 FVector3 CorridorMin = AgentPos;
                 FVector3 CorridorMax = AgentPos;
@@ -250,10 +229,10 @@ namespace Lumina
         const auto Follow = [&](SPathFollowComponent& Comp, const SGlobalTransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance,
             SCharacterControllerComponent* Controller, const SCharacterMovementComponent* Movement, const FVector3& Goal, const FVector3& AgentPos, bool bNeedRepath)
         {
-            FNavMesh* const NavMesh = MeshForAgent(AgentMeshes, Comp.NavAgent);
-
             if (bNeedRepath)
             {
+                const Nav::FNavVolume* const Volume = Volumes.Find(Comp.NavAgent, AgentPos, Goal);
+                FNavMesh* const NavMesh = Volume != nullptr ? Volume->Mesh : nullptr;
                 FNavPath Path;
                 FNavQueryFilter Filter;
                 Filter.MaxCorners = SPathFollowComponent::MaxCorners;
@@ -265,6 +244,7 @@ namespace Lumina
                 {
                     return;
                 }
+                Comp.PathVolume = Volume != nullptr ? Volume->Entity : ECS::NullEntity;
 
                 if (bFound)
                 {

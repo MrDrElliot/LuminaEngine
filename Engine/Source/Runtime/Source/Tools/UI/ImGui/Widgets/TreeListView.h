@@ -28,6 +28,9 @@ namespace Lumina
         FString             TooltipText;
         FString             TooltipTitle;
         FString             TooltipSubtitle;
+
+        // A problem with the row, drawn in the warning color and shown by a toggle that has no tooltip of its own.
+        FString             TooltipNotice;
         FString             TooltipChipHeader;
         TVector<FString>    TooltipChips;
 

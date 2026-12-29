@@ -78,8 +78,8 @@
 #include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/ProjectileComponent.h"
-#include "World/Net/NetRole.h"
 #include "Networking/INetworkRuntime.h"
+#include "Networking/NetBackend.h"
 #include "Subsystems/WorldSettings.h"
 #include "Config/EngineSettings.h"
 #include "ExternalEntities/ExternalEntities.h"
@@ -432,10 +432,7 @@ namespace Lumina
         SaveGame::RecordLevelEntities(EntityRegistry);
         
         // Which entities a client may hold is a netcode question, so it is reported not decided.
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime())
-        {
-            NetRuntime->OnWorldEntitiesLoaded(this);
-        }
+        GetNetworkRuntime().OnWorldEntitiesLoaded(this);
 
         EntityRegistry.Ctx().Emplace<ECS::FEventQueues*>(&EventQueues);
 
@@ -561,6 +558,7 @@ namespace Lumina
 
                 SCameraComponent& Cam = EntityRegistry.Emplace<SCameraComponent>(Fallback);
                 Cam.bAutoActivate = true;
+                EntityRegistry.Ctx().Get<SCameraGlobalState>().FallbackCamera = Fallback;
             }
         }
 
@@ -654,6 +652,11 @@ namespace Lumina
         if (Stage == EUpdateStage::FrameStart && DotNet::IsInitialized()
             && DotNet::GetScriptGeneration() != ScriptGeneration)
         {
+            if (OwningContext != nullptr)
+            {
+                NetBackends::Reload(*this, *OwningContext);
+            }
+
             EntitySystems::DropScripted(SystemContext, Systems);
             RegisterSystems();
 
@@ -661,6 +664,12 @@ namespace Lumina
             WorldSubsystems::DropScripted(Subsystems);
             WorldSubsystems::CreateMissing(*this, Subsystems);
             RefreshEngineSubsystems();
+        }
+
+        // Before the realm check, since it settles which role the world really has.
+        if (Stage == EUpdateStage::FrameStart && OwningContext != nullptr)
+        {
+            NetBackends::Update(*this, *OwningContext, (float)Context.GetDeltaTime());
         }
 
         // Joining a host turns a standalone world into a client, which changes what HostOnly and ClientOnly allow.
@@ -683,12 +692,15 @@ namespace Lumina
                 Net->DispatchSessionEvents();
             }
 
-            RealDeltaTime = Context.GetDeltaTime();
+            bStepping = bPaused && bStepRequested;
+            bStepRequested = false;
+
+            RealDeltaTime = bStepping ? GetDefaultWorldSettings().GetFixedTimestep() : Context.GetDeltaTime();
             DeltaTime = RealDeltaTime * GetDefaultWorldSettings().DeltaTimeScale;
             TimeSinceCreation += DeltaTime;
         }
 
-        if ((bPaused && Stage != EUpdateStage::Paused) || (!bPaused && Stage == EUpdateStage::Paused))
+        if (IsFrozen() != (Stage == EUpdateStage::Paused))
         {
             return;
         }
@@ -778,7 +790,7 @@ namespace Lumina
             return;
         }
 
-        if (bPaused)
+        if (IsFrozen())
         {
             return;
         }
@@ -1647,8 +1659,7 @@ namespace Lumina
 
     int32 CWorld::GetConnectedClientCount() const
     {
-        INetworkRuntime* NetRuntime = GetNetworkRuntime();
-        return NetRuntime != nullptr ? NetRuntime->GetConnectedClientCount(this) : 0;
+        return GetNetworkRuntime().GetConnectedClientCount(this);
     }
 
     bool CWorld::HasPresentation() const
@@ -2757,7 +2768,7 @@ namespace Lumina
         }
 
         const SDefaultWorldSettings& Settings = GetDefaultWorldSettings();
-        const float FixedDt  = 1.0f / Math::Max(10.0f, Settings.PhysicsHz);
+        const float FixedDt  = Settings.GetFixedTimestep();
         const int32 MaxSteps = (int32)Settings.MaxPhysicsSteps;
         if (MaxSteps <= 0)
         {

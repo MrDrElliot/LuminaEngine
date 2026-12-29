@@ -7,26 +7,22 @@ namespace Lumina
 {
     bool CSessionSubsystem::CreateSession(const SNetSessionSettings& Settings)
     {
-        INetworkRuntime* Runtime = GetNetworkRuntime();
-        return Runtime != nullptr && Runtime->CreateSession(GetWorld(), Settings);
+        return GetNetworkRuntime().CreateSession(GetWorld(), Settings);
     }
 
     bool CSessionSubsystem::FindSessions(const FString& Service)
     {
-        INetworkRuntime* Runtime = GetNetworkRuntime();
-        return Runtime != nullptr && Runtime->FindSessions(Service);
+        return GetNetworkRuntime().FindSessions(Service);
     }
 
     bool CSessionSubsystem::IsFindingSessions()
     {
-        const INetworkRuntime* Runtime = GetNetworkRuntime();
-        return Runtime != nullptr && Runtime->IsFindingSessions();
+        return GetNetworkRuntime().IsFindingSessions();
     }
 
     TSpan<const SNetSessionInfo> CSessionSubsystem::GetFoundSessions()
     {
-        const INetworkRuntime* Runtime = GetNetworkRuntime();
-        return Runtime != nullptr ? Runtime->GetFoundSessions() : TSpan<const SNetSessionInfo>();
+        return GetNetworkRuntime().GetFoundSessions();
     }
 
     int32 CSessionSubsystem::GetFoundSessionCount()
@@ -42,16 +38,12 @@ namespace Lumina
 
     bool CSessionSubsystem::JoinSession(const SNetSessionInfo& Session, const FString& Options)
     {
-        INetworkRuntime* Runtime = GetNetworkRuntime();
-        return Runtime != nullptr && Runtime->JoinSession(GetWorld(), Session, Options);
+        return GetNetworkRuntime().JoinSession(GetWorld(), Session, Options);
     }
 
     void CSessionSubsystem::LeaveSession()
     {
-        if (INetworkRuntime* Runtime = GetNetworkRuntime())
-        {
-            Runtime->LeaveSession();
-        }
+        GetNetworkRuntime().LeaveSession();
     }
 
     bool CSessionSubsystem::IsInSession()
@@ -61,7 +53,6 @@ namespace Lumina
 
     const SNetSessionInfo* CSessionSubsystem::GetSession()
     {
-        const INetworkRuntime* Runtime = GetNetworkRuntime();
-        return Runtime != nullptr ? Runtime->GetSession() : nullptr;
+        return GetNetworkRuntime().GetSession();
     }
 }

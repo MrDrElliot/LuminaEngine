@@ -27,7 +27,7 @@ internal sealed class GameThreadContext : SynchronizationContext
 
     internal static bool OnGameThread => Environment.CurrentManagedThreadId == GameThreadId;
 
-    // Called from bootstrap, which runs on the game thread, so that thread is the one continuations return to.
+    // The calling thread is the one continuations return to from here on.
     internal static void Install()
     {
         GameThreadId = Environment.CurrentManagedThreadId;

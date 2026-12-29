@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Containers/FunctionRef.h"
+#include "Containers/Span.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
@@ -15,6 +17,7 @@ namespace Lumina
     class CEntityScript;
     class CWorld;
     class FFunction;
+    class FNetArchive;
     class FProperty;
     struct SEntityScriptComponent;
 
@@ -30,6 +33,23 @@ namespace Lumina
         RunHere,
         SendAndRunHere,
         SendOnly,
+    };
+
+    // An RPC, or an owner's write to a Sync field, on its way between peers. Any netcode carries it beside the id its entity is known by.
+    struct RUNTIME_API FScriptRpcCall
+    {
+        uint32         ScriptIndex = 0;
+        uint32         RpcId       = 0;
+        // The connection it came from, which a host fills in itself and never takes a client's word for.
+        uint32         Caller      = 0;
+        ERpcTarget     Target      = ERpcTarget::Broadcast;
+        ENetFlags      Flags       = ENetFlags::None;
+        TVector<uint8> Payload;
+
+        bool IsReliable() const { return (static_cast<uint8>(Flags) & static_cast<uint8>(ENetFlags::Unreliable)) == 0; }
+
+        // False when what arrived is cut short.
+        bool Serialize(FNetArchive& Ar);
     };
 
     // An RPC, or an owner's write to a Sync field, that arrived for one script. The network system queues it and the sync point runs it.
@@ -99,7 +119,7 @@ namespace Lumina
         FScriptSyncState& operator=(FScriptSyncState&&) noexcept = default;
         ~FScriptSyncState();
 
-        // Made and captured on first use, so a script's first sighting is its baseline. A null snapshot means the class has no Sync field.
+        // Captured on first use, so a script's first sighting is its baseline. A null snapshot means the class has no Sync field.
         FEntry& FindOrCapture(const CEntityScript& Script, bool& bOutCaptured);
 
         // Drops entries for scripts the entity no longer holds.
@@ -113,11 +133,10 @@ namespace Lumina
     {
         // True on this thread while a received RPC or an owner's Sync write is being applied.
         FUNCTION(ScriptInternal)
-        RUNTIME_API bool IsReceivingRpc();
+        RUNTIME_API bool IsReceiving();
 
         // The connection that sent what is being applied, or zero when nothing is.
-        FUNCTION(ScriptInternal)
-        RUNTIME_API uint32 GetReceivingCaller();
+        RUNTIME_API uint32 ReceivingCaller();
 
         // The reflected RPC named Name, or null when the script has none by that name.
         FUNCTION(ScriptInternal)
@@ -141,15 +160,12 @@ namespace Lumina
         FUNCTION(ScriptInternal)
         RUNTIME_API void* FindSyncField(CEntityScript* Script, FName Name);
 
-        // Sends an owner's write of Field to the host, which validates and applies it as it would a C++ one.
+        // Sends an owner's write of Field to the host, which validates and applies it as it would a C++ one. Does nothing on a peer that may not write it.
         FUNCTION(ScriptInternal)
         RUNTIME_API void ForwardSyncField(CEntityScript* Script, void* Field);
 
         // Called by an RPC's generated override. Sends the call where its FUNCTION(Rpc = ...) says, true when it should not also run here.
         RUNTIME_API bool RouteRpc(CEntityScript& Script, const char* FunctionName, const void* const* Values, uint32 NumValues);
-
-        // The target the script's own declaration gives RpcId, so a relay never trusts the one a client wrote.
-        RUNTIME_API bool FindRpcTarget(const CEntityScript* Script, uint32 RpcId, ERpcTarget& OutTarget);
 
         // The script at Index in the entity's script component, or null.
         RUNTIME_API CEntityScript* ScriptAt(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Index);
@@ -157,15 +173,20 @@ namespace Lumina
         // Called by the network system, which only queues. The script code an arrival triggers runs at the next sync point.
         RUNTIME_API void QueueRpc(CWorld& World, ECS::FEntity Entity, uint32 ScriptIndex, uint32 RpcId, uint32 CallerId, TVector<uint8> Payload);
 
+        // Host, a call that arrived from Call.Caller. Drops one that caller may not make, runs one meant for the host, and is true when clients are to get it too.
+        RUNTIME_API bool AcceptRpc(CWorld& World, ECS::FEntity Entity, uint32 Owner, const FScriptRpcCall& Call);
+
         // Before replicated values overwrite a script's Sync fields, so the old values are kept for its change handlers.
         RUNTIME_API void BeginSyncArrival(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript& Script, const char* Names, uint32 NamesSize);
         RUNTIME_API void QueueSyncArrival(CWorld& World, ECS::FEntity Entity, uint32 ScriptIndex, const char* Names, uint32 NamesSize);
 
+        // Has PollSync compare the entity's C++ Sync fields from the values they hold now. False when its scripts have none.
+        RUNTIME_API bool TrackSync(ECS::FRegistry& Registry, ECS::FEntity Entity);
+
         // One entity's C++ Sync fields compared against their snapshots, sending or marking what this peer may write.
         RUNTIME_API void PollSync(CWorld& World, ECS::FEntity Entity, const SEntityScriptComponent& Scripts, FScriptSyncState& State);
 
-        // The connection that sent the RPC or Sync write being applied on this thread, or zero when none is.
-        RUNTIME_API bool IsReceiving();
-        RUNTIME_API uint32 ReceivingCaller();
+        // The id an RPC crosses under, from its script's class and its own name as Class.Function.
+        RUNTIME_API uint32 RpcIdOf(FStringView Name);
     }
 }

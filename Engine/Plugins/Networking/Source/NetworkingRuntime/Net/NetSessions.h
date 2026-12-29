@@ -54,6 +54,7 @@ namespace Lumina
         // The service a joined session came through, told when the player leaves.
         INetSessionService*             JoinedThrough = nullptr;
         uint16                          ListedPort = 0;
+        double                          NextServerListing = 0.0;
         bool                            bInSession = false;
         bool                            bOwner = false;
         bool                            bCreating = false;

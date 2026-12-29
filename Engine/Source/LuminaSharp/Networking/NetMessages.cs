@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using LuminaSharp;
 
 namespace LuminaSharp
@@ -12,55 +13,95 @@ namespace LuminaSharp
     {
     }
 
-    internal static class NetMessageLayout
+    // What native needs to carry an event by its bytes, read off the struct's fields once per type.
+    internal sealed class NetMessageLayout
     {
         private const uint Marker = 0x9E3779B9u;
-        private const int MaxDepth = 8;
         private const BindingFlags InstanceFields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-        // The native side rewrites Sender and translates entity ids in place, so it needs their byte offsets.
+        private readonly List<FieldInfo> Path = new();
+        private readonly List<FieldInfo[]> Entities = new();
+        private readonly List<FieldInfo[]> Names = new();
+
+        // Every field by name and type, which two peers' structs must share.
+        private readonly StringBuilder Fields = new();
+
         internal static unsafe void Register<T>(uint TypeId) where T : struct
         {
+            var Layout = new NetMessageLayout();
+            if (Layout.Describe(typeof(T)) is string Refused)
+            {
+                Native.Log(ELogLevel.Error, $"[Net] {typeof(T).Name} cannot be sent, since {Refused}");
+                return;
+            }
+            Layout.Fields.Append(Unsafe.SizeOf<T>());
+
             FieldInfo? SenderField = typeof(T).GetField("Sender", InstanceFields);
             uint SenderOffset = SenderField != null && SenderField.FieldType == typeof(Connection)
-                ? OffsetOf<T>([SenderField, IdOf(typeof(Connection))])
+                ? OffsetOf<T>([SenderField, FirstFieldOf(typeof(Connection))])
                 : uint.MaxValue;
 
-            var EntityPaths = new List<FieldInfo[]>();
-            CollectEntities(typeof(T), new List<FieldInfo>(), EntityPaths);
-            uint[] Offsets = new uint[EntityPaths.Count];
-            for (int Index = 0; Index < Offsets.Length; ++Index)
+            uint[] EntityOffsets = Layout.Entities.ConvertAll(OffsetOf<T>).ToArray();
+            uint[] NameOffsets = Layout.Names.ConvertAll(OffsetOf<T>).ToArray();
+            fixed (uint* EntityData = EntityOffsets, NameData = NameOffsets)
             {
-                Offsets[Index] = OffsetOf<T>(EntityPaths[Index]);
-            }
-
-            fixed (uint* OffsetData = Offsets)
-            {
-                Lumina.CNetSubsystem.RegisterScriptMessage(TypeId, SenderOffset, (IntPtr)OffsetData, (uint)Offsets.Length);
+                Lumina.CNetSubsystem.RegisterScriptMessage(TypeId, SenderOffset, (IntPtr)EntityData, (uint)EntityOffsets.Length,
+                    (IntPtr)NameData, (uint)NameOffsets.Length, Layout.Fields.ToString());
             }
         }
 
-        private static FieldInfo IdOf(Type Wrapper) => Wrapper.GetField("Id", InstanceFields)!;
+        private static FieldInfo FirstFieldOf(Type Wrapper) => Wrapper.GetFields(InstanceFields)[0];
 
-        private static void CollectEntities(Type Type, List<FieldInfo> Path, List<FieldInfo[]> OutPaths)
+        // Walks Type's fields into the lists above, and returns why one of them cannot cross, or null when they all can.
+        private string? Describe(Type Type)
         {
-            if (Path.Count >= MaxDepth)
-            {
-                return;
-            }
             foreach (FieldInfo Field in Type.GetFields(InstanceFields))
             {
                 Type FieldType = Field.FieldType;
+                Path.Add(Field);
+                Fields.Append(Field.Name).Append(':').Append(FieldType.Name);
+                if (FieldType.IsEnum)
+                {
+                    DescribeValues(FieldType);
+                }
+                Fields.Append(';');
+
+                if (FieldType.IsPointer || FieldType.IsFunctionPointer || FieldType == typeof(IntPtr) || FieldType == typeof(UIntPtr))
+                {
+                    return $"'{string.Join('.', Path.ConvertAll(Step => Step.Name))}' is an address, which means nothing to another peer.";
+                }
                 if (FieldType == typeof(FEntity))
                 {
-                    OutPaths.Add([.. Path, Field, IdOf(typeof(FEntity))]);
+                    Entities.Add([.. Path, FirstFieldOf(FieldType)]);
                 }
-                else if (FieldType.IsValueType && !FieldType.IsPrimitive && !FieldType.IsEnum && !FieldType.IsPointer && FieldType != typeof(Connection))
+                else if (FieldType == typeof(Lumina.FName))
                 {
-                    Path.Add(Field);
-                    CollectEntities(FieldType, Path, OutPaths);
-                    Path.RemoveAt(Path.Count - 1);
+                    Names.Add([.. Path, FirstFieldOf(FieldType)]);
                 }
+                else if (!FieldType.IsPrimitive && !FieldType.IsEnum && FieldType != typeof(Connection))
+                {
+                    int Translated = Entities.Count + Names.Count;
+                    if (Describe(FieldType) is string Refused)
+                    {
+                        return Refused;
+                    }
+                    if (Entities.Count + Names.Count != Translated && FieldType.IsDefined(typeof(InlineArrayAttribute)))
+                    {
+                        return $"'{Field.Name}' is an inline array of entities or names, and each of those needs a field of its own.";
+                    }
+                }
+                Path.RemoveAt(Path.Count - 1);
+            }
+            return null;
+        }
+
+        private void DescribeValues(Type Enum)
+        {
+            string[] ValueNames = Enum.GetEnumNames();
+            Array Values = Enum.GetEnumValuesAsUnderlyingType();
+            for (int Index = 0; Index < ValueNames.Length; ++Index)
+            {
+                Fields.Append(',').Append(ValueNames[Index]).Append('=').Append(Values.GetValue(Index));
             }
         }
 
@@ -97,6 +138,27 @@ namespace Lumina
             {
                 return SendScriptMessage((uint)Target, Client.Id, EventType<T>.Id, (IntPtr)Pointer);
             }
+        }
+
+        // Host only. Sends to every client, and to each that joins later until a message with the same Key takes its place or Forget drops it.
+        public bool Keep<T>(in T Message, ulong Key = 0) where T : unmanaged, INetMessage
+        {
+            fixed (T* Pointer = &Message)
+            {
+                return KeepScriptMessage(EventType<T>.Id, Key, (IntPtr)Pointer);
+            }
+        }
+
+        // Host only. Clients that join from now on are not told, and false when nothing was kept under Key.
+        public bool Forget<T>(ulong Key = 0) where T : unmanaged, INetMessage
+        {
+            return ForgetScriptMessage(EventType<T>.Id, Key);
+        }
+
+        // Host only. The same for every message of T, such as when another save is loaded into the world.
+        public void ForgetAll<T>() where T : unmanaged, INetMessage
+        {
+            ForgetScriptMessages(EventType<T>.Id);
         }
     }
 }

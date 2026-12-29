@@ -36,8 +36,8 @@ namespace Lumina
             bool    bClosable = false;
         };
 
-        FEditorToolHost() = default;
-        ~FEditorToolHost() override = default;
+        FEditorToolHost();
+        ~FEditorToolHost() override;
         LE_NO_COPYMOVE(FEditorToolHost);
 
         const char* GetReferenceProviderName() const override { return "editor tools"; }
@@ -124,6 +124,7 @@ namespace Lumina
         bool TryOpenEditorStartupMap();
 
         FDelegateHandle                     StartupMapHandle;
+        FDelegateHandle                     ScriptsWillReloadHandle;
     };
 
     template <typename T, typename ... Args>

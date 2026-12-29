@@ -3,16 +3,20 @@
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
+#include "Memory/SmartPtr.h"
 #include "SaveGameLibrary.generated.h"
 
 namespace Lumina
 {
     class CSaveGame;
+    struct FSaveTicket;
 
-    // Slots live in the project's Saved/SaveGames while developing and in the user's app data once shipped.
+    // Slots are files in the project's Saved/SaveGames while developing and in the user's app data once shipped, unless the project has a CSaveStorage.
     namespace SaveGame
     {
-        // Writes through a temporary file, so a crash mid-save leaves the previous save intact.
+        inline constexpr FStringView kSlotExtension = ".sav";
+
+        // The slot functions need their answer during the call, so with a storage that waits on a server they fail and World.SaveGames is the way to save.
         FUNCTION()
         RUNTIME_API bool SaveGameToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex);
 
@@ -32,7 +36,7 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API FString GetSlotFilePath(const FString& SlotName, int32 UserIndex);
 
-        // Slot names in the user's save directory, newest first.
+        // The user's slot names, newest first.
         FUNCTION()
         RUNTIME_API TVector<FString> GetSlotNames(int32 UserIndex);
 
@@ -42,5 +46,9 @@ namespace Lumina
 
         FUNCTION()
         RUNTIME_API TStrongObjectPtr<CSaveGame> LoadGameFromBytes(const TVector<uint8>& Bytes);
+
+        // Start one without waiting for its answer, and are null when there was nothing to ask.
+        RUNTIME_API TSharedPtr<const FSaveTicket> BeginSaveToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex);
+        RUNTIME_API TSharedPtr<const FSaveTicket> BeginLoadFromSlot(const FString& SlotName, int32 UserIndex);
     }
 }

@@ -25,7 +25,7 @@ namespace Lumina
         SShortcut        DisplayValue;
         FKeyCaptureField PrimaryField;
         FKeyCaptureField AlternateField;
-        bool             bFinishPending = false;
+        FPropertyEditSession EditSession;
     };
 
     // Picks a code editor theme from the files in the CodeThemes folder, makes a new one from a typed name, and opens the file for editing.
@@ -48,6 +48,6 @@ namespace Lumina
         SCodeEditorTheme DisplayValue;
         TVector<FString> Themes;
         double           NextListTime = 0.0;
-        bool             bFinishPending = false;
+        FPropertyEditSession EditSession;
     };
 }

@@ -45,8 +45,8 @@ namespace Lumina
 
     void CMeshImporter::DrawSourcePreview()
     {
-        // The skeleton and every mesh's bone indices come out of the parse, so this flag cannot apply later.
-        if (bImportUnskinnedBones != bParsedWithUnskinnedBones)
+        // The skeleton and every mesh's bone indices come out of the parse, so these flags cannot apply later.
+        if (bImportUnskinnedBones != bParsedWithUnskinnedBones || bImportBlendShapes != bParsedWithBlendShapes)
         {
             FString Error;
             if (!ParseSource(ParsedRequest, Error, nullptr))

@@ -9,7 +9,7 @@
 
 namespace Lumina
 {
-    // One reversible edit, captured already-applied: the site mutates first, then records how to Undo/Redo it.
+    // One reversible edit, captured already-applied (the site mutates first), then records how to Undo/Redo it.
     class IUndoableCommand
     {
     public:

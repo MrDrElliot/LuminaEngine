@@ -281,10 +281,21 @@ namespace Lumina
 
         PROPERTY(Editable, Category = "Property")
         SCurve Curve;
-
-        // Reads the value the property holds on Entity right now, for keying what the editor shows.
-        bool SampleValue(CWorld* World, ECS::FEntity Entity, float& OutValue) const;
     };
+
+    // The properties a track can drive, each a plain number or on/off value at a dotted path from its component.
+    namespace SequenceProperty
+    {
+        // False when the entity has nothing drivable at Path.
+        RUNTIME_API bool Read(CWorld* World, ECS::FEntity Entity, const FName& ComponentType, FStringView Path, double& OutValue);
+        RUNTIME_API bool Write(CWorld* World, ECS::FEntity Entity, const FName& ComponentType, FStringView Path, double Value);
+
+        // The paths that animate the property at Path, one per axis for a vector, empty when it cannot be animated.
+        NODISCARD RUNTIME_API TVector<FString> FindChannels(const CStruct* Component, FStringView Path);
+
+        // An on/off value holds until its next key, since a curve between the two would flip it halfway.
+        NODISCARD RUNTIME_API ECurveInterpMode InterpForNewKey(const FName& ComponentType, FStringView Path);
+    }
 
     REFLECT()
     struct RUNTIME_API SSequenceAudioClip
@@ -441,6 +452,14 @@ namespace Lumina
             FVector3     Scale = FVector3(1.0f);
         };
 
+        struct FRestoreValue
+        {
+            ECS::FEntity Entity = ECS::NullEntity;
+            FName        ComponentType;
+            FString      Path;
+            double       Value = 0.0;
+        };
+
         // Indexed by binding index; ECS::NullEntity where a binding did not resolve.
         struct FPlayingSound
         {
@@ -453,6 +472,7 @@ namespace Lumina
         TVector<ECS::FEntity>  BoundEntities;
         TVector<ECS::FEntity>  SpawnedEntities;
         TVector<FRestoreEntry> RestoreState;
+        TVector<FRestoreValue> RestoreValues;
 
         // Events fired since script last consumed them.
         TVector<SSequenceFiredEvent> FiredEvents;

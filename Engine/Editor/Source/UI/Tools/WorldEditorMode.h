@@ -12,6 +12,7 @@ namespace Lumina
 {
     class CWorld;
     class CStruct;
+    class IPropertyKeyer;
     struct SCameraComponent;
 
     // What a mode may ask of its host, so it can wrap an interaction in undo without knowing the tool.
@@ -76,6 +77,9 @@ namespace Lumina
 
         // Keys that win over the editor's own while the viewport is hovered in this mode.
         virtual const TVector<FEditorAction>* GetActions() const { return nullptr; }
+
+        // Non-null while the details panel may animate World's properties through this mode.
+        virtual IPropertyKeyer* GetPropertyKeyer(const CWorld* World) { return nullptr; }
 
         void SetContext(IEditorModeContext* InContext) { Context = InContext; }
 

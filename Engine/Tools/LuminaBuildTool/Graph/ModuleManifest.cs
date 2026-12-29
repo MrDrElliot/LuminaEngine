@@ -15,9 +15,7 @@ public static class ModuleManifest
 
     private static readonly string[] HeaderExtensions = { ".h", ".hpp", ".inl" };
 
-    private static readonly string[] SkippedDirectoryNames = { "Intermediates", "Binaries" };
-
-    private static readonly ConcurrentDictionary<string, string> BuildIdByEngineRoot = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string> HeaderHashByEngineRoot = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class BuildIdRecord
     {
@@ -30,10 +28,12 @@ public static class ModuleManifest
         return Path.Combine(BinariesDirectory, $"Lumina{OutputSuffix}.modules");
     }
 
-    // Changes exactly when a header a module can compile against does, which is when a module built earlier may disagree on a layout.
-    public static string ComputeEngineBuildId(BuildDirectories Directories)
+    // Changes when a header or a definition every module compiles with does, which is when one built earlier may disagree on a layout.
+    public static string ComputeBuildId(BuildTarget Target)
     {
-        return BuildIdByEngineRoot.GetOrAdd(Directories.EngineRoot, _ => LoadOrHashEngineHeaders(Directories));
+        string Headers = HeaderHashByEngineRoot.GetOrAdd(Target.Directories.EngineRoot, _ => LoadOrHashEngineHeaders(Target.Directories));
+
+        return ContentHash.OfStrings(Target.Rules.GlobalDefinitions.Order(StringComparer.Ordinal).Prepend(Headers));
     }
 
     // Header bytes are read again only when a size or timestamp moved since the recorded BuildId, as DependencyCache treats staleness.
@@ -59,16 +59,21 @@ public static class ModuleManifest
         return BuildId;
     }
 
-    public static void Write(BuildTarget Target, string BuildId)
+    // Programs are listed beside the libraries they load, since one left behind by a rebuild disagrees with them just as a library would.
+    public static bool IsListed(BuildTarget Target, BuildModule Module)
     {
-        if (Target.Rules.bMonolithic)
-        {
-            return;
-        }
+        return !Target.Rules.bMonolithic
+            && Module.OutputFile.Length > 0
+            && Module.Rules.HostType != ModuleHostType.Reflection
+            && (Module.BinaryType == ModuleBinaryType.SharedLibrary
+                || (Module.BinaryType.IsExecutable() && Module.EnumerateDependencyClosure().Any(Loaded => Loaded.BinaryType == ModuleBinaryType.SharedLibrary)));
+    }
 
+    // Only the modules that are current get the BuildId, so what a failed build never reached stays refused at load.
+    public static void Write(BuildTarget Target, string BuildId, Func<BuildModule, bool> IsCurrent)
+    {
         IEnumerable<IGrouping<string, BuildModule>> ByDirectory = Target.Modules
-            .Where(Module => Module.BinaryType == ModuleBinaryType.SharedLibrary && Module.OutputFile.Length > 0)
-            .Where(Module => Module.Rules.HostType != ModuleHostType.Reflection)
+            .Where(Module => IsListed(Target, Module) && IsCurrent(Module))
             .GroupBy(Module => Module.OutputDirectory, StringComparer.OrdinalIgnoreCase);
 
         foreach (IGrouping<string, BuildModule> Directory in ByDirectory)
@@ -152,7 +157,7 @@ public static class ModuleManifest
 
         return new DirectoryInfo(Root).EnumerateFiles("*", SearchOption.AllDirectories)
             .Where(File => HeaderExtensions.Contains(File.Extension, StringComparer.OrdinalIgnoreCase))
-            .Where(File => !RelativeKey(Root, File.FullName).Split('/').Any(Segment => SkippedDirectoryNames.Contains(Segment, StringComparer.OrdinalIgnoreCase)))
+            .Where(File => !GeneratedDirectories.HoldsFile(File.FullName, Root))
             .OrderBy(File => RelativeKey(EngineRoot, File.FullName), StringComparer.Ordinal);
     }
 

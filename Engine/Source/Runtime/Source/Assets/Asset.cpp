@@ -4,6 +4,12 @@
 
 namespace Lumina
 {
+    FString CAsset::GetAssetPath() const
+    {
+        const CPackage* const Package = GetPackage();
+        return Package != nullptr && !Package->IsTransientPackage() ? FString(*Package->GetPackagePath()) : FString();
+    }
+
     FInstancedStruct* CAsset::FindExtension(const CStruct* Type)
     {
         return const_cast<FInstancedStruct*>(std::as_const(*this).FindExtension(Type));

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using LuminaBuildTool.Configuration;
 using LuminaBuildTool.Core;
+using LuminaBuildTool.Execution;
 using LuminaBuildTool.Modes;
 
 namespace LuminaBuildTool.Platform.Linux;
@@ -46,7 +47,9 @@ public static class WslBuild
         }
 
         Script.Add(SyncOut(EngineMirror, Directories.EngineRoot));
-        Script.Add(SyncRuntimeOut(EngineMirror, Directories.EngineRoot));
+        Script.Add(SyncFolderOut($"{EngineMirror}/External/DotNet/runtime/linux-x64", SyncedDotNetRuntime(Directories.EngineRoot)));
+        Script.Add("PATH=\"$PATH:$HOME/.dotnet\" dotnet publish Engine/Tools/LuminaBuildTool/LuminaBuildTool.csproj -c Debug --no-build -v quiet --nologo");
+        Script.Add(SyncFolderOut($"{EngineMirror}/Intermediates/BuildTool/Publish", SyncedBuildTool(Directories.EngineRoot)));
         if (ProjectMirror is not null)
         {
             Script.Add(SyncOut(ProjectMirror, Directories.ProjectRoot!));
@@ -65,10 +68,14 @@ public static class WslBuild
             StartInfo.ArgumentList.Add(Argument);
         }
 
-        using Process Child = Process.Start(StartInfo)
-            ?? throw new BuildException("Could not start wsl.exe. Building Linux64 on Windows needs WSL with a Linux distribution installed.");
-        Child.WaitForExit();
-        return Child.ExitCode;
+        try
+        {
+            return ProcessRunner.RunAttached(StartInfo);
+        }
+        catch (BuildException Ex)
+        {
+            throw new BuildException($"{Ex.Message} Building Linux64 on Windows needs WSL with a Linux distribution installed.");
+        }
     }
 
     // H:\Engine becomes /mnt/h/Engine, where WSL mounts every Windows drive.
@@ -89,7 +96,7 @@ public static class WslBuild
     // Build output and External stay out of --delete, and External has no slash since a junction is a link to rsync.
     private static string SyncIn(string WindowsRoot, string Mirror)
     {
-        IEnumerable<string> Excludes = PackageMode.ExcludedDirectoryNames.Select(Name => $"--exclude={Name}/")
+        IEnumerable<string> Excludes = PackageStager.ExcludedDirectoryNames.Select(Name => $"--exclude={Name}/")
             .Append("--exclude=/.git").Append("--exclude=/External").Append("--exclude=/Build").Append("--exclude=*.sln").Append("--exclude=*.slnx");
         return $"mkdir -p \"{Mirror}\" && rsync -a --delete {string.Join(' ', Excludes)} \"{ToWslPath(WindowsRoot)}/\" \"{Mirror}/\"";
     }
@@ -105,9 +112,13 @@ public static class WslBuild
     public static string SyncedDotNetRuntime(string EngineRoot) =>
         Path.Combine(EngineRoot, "Binaries", BuildPlatform.Linux64.GetOutputDirectoryName(), "DotNet", "runtime", "linux-x64");
 
-    private static string SyncRuntimeOut(string Mirror, string WindowsRoot)
+    // The Windows tool's own folder holds a Windows program, so the Linux one sits apart from it.
+    public static string SyncedBuildTool(string EngineRoot) =>
+        Path.Combine(EngineRoot, "Binaries", BuildPlatform.Linux64.GetOutputDirectoryName(), "DotNet", "BuildTool");
+
+    private static string SyncFolderOut(string Source, string WindowsDestination)
     {
-        string Destination = ToWslPath(SyncedDotNetRuntime(WindowsRoot));
-        return $"mkdir -p \"{Destination}\" && rsync -a --delete \"{Mirror}/External/DotNet/runtime/linux-x64/\" \"{Destination}/\"";
+        string Destination = ToWslPath(WindowsDestination);
+        return $"mkdir -p \"{Destination}\" && rsync -a --delete \"{Source}/\" \"{Destination}/\"";
     }
 }

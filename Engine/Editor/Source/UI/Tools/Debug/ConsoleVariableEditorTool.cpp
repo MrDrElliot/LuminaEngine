@@ -4,6 +4,7 @@
 #include "Core/Console/ConsoleVariable.h"
 #include "Containers/StringFormat.h"
 #include "Core/Math/Math.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 
 namespace Lumina
 {
@@ -175,11 +176,11 @@ namespace Lumina
                 }
                 else if constexpr (std::is_same_v<T, int32>)
                 {
-                    bEdited = ImGui::DragInt("##Val", &Edit);
+                    bEdited = ImGuiX::DragInt("##Val", &Edit);
                 }
                 else if constexpr (std::is_same_v<T, float>)
                 {
-                    bEdited = ImGui::DragFloat("##Val", &Edit, 0.1f, 0.0f, 0.0f, "%.3f");
+                    bEdited = ImGuiX::DragFloat("##Val", &Edit, 0.1f, 0.0f, 0.0f, "%.3f");
                 }
                 else
                 {

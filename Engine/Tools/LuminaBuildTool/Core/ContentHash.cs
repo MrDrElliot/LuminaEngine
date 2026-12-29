@@ -38,4 +38,11 @@ public static class ContentHash
     }
 
     public static string Signature(FileItem Item) => $"{Item.Location}|{Item.Timestamp.Ticks}|{Item.Length}";
+
+    // The same name gives the same identifier on every machine and run.
+    public static Guid GuidOf(string Name)
+    {
+        byte[] Digest = MD5.HashData(Encoding.UTF8.GetBytes("LuminaBuildTool:" + Name));
+        return new Guid(Digest);
+    }
 }

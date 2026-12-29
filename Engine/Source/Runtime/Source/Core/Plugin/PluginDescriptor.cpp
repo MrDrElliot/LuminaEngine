@@ -250,6 +250,7 @@ namespace Lumina
                             OutDescriptor.Name);
                     }
                     Root.Chunk = FName(*Read.String(Entry, "Chunk"));
+                    Root.bOnDemand = Read.Bool(Entry, "OnDemand", false);
                 }
                 if (!Root.Asset.IsEmpty())
                 {

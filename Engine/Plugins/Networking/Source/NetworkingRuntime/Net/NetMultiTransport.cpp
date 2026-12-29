@@ -80,14 +80,6 @@ namespace Lumina
         return Route != nullptr && Transports[Route->Index]->Send(Route->Inner, Data, Size, Channel, Mode);
     }
 
-    void FNetMultiTransport::Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode)
-    {
-        for (const TUniquePtr<INetworkTransport>& Transport : Transports)
-        {
-            Transport->Broadcast(Data, Size, Channel, Mode);
-        }
-    }
-
     void FNetMultiTransport::Service(TVector<FNetworkEvent>& OutEvents)
     {
         for (int32 Index = 0; Index < Transports.Num(); ++Index)
@@ -149,20 +141,11 @@ namespace Lumina
         return Total;
     }
 
-    void FNetMultiTransport::GetConnectionStats(TVector<FConnectionStats>& OutStats) const
+    bool FNetMultiTransport::GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const
     {
-        OutStats.Reset();
-        for (int32 Index = 0; Index < Transports.Num(); ++Index)
-        {
-            Transports[Index]->GetConnectionStats(StatsScratch);
-            for (FConnectionStats& Stats : StatsScratch)
-            {
-                if (const uint32* Outer = OuterByInner[Index].Find(Stats.ConnectionId))
-                {
-                    Stats.ConnectionId = *Outer;
-                    OutStats.Add(Stats);
-                }
-            }
-        }
+        const FRoute* Route = FindRoute(Connection);
+        const bool bFound = Route != nullptr && Transports[Route->Index]->GetConnectionStats(Route->Inner, OutStats);
+        OutStats.ConnectionId = Connection.Value;
+        return bFound;
     }
 }

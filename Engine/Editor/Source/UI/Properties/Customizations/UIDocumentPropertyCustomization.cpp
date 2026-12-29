@@ -1,5 +1,6 @@
 #include "UIDocumentPropertyCustomization.h"
 #include "UI/Properties/Customizations/AssetPickerFilter.h"
+#include "UI/Properties/Customizations/ValueFields.h"
 
 #include "LuminaEditor.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
@@ -16,9 +17,6 @@ namespace Lumina
 {
     namespace
     {
-        // The object picker's tile size, so a document slot and an asset slot read as the same control.
-        constexpr ImVec2 GTileSize(64, 64);
-
         // "/Game/UI/Menu.rml" reads as "Menu" in "/Game/UI".
         void SplitDocumentPath(FStringView Path, FStringView& OutName, FStringView& OutFolder)
         {
@@ -84,7 +82,7 @@ namespace Lumina
         {
             // The tile stands where an asset's thumbnail does, as the drop target and the way into the document.
             ImGui::BeginDisabled(!bHasDocument);
-            ImGui::Button(LE_ICON_VIEW_DASHBOARD_OUTLINE "##Doc", GTileSize);
+            ValueFields::RowButton(LE_ICON_VIEW_DASHBOARD_OUTLINE "##Doc", ImGui::GetFrameHeight());
             ImGui::EndDisabled();
             if (bHasDocument && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
             {
@@ -102,18 +100,10 @@ namespace Lumina
             }
             ImGuiX::TextTooltip("{}", bHasDocument ? "Double-click to open in the UI editor, or drop an .rml here." : "Drop an .rml here.");
 
-            ImGui::SameLine();
-            ImGui::BeginGroup();
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 
-            const FString Preview = !bHasDocument ? FString("<None>")
-                                  : bMissing      ? FString(LE_ICON_ALERT " ") + FString(Name.GetData(), Name.Len())
-                                  :                 FString(Name.GetData(), Name.Len());
-            const ImVec4 PreviewColor = bHasDocument && !bMissing ? ImVec4(0.6f, 0.6f, 0.6f, 1.0f) : ImVec4(1.0f, 0.19f, 0.19f, 1.0f);
-
-            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-            ImGui::PushStyleColor(ImGuiCol_Text, PreviewColor);
-            const bool bOpen = ImGui::BeginCombo("##Pick", *Preview, ImGuiComboFlags_HeightLarge | ImGuiComboFlags_PopupAlignLeft);
-            ImGui::PopStyleColor();
+            const bool bOpen = AssetPickerFilter::BeginSlotCombo(bHasDocument ? Name : FStringView(), AssetPickerFilter::IsSlotRequired(Property->Property), bMissing,
+                ImGuiComboFlags_HeightLarge);
             if (!bOpen)
             {
                 ImGuiX::TextTooltip("{}", bMissing ? FString("Missing ") + Resolved : bHasDocument ? Resolved : FString("No document"));
@@ -169,61 +159,25 @@ namespace Lumina
                 ImGui::EndCombo();
             }
 
-            // Outside the disabled block, since this is most useful exactly when the slot is empty.
             const FFixedString Selected = EditorUI != nullptr ? EditorUI->GetContentBrowserSelectedFilePath() : FFixedString();
             const bool bSelectionFits = IsDocumentPath(FStringView(*Selected, Selected.Len()));
-
-            if (AssetPickerFilter::DrawUseSelectedButton(bSelectionFits, "Select an .rml in the Content Browser to use it here."))
+            switch (AssetPickerFilter::DrawSlotActions(bSelectionFits, "Select an .rml in the Content Browser to use it here.", ResolvedView, bHasDocument))
             {
-                const FString NewPath(*Selected, Selected.Len());
-                Assign([Ref, NewPath] { Ref->SetPath(NewPath); });
-            }
-
-            ImGui::SameLine();
-
-            AssetPickerFilter::DrawBrowseButton(ResolvedView);
-
-            ImGui::SameLine();
-
-            ImGui::BeginDisabled(!bHasDocument);
-
-            if (ImGui::Button(LE_ICON_CONTENT_COPY "##Copy", AssetPickerFilter::kButtonSize))
-            {
-                ImGui::SetClipboardText(*Resolved);
-            }
-            ImGuiX::TextTooltip("{}", "Copy the path.");
-
-            ImGui::SameLine();
-
-            if (AssetPickerFilter::DrawClearButton("Clear the document."))
-            {
+            case AssetPickerFilter::ESlotAction::UseSelected:
+                Assign([Ref, NewPath = FString(*Selected, Selected.Len())] { Ref->SetPath(NewPath); });
+                break;
+            case AssetPickerFilter::ESlotAction::Clear:
                 Assign([Ref] { Ref->Reset(); });
+                break;
+            case AssetPickerFilter::ESlotAction::None:
+                break;
             }
-
-            ImGui::EndDisabled();
-            ImGui::EndGroup();
         }
         ImGui::EndGroup();
         ImGui::PopID();
         ImGui::PopItemWidth();
 
-        if (bWasChanged)
-        {
-            if (bFinishPending)
-            {
-                return EPropertyChangeOp::Updated;
-            }
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(bWasChanged);
     }
 
     void FUIDocumentPropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

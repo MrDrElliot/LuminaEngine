@@ -51,6 +51,78 @@ internal static unsafe class NetArchiveTestHooks
         return Failures;
     }
 
+    private enum ENetProbeKind : byte
+    {
+        Quiet,
+        Loud = 4,
+    }
+
+#pragma warning disable CS0649 // filled in by native or only ever described
+    private struct FLabelMessage : INetMessage
+    {
+        public Connection Sender;
+        public ENetProbeKind Kind;
+        public FName Label;
+        public FEntity Target;
+    }
+
+    private struct FAddressMessage : INetMessage
+    {
+        public Connection Sender;
+        public IntPtr Address;
+    }
+
+    [InlineArray(3)]
+    private struct FThreeEntities
+    {
+        private FEntity First;
+    }
+
+    private struct FCrowdMessage : INetMessage
+    {
+        public FThreeEntities Targets;
+    }
+#pragma warning restore CS0649
+
+    // Writes one message into OutMessage and returns its size, with the event types of it and of two that cannot cross in OutTypes.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_NetMessageTypes(uint* OutTypes, byte* OutMessage, int Capacity)
+    {
+        OutTypes[0] = EventType<FLabelMessage>.Id;
+        OutTypes[1] = EventType<FAddressMessage>.Id;
+        OutTypes[2] = EventType<FCrowdMessage>.Id;
+        if (Capacity < sizeof(FLabelMessage))
+        {
+            return 0;
+        }
+        *(FLabelMessage*)OutMessage = new FLabelMessage { Kind = ENetProbeKind.Loud, Label = "NetProbe.Label", Target = new FEntity(42u) };
+        return sizeof(FLabelMessage);
+    }
+
+    // Failure bits for a message that arrived, in the order of its fields.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_NetMessageArrived(byte* Message, uint Sender, FName* Label)
+    {
+        FLabelMessage Arrived = *(FLabelMessage*)Message;
+        int Failures = Arrived.Sender.Id == Sender ? 0 : 1;
+        Failures |= Arrived.Kind == ENetProbeKind.Loud ? 0 : 2;
+        Failures |= Arrived.Label == *Label ? 0 : 4;
+        Failures |= Arrived.Target.Id == 42u ? 0 : 8;
+        return Failures;
+    }
+
+    // Whether a C# backend's callbacks see the world they run for, the same as a script's do.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_BackendSeesItsWorld(IntPtr BackendAddress, IntPtr WorldAddress)
+    {
+        CNetBackend Backend = NativeObjectMarshal.FromHandle<CNetBackend>(BackendAddress)!;
+        using var Scope = Engine.EnterScriptEvent(Backend);
+        return Engine.InWorld && Equals(Engine.World, NativeObjectMarshal.FromHandle<CWorld>(WorldAddress)) ? 1 : 0;
+    }
+
     // Bits are a struct with NetSerialize that is not found, one without it that is, and one of the wrong shape that is.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

@@ -7,6 +7,7 @@
 #include "Settings/EditorSettings.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/EditorToolContext.h"
 
 namespace Lumina::CodeEditorPreferences
@@ -29,7 +30,7 @@ namespace Lumina::CodeEditorPreferences
             ImGui::EndCombo();
         }
 
-        ImGui::SliderFloat("Font scale", &Settings->FontScale, 0.75f, 3.0f, "%.2fx");
+        ImGuiX::SliderFloat("Font scale", &Settings->FontScale, 0.75f, 3.0f, "%.2fx");
         bSave |= ImGui::IsItemDeactivatedAfterEdit();
         bSave |= ImGui::Checkbox("Suggest while typing", &Settings->bSuggestWhileTyping);
         bSave |= ImGui::Checkbox("Line numbers", &Settings->bShowLineNumbers);

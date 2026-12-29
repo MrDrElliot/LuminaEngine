@@ -287,7 +287,9 @@ namespace Lumina
             Header.ConesAddress             = MB.MeshletConeBuffer;
             Header.LODBoundsAddress         = MB.MeshletLODBoundsBuffer;
             Header.Flags                    = (MB.MeshletLODBoundsBuffer != 0 ? MESH_HEADER_FLAG_CLUSTER_LOD : 0u)
-                                            | (Resource.Impostor.bFullSphere ? MESH_HEADER_FLAG_IMPOSTOR_FULL_SPHERE : 0u);
+                                            | (Resource.Impostor.bFullSphere ? MESH_HEADER_FLAG_IMPOSTOR_FULL_SPHERE : 0u)
+                                            | (MB.MorphBlock.Gpu != 0 ? MESH_HEADER_FLAG_MORPHS : 0u)
+                                            | (MB.ClothBlock.Gpu != 0 ? MESH_HEADER_FLAG_CLOTH : 0u);
             Header.BonePalettesAddress      = MB.MeshletBonePaletteBuffer;
             Header.BoneIndicesAddress       = MB.MeshletBoneIndexBuffer;
             Header.MeshletCount             = MB.MeshletCount;
@@ -315,7 +317,122 @@ namespace Lumina
             Header.ImpostorTransitionScale  = ImpostorTransitionScale(Resource);
             Header.ImpostorEmissiveIndex    = bHasImpostor && MB.ImpostorEmissiveTexture.IsValid() ? MB.ImpostorEmissiveTexture.SampledSlot : 0u;
             Header.ImpostorEmissiveScale    = Impostor.EmissiveScale;
+            Header.MorphAddress             = MB.MorphBlock.Gpu;
+            Header.ClothAddress             = MB.ClothBlock.Gpu;
             return Header;
+        }
+
+        // One array of a block, whose address goes into the block's header.
+        struct FBlockArray
+        {
+            uint64&     Address;
+            const void* Data;
+            uint64      Bytes;
+        };
+
+        template <typename T>
+        FBlockArray BlockArray(uint64& Address, const TVector<T>& Elements)
+        {
+            return { Address, Elements.GetData(), sizeof(T) * static_cast<uint64>(Elements.Num()) };
+        }
+
+        // Replaces a block that starts with a header and holds the arrays it points at, leaving it empty when the GPU has no room.
+        template <typename THeader>
+        void UploadBlock(RHI::FGPUAllocation& Block, THeader& Header, std::initializer_list<FBlockArray> Arrays, const char* What, const FName& Mesh)
+        {
+            uint64 Bytes = Math::AlignUp(sizeof(THeader), (uint64)RHI::kDefaultAlign);
+            for (const FBlockArray& Array : Arrays)
+            {
+                Array.Address = Bytes;
+                Bytes = Math::AlignUp(Bytes + Array.Bytes, (uint64)RHI::kDefaultAlign);
+            }
+
+            const RHI::FGPUAllocation Made = RHI::Malloc(Bytes, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
+            if (Made.Gpu == 0)
+            {
+                LOG_ERROR("The {} of '{}' needs {} KiB the GPU could not give, so the mesh draws without it.", What, Mesh, Bytes / 1024);
+                return;
+            }
+            RHI::SetDebugName(Made.Gpu, What);
+
+            bool bQueued = true;
+            for (const FBlockArray& Array : Arrays)
+            {
+                bQueued &= Array.Bytes == 0 || RHI::UploadBuffer(Made, Array.Data, Array.Bytes, Array.Address);
+                Array.Address += Made.Gpu;
+            }
+            if (!bQueued || !RHI::UploadBuffer(Made, &Header, sizeof(Header), 0))
+            {
+                LOG_ERROR("The {} upload of '{}' was dropped, so the mesh draws without it.", What, Mesh);
+                RHI::Retire(Made);
+                return;
+            }
+            Block = Made;
+        }
+
+        // Replaces the blend shapes on the GPU. The caller rewrites the header, which is what makes them live.
+        void UploadMorphs(FMeshResource& Resource)
+        {
+            RHI::FGPUAllocation& Block = Resource.MeshBuffers.MorphBlock;
+            RHI::RetireAfterExtract(Block);
+            Block = {};
+
+            const FMorphGpuData Morphs = BakeMorphTargets(Resource.Morphs, Resource.MeshletData);
+            if (Morphs.Blocks.IsEmpty())
+            {
+                return;
+            }
+
+            FMorphHeaderGPU Header{};
+            Header.NumShapes     = Resource.Morphs.GetNumShapes();
+            Header.WeightRecords = GetMorphWeightRecords(Header.NumShapes);
+            UploadBlock(Block, Header,
+            {
+                BlockArray(Header.RangesAddress, Morphs.Ranges),
+                BlockArray(Header.BlocksAddress, Morphs.Blocks),
+                BlockArray(Header.DeltasAddress, Morphs.Deltas),
+            }, "Mesh.MorphTargets", Resource.Name);
+        }
+
+        // Replaces the cloth on the GPU, live once the caller rewrites the header.
+        void UploadCloth(FMeshResource& Resource)
+        {
+            FMeshResource::FMeshBuffers& MB = Resource.MeshBuffers;
+            RHI::RetireAfterExtract(MB.ClothBlock);
+            MB.ClothBlock        = {};
+            MB.ClothBounds       = {};
+            MB.NumClothParticles = 0;
+            MB.ClothSlots.Reset();
+
+            const FClothGpuData Cloth = BakeCloth(Resource);
+            if (Cloth.IsEmpty())
+            {
+                return;
+            }
+
+            FClothHeaderGPU Header{};
+            Header.NumPieces    = static_cast<uint32>(Cloth.Pieces.Num());
+            Header.NumParticles = static_cast<uint32>(Cloth.Particles.Num());
+            UploadBlock(MB.ClothBlock, Header,
+            {
+                BlockArray(Header.PiecesAddress, Cloth.Pieces),
+                BlockArray(Header.ParticlesAddress, Cloth.Particles),
+                BlockArray(Header.ConstraintsAddress, Cloth.Constraints),
+                BlockArray(Header.BatchesAddress, Cloth.Batches),
+                BlockArray(Header.FansAddress, Cloth.Fans),
+                BlockArray(Header.RangesAddress, Cloth.Ranges),
+                BlockArray(Header.BindingsAddress, Cloth.Bindings),
+            }, "Mesh.Cloth", Resource.Name);
+            if (MB.ClothBlock.Gpu == 0)
+            {
+                return;
+            }
+            MB.ClothBounds       = Cloth.Bounds;
+            MB.NumClothParticles = Header.NumParticles;
+            for (const FClothPiece& Piece : Cloth.Pieces)
+            {
+                MB.ClothSlots.Add(static_cast<uint8>(Piece.Slot));
+            }
         }
 
         // Grows Center and Radius to enclose the other sphere.
@@ -381,13 +498,24 @@ namespace Lumina
             const FMeshletData& MD = Source.MeshletData;
             const bool bPalettes = MD.MeshletBonePalettes.Num() == MD.Meshlets.Num();
 
-            THashMap<uint64, uint32> Welded;
-            TVector<uint32>          Indices;
+            // Blend shapes and cloth tell vertices apart that look alike at rest, so a mesh with either kept which was which.
+            TVector<uint32> WeldedVertices;
+            const uint32 NumSources = MD.MeshletSourceVertices.IsEmpty() ? WeldMeshletVertices(MD, WeldedVertices) : Source.GetNumSourceVertices();
+            const TVector<uint32>& SourceOf = MD.MeshletSourceVertices.IsEmpty() ? WeldedVertices : MD.MeshletSourceVertices;
+            TVector<uint32> SourceToRestored(NumSources, ~0u);
+
+            TVector<uint32> Indices;
             auto Restore = [&](uint32 MeshletIdx, const FMeshlet& M, uint32 Local) -> uint32
             {
-                const FMeshletSkinnedVertex& V = MD.MeshletSkinnedVertices[M.VertexOffset + Local];
+                uint32& Restored = SourceToRestored[SourceOf[M.VertexOffset + Local]];
+                if (Restored != ~0u)
+                {
+                    return Restored;
+                }
+                Restored = (uint32)Resource.Positions.Num();
 
                 // Palette slots resolve to skeleton bones, and a mesh saved before palettes already holds the bones.
+                const FMeshletSkinnedVertex& V = MD.MeshletSkinnedVertices[M.VertexOffset + Local];
                 const FMeshletBonePalette Palette = bPalettes ? MD.MeshletBonePalettes[MeshletIdx] : FMeshletBonePalette{};
                 FU16Vector4 Joints;
                 for (uint32 b = 0; b < 4u; ++b)
@@ -396,20 +524,6 @@ namespace Lumina
                     Joints[b] = (uint16)(bPalettes && Slot < Palette.Count ? MD.MeshletBoneIndices[Palette.Offset + Slot] : Slot);
                 }
 
-                uint64 Key = 0xCBF29CE484222325ull;
-                const uint32 Words[] = { V.Position.XY, V.Position.YZ, V.Normal, V.Tangent, V.UV, V.UV1, V.Color, V.JointWeights,
-                                         (uint32)Joints[0] | ((uint32)Joints[1] << 16), (uint32)Joints[2] | ((uint32)Joints[3] << 16) };
-                for (uint32 Word : Words)
-                {
-                    Key = (Key ^ Word) * 0x100000001B3ull;
-                }
-                if (const uint32* Found = Welded.Find(Key))
-                {
-                    return *Found;
-                }
-
-                const uint32 Slot = (uint32)Resource.Positions.Num();
-                Welded.Add(Key, Slot);
                 Resource.Positions.Add(DecodeMeshPosition(MD.PositionGrid, V.Position));
                 Resource.Normals.Add(V.Normal);
                 Resource.Tangents.Add(V.Tangent);
@@ -420,7 +534,7 @@ namespace Lumina
                 FU8Vector4 Weights;
                 memcpy(&Weights, &V.JointWeights, sizeof(uint32));
                 Resource.JointWeights.Add(Weights);
-                return Slot;
+                return Restored;
             };
 
             for (FGeometrySurface& Surface : Resource.GeometrySurfaces)
@@ -443,6 +557,10 @@ namespace Lumina
             }
 
             Resource.Indices = Move(Indices);
+            Resource.Morphs = Source.Morphs;
+            Resource.Morphs.Remap(SourceToRestored, (uint32)Resource.Positions.Num());
+            Resource.Cloth = Source.Cloth;
+            Resource.Cloth.Remap(SourceToRestored, (uint32)Resource.Positions.Num());
             return !Resource.Indices.IsEmpty();
         }
 
@@ -577,6 +695,21 @@ namespace Lumina
     {
         TUniquePtr<FMeshResource> Copy = MakeUnique<FMeshResource>();
         return RestoreSourceStreamsFromMeshlets(Source, *Copy) ? Move(Copy) : nullptr;
+    }
+
+    TUniquePtr<FMeshResource> MakeOneBoneMesh(const FMeshResource& Source)
+    {
+        TUniquePtr<FMeshResource> Skinned = Source.bSkinnedMesh ? nullptr : CopyFinestLevel(Source);
+        if (Skinned == nullptr)
+        {
+            return nullptr;
+        }
+        Skinned->bSkinnedMesh  = true;
+        Skinned->DistanceField = {};
+        Skinned->JointIndices.SetNum(Skinned->GetNumVertices(), FU16Vector4(0, 0, 0, 0));
+        Skinned->JointWeights.SetNum(Skinned->GetNumVertices(), FU8Vector4(255, 0, 0, 0));
+        Import::Mesh::GenerateMeshlets(*Skinned);
+        return Skinned;
     }
 
     void MeshBuffers::CreateForResource(FMeshResource& Resource)
@@ -753,6 +886,8 @@ namespace Lumina
         // The header publishes the heap slot, and a failed allocation leaves the sentinel every SDF path gates on.
         CreateDistanceFieldTexture(Resource);
         CreateImpostorTextures(Resource);
+        UploadMorphs(Resource);
+        UploadCloth(Resource);
 
         if (MB.MeshletHeaderSlot == MeshletHeaderSlab::kNullSlot)
         {
@@ -779,6 +914,87 @@ namespace Lumina
 
         // Rewritten into the same slot, and the replaced textures retire a frame late so the old indices still resolve.
         MeshletHeaderSlab::Write(Resource.MeshBuffers.MeshletHeaderSlot, MakeMeshletHeader(Resource));
+    }
+
+    static void NameSourceVertices(FMeshletData& Meshlets)
+    {
+        if (Meshlets.MeshletSourceVertices.IsEmpty())
+        {
+            WeldMeshletVertices(Meshlets, Meshlets.MeshletSourceVertices);
+        }
+    }
+
+    bool PaintCloth(FMeshResource& Resource, FClothMap&& Cloth)
+    {
+        if (!Cloth.IsEmpty())
+        {
+            NameSourceVertices(Resource.MeshletData);
+        }
+
+        const char* Reason = nullptr;
+        if (!Cloth.IsConsistent(Resource.MeshletData, Reason))
+        {
+            LOG_ERROR("The new cloth of '{}' does not fit the mesh ({}), so it keeps what it has.", Resource.Name, Reason);
+            return false;
+        }
+        Resource.Cloth = Move(Cloth);
+        return true;
+    }
+
+    void CMesh::SetMorphTargets(FMorphTargetSet&& Morphs)
+    {
+        if (MeshResources == nullptr)
+        {
+            return;
+        }
+
+        if (!Morphs.IsEmpty())
+        {
+            NameSourceVertices(MeshResources->MeshletData);
+        }
+
+        const char* Reason = nullptr;
+        if (!Morphs.IsConsistent(MeshResources->MeshletData, Reason))
+        {
+            LOG_ERROR("The new blend shapes of '{}' do not fit the mesh ({}), so it keeps the ones it has.", GetName(), Reason);
+            return;
+        }
+        MeshResources->Morphs = Move(Morphs);
+        MeshBuffers::RefreshMorphs(*MeshResources);
+
+        // The cull bounds and every instance's weight layout follow the shapes.
+        FMeshResolveCache::InvalidateDependency(this);
+    }
+
+    void CMesh::SetCloth(FClothMap&& Cloth)
+    {
+        if (MeshResources != nullptr && PaintCloth(*MeshResources, Move(Cloth)))
+        {
+            MeshBuffers::RefreshCloth(*MeshResources);
+            FMeshResolveCache::InvalidateDependency(this);
+        }
+    }
+
+    void MeshBuffers::RefreshCloth(FMeshResource& Resource)
+    {
+        LUMINA_MEMORY_SCOPE("Meshes");
+
+        if (Resource.MeshBuffers.MeshletHeaderSlot != MeshletHeaderSlab::kNullSlot)
+        {
+            UploadCloth(Resource);
+            RefreshHeader(Resource);
+        }
+    }
+
+    void MeshBuffers::RefreshMorphs(FMeshResource& Resource)
+    {
+        LUMINA_MEMORY_SCOPE("Meshes");
+
+        if (Resource.MeshBuffers.MeshletHeaderSlot != MeshletHeaderSlab::kNullSlot)
+        {
+            UploadMorphs(Resource);
+            RefreshHeader(Resource);
+        }
     }
 
     void MeshBuffers::RefreshHeader(FMeshResource& Resource)

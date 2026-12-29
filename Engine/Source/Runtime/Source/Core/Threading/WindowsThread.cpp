@@ -26,9 +26,9 @@ namespace Lumina::Threading
 
     bool SetThreadName(const char* Name, int32 GroupHint)
     {
-        wchar_t WThreadName[255];
+        wchar_t WThreadName[255] = {};
         auto pNativeThreadHandle = GetCurrentThread();
-        MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, Name, -1, WThreadName, 255);
+        MultiByteToWideChar(CP_UTF8, 0, Name, -1, WThreadName, 255);
         HRESULT Result = SetThreadDescription(pNativeThreadHandle, WThreadName);
 #ifdef TRACY_ENABLE
         tracy::SetThreadNameWithHint(Name, GroupHint);

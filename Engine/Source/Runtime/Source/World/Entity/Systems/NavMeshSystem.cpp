@@ -2562,32 +2562,6 @@ namespace Lumina
                 });
             }
         }
-
-        template<typename TView>
-        FNavMesh* FindReadyNavMesh(TView& View, FName Agent)
-        {
-            FNavMesh* Fallback = nullptr;
-            for (ECS::FEntity Entity : View)
-            {
-                const SNavMeshComponent& Comp = View.template Get<ECS::Read<SNavMeshComponent>>(Entity);
-                if (!Comp.Runtime.Mesh || !Comp.Runtime.Mesh->IsReady())
-                {
-                    continue;
-                }
-                if (Comp.Agent == Agent)
-                {
-                    return Comp.Runtime.Mesh.get();
-                }
-                Fallback = Fallback != nullptr ? Fallback : Comp.Runtime.Mesh.get();
-            }
-            return Agent.IsNone() ? Fallback : nullptr;
-        }
-
-        FNavMesh* FirstReadyNavMesh(const Nav::FNavMeshQuery& NavMeshes, FName Agent = FName())
-        {
-            auto View = NavMeshes.View();
-            return FindReadyNavMesh(View, Agent);
-        }
     }
 
     namespace NavMeshSystemInternal
@@ -2600,13 +2574,6 @@ namespace Lumina
             {
                 Nav.Center = ECS::Utils::ComputeWorldTransform(Reg, Entity).GetLocation();
             }
-        }
-
-        FNavMesh* FirstReadyNavMeshFromWorld(CWorld* World, FName Agent = FName())
-        {
-            if (!World) return nullptr;
-            auto View = World->View<ECS::Read<SNavMeshComponent>>();
-            return FindReadyNavMesh(View, Agent);
         }
     }
 
@@ -2692,14 +2659,108 @@ namespace Lumina
 
     namespace Nav
     {
-        FNavMesh* GetReadyNavMesh(const FNavMeshQuery& NavMeshes, FName Agent)
+        template<typename TView>
+        void FNavVolumes::Gather(TView&& View)
         {
-            return NavMeshSystemInternal::FirstReadyNavMesh(NavMeshes, Agent);
+            for (ECS::FEntity Entity : View)
+            {
+                const SNavMeshComponent& Comp = View.template Get<ECS::Read<SNavMeshComponent>>(Entity);
+                if (Comp.IsNavMeshReady())
+                {
+                    const FVector3 Extents = Comp.GetWorldExtents();
+                    Volumes.Add({ Entity, Comp.Agent, Comp.Runtime.Mesh.get(), SAABB(Comp.Center - Extents, Comp.Center + Extents) });
+                }
+            }
         }
 
-        bool FindPath(const FNavMeshQuery& NavMeshes, const FVector3& Start, const FVector3& End, const FNavQueryFilter& Filter, FNavPath& Out, FName Agent)
+        FNavVolumes::FNavVolumes(const FNavMeshQuery& NavMeshes)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMesh(NavMeshes, Agent);
+            Gather(NavMeshes.View());
+        }
+
+        FNavVolumes::FNavVolumes(CWorld* World)
+        {
+            if (World != nullptr)
+            {
+                Gather(World->View<ECS::Read<SNavMeshComponent>>());
+            }
+        }
+
+        const FNavVolume* FNavVolumes::Find(FName Agent, const FVector3& From, const FVector3& To) const
+        {
+            const auto Serves = [&](const FNavVolume& Volume) { return Agent.IsNone() || Volume.Agent == Agent; };
+            if (Volumes.Num() == 1)
+            {
+                return Serves(Volumes[0]) ? &Volumes[0] : nullptr;
+            }
+
+            const auto Distance = [](const FNavVolume& Volume, const FVector3& Point)
+            {
+                return Math::DistanceSquared(Math::Clamp(Point, Volume.Bounds.Min, Volume.Bounds.Max), Point);
+            };
+            const FNavVolume* Best = nullptr;
+            std::tuple<bool, float, float> BestRank;
+            for (const FNavVolume& Volume : Volumes)
+            {
+                if (!Serves(Volume))
+                {
+                    continue;
+                }
+                const std::tuple Rank(Volume.Agent != Agent, Distance(Volume, From), Distance(Volume, To));
+                if (Best == nullptr || Rank < BestRank)
+                {
+                    Best = &Volume;
+                    BestRank = Rank;
+                }
+            }
+            return Best;
+        }
+
+        FNavMesh* FNavVolumes::FindMesh(FName Agent, const FVector3& From, const FVector3& To) const
+        {
+            const FNavVolume* Volume = Find(Agent, From, To);
+            return Volume != nullptr ? Volume->Mesh : nullptr;
+        }
+
+        void PlaceVolume(SNavMeshComponent& Volume, const FTransform& Placement)
+        {
+            constexpr float kTolerance = 1.0e-4f;
+            constexpr FVector3 kRight(1.0f, 0.0f, 0.0f);
+            constexpr FVector3 kForward(0.0f, 0.0f, 1.0f);
+
+            const FQuat Rotation = Placement.GetRotation();
+            const bool bTurned = !Math::IsNearlyEqual(Rotation * kRight, kRight, kTolerance) || !Math::IsNearlyEqual(Rotation * kForward, kForward, kTolerance);
+            const bool bScaled = !Math::IsNearlyEqual(Placement.GetScale(), FVector3(1.0f), kTolerance);
+
+            Volume.Center = Placement.TransformPosition(Volume.Center);
+            if (bTurned)
+            {
+                FTransform Turn;
+                Turn.SetRotation(Rotation);
+                Volume.Extents = SAABB(-Volume.Extents, Volume.Extents).ToWorld(Turn.GetMatrix()).Max;
+            }
+
+            if (!Volume.HasBakedData())
+            {
+                return;
+            }
+            if (bTurned || bScaled)
+            {
+                Volume.Tiles.Reset();
+                Volume.bBakeRequested = !Volume.bAutoBake;
+                return;
+            }
+
+            const FVector3 Offset = Placement.GetLocation();
+            Volume.Origin += Offset;
+            for (SNavTileData& Tile : Volume.Tiles)
+            {
+                OffsetNavTile(Tile, Offset);
+            }
+        }
+
+        static bool FindPathOn(FNavMesh* Mesh, const FVector3& Start, const FVector3& End, const FNavQueryFilter& Filter, FNavPath& Out)
+        {
             if (!Mesh)
             {
                 // Reset rather than leave a caller's reused path reading as its previous outcome.
@@ -2710,21 +2771,26 @@ namespace Lumina
             return Mesh->FindPath(Start, End, Filter, Out);
         }
 
+        bool FindPath(const FNavMeshQuery& NavMeshes, const FVector3& Start, const FVector3& End, const FNavQueryFilter& Filter, FNavPath& Out, FName Agent)
+        {
+            return FindPathOn(FNavVolumes(NavMeshes).FindMesh(Agent, Start, End), Start, End, Filter, Out);
+        }
+
         bool ProjectPoint(const FNavMeshQuery& NavMeshes, const FVector3& World, const FVector3& Extents, const FNavQueryFilter& Filter, FVector3& Out, FName Agent)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMesh(NavMeshes, Agent);
+            FNavMesh* Mesh = FNavVolumes(NavMeshes).FindMesh(Agent, World);
             return Mesh && Mesh->ProjectPoint(World, Extents, Filter, Out);
         }
 
         bool Raycast(const FNavMeshQuery& NavMeshes, const FVector3& Start, const FVector3& End, const FNavQueryFilter& Filter, SNavRaycastResult& Out, FName Agent)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMesh(NavMeshes, Agent);
+            FNavMesh* Mesh = FNavVolumes(NavMeshes).FindMesh(Agent, Start, End);
             return Mesh && Mesh->Raycast(Start, End, Filter, Out);
         }
 
         bool IsReady(CWorld* World, FName Agent)
         {
-            return NavMeshSystemInternal::FirstReadyNavMeshFromWorld(World, Agent) != nullptr;
+            return FNavVolumes(World).FindMesh(Agent, FVector3(0.0f)) != nullptr;
         }
 
         int32 RequestRebuild(CWorld* World)
@@ -2750,28 +2816,21 @@ namespace Lumina
 
         bool FindPath(CWorld* World, const FVector3& Start, const FVector3& End, int32 MaxCorners, FNavPath& Out, FName Agent)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMeshFromWorld(World, Agent);
-            if (!Mesh)
-            {
-                Out = {};
-                Out.Result = ENavPathResult::NoNavMesh;
-                return false;
-            }
             FNavQueryFilter Filter;
             Filter.MaxCorners = MaxCorners;
-            return Mesh->FindPath(Start, End, Filter, Out);
+            return FindPathOn(FNavVolumes(World).FindMesh(Agent, Start, End), Start, End, Filter, Out);
         }
 
         bool ProjectPoint(CWorld* World, const FVector3& Point, const FVector3& Extents, FVector3& Out, FName Agent)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMeshFromWorld(World, Agent);
+            FNavMesh* Mesh = FNavVolumes(World).FindMesh(Agent, Point);
             FNavQueryFilter Filter;
             return Mesh && Mesh->ProjectPoint(Point, Extents, Filter, Out);
         }
 
         bool Raycast(CWorld* World, const FVector3& Start, const FVector3& End, SNavRaycastResult& Out, FName Agent)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMeshFromWorld(World, Agent);
+            FNavMesh* Mesh = FNavVolumes(World).FindMesh(Agent, Start, End);
             FNavQueryFilter Filter;
             return Mesh && Mesh->Raycast(Start, End, Filter, Out);
         }
@@ -2784,7 +2843,7 @@ namespace Lumina
 
         bool FindRandomReachablePoint(CWorld* World, const FVector3& Origin, float Radius, FVector3& Out, FName Agent)
         {
-            FNavMesh* Mesh = NavMeshSystemInternal::FirstReadyNavMeshFromWorld(World, Agent);
+            FNavMesh* Mesh = FNavVolumes(World).FindMesh(Agent, Origin);
             FNavQueryFilter Filter;
             return Mesh && Mesh->FindRandomPoint(Origin, Radius, Filter, Out);
         }

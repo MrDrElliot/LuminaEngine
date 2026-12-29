@@ -5,6 +5,7 @@
 #include "Core/Object/Cast.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Containers/StringFormat.h"
 
 namespace Lumina
@@ -58,7 +59,7 @@ namespace Lumina
             }
 
             ImGui::SetNextItemWidth(240.0f);
-            ImGui::SliderFloat("Size", &PreviewSize, 8.0f, 256.0f, "%.0f px");
+            ImGuiX::SliderFloat("Size", &PreviewSize, 8.0f, 256.0f, "%.0f px");
             ImGui::Spacing();
             ImGui::TextUnformatted("Sample Text");
             ImGui::InputTextMultiline("##SampleText", SampleText, IM_ARRAYSIZE(SampleText), ImVec2(-1, 70.0f));

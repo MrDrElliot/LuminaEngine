@@ -85,7 +85,17 @@ namespace Lumina
                     {
                         State.KnownStableGuids.Add(Net->NetGUID.Value);
                     }
+                    else
+                    {
+                        NoteArrival(State, Net->NetGUID.Value);
+                    }
                 }
+            }
+
+            // An empty level still takes one id, which is what names it in messages.
+            uint32 CountLevelIds(TSpan<const ECS::FEntity> Entities)
+            {
+                return Math::Max(1u, static_cast<uint32>(Entities.Num()));
             }
 
             void WriteLevelMessage(TVector<uint8>& Out, ENetMessage Type, uint32 Base)
@@ -268,6 +278,13 @@ namespace Lumina
                     }
                 }
 
+                // Ids go by position, so with a level that differs here every one of them would name the wrong entity.
+                if (CountLevelIds(Entities) != Level.Count)
+                {
+                    LOG_ERROR("[Net][Client] A streamed level holds {} entities here and {} on the host, so nothing in it replicates. Both need the same version of the level.",
+                        Entities.Num(), Level.Count);
+                    return;
+                }
                 AssignLevelIds(Registry, State, Entities, Level.Base, false);
 
                 TVector<uint8> Ready;
@@ -276,17 +293,6 @@ namespace Lumina
                 {
                     Net::SendFramed(*State.Transport, State.ServerConnection, Ready.GetData(), static_cast<SIZE_T>(Ready.Num()), 0, ESendMode::Reliable);
                 }
-            }
-
-            uint32 NestingDepth(const ECS::FRegistry& Registry, ECS::FEntity Instance)
-            {
-                uint32 Depth = 0;
-                for (const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Instance); Streamed != nullptr;
-                    Streamed = Registry.TryGet<SStreamedEntityComponent>(Streamed->Instance))
-                {
-                    ++Depth;
-                }
-                return Depth;
             }
         }
 
@@ -345,14 +351,10 @@ namespace Lumina
             {
                 return;
             }
+
+            // Outer levels first, whose base is in their nested instances' locators.
             TVector<ECS::FEntity> Loaded;
             Streaming->GetLoadedLevels(Loaded);
-
-            // An outer level's base is in its nested instances' locators, so outer levels go first.
-            Algo::Sort(Loaded, [&](ECS::FEntity A, ECS::FEntity B)
-            {
-                return NestingDepth(Registry, A) < NestingDepth(Registry, B);
-            });
             for (ECS::FEntity Instance : Loaded)
             {
                 const TSpan<const ECS::FEntity> Entities = Streaming->GetLevelEntities(Instance);
@@ -390,7 +392,7 @@ namespace Lumina
                 return;
             }
 
-            const uint32 Count = Math::Max<uint32>(1u, static_cast<uint32>(Entities.Num()));
+            const uint32 Count = CountLevelIds(Entities);
             if (State->NextSubLevelBase > NetGUID_DynamicStart - Count)
             {
                 LOG_ERROR("[Net][Server] Streamed levels used up the stable id range, so level instance {} does not replicate.", Instance.GetIndex());
@@ -490,7 +492,7 @@ namespace Lumina
             uint32 Base = 0;
             FNetSubLevel* Level = ReadLevelMessage(Data, Size, Base) ? FindSubLevelByBase(State, Base) : nullptr;
             FNetClientView* View = State.ClientViews.Find(Connection);
-            if (Level == nullptr || View == nullptr || !View->bJoined)
+            if (Level == nullptr || View == nullptr || !View->bJoined || Level->ReadyClients.Contains(Connection))
             {
                 return;
             }
@@ -498,12 +500,7 @@ namespace Lumina
 
             // The client copied the level as authored, so it learns what changed since, the way a joiner learns the map.
             TVector<uint8> Message;
-            for (uint32 Guid : Level->Destroyed)
-            {
-                Message.Reset();
-                WriteDespawnMessage(Guid, Message);
-                Net::AppendFramedMessage(View->PendingReliable, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
-            }
+            View->PendingReliable.Append(Level->Removals);
             for (uint32 Index = 0; Index < Level->Count; ++Index)
             {
                 const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Level->Base + Index });
@@ -518,19 +515,6 @@ namespace Lumina
 
             // Owners of the level's entities reach this client only now that it holds them.
             State.OwnershipJoiners.AddUnique(Connection);
-        }
-
-        bool RecordSubLevelDespawn(FNetWorldState& State, uint32 Guid)
-        {
-            if (Guid < State.SubLevelStart)
-            {
-                return false;
-            }
-            if (FNetSubLevel* Level = State.FindSubLevelOf(Guid))
-            {
-                Level->Destroyed.Add(Guid);
-            }
-            return true;
         }
 
         void SendSubLevelsToJoiner(FNetWorldState& State, FConnectionHandle Connection)

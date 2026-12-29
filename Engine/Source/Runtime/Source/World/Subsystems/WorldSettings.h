@@ -44,6 +44,8 @@ namespace Lumina
         PROPERTY(Editable, Category = "Physics")
         float PhysicsHz = 60.0f;
 
+        NODISCARD float GetFixedTimestep() const { return 1.0f / Math::Max(10.0f, PhysicsHz); }
+
         /** Maximum fixed-step iterations per frame to prevent spiral-of-death under load. */
         PROPERTY(Editable, Category = "Physics")
         uint8 MaxPhysicsSteps = 8;

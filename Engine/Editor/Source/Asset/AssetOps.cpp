@@ -12,6 +12,7 @@
 #include "FileSystem/FileSystem.h"
 #include "LuminaEditor.h"
 #include "Paths/Paths.h"
+#include "Settings/EditorFavorites.h"
 #include "UI/Tools/EditorTool.h"
 #include "UI/Tools/EditorToolContext.h"
 #include "UI/Tools/EditorToolHost.h"
@@ -256,19 +257,15 @@ namespace Lumina::AssetOps
             return FPathOpResult::Fail(Lumina::Format("{} does not exist, so nothing can be moved into it.", Parent));
         }
 
-        const FStringView Extension = VFS::Extension(OldPath);
-
-        if (Extension == ".lasset")
+        // A folder may have a dot in its name, so what it is on disk decides rather than an extension.
+        const FPathOpResult Result = VFS::IsDirectory(OldPath)  ? MoveFolder(OldPath, NewPath)
+            : VFS::Extension(OldPath) == ".lasset"              ? MoveAssetPackage(OldPath, NewPath)
+                                                                : MoveLooseFile(OldPath, NewPath);
+        if (Result.bSucceeded)
         {
-            return MoveAssetPackage(OldPath, NewPath);
+            EditorFavorites::OnPathMoved(OldPath, NewPath);
         }
-
-        if (Extension.IsEmpty())
-        {
-            return MoveFolder(OldPath, NewPath);
-        }
-
-        return MoveLooseFile(OldPath, NewPath);
+        return Result;
     }
 
     FPathOpResult CreateFolder(FStringView VirtualPath)

@@ -48,21 +48,7 @@ public enum RulesFileKind
 /// <summary>Walks the engine, project and plugin trees collecting rules files.</summary>
 public sealed class RulesScanner
 {
-    private static readonly string[] IgnoredDirectoryNames =
-    {
-        "Intermediates",
-        "Binaries",
-        "Saved",
-        "obj",
-        "bin",
-        ".git",
-        ".vs",
-        ".claude",
-        "node_modules",
-        "External",
-        "CrashDumps",
-        "Logs",
-    };
+    private static readonly string[] AlsoIgnored = { ".claude", "node_modules", "External", "CrashDumps", "Logs" };
 
     private readonly BuildDirectories Directories;
 
@@ -100,7 +86,12 @@ public sealed class RulesScanner
 
             if (Deduplicated.TryGetValue(Key, out RulesFile? Existing))
             {
-                Log.Verbose("Rules '{0}' overrides '{1}'", File.Location, Existing.Location);
+                // A plugin's own files come up twice, first with the tree it sits in and then with its name attached.
+                if (!string.Equals(File.Location, Existing.Location, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Info("{0} is used in place of {1}", File.Location, Existing.Location);
+                }
+
                 Ordered.Remove(Existing);
             }
 
@@ -111,6 +102,7 @@ public sealed class RulesScanner
         return Ordered;
     }
 
+    // One folder per plugin directly under a Plugins folder, since that is all the engine's loader looks at.
     private List<PluginDescriptor> DiscoverPlugins()
     {
         List<PluginDescriptor> Plugins = new();
@@ -122,18 +114,36 @@ public sealed class RulesScanner
                 continue;
             }
 
-            foreach (string Descriptor in System.IO.Directory.EnumerateFiles(Root, "*.lplugin", SearchOption.AllDirectories))
+            foreach (string PluginRoot in System.IO.Directory.GetDirectories(Root).Order(StringComparer.OrdinalIgnoreCase))
             {
-                if (IsIgnoredPath(Descriptor, Root))
+                if (FindDescriptor(PluginRoot) is not string DescriptorFile)
                 {
                     continue;
                 }
 
-                Plugins.Add(PluginDescriptor.Load(Descriptor));
+                PluginDescriptor Plugin = PluginDescriptor.Load(DescriptorFile);
+
+                if (Plugins.Find(Known => string.Equals(Known.Name, Plugin.Name, StringComparison.OrdinalIgnoreCase)) is PluginDescriptor Taken)
+                {
+                    throw new BuildException(
+                        $"Two plugins are named '{Plugin.Name}', '{Taken.DescriptorFile}' and '{Plugin.DescriptorFile}', and the engine would load only the first. Rename or remove one.");
+                }
+
+                Plugins.Add(Plugin);
             }
         }
 
         return Plugins;
+    }
+
+    // The one named after its folder wins, as in the engine's loader.
+    private static string? FindDescriptor(string PluginRoot)
+    {
+        string Conventional = Path.Combine(PluginRoot, Path.GetFileName(PluginRoot) + ".lplugin");
+
+        return File.Exists(Conventional)
+            ? Conventional
+            : System.IO.Directory.GetFiles(PluginRoot, "*.lplugin").Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
     private IEnumerable<string> EnumeratePluginRoots()
@@ -155,7 +165,7 @@ public sealed class RulesScanner
 
         foreach (string Candidate in System.IO.Directory.EnumerateFiles(Root, "*.cs", SearchOption.AllDirectories))
         {
-            if (IsIgnoredPath(Candidate, Root))
+            if (GeneratedDirectories.HoldsFile(Candidate, Root, AlsoIgnored))
             {
                 continue;
             }
@@ -189,23 +199,5 @@ public sealed class RulesScanner
         }
 
         return null;
-    }
-
-    /// <summary>Whether a file sits under an ignored directory, judged relative to the scanned tree.</summary>
-    private static bool IsIgnoredPath(string FilePath, string Root)
-    {
-        foreach (string Segment in PathUtils.MakeRelativeTo(FilePath, Root)
-            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-        {
-            foreach (string Ignored in IgnoredDirectoryNames)
-            {
-                if (Segment.Equals(Ignored, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

@@ -444,6 +444,56 @@ TEST(PathFollow, AFollowerWithoutATransformIsSkipped)
     World.Stop();
 }
 
+TEST(NavVolumes, EachPlaceIsServedByTheVolumeItIsIn)
+{
+    NavTest::FNavWorld World;
+    World.Create(64.0f);
+    World.Start(true);
+
+    // A second level's ground and volume, far from the first.
+    const FVector3 Far(500.0f, 0.0f, 0.0f);
+    ECS::FRegistry& R = World.Registry();
+    NavTest::SpawnBox(R, Far + FVector3(0.0f, -0.5f, 0.0f), FVector3(32.0f, 0.5f, 32.0f));
+    const ECS::FEntity Second = R.Create();
+    R.Emplace<STransformComponent>(Second);
+    SNavMeshComponent& Mesh = R.Emplace<SNavMeshComponent>(Second);
+    Mesh.Center = Far + FVector3(0.0f, 2.0f, 0.0f);
+    Mesh.Extents = FVector3(32.0f, 8.0f, 32.0f);
+    Mesh.bAutoBake = false;
+    Mesh.bBakeRequested = true;
+    ASSERT_TRUE(World.WaitReady());
+    ASSERT_TRUE(World.TickUntil([&] { return R.Get<SNavMeshComponent>(Second).Runtime.State == ENavBakeState::Ready; }, 60000.0));
+
+    for (const FVector3& Place : { FVector3(0.0f), Far })
+    {
+        FVector3 Ground;
+        EXPECT_TRUE(Nav::ProjectPoint(World.World, Place + FVector3(5.0f, 0.0f, 5.0f), FVector3(1.0f), Ground));
+        EXPECT_NEAR(Ground.x, Place.x + 5.0f, 0.1f);
+        EXPECT_TRUE(Nav::IsReachable(World.World, Place - FVector3(20.0f, 0.0f, 20.0f), Place + FVector3(20.0f, 0.0f, 20.0f)));
+        EXPECT_TRUE(Nav::FindRandomReachablePoint(World.World, Place, 10.0f, Ground));
+        EXPECT_LT(Math::Length(Ground - Place), 40.0f);
+    }
+
+    const ECS::FEntity Agent = R.Create();
+    R.Emplace<STransformComponent>(Agent).SetLocation(FVector3(-20.0f, 0.1f, 0.0f));
+    SPathFollowComponent& Follow = R.Emplace<SPathFollowComponent>(Agent);
+    Follow.bDriveCharacterController = false;
+    Follow.RepathInterval = 1.0e6f;
+    Follow.SetTargetLocation(FVector3(20.0f, 0.0f, 0.0f));
+    World.TickFollow();
+    ASSERT_TRUE(R.Get<SPathFollowComponent>(Agent).IsFollowing());
+
+    // Carried into the other level with a goal there, as a portal would.
+    R.Get<STransformComponent>(Agent).SetLocation(Far + FVector3(-20.0f, 0.1f, 0.0f));
+    R.Get<SPathFollowComponent>(Agent).SetTargetLocation(Far + FVector3(20.0f, 0.0f, 0.0f));
+    World.TickFollow();
+    const SPathFollowComponent& There = R.Get<SPathFollowComponent>(Agent);
+    EXPECT_TRUE(There.IsFollowing());
+    ASSERT_GT(There.CornerCount, 0);
+    EXPECT_NEAR(There.PathCorners[There.CornerCount - 1].x, Far.x + 20.0f, 0.5f);
+    World.Stop();
+}
+
 namespace
 {
     // An agent that never moves on its own, so only replanning changes its corners.

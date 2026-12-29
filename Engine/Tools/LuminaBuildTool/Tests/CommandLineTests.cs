@@ -25,6 +25,34 @@ public class CommandLineTests
         Assert.Equal(Expected, Args.GetBool("KeepGoing", !Expected));
     }
 
+    [Theory]
+    [InlineData("-Clean", true)]
+    [InlineData("--Clean", true)]
+    [InlineData("-Clean=true", true)]
+    [InlineData("-Clean=false", false)]
+    [InlineData("-Other", false)]
+    public void HasFlag_ReadsTheValueAndNotJustTheName(string Argument, bool Expected)
+    {
+        Assert.Equal(Expected, new CommandLine([Argument]).HasFlag("Clean"));
+    }
+
+    [Theory]
+    [InlineData("-Full", "Full", "true")]
+    [InlineData("--Key=Value", "Key", "Value")]
+    [InlineData("-Key:Value", "Key", "Value")]
+    [InlineData("-Path=\"C:/With Space\"", "Path", "C:/With Space")]
+    public void SplitOption_ParsesFlagsAndKeyValuePairs(string Argument, string Name, string Value)
+    {
+        Assert.Equal((Name, Value), CommandLine.SplitOption(Argument));
+    }
+
+    [Fact]
+    public void SplitOption_ReturnsNullForPositionals()
+    {
+        Assert.Null(CommandLine.SplitOption("SomeTarget"));
+        Assert.Equal(OperatingSystem.IsWindows(), CommandLine.SplitOption("/home/me/Game.lproject") is not null);
+    }
+
     [Fact]
     public void GetBool_ReturnsDefaultWhenAbsent()
     {

@@ -10,9 +10,9 @@
 #include "Net/NetWorldState.h"
 #include "Net/NetReplication.h"
 #include "Components/NetworkComponent.h"
-#include "Components/RepTransformComponent.h"
+#include "World/Net/NetInterpolation.h"
 #include "World/Entity/Components/NameComponent.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 #include "Config/NetworkSettings.h"
 #include "Core/Object/ObjectCore.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
@@ -210,15 +210,14 @@ namespace Lumina
         const FNetReplicationStats& RepStats = State->Stats;
 
         // Per-connection stats fetched once; the warnings panel and the Connections section both use them.
-        TVector<FConnectionStats> Conns;
-        State->Transport->GetConnectionStats(Conns);
+        const TVector<FConnectionStats> Conns = State->GetConnectionStats();
 
         // A low average means the buffer is starving, which shows up as visible stutter.
         int RingCount = 0, RingSampleSum = 0, RingMin = 0;
         bool bRingMinSet = false;
-        for (ECS::FEntity E : Registry.View<FRepTransform>())
+        for (ECS::FEntity E : Registry.View<FNetInterpolation>())
         {
-            const FRepTransform& Rep = Registry.Get<FRepTransform>(E);
+            const FNetInterpolation& Rep = Registry.Get<FNetInterpolation>(E);
             if (Rep.Ring.Count > 0)
             {
                 ++RingCount;
@@ -436,7 +435,7 @@ namespace Lumina
         if (ImGui::CollapsingHeader("Interpolation", ImGuiTreeNodeFlags_DefaultOpen))
         {
             const CNetworkSettings* NS = GetDefault<CNetworkSettings>();
-            ImGui::BulletText("Interp delay: %.0f ms", (NS ? NS->InterpDelay : 0.1f) * 1000.0f);
+            ImGui::BulletText("Interp delay: %.0f ms", (NS ? NS->InterpDelay : 0.0f) * 1000.0f);
             ImGui::BulletText("Latest server time: %.2f s", State->LatestServerTime);
             if (RingCount > 0)
             {
@@ -471,7 +470,7 @@ namespace Lumina
                 {
                     ImGui::TableSetupColumn("Relevant");
                     ImGui::TableSetupColumn("Props In Flight");
-                    ImGui::TableSetupColumn("Resends Queued");
+                    ImGui::TableSetupColumn("Owed (rate)");
                 }
                 ImGui::TableHeadersRow();
 
@@ -491,7 +490,7 @@ namespace Lumina
                         const FNetClientView* View = State->ClientViews.Find(C.ConnectionId);
                         ImGui::TableNextColumn(); ImGui::Text("%d", View != nullptr ? View->Relevant.Num() : 0);
                         ImGui::TableNextColumn(); ImGui::Text("%d", View != nullptr ? View->Properties.InFlight.Num() : 0);
-                        ImGui::TableNextColumn(); ImGui::Text("%d", View != nullptr ? View->Properties.Resends.Num() : 0);
+                        ImGui::TableNextColumn(); ImGui::Text("%d (%.0f%%)", View != nullptr ? View->Properties.Owed.Num() : 0, View != nullptr ? View->Properties.RateScale * 100.0f : 0.0f);
                     }
                 }
                 ImGui::EndTable();
@@ -556,7 +555,7 @@ namespace Lumina
                     ++Shown;
 
                     int Ring = 0;
-                    if (const FRepTransform* R = Registry.TryGet<FRepTransform>(E)) { Ring = R->Ring.Count; }
+                    if (const FNetInterpolation* R = Registry.TryGet<FNetInterpolation>(E)) { Ring = R->Ring.Count; }
 
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn(); ImGui::Text("%u", N.NetGUID.Value);

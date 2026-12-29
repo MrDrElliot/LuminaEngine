@@ -14,21 +14,24 @@ namespace Lumina::VFS
 {
     namespace Detail
     {
-        RUNTIME_API IFileSystem& AddFileSystemImpl(const FFixedString& Alias, TUniquePtr<IFileSystem> System);
+        RUNTIME_API void AddFileSystemImpl(const FFixedString& Alias, TSharedPtr<IFileSystem> System);
     }
 
+    // Safe while other threads read, which carry on with what was mounted when they started.
     template<typename T, typename... TArgs>
     requires std::derived_from<T, IFileSystem> && std::constructible_from<T, FFixedString, TArgs...>
     T& Mount(const FFixedString& Alias, TArgs&&... Args)
     {
-        TUniquePtr<T> Owned = MakeUnique<T>(Alias, Forward<TArgs>(Args)...);
-        T& Result = *Owned;
-        Detail::AddFileSystemImpl(Alias, TUniquePtr<IFileSystem>(Owned.Release()));
-        return Result;
+        const TSharedPtr<T> System = MakeShared<T>(Alias, Forward<TArgs>(Args)...);
+        Detail::AddFileSystemImpl(Alias, System);
+        return *System;
     }
 
     // Use before re-mounting a project-scoped alias, since the mount list is append-only and duplicates would stack.
     RUNTIME_API void Unmount(FStringView Alias);
+
+    // Takes away one mount and leaves the others at its alias.
+    RUNTIME_API void Unmount(const IFileSystem& System);
 
     // The info is the walk's own copy, so a callback that keeps it may move from it.
     RUNTIME_API void DirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback);

@@ -39,6 +39,7 @@
 #include "Properties/Customizations/CurveGradientCustomization.h"
 #include "Properties/Customizations/CustomPrimitiveDataCustomization.h"
 #include "Properties/Customizations/MaterialParametersCustomization.h"
+#include "Properties/Customizations/MorphWeightsCustomization.h"
 #include "Tools/AssetEditors/ParticleSystemEditor/ParticleParamCustomization.h"
 #include "Tools/AssetEditors/ParticleSystemEditor/ParticleParameterCustomization.h"
 #include "Properties/Customizations/AssetIdPropertyCustomization.h"
@@ -150,16 +151,17 @@ namespace Lumina
     void FEditorUI::RegisterPropertyCustomizations()
     {
         PropertyCustomizationRegistry = Memory::New<FPropertyCustomizationRegistry>();
-        AddCustomization<FVec2PropertyCustomization>(*PropertyCustomizationRegistry, StaticStruct<FVector2>());
-        AddCustomization<FVec3PropertyCustomization>(*PropertyCustomizationRegistry, StaticStruct<FVector3>());
-        AddCustomization<FVec4PropertyCustomization>(*PropertyCustomizationRegistry, StaticStruct<FVector4>());
-        AddCustomization<FVec3PropertyCustomization>(*PropertyCustomizationRegistry, StaticStruct<FQuat>());
+        AddCustomization<TVectorPropertyCustomization<2>>(*PropertyCustomizationRegistry, StaticStruct<FVector2>());
+        AddCustomization<TVectorPropertyCustomization<3>>(*PropertyCustomizationRegistry, StaticStruct<FVector3>());
+        AddCustomization<TVectorPropertyCustomization<4>>(*PropertyCustomizationRegistry, StaticStruct<FVector4>());
+        AddCustomization<FRotationPropertyCustomization>(*PropertyCustomizationRegistry, StaticStruct<FQuat>());
         AddCustomization<FEntityScriptComponentCustomization>(*PropertyCustomizationRegistry, SEntityScriptComponent::StaticStruct());
         AddCustomization<FTransformPropertyCustomization>(*PropertyCustomizationRegistry, StaticStruct<FTransform>());
         AddCustomization<FUIDocumentPropertyCustomization>(*PropertyCustomizationRegistry, SUIDocumentRef::StaticStruct());
         AddCustomization<FAssetIdPropertyCustomization>(*PropertyCustomizationRegistry, SAssetId::StaticStruct());
         AddCustomization<FCustomPrimDataPropertyCustomization>(*PropertyCustomizationRegistry, SCustomPrimitiveData::StaticStruct());
         AddCustomization<FMaterialParametersCustomization>(*PropertyCustomizationRegistry, SMaterialParameters::StaticStruct());
+        AddCustomization<FMorphWeightsCustomization>(*PropertyCustomizationRegistry, SMorphWeights::StaticStruct());
         AddCustomization<FParticleParameterCustomization>(*PropertyCustomizationRegistry, SParticleParameter::StaticStruct());
         AddCustomization<FParticleParamCustomization>(*PropertyCustomizationRegistry, SParticleParam::StaticStruct());
         AddCustomization<FCurvePropertyCustomization>(*PropertyCustomizationRegistry, SCurve::StaticStruct());

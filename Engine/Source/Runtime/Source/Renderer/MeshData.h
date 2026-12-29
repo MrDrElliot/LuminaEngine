@@ -8,6 +8,8 @@
 #include "Core/Utils/NonCopyable.h"
 #include "Renderer/MeshDistanceField.h"
 #include "Renderer/MeshImpostor.h"
+#include "Renderer/Cloth.h"
+#include "Renderer/MorphTargets.h"
 #include "Renderer/Vertex.h"
 #include "Shared/SharedConstants.h"
 
@@ -203,7 +205,13 @@ namespace Lumina
         TVector<FMeshletBonePalette>   MeshletBonePalettes;
         TVector<uint32>                MeshletBoneIndices;
 
+        // The source vertex behind each of MeshletSkinnedVertices, empty unless the mesh has blend shapes or cloth to look up by it.
+        TVector<uint32>                MeshletSourceVertices;
+
         FORCEINLINE bool IsEmpty() const { return Meshlets.IsEmpty(); }
+
+        // Whether every vertex names one of NumVertices source vertices, with OutReason the first check that failed.
+        RUNTIME_API bool NamesSourceVertices(uint32 NumVertices, const char*& OutReason) const;
 
         // Counts a range that may run past the last meshlet.
         uint32 CountTriangles(uint32 FirstMeshlet, uint32 Count) const
@@ -245,6 +253,7 @@ namespace Lumina
             Func(MeshletLODBounds);
             Func(MeshletBonePalettes);
             Func(MeshletBoneIndices);
+            Func(MeshletSourceVertices);
         }
 
         friend RUNTIME_API FArchive& operator<<(FArchive& Ar, FMeshletData& Data);
@@ -356,10 +365,14 @@ namespace Lumina
         // Bindless slot of the emissive atlas, 0 when the bake saw no emission, and the brightness its texels are fractions of.
         uint32 ImpostorEmissiveIndex;
         float  ImpostorEmissiveScale;
-        uint32 _ImpostorPad0;
-        uint32 _ImpostorPad1;
+
+        // FMorphHeaderGPU, 0 on a mesh without blend shapes.
+        uint64 MorphAddress;
+        // FClothHeaderGPU, 0 on a mesh without cloth.
+        uint64 ClothAddress;
+        uint64 Pad;
     };
-    static_assert(sizeof(FMeshletHeaderGPU) == 240, "FMeshletHeaderGPU must match FMeshletHeader in Common.slang");
+    static_assert(sizeof(FMeshletHeaderGPU) == 256, "FMeshletHeaderGPU must match FMeshletHeader in Common.slang");
 
     struct FGeometrySurface final
     {
@@ -423,6 +436,14 @@ namespace Lumina
         {
             // Every stream below is an offset into this one allocation, which is the only thing freed.
             RHI::FGPUAllocation GeometryBlock = {};
+            // Blend shapes, starting with their FMorphHeaderGPU. Apart from the geometry so sculpting one uploads only these.
+            RHI::FGPUAllocation MorphBlock = {};
+            // Cloth, starting with its FClothHeaderGPU, and everywhere its particles can reach in bind pose.
+            RHI::FGPUAllocation ClothBlock = {};
+            SAABB               ClothBounds;
+            // The settings each simulated piece goes by, and the particles of all of them.
+            TVector<uint8>      ClothSlots;
+            uint32              NumClothParticles = 0;
 
             RHI::GPUPtr MeshletBuffer         = 0;
             RHI::GPUPtr MeshletSphereBuffer   = 0;
@@ -488,6 +509,8 @@ namespace Lumina
 
         FDistanceFieldVolume      DistanceField;
         FMeshImpostor             Impostor;
+        FMorphTargetSet           Morphs;
+        FClothMap                 Cloth;
 
         // Published on the meshlet header, derived rather than serialized; CreateForResource fills it.
         SAABB                     LocalBounds;
@@ -512,6 +535,10 @@ namespace Lumina
         FORCEINLINE int32 GetNumSurfaces() const { return GeometrySurfaces.Num(); }
         FORCEINLINE int32 GetNumVertices() const { return Positions.Num(); }
         FORCEINLINE int32 GetNumIndices()  const { return Indices.Num(); }
+
+        // Blend shapes and cloth are both kept by source vertex, so a build that drops which is which loses them.
+        FORCEINLINE bool   NeedsSourceVertices()  const { return !Morphs.IsEmpty() || !Cloth.IsEmpty(); }
+        FORCEINLINE uint32 GetNumSourceVertices() const { return Math::Max(Morphs.NumVertices, Cloth.NumVertices()); }
 
         // The source level's triangles, which outlive the CPU index stream the upload frees.
         uint32 GetSourceTriangleCount() const

@@ -23,12 +23,24 @@ namespace Lumina
         // Republishes the distance field and impostor textures on the same header slot, so cached instances need no new address.
         RUNTIME_API void RefreshTextures(FMeshResource& Resource);
 
+        // Republishes the blend shapes on the same header slot, leaving the geometry alone.
+        RUNTIME_API void RefreshMorphs(FMeshResource& Resource);
+
+        // Bakes and republishes the cloth the same way.
+        RUNTIME_API void RefreshCloth(FMeshResource& Resource);
+
         // Rewrites the header alone, for a setting it carries that needs no new texture.
         RUNTIME_API void RefreshHeader(FMeshResource& Resource);
     }
 
     // An editable copy of a mesh's finest level, as vertex and index streams with no meshlets yet, or null when it kept no geometry.
     RUNTIME_API TUniquePtr<FMeshResource> CopyFinestLevel(const FMeshResource& Source);
+
+    // A skinned copy of a static mesh's finest level that follows bone 0 alone, or null when it kept no geometry.
+    RUNTIME_API TUniquePtr<FMeshResource> MakeOneBoneMesh(const FMeshResource& Source);
+
+    // Gives a mesh nothing draws yet its painted cloth. False, leaving it as it was, when the paint does not fit.
+    RUNTIME_API bool PaintCloth(FMeshResource& Resource, FClothMap&& Cloth);
 
     REFLECT()
     class RUNTIME_API CMesh : public CAsset
@@ -81,6 +93,12 @@ namespace Lumina
 
         FORCEINLINE FMeshResource& GetMeshResource() const { return *MeshResources.get(); }
         FORCEINLINE const FMeshResource* TryGetMeshResource() const { return MeshResources.get(); }
+
+        // Replaces the blend shapes of a loaded skinned mesh, whose deltas must name this mesh's own source vertices.
+        void SetMorphTargets(FMorphTargetSet&& Morphs);
+
+        // Replaces which of its vertices are cloth, in the same numbering.
+        void SetCloth(FClothMap&& Cloth);
 
         // A mesh made at runtime has no published resource until its upload lands, which readers must not dereference.
         FORCEINLINE bool HasPublishedMeshlets() const { return MeshResources != nullptr && !MeshResources->MeshletData.IsEmpty(); }
@@ -149,6 +167,8 @@ namespace Lumina
         static void UploadGeometry(FMeshResource& Resource);
 
         void ReplaceMeshResources(TUniquePtr<FMeshResource>&& NewResource);
+
+        // Numbers the source vertices of a mesh imported without anything kept by them.
 
         TUniquePtr<FMeshResource> MeshResources;
 

@@ -119,7 +119,6 @@ namespace Lumina
         // Long enough for the map to have ticked and drawn, and for a server to have finished opening it.
         constexpr int32 FramesInPackageCheck = 30;
         int32 PackageCheckFrames = 0;
-        int32 ExitCode = 0;
 
         bool bEngineWantsExit = false;
         while(!bEngineWantsExit)
@@ -173,7 +172,7 @@ namespace Lumina
 
             if (bPackageCheck && ++PackageCheckFrames == FramesInPackageCheck)
             {
-                ExitCode = Global::GEngine->HasOpenMap() ? 0 : 1;
+                RequestedExitCode = Global::GEngine->HasOpenMap() ? 0 : 1;
                 bEngineWantsExit = true;
             }
 
@@ -187,7 +186,7 @@ namespace Lumina
 
         ShutdownApplication();
 
-        return ExitCode;
+        return RequestedExitCode;
     }
 
     void FApplication::WindowResized(FWindow* Window, const FUIntVector2& Extent)
@@ -209,11 +208,12 @@ namespace Lumina
         return Global::GCommandLine != nullptr && Global::GCommandLine->Has("packagecheck");
     }
 
-    void FApplication::RequestExit()
+    void FApplication::RequestExit(int32 ExitCode)
     {
         if (Global::GApp != nullptr)
         {
             Global::GApp->bExitRequested = true;
+            Global::GApp->RequestedExitCode = Global::GApp->RequestedExitCode != 0 ? Global::GApp->RequestedExitCode : ExitCode;
         }
     }
 

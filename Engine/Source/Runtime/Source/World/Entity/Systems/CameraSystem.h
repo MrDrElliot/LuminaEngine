@@ -77,8 +77,12 @@ namespace Lumina
 
     private:
 
+        // The camera to view through once the active one is gone, null when none would start on its own.
+        ECS::FEntity FindNextCamera(const SCameraGlobalState& State);
+
         ECS::TQuery<ECS::Read<SPostProcessComponent>, ECS::Read<SGlobalTransformComponent>> Volumes;
         ECS::TQuery<ECS::Write<SCameraComponent>, ECS::Read<STransformComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Cameras;
+        ECS::TQuery<ECS::Read<SCameraComponent>> EnabledCameras;
         TResMut<FResolvedSceneView> ResolvedView;
         TResMut<SCameraGlobalState> GlobalState;
     };

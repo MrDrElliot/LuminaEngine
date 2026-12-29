@@ -40,6 +40,15 @@ namespace Lumina::Physics
         bool     bConvex  = false;
     };
 
+    // A box grown by Radius on every side, so a sphere has no extent and a capsule only one along its up axis.
+    struct FRoundedBox
+    {
+        FVector3 Center     = FVector3(0.0f);
+        float    Radius     = 0.0f;
+        FQuat    Rotation   = FQuat::Identity();
+        FVector3 HalfExtent = FVector3(0.0f);
+    };
+
     // Inputs to build one ragdoll. Backend neutral so gameplay and world code can drive it.
     struct FRagdollDesc
     {
@@ -276,6 +285,10 @@ namespace Lumina::Physics
         // Distinct entities and instances intersecting the shape; returns the count written, == Out.Num() means possibly more.
         virtual int32 OverlapShape(const SQueryShape& Shape, const FVector3& Center, ECollisionProfiles LayerMask,
                                    TSpan<const ECS::FEntity> IgnoreEntities, TSpan<SOverlapResult> Out) = 0;
+
+        // Every solid shape touching the box as a rounded box, how many it wrote, and whether a mesh or terrain is there that no box stands for.
+        virtual int32 GatherNearbyShapes(const SAABB& Bounds, ECollisionProfiles LayerMask, TSpan<const ECS::FEntity> IgnoreEntities,
+                                         TSpan<FRoundedBox> Out, bool& bOutSurface) const = 0;
 
         // False when the entity has no body.
         virtual bool GetClosestPointOnBody(ECS::FEntity Entity, const FVector3& Point, FVector3& OutPoint) const = 0;

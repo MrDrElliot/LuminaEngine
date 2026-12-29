@@ -27,13 +27,7 @@ public static class SyncRuntime
         }
     }
 
-    // A FromOwner write goes to the host only from the owning client, and never while an arriving value is being applied.
-    public static bool ShouldForward(Lumina.CEntityScript Script)
-    {
-        return !Script.Entity.IsNull && Script.World.IsClient && Script.World.Net.IsEntityNetworked(Script.Entity) && Script.World.Net.IsOwner(Script.Entity) && !RpcRuntime.IsReceiving;
-    }
-
-    // Native sends the stored value through the field's FProperty, then validates, applies or corrects it on the host, as for C++.
+    // Emitted into a FromOwner setter. Native sends the write on when this peer owns the entity, and the host validates, applies or corrects it.
     public static void Forward(Lumina.CEntityScript Script, string Field)
     {
         IntPtr Property = FieldOf(Script, Field);
@@ -79,32 +73,24 @@ internal static class SyncChanges
         public required bool bTakesValues;
     }
 
-    private sealed class FTypeHandlers
-    {
-        public readonly Dictionary<string, FHandler> ByName = new(StringComparer.Ordinal);
-
-        // The C# member name, which is what a generated setter knows when a [Property] renames the native one.
-        public readonly Dictionary<string, FHandler> ByMember = new(StringComparer.Ordinal);
-    }
-
     public static void DispatchLocal<T>(Lumina.CEntityScript Script, string Member, T Old, T New)
     {
-        FTypeHandlers Handlers = Cache.GetValue(Script.GetType(), Build);
-        if (Handlers.ByMember.TryGetValue(Member, out FHandler? Handler))
+        Dictionary<string, FHandler> Handlers = Cache.GetValue(Script.GetType(), Build);
+        if (Handlers.TryGetValue(Member, out FHandler? Handler))
         {
             ((Action<Lumina.CEntityScript, T, T>)Handler.TypedCall)(Script, Old, New);
         }
     }
 
-    private static readonly ConditionalWeakTable<Type, FTypeHandlers> Cache = new();
+    private static readonly ConditionalWeakTable<Type, Dictionary<string, FHandler>> Cache = new();
 
     // Per script, since arrivals are captured inside the network system and their handlers run later, at the sync point.
     private static readonly ConditionalWeakTable<Lumina.CEntityScript, List<(FHandler Handler, object? Old)>> Pending = new();
 
     public static void Dispatch(Lumina.CEntityScript Script, ReadOnlySpan<byte> Names, bool bAfter)
     {
-        FTypeHandlers Handlers = Cache.GetValue(Script.GetType(), Build);
-        if (Handlers.ByName.Count == 0)
+        Dictionary<string, FHandler> Handlers = Cache.GetValue(Script.GetType(), Build);
+        if (Handlers.Count == 0)
         {
             return;
         }
@@ -158,9 +144,9 @@ internal static class SyncChanges
     }
 
     // Names arrive as UTF-8 separated by zero bytes, and are matched without making a string of each.
-    private static void CollectNamed(FTypeHandlers Handlers, Lumina.CEntityScript Script, ReadOnlySpan<byte> Names, List<(FHandler, object?)> Into)
+    private static void CollectNamed(Dictionary<string, FHandler> Handlers, Lumina.CEntityScript Script, ReadOnlySpan<byte> Names, List<(FHandler, object?)> Into)
     {
-        Dictionary<string, FHandler>.AlternateLookup<ReadOnlySpan<char>> Lookup = Handlers.ByName.GetAlternateLookup<ReadOnlySpan<char>>();
+        Dictionary<string, FHandler>.AlternateLookup<ReadOnlySpan<char>> Lookup = Handlers.GetAlternateLookup<ReadOnlySpan<char>>();
         Span<char> Scratch = stackalloc char[256];
         while (!Names.IsEmpty)
         {
@@ -181,9 +167,9 @@ internal static class SyncChanges
         }
     }
 
-    private static FTypeHandlers Build(Type Type)
+    private static Dictionary<string, FHandler> Build(Type Type)
     {
-        var Result = new FTypeHandlers();
+        var Result = new Dictionary<string, FHandler>(StringComparer.Ordinal);
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
         foreach (PropertyInfo Property in Type.GetProperties(Flags))
         {
@@ -200,9 +186,7 @@ internal static class SyncChanges
                 continue;
             }
 
-            FHandler Handler = Compile(Type, Property, Method, bTakesValues);
-            Result.ByName[Property.Name] = Handler;
-            Result.ByMember[Property.Name] = Handler;
+            Result[Property.Name] = Compile(Type, Property, Method, bTakesValues);
         }
         return Result;
     }

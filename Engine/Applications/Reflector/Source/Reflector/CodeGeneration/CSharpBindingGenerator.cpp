@@ -2389,7 +2389,6 @@ namespace Lumina::Reflection
             return Fn.IsVirtual() && Type.HasMetadata("Scriptable") && !Fn.HasMetadata("Rpc");
         }
 
-        // Strings are still deferred, since their return needs the two-pass protocol the dispatcher lacks.
         bool ScriptEventArgSupported(const FArg& A)
         {
             if (!A.RefKeyword.empty()) { return false; }
@@ -2401,11 +2400,17 @@ namespace Lumina::Reflection
             }
         }
 
+        // Text comes back through a string the caller owns, which a view into the script's own copy could not outlive.
+        bool ReturnsOwnedString(const FFunctionView& Fn, const FArg& Ret)
+        {
+            return Ret.Kind == EBind::Str && Fn.Return().RawTypeName().ends_with("FString");
+        }
+
         // Also has to be virtual, enforced at C++ compile time since libclang's isVirtual is unreliable here.
         bool ClassifyScriptEvent(const FFunctionView& Fn, const FReflectionModel& Db, FFnBinding& Out)
         {
             if (!ClassifySignature(Fn, Db, Out)) { return false; }
-            if (!Out.bVoid && !ScriptEventArgSupported(Out.Ret)) { return false; }
+            if (!Out.bVoid && !ScriptEventArgSupported(Out.Ret) && !ReturnsOwnedString(Fn, Out.Ret)) { return false; }
             for (const FArg& A : Out.Args) { if (!ScriptEventArgSupported(A)) { return false; } }
             return true;
         }
@@ -2480,7 +2485,7 @@ namespace Lumina::Reflection
         {
             if (FB.bVoid) { return "void"; }
             if (FB.Ret.bEntity) { return "uint"; }
-            switch (FB.Ret.Kind) { case EBind::Bool: return "byte"; case EBind::Enum: return "int"; case EBind::Object: return "global::System.IntPtr"; default: return FB.Ret.CSharp; }
+            switch (FB.Ret.Kind) { case EBind::Str: return "void"; case EBind::Bool: return "byte"; case EBind::Enum: return "int"; case EBind::Object: return "global::System.IntPtr"; default: return FB.Ret.CSharp; }
         }
         std::string SeRetToAbiCS(const FFnBinding& FB, const std::string& Expr)
         {
@@ -2521,13 +2526,13 @@ namespace Lumina::Reflection
         {
             if (FB.bVoid) { return "void"; }
             if (FB.Ret.bEntity) { return "Lumina::ECS::FEntity"; }
-            switch (FB.Ret.Kind) { case EBind::Bool: return "bool"; case EBind::Enum: return FB.Ret.TargetCpp; case EBind::StructValue: return FB.Ret.TargetCpp; case EBind::Object: return FB.Ret.TargetCpp + "*"; default: return FB.Ret.Cpp; }
+            switch (FB.Ret.Kind) { case EBind::Str: return "Lumina::FString"; case EBind::Bool: return "bool"; case EBind::Enum: return FB.Ret.TargetCpp; case EBind::StructValue: return FB.Ret.TargetCpp; case EBind::Object: return FB.Ret.TargetCpp + "*"; default: return FB.Ret.Cpp; }
         }
         std::string SeRetAbiCpp(const FFnBinding& FB)
         {
             if (FB.bVoid) { return "void"; }
             if (FB.Ret.bEntity) { return "uint32"; }
-            switch (FB.Ret.Kind) { case EBind::Bool: return "unsigned char"; case EBind::Enum: return "int"; case EBind::StructValue: return FB.Ret.TargetCpp; case EBind::Object: return "void*"; default: return FB.Ret.Cpp; }
+            switch (FB.Ret.Kind) { case EBind::Str: return "int"; case EBind::Bool: return "unsigned char"; case EBind::Enum: return "int"; case EBind::StructValue: return FB.Ret.TargetCpp; case EBind::Object: return "void*"; default: return FB.Ret.Cpp; }
         }
         std::string SeRetAbiToCpp(const FFnBinding& FB, const std::string& Expr)
         {
@@ -2575,6 +2580,11 @@ namespace Lumina::Reflection
                 if (i) { CallArgs += ", "; }
                 CallArgs += Local;
             }
+            const bool bReturnsText = !FB.bVoid && FB.Ret.Kind == EBind::Str;
+            if (bReturnsText)
+            {
+                AbiParams += ", global::System.IntPtr __result";
+            }
             Writer.Line("[global::LuminaSharp.ManagedExport]");
             Writer.Line("[global::System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(global::System.Runtime.CompilerServices.CallConvStdcall) })]");
             // Internal only so the export table can reach it, and script assemblies see LuminaSharp's internals, so completion has to be told to skip it.
@@ -2602,12 +2612,13 @@ namespace Lumina::Reflection
             {
                 // Stored first so a conversion that names the expression more than once cannot call twice.
                 Writer.Linef("var __r = __o.%s(%s);", Name.c_str(), CallArgs.c_str());
-                Writer.Linef("return %s;", SeRetToAbiCS(FB, "__r").c_str());
+                Writer.Line(bReturnsText ? std::string("global::LuminaSharp.Native.StringAssign(__result, __r ?? string.Empty);")
+                    : "return " + SeRetToAbiCS(FB, "__r") + ";");
             }
             Writer.EndBlock();
             Writer.EndBlock();
             Writer.Linef("catch (global::System.Exception __ex) { global::LuminaSharp.NativeBindings.ScriptEventException(__target, \"%s\", __ex); }", Name.c_str());
-            if (!FB.bVoid) { Writer.Line("return default;"); }
+            if (!FB.bVoid && !bReturnsText) { Writer.Line("return default;"); }
             Writer.EndBlock();
         }
 
@@ -2641,6 +2652,10 @@ namespace Lumina::Reflection
                     else if (A.Kind == EBind::StructOpaque) { CallArgs += "*static_cast<const " + A.TargetCpp + "*>(" + An + ")"; }
                     else                             { CallArgs += An; }
                 }
+                if (!FB.bVoid && FB.Ret.Kind == EBind::Str)
+                {
+                    Params += Params.empty() ? "char* Buffer, int Capacity" : ", char* Buffer, int Capacity";
+                }
                 // The type info's non-virtual forwarder, so a protected event's C# base call still reaches the native body.
                 const std::string Call = Names::TypeInfoQualified(Type.Namespace(), Type.DisplayName()) + "::Base_" + E.Fn.Name()
                     + "(Self" + (CallArgs.empty() ? std::string() : ", " + CallArgs) + ")";
@@ -2665,6 +2680,7 @@ namespace Lumina::Reflection
                     else if (FB.Ret.Kind == EBind::Bool)   { RetExpr = "return (" + Call + ") ? 1 : 0;"; }
                     else if (FB.Ret.Kind == EBind::Enum)   { RetExpr = "return (int)(" + Call + ");"; }
                     else if (FB.Ret.Kind == EBind::Object) { RetExpr = "return (void*)(" + Call + ");"; }
+                    else if (FB.Ret.Kind == EBind::Str)    { RetExpr = "return Lumina::Scripting::ReturnStringToCaller(" + Call + ", Buffer, Capacity);"; }
                     else                                   { RetExpr = "return " + Call + ";"; }
                     Writer.Linef("extern \"C\" %s %s LuminaSharp_Base_%s_%s(%s* Self%s) { %s }",
                         Api, SeRetAbiCpp(FB).c_str(), Friendly.c_str(), E.Fn.Name().c_str(), Qualified, ParamSig.c_str(), RetExpr.c_str());
@@ -2692,11 +2708,14 @@ namespace Lumina::Reflection
                     AbiArgs   += ", " + An;
                 }
 
+                const bool bReturnsText = !FB.bVoid && FB.Ret.Kind == EBind::Str;
+                const std::string CallReturn = bReturnsText ? SeRetCpp(FB) : SeRetAbiCpp(FB);
                 // Named for the emitting class too, so a scriptable subclass in the same unity file does not redefine its base's thunk.
                 Writer.Linef("    static %s __ScriptCall_%s__%s_%s(void* __h%s)",
-                    SeRetAbiCpp(FB).c_str(), Friendly.c_str(), DeclFriendly.c_str(), Name.c_str(), AbiParams.c_str());
+                    CallReturn.c_str(), Friendly.c_str(), DeclFriendly.c_str(), Name.c_str(), AbiParams.c_str());
                 Writer.Line("    {");
-                Writer.Linef("        typedef %s (*FThunk)(void*%s);", SeRetAbiCpp(FB).c_str(), AbiTypes.c_str());
+                Writer.Linef("        typedef %s (*FThunk)(void*%s%s);", bReturnsText ? "void" : CallReturn.c_str(), AbiTypes.c_str(),
+                    bReturnsText ? ", void*" : "");
                 // Zero-initialized to skip the thread-safe-static guard, and retried so an early miss is not cached.
                 Writer.Line("        static FThunk __t = nullptr;");
                 Writer.Linef("        if (__t == nullptr) { __t = (FThunk)Lumina::DotNet::ResolveManagedExport(\"__ScriptEvent_%s_%s\"); }",
@@ -2705,6 +2724,12 @@ namespace Lumina::Reflection
                 {
                     Writer.Line("        if (__t == nullptr) { return; }");
                     Writer.Linef("        __t(__h%s);", AbiArgs.c_str());
+                }
+                else if (bReturnsText)
+                {
+                    Writer.Linef("        %s __r;", CallReturn.c_str());
+                    Writer.Linef("        if (__t != nullptr) { __t(__h%s, &__r); }", AbiArgs.c_str());
+                    Writer.Line("        return __r;");
                 }
                 else
                 {
@@ -2740,7 +2765,7 @@ namespace Lumina::Reflection
                 const std::string BaseCall = std::string(Qualified) + "::" + Name + "(" + BaseArgs + ")";
                 const std::string Call = "__ScriptCall_" + Friendly + "__" + DeclFriendly + "_" + Name + "(__h" + AbiArgs + ")";
 
-                Writer.Linef("        virtual %s %s(%s) override", SeRetCpp(FB).c_str(), Name.c_str(), CppParams.c_str());
+                Writer.Linef("        virtual %s %s(%s)%s override", SeRetCpp(FB).c_str(), Name.c_str(), CppParams.c_str(), E.Fn.IsConst() ? " const" : "");
                 Writer.Line("        {");
                 // A null covers both an unoverridden event and a declared one whose managed side is absent.
                 Writer.Linef("            if (void* __h = Lumina::Scriptable::GetOverrideInstance(this, %d))", (int)Slot);
@@ -3560,8 +3585,14 @@ namespace Lumina::Reflection
                 for (const FFunctionView Fn : Type.Functions())
                 {
                     FFnBinding FB;
-                    // A subclass still overrides an event the typed dispatcher cannot carry, through the frame marshaller.
-                    if (!IsScriptEvent(Fn, Type) && !ClassifySignature(Fn, Db, FB))
+                    if (IsScriptEvent(Fn, Type))
+                    {
+                        if (!FunctionHasMetadata(Fn, "ScriptHidden") && !ClassifyScriptEvent(Fn, Db, FB))
+                        {
+                            WarnUnbound(Db, Fn.Location(), Type.DisplayName() + "::" + Fn.Name(), "a C# class cannot override it with what it takes or returns");
+                        }
+                    }
+                    else if (!ClassifySignature(Fn, Db, FB))
                     {
                         WarnUnboundFunction(Fn, Type.DisplayName(), FB, Db);
                     }

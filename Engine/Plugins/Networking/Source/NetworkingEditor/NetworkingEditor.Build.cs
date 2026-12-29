@@ -5,9 +5,6 @@ public class NetworkingEditor : LuminaModuleRules
     public NetworkingEditor(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Editor;
-
         PublicIncludePaths.Add(".");
 
         PublicDependencyModuleNames.Add("Runtime");

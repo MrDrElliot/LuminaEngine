@@ -2,14 +2,17 @@
 
 #include "Animation/BoneHitShapes.h"
 #include "Animation/BoneLOD.h"
+#include "Assets/AssetTypes/Mesh/ClothSettings.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
 #include "Assets/AssetTypes/Mesh/MeshSocket.h"
+#include "Assets/AssetTypes/Mesh/MorphPose.h"
 #include "Core/Threading/Thread.h"
 #include <atomic>
 #include "SkeletalMesh.generated.h"
 
 namespace Lumina
 {
+    class CPhysicsAsset;
     class CSkeleton;
     struct FSkeletonResource;
 
@@ -48,8 +51,32 @@ namespace Lumina
         uint32 GetSocketGeneration() const { return OwnSocketGeneration.load(std::memory_order_relaxed); }
         void BumpSocketGeneration() { OwnSocketGeneration.fetch_add(1, std::memory_order_relaxed); }
 
+        // The names of this mesh's blend shapes, in the order they were authored.
+        FUNCTION()
+        TVector<FName> GetMorphTargetNames() const;
+
+        FUNCTION()
+        bool HasMorphTarget(const FName& Target) const;
+
+        const SMorphPose* FindMorphPose(const FName& Pose) const;
+
+        // Replaces the painted cloth together with the settings of its pieces, one to a piece.
+        void SetClothPieces(FClothMap&& Cloth, TVector<SClothSettings>&& Settings);
+
         PROPERTY(Editable, Category = "Skeleton")
         TStrongObjectPtr<CSkeleton> Skeleton;
+
+        // Saved mixes of blend shapes, which SSkeletalMeshComponent::ApplyMorphPose plays by name.
+        PROPERTY(Editable, Category = "Blend Shapes")
+        TVector<SMorphPose> MorphPoses;
+
+        // One for each piece of cloth painted on the mesh, which the mesh editor's Cloth tab adds and removes.
+        PROPERTY(Editable, NoResize, NoReorder, Category = "Cloth")
+        TVector<SClothSettings> ClothPieces;
+
+        // The body the cloth is kept outside of, usually the asset the ragdoll uses.
+        PROPERTY(Editable, Category = "Cloth")
+        TStrongObjectPtr<CPhysicsAsset> ClothBody;
 
         // Attach points for this mesh only, each replacing a skeleton socket of the same name on this mesh.
         PROPERTY(Editable, Category = "Sockets")
@@ -57,6 +84,9 @@ namespace Lumina
 
         // What a runtime merge built this from, held so the parts stay loaded while anything wears it.
         TVector<TStrongObjectPtr<CSkeletalMesh>> MergeSources;
+
+        // Bakes the cloth again when a piece's particle count changed. The settings stay where they are.
+        void MatchClothBudgets();
 
     private:
 

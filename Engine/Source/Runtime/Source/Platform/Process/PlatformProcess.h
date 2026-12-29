@@ -21,6 +21,9 @@ namespace Lumina::Platform
 
     RUNTIME_API FString GetCurrentProcessPath();
 
+    // For a program that has to stop before it has a window or a parsed command line. Silent where nobody could close a dialog.
+    void ShowStartFailure(const FString& Message);
+
     // The binary holding the Runtime module, which is the executable itself in a monolithic build.
     RUNTIME_API FString GetRuntimeModulePath();
 

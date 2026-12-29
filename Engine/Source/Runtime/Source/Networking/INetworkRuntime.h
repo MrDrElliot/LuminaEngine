@@ -1,25 +1,21 @@
 #pragma once
 
-#include "World/ECS/Registry.h"
-
-
-#include "ModuleAPI.h"
-#include "Memory/SmartPtr.h"
 #include "Containers/Vector.h"
+#include "Memory/SmartPtr.h"
+#include "ModuleAPI.h"
 #include "Networking/NetSession.h"
 #include "Networking/NetworkTypes.h"
-
-// The ECS registry is reached through its own header, which is already in the Runtime PCH.
+#include "World/ECS/Registry.h"
 
 namespace Lumina
 {
     class CWorld;
     class CStruct;
-    class CEntityScript;
     class FNetArchive;
+    struct FScriptRpcCall;
     enum class ENetMode : uint8;
 
-    // Every method has an empty default, so with no implementation installed the engine runs as if networking were disabled.
+    // What a netcode plugin implements. A project that brings its own netcode derives CNetBackend instead, which the engine answers through this too.
     class INetworkRuntime
     {
     public:
@@ -30,6 +26,9 @@ namespace Lumina
         virtual void Initialize() {}
         virtual void Shutdown() {}
         virtual void Update() {}
+
+        // The first frame of a world opened as a host or client. False refuses the role, and the world plays on standalone.
+        virtual bool OpenWorld(CWorld* World) { return true; }
 
         // Host only. Gives every ready client a player slot and starts the world's deterministic simulation on all of them.
         virtual bool StartSimulationSession(CWorld* World, const CStruct* InputStruct, uint64 Seed) { return false; }
@@ -72,6 +71,9 @@ namespace Lumina
         // Host only. Removes a client and tells it why, and with bBan refuses it for the rest of this run.
         virtual bool KickConnection(CWorld* World, uint32 ConnectionId, bool bBan) { return false; }
 
+        // Host only. Sends a client on to the host at Address, whose options go with it as they would for a player opening that address.
+        virtual bool TransferConnection(CWorld* World, uint32 ConnectionId, FStringView Address) { return false; }
+
         virtual bool IsEntityNetworked(const CWorld* World, ECS::FEntity Entity) const { return false; }
 
         // The connection that controls Entity, 0 when the host does.
@@ -86,9 +88,6 @@ namespace Lumina
         // Sends a message of event type TypeID where Target says, raised there as that event with its sender written in. False when it cannot go.
         virtual bool SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message) { return false; }
 
-        // A C# message has no reflection, so it crosses as its bytes, with the sender written at SenderOffset and each entity id at EntityOffsets translated.
-        virtual void RegisterScriptNetMessage(ECS::FComponentTypeID TypeID, uint32 SenderOffset, TSpan<const uint32> EntityOffsets) {}
-
         // Server only. Ends networking for Entity and the networked entities under it, leaving every peer its own local copy.
         virtual void TearOff(CWorld* World, ECS::FEntity Entity) {}
 
@@ -96,9 +95,8 @@ namespace Lumina
         virtual uint32 EntityToNetId(const CWorld* World, ECS::FEntity Entity) const { return 0; }
         virtual ECS::FEntity NetIdToEntity(const CWorld* World, uint32 NetId) const { return ECS::NullEntity; }
 
-        // Queues an RPC whose arguments the script already serialized. False when it could not be routed.
-        virtual bool SendScriptRpc(CEntityScript* Script, uint32 RpcId, ERpcTarget Target, uint8 Flags,
-            const uint8* Payload, uint32 PayloadSize) { return false; }
+        // Sends an RPC on one of Entity's scripts where its target says, filling in the caller. False when it could not be routed.
+        virtual bool SendScriptRpc(CWorld* World, ECS::FEntity Entity, FScriptRpcCall& Call) { return false; }
 
         // Client, the session with the host is up and this world matches the host's map.
         virtual bool IsJoined(const CWorld* World) const { return false; }
@@ -137,7 +135,15 @@ namespace Lumina
         virtual bool JoinSession(CWorld* World, const SNetSessionInfo& Session, FStringView Options) { return false; }
     };
 
-    // Null until something installs one, which is a supported state and not an error.
-    RUNTIME_API void SetNetworkRuntime(INetworkRuntime* Runtime);
-    RUNTIME_API INetworkRuntime* GetNetworkRuntime();
+    // Installs a plugin's netcode for every world and returns the one it replaces. Null hands worlds back to the project's CNetBackend.
+    RUNTIME_API INetworkRuntime* SetNetworkRuntime(INetworkRuntime* Runtime);
+
+    // Always answers, as standalone when neither a plugin nor the project brings netcode.
+    RUNTIME_API INetworkRuntime& GetNetworkRuntime();
+
+    // Whether a plugin installed its netcode.
+    RUNTIME_API bool HasNetworkRuntime();
+
+    // Client, leaves for the host its own host sent it to with TransferConnection.
+    RUNTIME_API void FollowTransfer(CWorld* World, FStringView Address);
 }

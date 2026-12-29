@@ -2,57 +2,42 @@
 
 #include "Containers/StringFormat.h"
 #include "Core/Engine/Engine.h"
+#include "Core/Json/Json.h"
+#include "Core/Object/Package/Package.h"
+#include "LuminaEditor.h"
+#include "Module/BuildTool.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Platform/Process/PlatformProcess.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "UI/Tools/EditorToolHost.h"
 
 namespace Lumina
 {
-    const char* LexToString(EPackageStage Stage)
+    namespace
     {
-        switch (Stage)
+        constexpr FStringView kProcessLogName = "Package";
+
+        // The process reads assets from disk, so it cannot see what is only changed in memory here.
+        void WarnAboutUnsavedAssets(FPackageLog& Log)
         {
-            case EPackageStage::Idle:      return "Idle";
-            case EPackageStage::Building:  return "Building";
-            case EPackageStage::Cooking:   return "Cooking";
-            case EPackageStage::Staging:   return "Staging";
-            case EPackageStage::Starting:  return "Starting";
-            case EPackageStage::Succeeded: return "Succeeded";
-            case EPackageStage::Failed:    return "Failed";
+            const FEditorToolHost* Host = Global::GEditorEngine->GetToolHost();
+            for (const CPackage* Package : Host != nullptr ? Host->GatherUnsavedPackages() : FEditorEngine::GatherDirtyPackages())
+            {
+                Log.Warn(Format("{} has unsaved changes, so it is packaged as it was last saved", Package->GetName()));
+            }
         }
-        return "Idle";
     }
 
     FPackageJob::~FPackageJob()
     {
-        Cook = {};
         if (Worker.Joinable())
         {
             Worker.RequestStop();
             Worker.Join();
+            Filesystem::RemoveFile(RequestPath);
         }
-    }
-
-    bool FPackageJob::IsRunning() const
-    {
-        const EPackageStage Now = GetStage();
-        return Now != EPackageStage::Idle && Now != EPackageStage::Succeeded && Now != EPackageStage::Failed;
-    }
-
-    FString FPackageJob::GetError() const
-    {
-        if (GetStage() != EPackageStage::Failed)
-        {
-            return {};
-        }
-        return bCanceled ? FString("Canceled.") : Log.SummarizeErrors();
-    }
-
-    double FPackageJob::GetElapsedSeconds() const
-    {
-        return GetStage() == EPackageStage::Idle ? 0.0 : (IsRunning() ? PlatformTime::Seconds() : EndSeconds) - StartSeconds;
     }
 
     FString FPackageJob::GetProjectDirectory()
@@ -63,6 +48,17 @@ namespace Lumina
     FString FPackageJob::GetDefaultOutputDirectory(bool bServer)
     {
         return Format("{}/Build/{}", GetProjectDirectory(), FProjectPackager::GetPackageName(Global::GEngine->GetProjectName(), bServer));
+    }
+
+    FPackageStatus FPackageJob::GetStatus() const
+    {
+        FScopeLock Lock(StatusMutex);
+        return Status;
+    }
+
+    double FPackageJob::GetElapsedSeconds() const
+    {
+        return (IsRunning() ? PlatformTime::Seconds() : EndSeconds) - StartSeconds;
     }
 
     bool FPackageJob::Start(FPackageBuildOptions InOptions, FString& OutError)
@@ -79,176 +75,91 @@ namespace Lumina
         }
 
         Options = Move(InOptions);
-        Options.ProjectDirectory = GetProjectDirectory();
-        ProjectName = FString(Global::GEngine->GetProjectName());
-        PackageName = FProjectPackager::GetPackageName(ProjectName, Options.bServer);
         if (Options.OutputDirectory.IsEmpty())
         {
             Options.OutputDirectory = GetDefaultOutputDirectory(Options.bServer);
         }
 
-        Executable.Reset();
-        Log.Clear();
-        CookResult = {};
-        CookStep = {};
-        bCanceled = false;
-        StartSeconds = PlatformTime::Seconds();
-
-        if (!Filesystem::MakeDirectoryTree(Options.OutputDirectory))
+        const FString Request = Options.ToJson().ToString(2);
+        RequestPath = Format("{}/Intermediates/Package-{}.json", GetProjectDirectory(), Platform::GetThisProcessId());
+        if (!Filesystem::AtomicWriteFile(RequestPath, TSpan64<const uint8>(reinterpret_cast<const uint8*>(*Request), Request.Len())))
         {
-            Log.Error(Format("the output folder {} could not be created", Options.OutputDirectory));
-        }
-        else if (!Options.bBuildExecutable || FProjectPackager::GatherMainThreadInputs(Options, Log))
-        {
-            Log.Info(Format("Packaging {} into {}", ProjectName, Options.OutputDirectory));
-        }
-        if (Log.HasErrors())
-        {
-            Finish(false);
-            OutError = GetError();
+            OutError = Format("{} could not be written.", RequestPath);
             return false;
         }
 
-        if (Options.bBuildExecutable)
+        Log.Clear();
+        WarnAboutUnsavedAssets(Log);
+        Status = {};
+        Status.Stage = EPackageStage::Opening;
+        bCanceled = false;
+        bProcessEnded = false;
+        StartSeconds = PlatformTime::Seconds();
+
+        // This editor's own program, so what makes the package always matches what is open.
+        const FString Arguments = Format("--Project={} --package={} --headless --logfile={}",
+            FBuildTool::Quote(Global::GEngine->GetProjectFile()), FBuildTool::Quote(RequestPath), kProcessLogName);
+        Worker = FThread([this, Program = Platform::GetCurrentProcessPath(), Arguments](const FThreadStop& Stop)
         {
-            StartWorker(EPackageStage::Building, [this](const FThreadStop& Stop) { return FProjectPackager::Build(Options, ProjectName, Log, Stop); });
-        }
-        else
-        {
-            StartCook();
-        }
+            ExitCode = Platform::RunProcessAndWaitCapture(UTF8_TO_TCHAR(*Program), UTF8_TO_TCHAR(*Arguments), UTF8_TO_TCHAR(*Paths::GetEngineInstallDirectory()),
+                [this](FStringView Output)
+                {
+                    FScopeLock Lock(StatusMutex);
+                    PackageMessages::Read(Output, Log, Status);
+                }, 0, &Stop);
+            bProcessEnded = true;
+        });
         return true;
     }
 
     void FPackageJob::Cancel()
     {
-        if (!IsRunning())
+        if (IsRunning())
         {
-            return;
-        }
-        bCanceled = true;
-        if (Worker.Joinable())
-        {
+            bCanceled = true;
             Worker.RequestStop();
-            return;
         }
-        Finish(false);
+    }
+
+    FPackageStatus FPackageJob::Conclude(FPackageStatus Last, int32 ExitCode, bool bCanceled, FStringView LogPath)
+    {
+        if (bCanceled)
+        {
+            Last.Error = "Canceled.";
+        }
+        else if (Last.Stage != EPackageStage::Failed && (Last.Stage != EPackageStage::Succeeded || ExitCode != 0))
+        {
+            Last.Error = Format("The packaging process stopped with exit code {} while it was {}. {} has its last words.", ExitCode, LexToString(Last.Stage), LogPath);
+        }
+        else
+        {
+            return Last;
+        }
+        Last.Stage = EPackageStage::Failed;
+        Last.Executable.Reset();
+        return Last;
     }
 
     void FPackageJob::Tick()
     {
-        if (GetStage() == EPackageStage::Cooking)
-        {
-            StepCook();
-            return;
-        }
-        if (!Worker.Joinable() || !bWorkerDone.load())
+        if (!IsRunning() || !bProcessEnded.load())
         {
             return;
         }
 
         Worker.Join();
-        if (bCanceled || !bWorkerSucceeded)
-        {
-            Finish(false);
-        }
-        else if (GetStage() == EPackageStage::Building)
-        {
-            StartCook();
-        }
-        else
-        {
-            Executable = FProjectPackager::GetExecutablePath(Options, PackageName);
-            Finish(true);
-        }
-    }
-
-    void FPackageJob::StartWorker(EPackageStage FirstStage, TFunction<bool(const FThreadStop&)> Work)
-    {
-        Stage = FirstStage;
-        bWorkerDone = false;
-        Worker = FThread([this, Work = Move(Work)](const FThreadStop& Stop)
-        {
-            bWorkerSucceeded = Work(Stop);
-            bWorkerDone = true;
-        });
-    }
-
-    void FPackageJob::StartCook()
-    {
-        Stage = EPackageStage::Cooking;
-        FCookOptions CookOptions;
-        CookOptions.bExtractScriptsAsLooseFiles = Options.bExtractScriptsAsLooseFiles;
-        CookOptions.ExtraFiles                  = Options.ExtraFiles;
-        CookOptions.ExtraDirectories            = Options.ExtraDirectories;
-        Cook = FAssetCooker::Cook(FProjectPackager::GetPakPath(Options.OutputDirectory, PackageName), Move(CookOptions), Log, CookResult);
-    }
-
-    void FPackageJob::StepCook()
-    {
-        // Short enough to keep a focused editor usable, and long when nobody is looking, since those frames are throttled.
-        constexpr double kFocusedSeconds = 0.012;
-        constexpr double kUnwatchedSeconds = 0.25;
-        const double Budget = Global::GIsHeadless || !Platform::IsProcessForeground() ? kUnwatchedSeconds : kFocusedSeconds;
-
-        const double Deadline = PlatformTime::Seconds() + Budget;
-        do
-        {
-            if (!Cook.Resume())
-            {
-                Cook = {};
-                if (!CookResult.bSuccess || !Options.bBuildExecutable)
-                {
-                    Finish(CookResult.bSuccess);
-                }
-                else
-                {
-                    StartStaging();
-                }
-                return;
-            }
-            CookStep = Cook.Current();
-        }
-        while (!CookStep.bWaiting && PlatformTime::Seconds() < Deadline);
-    }
-
-    void FPackageJob::StartStaging()
-    {
-        StartWorker(EPackageStage::Staging, [this](const FThreadStop& Stop)
-        {
-            if (!FProjectPackager::Stage(Options, ProjectName, Log, Stop) || Stop.ShouldStop())
-            {
-                return false;
-            }
-            if (!Options.bCheckStart)
-            {
-                return true;
-            }
-            Stage = EPackageStage::Starting;
-            return FProjectPackager::CheckStart(Options, ProjectName, Log, Stop);
-        });
-    }
-
-    void FPackageJob::Finish(bool bSucceeded)
-    {
-        Cook = {};
+        Filesystem::RemoveFile(RequestPath);
         EndSeconds = PlatformTime::Seconds();
-        Stage = bSucceeded ? EPackageStage::Succeeded : EPackageStage::Failed;
+        Status = Conclude(Move(Status), ExitCode, bCanceled, Format("{}/Logs/{}.log", GetProjectDirectory(), kProcessLogName));
 
-        const FString Outcome = bSucceeded ? Format("Packaged {} in {:.0f} s.", PackageName, GetElapsedSeconds())
-            : bCanceled ? FString("Packaging was canceled.") : Format("Packaging {} failed.", PackageName);
-        Log.Info(Outcome);
-        if (Global::GIsHeadless)
+        const FString Name = FProjectPackager::GetPackageName(Global::GEngine->GetProjectName(), Options.bServer);
+        if (Status.Stage == EPackageStage::Succeeded)
         {
-            return;
-        }
-        if (bSucceeded)
-        {
-            ImGuiX::Notifications::NotifySuccess("{}", Outcome);
+            ImGuiX::Notifications::NotifySuccess("Packaged {} in {:.0f} s.", Name, GetElapsedSeconds());
         }
         else if (!bCanceled)
         {
-            ImGuiX::Notifications::NotifyError("{} The packager window lists why.", Outcome);
+            ImGuiX::Notifications::NotifyError("Packaging {} failed. The packager window lists why.", Name);
         }
     }
 }

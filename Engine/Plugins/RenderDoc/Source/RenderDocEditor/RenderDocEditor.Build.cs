@@ -5,9 +5,6 @@ public class RenderDocEditor : LuminaModuleRules
     public RenderDocEditor(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Editor;
-
         bEnableReflection = false;
 
         PublicIncludePaths.Add(".");
@@ -19,8 +16,5 @@ public class RenderDocEditor : LuminaModuleRules
         {
             "Editor",
         });
-
-        // Force-included because this module has no engine PCH to prime the ECS headers.
-        ForceIncludeFiles.Add("World/ECS/Registry.h");
     }
 }

@@ -45,6 +45,8 @@ public sealed class ActionExecutor
     /// <summary>Serializes exclusive actions so only one ever drains the slot pool.</summary>
     private readonly SemaphoreSlim ExclusiveGate = new(1, 1);
 
+    private readonly HashSet<BuildAction> Finished = new();
+
     public ActionExecutor(
         ActionGraph Graph,
         ActionHistory History,
@@ -61,6 +63,15 @@ public sealed class ActionExecutor
         this.Timeline = Timeline;
 
         ParallelSlots = new SemaphoreSlim(this.MaxParallelism, this.MaxParallelism);
+    }
+
+    // Whether this action's output is current now, readable after a build that failed or was canceled partway.
+    public bool HasFinished(BuildAction Action)
+    {
+        lock (Finished)
+        {
+            return Finished.Contains(Action);
+        }
     }
 
     public async Task<ExecutionResult> ExecuteAsync(IReadOnlyList<BuildAction> OutdatedActions, CancellationToken Cancellation)
@@ -226,6 +237,14 @@ public sealed class ActionExecutor
                         }
                     }
 
+                    if (bSucceeded)
+                    {
+                        lock (Finished)
+                        {
+                            Finished.Add(Action);
+                        }
+                    }
+
                     Retire(Action, bSucceeded);
 
                     if (!bSucceeded && bStopOnFirstError)
@@ -316,11 +335,12 @@ public sealed class ActionExecutor
     private async Task<bool> ExecuteActionAsync(BuildAction Action, CancellationToken Cancellation)
     {
         PrepareDirectories(Action);
+        DateTime StartedUtc = DateTime.UtcNow;
 
         if (Action.Operation is BuildOperation Operation)
         {
             // Run off the worker so in-process work overlaps like a tool would, instead of one worker draining the queue.
-            return await Task.Run(() => ExecuteOperation(Action, Operation), Cancellation).ConfigureAwait(false);
+            return await Task.Run(() => ExecuteOperation(Action, Operation, StartedUtc), Cancellation).ConfigureAwait(false);
         }
 
         WriteResponseFile(Action);
@@ -347,17 +367,17 @@ public sealed class ActionExecutor
             return false;
         }
 
-        RecordSuccess(Action);
+        RecordSuccess(Action, StartedUtc);
         return true;
     }
 
     /// <summary>Runs an action that does its work in process.</summary>
-    private bool ExecuteOperation(BuildAction Action, BuildOperation Operation)
+    private bool ExecuteOperation(BuildAction Action, BuildOperation Operation, DateTime StartedUtc)
     {
         try
         {
             Operation.Execute();
-            RecordSuccess(Action);
+            RecordSuccess(Action, StartedUtc);
             return true;
         }
         catch (Exception Ex) when (Ex is IOException or UnauthorizedAccessException or FileNotFoundException)
@@ -370,7 +390,7 @@ public sealed class ActionExecutor
                     Path.GetFileName(Copy.Destination),
                     Ex.Message);
 
-                RecordSuccess(Action);
+                RecordSuccess(Action, StartedUtc);
                 return true;
             }
 
@@ -403,7 +423,7 @@ public sealed class ActionExecutor
         }
     }
 
-    private void RecordSuccess(BuildAction Action)
+    private void RecordSuccess(BuildAction Action, DateTime StartedUtc)
     {
         // An action writing undeclared files invalidates everything, since they cannot be enumerated.
         if (Action.bWritesUndeclaredOutputs)
@@ -430,7 +450,14 @@ public sealed class ActionExecutor
                 Dependencies.RecordFromCompilerOutput(PrimaryOutput, Action.DependencyListFile, Action.DependencyListFormat);
             }
 
-            History.RecordInputFingerprint(Action.HistoryKey, ActionGraph.ComputeInputFingerprint(Action, Dependencies));
+            if (ActionGraph.WasInputEditedSince(Action, Dependencies, StartedUtc))
+            {
+                Log.Verbose("An input of {0} was edited while it compiled, so the next build compiles it again", DescribeAction(Action));
+                History.Forget(Action.HistoryKey);
+                return;
+            }
+
+            History.RecordFingerprint(Action.HistoryKey, ActionGraph.ComputeFingerprint(Action, Dependencies));
         }
     }
 
@@ -475,7 +502,7 @@ public sealed class ActionExecutor
         }
     }
 
-    private static void WriteResponseFile(BuildAction Action)
+    internal static void WriteResponseFile(BuildAction Action)
     {
         if (Action.ResponseFilePath is null || Action.ResponseFileContents is null)
         {
@@ -483,7 +510,9 @@ public sealed class ActionExecutor
         }
 
         PathUtils.EnsureDirectoryForFile(Action.ResponseFilePath);
-        File.WriteAllText(Action.ResponseFilePath, Action.ResponseFileContents, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        // Without the mark cl and link read the file in the machine's codepage, so no path with an accent in it opens.
+        File.WriteAllText(Action.ResponseFilePath, Action.ResponseFileContents, new UTF8Encoding(encoderShouldEmitUTF8Identifier: OperatingSystem.IsWindows()));
     }
 
     /// <summary>Strips the filename cl.exe echoes, which would otherwise double every compile line.</summary>

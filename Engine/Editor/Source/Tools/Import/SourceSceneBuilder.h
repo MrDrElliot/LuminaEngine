@@ -62,6 +62,9 @@ namespace Lumina::Import
         // The source meshes to build, one for each slot.
         NODISCARD const TVector<int32>& UniqueMeshes() const { return SlotToMesh; }
 
+        // The first scene node that places a unique mesh, or kIndexNone when none does.
+        NODISCARD int32 FirstPlacement(int32 SourceMesh) const;
+
         // Runs Build for every unique mesh in parallel, and keeps whichever of its two resources got vertices.
         void BuildMeshes(TFunctionRef<FStringView(int32 SourceMesh)> NameOf,
                          TFunctionRef<void(int32 SourceMesh, FStringView MeshName, FMeshResource& Static, FMeshResource& Skinned)> Build);

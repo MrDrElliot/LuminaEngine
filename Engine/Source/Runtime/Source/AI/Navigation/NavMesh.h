@@ -264,6 +264,9 @@ namespace Lumina
         bool                                bReady = false;
     };
 
+    // Moves a baked tile with the ground it was baked on, leaving one that cannot be read empty.
+    RUNTIME_API void OffsetNavTile(SNavTileData& Tile, const FVector3& Offset);
+
     // Probes into the baked tile layout, so tests can assert it without including Detour.
     namespace NavMeshTesting
     {

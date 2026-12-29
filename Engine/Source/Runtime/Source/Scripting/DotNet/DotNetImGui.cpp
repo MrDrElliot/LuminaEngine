@@ -10,6 +10,7 @@
 #if USING(WITH_DEV_UI)
 #include "Renderer/RenderManager.h"
 #include "Tools/UI/ImGui/ImGuiRenderer.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #endif
 
 // The managed ImGui surface. Every export is a no-op off the game thread, outside a frame, and wherever the developer UI is compiled out.
@@ -17,6 +18,13 @@
 namespace
 {
     using namespace Lumina;
+
+    // A build without the developer UI has no ImGuiX, and nothing draws there.
+    #if USING(WITH_DEV_UI)
+    namespace NumberFields = ImGuiX;
+    #else
+    namespace NumberFields = ImGui;
+    #endif
 
     bool CanDraw()
     {
@@ -337,41 +345,41 @@ LUMINA_DOTNET_EXPORT(uint8, ImGui_SliderFloatN)(const char* Label, int32 LabelLe
 {
     LUMINA_IMGUI_GUARD(0)
     const FLabel Fmt(Format, FormatLen);
-    return ImGui::SliderScalarN(FLabel(Label, LabelLen), ImGuiDataType_Float, Values, Components, &Min, &Max, FormatOr(Fmt, "%.3f"), Flags) ? 1 : 0;
+    return NumberFields::SliderScalarN(FLabel(Label, LabelLen), ImGuiDataType_Float, Values, Components, &Min, &Max, FormatOr(Fmt, "%.3f"), Flags) ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(uint8, ImGui_SliderInt)(const char* Label, int32 LabelLen, int32* Value, int32 Min, int32 Max, const char* Format, int32 FormatLen, int32 Flags)
 {
     LUMINA_IMGUI_GUARD(0)
     const FLabel Fmt(Format, FormatLen);
-    return ImGui::SliderInt(FLabel(Label, LabelLen), Value, Min, Max, FormatOr(Fmt, "%d"), Flags) ? 1 : 0;
+    return NumberFields::SliderInt(FLabel(Label, LabelLen), Value, Min, Max, FormatOr(Fmt, "%d"), Flags) ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(uint8, ImGui_DragFloatN)(const char* Label, int32 LabelLen, float* Values, int32 Components, float Speed, float Min, float Max, const char* Format, int32 FormatLen, int32 Flags)
 {
     LUMINA_IMGUI_GUARD(0)
     const FLabel Fmt(Format, FormatLen);
-    return ImGui::DragScalarN(FLabel(Label, LabelLen), ImGuiDataType_Float, Values, Components, Speed, &Min, &Max, FormatOr(Fmt, "%.3f"), Flags) ? 1 : 0;
+    return NumberFields::DragScalarN(FLabel(Label, LabelLen), ImGuiDataType_Float, Values, Components, Speed, &Min, &Max, FormatOr(Fmt, "%.3f"), Flags) ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(uint8, ImGui_DragInt)(const char* Label, int32 LabelLen, int32* Value, float Speed, int32 Min, int32 Max, const char* Format, int32 FormatLen, int32 Flags)
 {
     LUMINA_IMGUI_GUARD(0)
     const FLabel Fmt(Format, FormatLen);
-    return ImGui::DragInt(FLabel(Label, LabelLen), Value, Speed, Min, Max, FormatOr(Fmt, "%d"), Flags) ? 1 : 0;
+    return NumberFields::DragInt(FLabel(Label, LabelLen), Value, Speed, Min, Max, FormatOr(Fmt, "%d"), Flags) ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(uint8, ImGui_InputFloat)(const char* Label, int32 LabelLen, float* Value, float Step, float StepFast, const char* Format, int32 FormatLen, int32 Flags)
 {
     LUMINA_IMGUI_GUARD(0)
     const FLabel Fmt(Format, FormatLen);
-    return ImGui::InputFloat(FLabel(Label, LabelLen), Value, Step, StepFast, FormatOr(Fmt, "%.3f"), Flags) ? 1 : 0;
+    return NumberFields::InputFloat(FLabel(Label, LabelLen), Value, Step, StepFast, FormatOr(Fmt, "%.3f"), Flags) ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(uint8, ImGui_InputInt)(const char* Label, int32 LabelLen, int32* Value, int32 Step, int32 StepFast, int32 Flags)
 {
     LUMINA_IMGUI_GUARD(0)
-    return ImGui::InputInt(FLabel(Label, LabelLen), Value, Step, StepFast, Flags) ? 1 : 0;
+    return NumberFields::InputInt(FLabel(Label, LabelLen), Value, Step, StepFast, Flags) ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(uint8, ImGui_InputText)(const char* Label, int32 LabelLen, char* Buffer, int32 BufferSize, int32 Flags)

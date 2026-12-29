@@ -1,11 +1,11 @@
 #include "RuntimePCH.h"
 #include "AssetValidator.h"
 
+#include "AssetProperty.h"
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
 #include "Core/Reflection/PropertyValidation.h"
-#include "Core/Reflection/Type/Properties/ObjectProperty.h"
 
 namespace Lumina
 {
@@ -13,13 +13,12 @@ namespace Lumina
     {
         CAssetValidator::StaticClass()->ForEachSubclass([this](CClass* Class)
         {
-            const FProperty* Property = Class->GetProperty("Asset");
-            if (Property == nullptr || !Property->IsA(EPropertyTypeFlags::Object))
+            if (FindAssetProperty(Class) == nullptr)
             {
                 LOG_WARN("Asset validator '{}' never runs, because it has no object property named Asset to say what it checks.", Class->GetName());
                 return;
             }
-            Entries.Add({ NewObject<CAssetValidator>(Class), static_cast<const FObjectProperty*>(Property) });
+            Validators.Add(NewObject<CAssetValidator>(Class));
         });
     }
 
@@ -31,19 +30,16 @@ namespace Lumina
             Found.Add({ {}, EAssetIssueSeverity::Error, Lumina::Format("{}: {}", Error.Property->GetPropertyName(), Error.Reason) });
         }
 
-        for (FEntry& Entry : Entries)
+        for (const PropertyValidation::FPropertyError& Unset : PropertyValidation::CollectUnset(Asset.GetClass(), &Asset))
         {
-            if (!Asset.IsA(Entry.AssetProperty->GetPropertyClass()))
-            {
-                continue;
-            }
-            CAssetValidator& Validator = *Entry.Validator;
-            TStrongObjectPtr<CObject>& Held = *Entry.AssetProperty->GetValuePtr<TStrongObjectPtr<CObject>>(&Validator);
-            Held = &Asset;
-            Validator.Validate();
-            Held = nullptr;
-            Found.Append(Validator.Issues);
-            Validator.Issues.Reset();
+            Found.Add({ {}, EAssetIssueSeverity::Warning, Unset.Reason });
+        }
+
+        for (const TStrongObjectPtr<CAssetValidator>& Validator : Validators)
+        {
+            WithAssetHeld(*Validator, Asset, [&Validator] { Validator->Validate(); });
+            Found.Append(Validator->Issues);
+            Validator->Issues.Reset();
         }
 
         const CPackage* Package = Asset.GetPackage();

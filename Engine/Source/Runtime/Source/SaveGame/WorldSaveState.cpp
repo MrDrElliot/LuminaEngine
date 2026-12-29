@@ -818,6 +818,12 @@ namespace Lumina::SaveGame
             }
             Ar.TranslateEntity = {};
 
+            // Before the levels, whose scripts may ready here and look an entity up by its tag.
+            if (bRespawnedAny)
+            {
+                ECS::Utils::RebuildTagStorages(Registry);
+            }
+
             if (Version >= StreamedLevelsVersion && !Ar.HasError())
             {
                 uint32 LevelCount = 0;
@@ -837,11 +843,6 @@ namespace Lumina::SaveGame
                 {
                     Streaming->RestoreSaveState(Move(StreamedLevels));
                 }
-            }
-
-            if (bRespawnedAny)
-            {
-                ECS::Utils::RebuildTagStorages(Registry);
             }
 
             BroadcastToWorld(Registry, &CSaveGameSubsystem::OnRestored);
@@ -926,7 +927,7 @@ namespace Lumina::SaveGame
         });
     }
 
-    void ReadStreamedLevel(const TVector<uint8>& In, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids)
+    bool ReadStreamedLevel(const TVector<uint8>& In, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids)
     {
         LUMINA_PROFILE_SCOPE();
         FMemoryReader Reader(In);
@@ -937,15 +938,24 @@ namespace Lumina::SaveGame
         if (Magic != StreamedLevelMagic || !ReadCount(Ar, Count, "streamed entity"))
         {
             LOG_ERROR("Save game: a streamed level's saved state is damaged, so the level keeps its authored state.");
-            return;
+            return false;
         }
 
         THashMap<FString, ECS::FEntity> ById;
+        THashSet<FString> Missing;
         for (uint32 Index = 0; Index < (uint32)Entities.Num(); ++Index)
         {
-            if (!Ids[Index].IsNone() && Registry.IsValid(Entities[Index]))
+            if (Ids[Index].IsNone())
+            {
+                continue;
+            }
+            if (Registry.IsValid(Entities[Index]))
             {
                 ById.TryAdd(Ids[Index].ToString(), Entities[Index]);
+            }
+            else
+            {
+                Missing.Add(Ids[Index].ToString());
             }
         }
 
@@ -968,6 +978,7 @@ namespace Lumina::SaveGame
             const ECS::FEntity Target = Found != nullptr ? (*Found) : ECS::NullEntity;
             if (!bAlive)
             {
+                Missing.Remove(Id);
                 if (Registry.IsValid(Target))
                 {
                     Registry.Destroy(Target);
@@ -1012,5 +1023,6 @@ namespace Lumina::SaveGame
             ReadSaveGameBlocks(Ar, Registry, Entry.Target, true);
         }
         Ar.TranslateEntity = {};
+        return !Ar.HasError() && Missing.IsEmpty();
     }
 }

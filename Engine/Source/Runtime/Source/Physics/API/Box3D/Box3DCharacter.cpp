@@ -1334,7 +1334,7 @@ namespace Lumina::Physics
             return false;
         }
 
-        // CNetMovementInterpSystem writes the velocity, jump count and crouch request from the samples it interpolates, so this only follows them.
+        // CNetInterpolationSystem writes the velocity, jump count and crouch request from the samples it interpolates, so this only follows them.
         const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
         const float FallSpeed = Math::Max(-Character.Velocity.y, 0.0f);
         const bool bWasGrounded = Character.bGrounded;

@@ -82,6 +82,13 @@ namespace Lumina
 
 	using FTextAssetMap = THashSet<FTextAssetDataPtr, FTextAssetPtrHash, FTextAssetPtrEqual>;
 
+	// The assets an archive names, which is a whole package's worth or one content pack's.
+	struct FAssetListing
+	{
+		TVector<FAssetDataPtr>		Assets;
+		TVector<FTextAssetDataPtr>	TextAssets;
+	};
+
 	struct FAssetGuidClash
 	{
 		FGuid			GUID;
@@ -141,9 +148,16 @@ namespace Lumina
 		// Files the latest discovery kept out of the registry because they share a GUID, until the next discovery.
 		TVector<FAssetGuidClash> GetGuidClashes() const;
 
-		// The cooker bundles this pre-baked registry into the PAK so runtime skips the rescan, listing only the assets that ship.
-		void WriteToArchive(FArchive& Ar, const THashSet<FGuid>& Shipped) const;
+		// The cooker bundles this pre-baked registry into the PAK so runtime skips the rescan, listing only the assets and text files that ship.
+		void WriteToArchive(FArchive& Ar, const THashSet<FGuid>& Shipped, const TFunction<bool(FStringView)>& ShipsTextFile = {}) const;
+		NODISCARD static bool ReadListing(FArchive& Ar, FAssetListing& OutListing);
 		bool LoadFromArchive(FArchive& Ar);
+
+		// Lists more assets over whatever holds their path or GUID, and returns what they took the place of.
+		NODISCARD FAssetListing AddListing(const FAssetListing& Listing);
+
+		// Undoes AddListing, putting back what it returned.
+		void RemoveListing(const FAssetListing& Listing, const FAssetListing& Replaced);
 
 		FAssetRegistryUpdatedDelegate& GetOnAssetRegistryUpdated() { return OnAssetRegistryUpdated; }
 
@@ -237,6 +251,8 @@ namespace Lumina
 
 		// By world path key, and kept out of Assets so no listing or lookup shows an entity file.
 		THashMap<FString, FEntityFileOwner> EntityFileOwners;
+
+		void MarkReverseMapDirty();
 
 		// Inserts under the held TextAssetsMutex unless the GUID is already listed.
 		void AddTextAssetLocked(FTextAssetDataPtr Data);

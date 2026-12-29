@@ -311,6 +311,10 @@ namespace Lumina
                     break;
                 }
                 const uint32 Handle = *Known;
+
+                // Closing the socket drops what it still holds, such as the host's word on why it is closing.
+                ReceiveMessages();
+
                 // As with ENet, a client hears of a dial that failed while a server only hears of players that made it in.
                 if (Peers.Find(Handle)->bConnected || !bIsServer)
                 {
@@ -389,21 +393,6 @@ namespace Lumina
         return Sockets != nullptr && Peer != nullptr && SendTo(*Peer, Data, Size, Channel, Mode);
     }
 
-    void FSteamNetTransport::Broadcast(const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode)
-    {
-        if (Sockets == nullptr)
-        {
-            return;
-        }
-        for (auto& [Handle, Peer] : Peers)
-        {
-            if (Peer.bConnected)
-            {
-                SendTo(Peer, Data, Size, Channel, Mode);
-            }
-        }
-    }
-
     void FSteamNetTransport::Flush()
     {
         if (Sockets == nullptr)
@@ -418,14 +407,24 @@ namespace Lumina
 
     void FSteamNetTransport::Service(TVector<FNetworkEvent>& OutEvents)
     {
-        using namespace SteamNetTransportInternal;
-
         if (Sockets == nullptr)
         {
             return;
         }
         TryDial();
         Flush();
+        ReceiveMessages();
+
+        for (FNetworkEvent& Event : PendingEvents)
+        {
+            OutEvents.Add(Move(Event));
+        }
+        PendingEvents.Reset();
+    }
+
+    void FSteamNetTransport::ReceiveMessages()
+    {
+        using namespace SteamNetTransportInternal;
 
         SteamNetworkingMessage_t* Messages[kMessagesPerReceive];
         int32 Count = kMessagesPerReceive;
@@ -469,12 +468,6 @@ namespace Lumina
                 Message->Release();
             }
         }
-
-        for (FNetworkEvent& Event : PendingEvents)
-        {
-            OutEvents.Add(Move(Event));
-        }
-        PendingEvents.Reset();
     }
 
     EConnectionState FSteamNetTransport::GetConnectionState(FConnectionHandle Connection) const
@@ -519,28 +512,21 @@ namespace Lumina
         return Format("steam:{}", static_cast<const char*>(Text));
     }
 
-    void FSteamNetTransport::GetConnectionStats(TVector<FConnectionStats>& OutStats) const
+    bool FSteamNetTransport::GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const
     {
-        OutStats.Reset();
-        if (Sockets == nullptr)
+        const FPeer* Peer = Peers.Find(Connection.Value);
+        SteamNetConnectionRealTimeStatus_t Status;
+        if (Sockets == nullptr || Peer == nullptr || Sockets->GetConnectionRealTimeStatus(Peer->Socket, &Status, 0, nullptr) != k_EResultOK)
         {
-            return;
+            return false;
         }
-        for (const auto& [Handle, Peer] : Peers)
-        {
-            SteamNetConnectionRealTimeStatus_t Status;
-            if (Sockets->GetConnectionRealTimeStatus(Peer.Socket, &Status, 0, nullptr) != k_EResultOK)
-            {
-                continue;
-            }
-            FConnectionStats& Out = OutStats.EmplaceGetRef();
-            Out.ConnectionId    = Handle;
-            Out.State           = Peer.bConnected ? EConnectionState::Connected : EConnectionState::Connecting;
-            Out.RoundTripTimeMs = static_cast<uint32>(Status.m_nPing > 0 ? Status.m_nPing : 0);
-            Out.PacketLoss      = Status.m_flConnectionQualityLocal >= 0.0f ? 1.0f - Status.m_flConnectionQualityLocal : 0.0f;
-            Out.SentBytes       = Peer.SentBytes;
-            Out.ReceivedBytes   = Peer.ReceivedBytes;
-            Out.PacketsSent     = Peer.PacketsSent;
-        }
+        OutStats.ConnectionId    = Connection.Value;
+        OutStats.State           = Peer->bConnected ? EConnectionState::Connected : EConnectionState::Connecting;
+        OutStats.RoundTripTimeMs = static_cast<uint32>(Status.m_nPing > 0 ? Status.m_nPing : 0);
+        OutStats.PacketLoss      = Status.m_flConnectionQualityLocal >= 0.0f ? 1.0f - Status.m_flConnectionQualityLocal : 0.0f;
+        OutStats.SentBytes       = Peer->SentBytes;
+        OutStats.ReceivedBytes   = Peer->ReceivedBytes;
+        OutStats.PacketsSent     = Peer->PacketsSent;
+        return true;
     }
 }

@@ -11,9 +11,22 @@ namespace Lumina::NetProperties
     {
         constexpr int32 kHeaderBytes = 1 + sizeof(uint32);
 
+        constexpr float kLossSmoothing   = 1.0f / 64.0f;
+        constexpr float kBackOffPerSecond = 1.0f;
+        constexpr float kClimbPerSecond   = 0.1f;
+
+        void NoteOutcome(FNetPropertyDelivery& Delivery, bool bLost)
+        {
+            Delivery.Loss += ((bLost ? 1.0f : 0.0f) - Delivery.Loss) * kLossSmoothing;
+        }
+
         void GiveUp(FNetPropertyDelivery& Delivery, const FNetPropertyPacket& Packet)
         {
-            Delivery.Resends.Append(Packet.Guids.begin(), Packet.Guids.end());
+            for (const FNetSentState& State : Packet.States)
+            {
+                Owe(Delivery, State.Guid, State.Since, Packet.SentAt);
+            }
+            NoteOutcome(Delivery, true);
         }
     }
 
@@ -66,44 +79,32 @@ namespace Lumina::NetProperties
         return !Reader.HasError() && OutLatest != 0;
     }
 
-    void Queue(FNetPropertyDelivery& Delivery, uint32 Guid, const uint8* FramedMessage, SIZE_T FramedSize)
+    void Owe(FNetPropertyDelivery& Delivery, uint32 Guid, uint32 Since, double Now)
     {
-        Delivery.Pending.Append(FramedMessage, static_cast<int32>(FramedSize));
-        Delivery.PendingGuids.Add(Guid);
+        if (FNetOwedState* Existing = Delivery.Owed.Find(Guid))
+        {
+            Existing->Since = Math::Min(Existing->Since, Since);
+            Existing->At    = Math::Min(Existing->At, Now);
+            return;
+        }
+        Delivery.Owed.Add(Guid, FNetOwedState{ Since, Now });
     }
 
-    void Pack(FNetPropertyDelivery& Delivery, double Now, TVector<TVector<uint8>>& OutPackets, int32& OutCount)
+    int32 Pack(FNetPropertyDelivery& Delivery, double Now, const TVector<FNetOwedPick>& Picks, int32 BudgetBytes, FWriteState Write,
+        TVector<TVector<uint8>>& OutPackets, int32& OutCount)
     {
         OutCount = 0;
+        int32 Used = 0;
         TVector<uint8> Body;
-        int32 Cursor = 0;
-        int32 GuidIndex = 0;
-        const int32 End = Delivery.Pending.Num();
-        while (Cursor + 2 <= End)
+        TVector<uint8> Message;
+        TVector<uint8> Framed;
+
+        const auto Close = [&]
         {
-            FNetPropertyPacket& Packet = Delivery.InFlight.EmplaceGetRef();
-            Packet.Seq    = Delivery.NextSeq++;
-            Packet.SentAt = Now;
-
-            Body.Reset();
-            FNetArchive Writer(Body);
-            uint8 Type = static_cast<uint8>(ENetMessage::PropertyPacket);
-            Writer << Type;
-            Writer << Packet.Seq;
-
-            // A message larger than the budget still goes, alone in its own packet.
-            while (Cursor + 2 <= End)
+            if (Body.IsEmpty())
             {
-                const int32 Framed = 2 + (static_cast<int32>(Delivery.Pending[Cursor]) | (static_cast<int32>(Delivery.Pending[Cursor + 1]) << 8));
-                if (Body.Num() > kHeaderBytes && Body.Num() + Framed > kPacketBudgetBytes)
-                {
-                    break;
-                }
-                Body.Append(Delivery.Pending.GetData() + Cursor, Framed);
-                Packet.Guids.Add(Delivery.PendingGuids[GuidIndex++]);
-                Cursor += Framed;
+                return;
             }
-
             if (OutCount == OutPackets.Num())
             {
                 OutPackets.EmplaceGetRef();
@@ -111,9 +112,56 @@ namespace Lumina::NetProperties
             TVector<uint8>& Out = OutPackets[OutCount++];
             Out.Reset();
             Net::AppendFramedMessage(Out, Body.GetData(), static_cast<SIZE_T>(Body.Num()));
+            Used += Out.Num();
+            Body.Reset();
+        };
+
+        for (const FNetOwedPick& Pick : Picks)
+        {
+            if (Used + Body.Num() >= BudgetBytes)
+            {
+                break;
+            }
+            const FNetOwedState* Owed = Delivery.Owed.Find(Pick.Guid);
+            if (Owed == nullptr)
+            {
+                continue;
+            }
+            const uint32 Since = Owed->Since;
+            Delivery.Owed.Remove(Pick.Guid);
+
+            Message.Reset();
+            Framed.Reset();
+            Write(Pick.Guid, Since, Message);
+            if (!Message.IsEmpty())
+            {
+                Net::AppendFramedMessage(Framed, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
+            }
+            if (Framed.IsEmpty())
+            {
+                continue;
+            }
+
+            // A message larger than the budget still goes, alone in its own packet.
+            if (!Body.IsEmpty() && Body.Num() + Framed.Num() > kPacketBudgetBytes)
+            {
+                Close();
+            }
+            if (Body.IsEmpty())
+            {
+                FNetPropertyPacket& Packet = Delivery.InFlight.EmplaceGetRef();
+                Packet.Seq    = Delivery.NextSeq++;
+                Packet.SentAt = Now;
+                FNetArchive Writer(Body);
+                uint8 Type = static_cast<uint8>(ENetMessage::PropertyPacket);
+                Writer << Type;
+                Writer << Packet.Seq;
+            }
+            Body.Append(Framed);
+            Delivery.InFlight.Last().States.Emplace(Pick.Guid, Since);
         }
-        Delivery.Pending.Reset();
-        Delivery.PendingGuids.Reset();
+        Close();
+        return Used;
     }
 
     SIZE_T ReadPacketHeader(const uint8* Msg, SIZE_T Size, uint32& OutSeq)
@@ -127,6 +175,11 @@ namespace Lumina::NetProperties
 
     uint32 ApplyAck(FNetPropertyDelivery& Delivery, uint32 Latest, uint32 Bits)
     {
+        // Naming a packet never sent would write off everything in flight and have it all sent again.
+        if (Latest >= Delivery.NextSeq)
+        {
+            return 0;
+        }
         uint32 Lost = 0;
         Delivery.InFlight.RemoveAll([&](const FNetPropertyPacket& Packet)
         {
@@ -140,6 +193,10 @@ namespace Lumina::NetProperties
             {
                 GiveUp(Delivery, Packet);
                 ++Lost;
+            }
+            else
+            {
+                NoteOutcome(Delivery, false);
             }
             return true;
         });
@@ -160,5 +217,13 @@ namespace Lumina::NetProperties
             return true;
         });
         return Lost;
+    }
+
+    void AdaptRate(FNetPropertyDelivery& Delivery, float DeltaTime)
+    {
+        const float Scale = Delivery.Loss > kCongestedLoss
+            ? Delivery.RateScale * Math::Exp(-kBackOffPerSecond * DeltaTime)
+            : Delivery.RateScale + kClimbPerSecond * DeltaTime;
+        Delivery.RateScale = Math::Clamp(Scale, kLeastRateScale, 1.0f);
     }
 }

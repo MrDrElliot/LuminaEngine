@@ -4,6 +4,7 @@
 #include "Settings/EditorSettings.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 
 namespace Lumina
@@ -239,6 +240,7 @@ namespace Lumina
             }
         }
         ImGui::EndChild();
+        HandleDrop();
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(2);
 
@@ -258,6 +260,29 @@ namespace Lumina
             }
         }
         ImGui::PopID();
+    }
+
+    void FCodeEditor::HandleDrop()
+    {
+        bDropHovered = false;
+        const DragDrop::FPayload* Payload = DragDrop::PeekPayload();
+        if (Payload == nullptr || !DropHandler || Settings.bReadOnly || !ImGui::BeginDragDropTarget())
+        {
+            return;
+        }
+
+        if (const FString Text = DropHandler(*Payload, ImGui::GetIO().KeyCtrl); !Text.IsEmpty())
+        {
+            // The caret follows the drag, so it is clear where the text will land.
+            bDropHovered = true;
+            SetCursor(Document.Clamp(PositionAtScreen(ImGui::GetMousePos(), true)), false);
+            if (DragDrop::IsDelivered())
+            {
+                InsertText(Text);
+                Focus();
+            }
+        }
+        ImGui::EndDragDropTarget();
     }
 
     void FCodeEditor::ComputeLayout(const ImVec2& Size)
@@ -1139,7 +1164,8 @@ namespace Lumina
 
     void FCodeEditor::DrawCursors(ImDrawList* DrawList)
     {
-        if (!bFocused || std::fmod(Now() - CursorBlinkStart, (double)CursorBlinkPeriod) > CursorBlinkPeriod * 0.55)
+        const bool bBlinkedOff = std::fmod(Now() - CursorBlinkStart, (double)CursorBlinkPeriod) > CursorBlinkPeriod * 0.55;
+        if (!bDropHovered && (!bFocused || bBlinkedOff))
         {
             return;
         }

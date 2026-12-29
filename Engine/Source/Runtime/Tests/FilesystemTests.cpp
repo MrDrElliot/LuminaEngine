@@ -7,6 +7,7 @@
 #include "Platform/Filesystem/FileHelper.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <thread>
 
@@ -52,6 +53,18 @@ namespace
 
         FString Root;
     };
+}
+
+// Third-party code opens files with narrow strings, which Windows reads in the program's own code page.
+TEST_F(FilesystemTest, NarrowStringsReachAPathInAnyLanguage)
+{
+    const FString Path = Under("Caf\xC3\xA9 \xE5\x90\x8D.txt");
+    ASSERT_TRUE(WriteFile(Path, Bytes("here")));
+
+    EXPECT_TRUE(std::filesystem::exists(std::filesystem::path(*Path)));
+    std::FILE* Opened = std::fopen(*Path, "rb");
+    ASSERT_NE(Opened, nullptr);
+    std::fclose(Opened);
 }
 
 TEST_F(FilesystemTest, TouchMakesAFileLookJustWritten)

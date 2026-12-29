@@ -78,6 +78,9 @@ namespace Lumina
         // The view pitch the host applies for a command, held to the range its replication can carry.
         NETWORKINGRUNTIME_API float PitchDegrees(int16 Pitch);
 
+        // A character made again later starts on a fresh drive, so nothing told to the old one may be remembered.
+        NETWORKINGRUNTIME_API void ForgetLostCharacters(ECS::FRegistry& Registry);
+
         // After roles refresh, decides who simulates each networked character.
         void RefreshDrives(CWorld* World, ECS::FRegistry& Registry, bool bServer);
 

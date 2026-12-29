@@ -41,7 +41,7 @@ namespace
 
             TVector<uint8> Msg;
             NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, kGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
-            NetworkSystemInternal::ApplySpawnEntity(Client, *ClientState, 1, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+            NetworkSystemInternal::ApplySpawnEntity(Client, *ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
             return ClientState->GuidTable.Find(SNetGUID{ kGuid });
         }
     };

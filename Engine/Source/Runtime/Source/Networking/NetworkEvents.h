@@ -28,6 +28,10 @@ namespace Lumina
         // The connection it came from, written on arrival, 0 for the host.
         PROPERTY(Hidden)
         uint32 Sender = 0;
+
+        // Sent with CNetSubsystem::Keep before this client joined, so it tells how things stand and not what is happening now.
+        PROPERTY(Hidden)
+        bool bKept = false;
     };
 
     // A connection joined or left, queued for systems and broadcast through CNetSubsystem's session delegates.

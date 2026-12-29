@@ -10,68 +10,41 @@ namespace Lumina
     {
         FEnumProperty* EnumProperty = static_cast<FEnumProperty*>(Property->Property);
         bool bWasChanged = false;
-        bool bIsBitmask = EnumProperty->GetEnum()->IsBitmaskEnum();
+        CEnum* Enum = EnumProperty->GetEnum();
     
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
     
-        if (bIsBitmask)
+        if (Enum->IsBitmaskEnum())
         {
-            int64 EnumCount = (int64)EnumProperty->GetEnum()->Names.Num();
-            FFixedString PreviewString = EnumProperty->GetEnum()->GetValueOrBitFieldAsString(CachedValue);
-    
-            if (PreviewString.IsEmpty())
+            // The first row clears them all, so a value that names no bit is not listed itself.
+            TVector<int32> Flags;
+            if (ImGuiX::IsSearchableComboOpen("##enum"))
             {
-                PreviewString = "None";
-            }
-
-            if (ImGui::BeginCombo("##", *PreviewString, ImGuiComboFlags_HeightLarge))
-            {
-                bool bNoneSelected = (CachedValue == 0);
-                if (ImGui::Selectable("None", bNoneSelected))
+                Flags.Add(Constants::kIndexNone);
+                for (int32 Index = 0; Index < Enum->Names.Num(); ++Index)
                 {
-                    CachedValue = 0;
-                    bWasChanged = true;
-                }
-                if (bNoneSelected)
-                {
-                    ImGui::SetItemDefaultFocus();
-                }
-
-                ImGui::Separator();
-    
-                for (int64 i = 0; i < EnumCount; ++i)
-                {
-                    int64 BitValue = static_cast<int64>(EnumProperty->GetEnum()->GetValueAtIndex(i));
-                    if (BitValue == 0)
+                    if (Enum->GetValueAtIndex(Index) != 0)
                     {
-                        continue;
-                    }
-
-                    const char* Label = *EnumProperty->GetEnum()->GetNameAtIndex(i);
-                    bool bIsSet = (CachedValue & BitValue) != 0;
-    
-                    if (ImGui::Checkbox(Label, &bIsSet))
-                    {
-                        if (bIsSet)
-                        {
-                            CachedValue |= BitValue;
-                        }
-                        else
-                        {
-                            CachedValue &= ~BitValue;
-                        }
-
-                        bWasChanged = true;
+                        Flags.Add(Index);
                     }
                 }
-                ImGui::EndCombo();
             }
-            
-            
+            const auto BitsOf = [&](int32 Row) { return Row == 0 ? 0 : (int64)Enum->GetValueAtIndex(Flags[Row]); };
+            const auto IsOn = [&](int32 Row) { return Row == 0 ? CachedValue == 0 : (CachedValue & BitsOf(Row)) == BitsOf(Row); };
+
+            const FFixedString Preview = Enum->GetValueOrBitFieldAsString(CachedValue);
+            const int32 Toggled = ImGuiX::SearchableCheckCombo("##enum", Preview.IsEmpty() ? "None" : *Preview, Flags.Num(),
+                [&](int32 Row) { return FFixedString(Row == 0 ? "None" : *Enum->GetNameAtIndex(Flags[Row])); }, IsOn);
+            if (Toggled != Constants::kIndexNone)
+            {
+                const int64 Bits = BitsOf(Toggled);
+                const int64 NewValue = Toggled == 0 ? 0 : IsOn(Toggled) ? CachedValue & ~Bits : CachedValue | Bits;
+                bWasChanged = NewValue != CachedValue;
+                CachedValue = NewValue;
+            }
         }
         else
         {
-            CEnum* Enum = EnumProperty->GetEnum();
             const int64 EnumCount = Enum->Names.Num();
 
             // Map the stored value to its row; values need not be contiguous with indices.

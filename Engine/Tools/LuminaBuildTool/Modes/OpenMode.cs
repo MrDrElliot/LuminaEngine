@@ -53,24 +53,20 @@ public static class OpenMode
     internal static async Task<RunMode.LaunchCommand?> PrepareLaunchAsync(
         CommandLine Arguments, BuildDirectories ProjectDirectories, string ProjectFile, TargetType TypeValue, bool bBuild, CancellationToken Cancellation)
     {
-        BuildDirectories EngineDirectories = ProjectDirectories.ToEngineOnly();
         BuildPlatform PlatformValue = BuildPlatformRegistry.HostPlatform;
         BuildConfiguration ConfigurationValue = Arguments.GetEnum("Configuration", BuildConfiguration.Development);
         RulesAssembly Assembly = RulesAssembly.Create(ProjectDirectories, Arguments.HasFlag("RecompileRules"));
 
+        (string TargetName, BuildDirectories TargetDirectories) = SelectTarget(ProjectDirectories, Assembly);
+
         if (bBuild)
         {
-            // A script-only project has no target of its own and needs only the engine, built as the engine's so it lands there.
-            string ProjectTargetName = Path.GetFileNameWithoutExtension(ProjectFile);
-            bool bHasProjectTarget = Assembly.HasTarget(ProjectTargetName);
-            string BuildTargetName = bHasProjectTarget ? ProjectTargetName : EngineTargetName;
-
-            Log.Info("Building {0} before running {1}...", BuildTargetName, Path.GetFileName(ProjectFile));
+            Log.Info("Building {0} before running {1}...", TargetName, Path.GetFileName(ProjectFile));
 
             int Result = await BuildMode.BuildTargetsAsync(
-                new[] { BuildTargetName },
+                new[] { TargetName },
                 Arguments,
-                bHasProjectTarget ? ProjectDirectories : EngineDirectories,
+                TargetDirectories,
                 Assembly,
                 TypeValue,
                 PlatformValue,
@@ -79,15 +75,49 @@ public static class OpenMode
 
             if (Result != 0)
             {
-                Log.Error("{0} did not build, so nothing was started.", BuildTargetName);
+                Log.Error("{0} did not build, so nothing was started.", TargetName);
                 return null;
             }
         }
 
         RunMode.LaunchCommand Command = RunMode.ResolveLaunch(
-            Assembly, EngineDirectories, Arguments, EngineTargetName, TypeValue, PlatformValue, ConfigurationValue);
+            Assembly, TargetDirectories, Arguments, TargetName, TypeValue, PlatformValue, ConfigurationValue);
+
+        // The rules name the project too, for the IDE's run button.
+        Command.Arguments.RemoveAll(Argument => Argument.StartsWith("--Project=", StringComparison.OrdinalIgnoreCase));
         Command.Arguments.Add($"--Project={ProjectFile}");
         return Command;
+    }
+
+    // The editor for a command that prints a result, so its build reports to standard error and leaves standard output to that.
+    internal static async Task<RunMode.LaunchCommand?> PrepareHeadlessEditorAsync(
+        CommandLine Arguments, BuildDirectories ProjectDirectories, string ProjectFile, bool bBuild, CancellationToken Cancellation)
+    {
+        TextWriter Output = Console.Out;
+        Console.SetOut(Console.Error);
+        try
+        {
+            RunMode.LaunchCommand? Command = await PrepareLaunchAsync(Arguments, ProjectDirectories, ProjectFile, TargetType.Editor, bBuild, Cancellation).ConfigureAwait(false);
+            Command?.Arguments.Add("--headless");
+            return Command;
+        }
+        finally
+        {
+            Console.SetOut(Output);
+        }
+    }
+
+    // A project without a target of its own runs on the engine's, built as the engine's unless the project's plugins hold code.
+    internal static (string TargetName, BuildDirectories Directories) SelectTarget(BuildDirectories ProjectDirectories, RulesAssembly Assembly)
+    {
+        string ProjectTargetName = Path.GetFileNameWithoutExtension(EngineAssociation.FindProjectFile(ProjectDirectories.ProjectRoot!)!);
+        if (Assembly.HasTarget(ProjectTargetName))
+        {
+            return (ProjectTargetName, ProjectDirectories);
+        }
+
+        bool bHasOwnCode = Assembly.ModuleNames.Any(Module => ProjectDirectories.IsProjectOwned(Assembly.GetModuleRulesFile(Module)));
+        return (EngineTargetName, bHasOwnCode ? ProjectDirectories : ProjectDirectories.ToEngineOnly());
     }
 
     // Every editor with the project open holds this file, and the OS lets go of it when that editor exits.

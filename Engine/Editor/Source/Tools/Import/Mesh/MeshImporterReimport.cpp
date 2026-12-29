@@ -82,9 +82,20 @@ namespace Lumina
         const CSkeletalMesh* SkeletalMesh = Cast<CSkeletalMesh>(Mesh);
         CSkeleton* Skeleton = SkeletalMesh != nullptr ? SkeletalMesh->Skeleton.Get() : nullptr;
 
+        FString Error;
+        // A static mesh stays one when its file has gained blend shapes, which would otherwise turn it into a skeletal mesh.
+        const bool bBends = Algo::AnyOf(SourceData.Resources, [](const TUniquePtr<FMeshResource>& Resource) { return Resource && !Resource->Morphs.IsEmpty(); });
+        if (bBends && !Mesh->IsSkinned())
+        {
+            const TGuardValue<bool> WithoutShapes(bImportBlendShapes, false);
+            if (!ParseSource(Request, Error, nullptr))
+            {
+                LOG_ERROR("Reimport: {}", Error);
+                return false;
+            }
+        }
         RunPostParseMesh(Request, SourceData);
 
-        FString Error;
         if (bMergeMeshes && !MergeMeshes(SourceData, Error))
         {
             LOG_ERROR("Reimport: {}", Error);
@@ -136,8 +147,7 @@ namespace Lumina
         }
         Mesh->Materials = Move(Materials);
 
-        // SetMeshResource rebuilds bounds and buffers and invalidates the resolve cache, so components follow.
-        Mesh->SetMeshResource(Move(NewResource));
+        SetGeometryKeepingCloth(*Mesh, Move(NewResource));
         Mesh->SourcePath = FString(*Request.SourcePath);
 
         if (Package != nullptr)

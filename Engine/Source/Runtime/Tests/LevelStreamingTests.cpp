@@ -6,9 +6,14 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Serialization/MemoryArchiver.h"
+#include "NavWorldTestUtil.h"
+#include "Networking/INetworkRuntime.h"
 #include "SaveGame/SaveGameComponent.h"
 #include "SaveGame/SaveGameTestTypes.h"
 #include "SaveGame/WorldSaveState.h"
+#include "Scripting/EntityScript.h"
+#include "Scripting/ScriptableTest.h"
+#include "World/Entity/Components/CameraComponent.h"
 #include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/EntityGuidComponent.h"
 #include "World/Entity/Components/EntityTags.h"
@@ -16,10 +21,13 @@
 #include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Entity/Systems/SystemSingletons.h"
 #include "World/Entity/TransformUtils.h"
+#include "World/Subsystems/CameraSubsystem.h"
 #include "World/Subsystems/LevelStreamingSubsystem.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/World.h"
+#include "World/WorldContext.h"
 #include "WorldTestAccess.h"
 
 using namespace Lumina;
@@ -93,12 +101,23 @@ namespace
             return Instance;
         }
 
+        // A left out or destroyed entity keeps its slot in the level's list, so only the live ones count.
+        uint32 NumLive(ECS::FEntity Instance) const
+        {
+            uint32 Live = 0;
+            for (ECS::FEntity Entity : Streaming->GetLevelEntities(Instance))
+            {
+                Live += Registry().IsValid(Entity) ? 1 : 0;
+            }
+            return Live;
+        }
+
         // The level index of the entity the level placed at Location, or none.
         uint32 IndexAt(ECS::FEntity Instance, const FVector3& Location) const
         {
             for (ECS::FEntity Entity : Streaming->GetLevelEntities(Instance))
             {
-                const STransformComponent* Transform = Registry().TryGet<STransformComponent>(Entity);
+                const STransformComponent* Transform = Registry().IsValid(Entity) ? Registry().TryGet<STransformComponent>(Entity) : nullptr;
                 if (Transform != nullptr && Transform->Transform.GetLocation() == Location)
                 {
                     return Registry().Get<SStreamedEntityComponent>(Entity).LevelIndex;
@@ -185,13 +204,15 @@ TEST(LevelStreaming, AWorldSingletonTheHostAlreadyHasIsLeftOutWithItsChildren)
 
     const ECS::FEntity Alone = Host.PlaceInstance(Level.World.Get());
     Host.Streaming->LoadLevel(Alone);
-    EXPECT_EQ(Host.Streaming->GetLevelEntities(Alone).Num(), 3u) << "a host without a sky takes the level's";
+    EXPECT_EQ(Host.NumLive(Alone), 3u) << "a host without a sky takes the level's";
+    const uint32 Index = Host.IndexAt(Alone, FVector3(2.0f));
     Host.Streaming->UnloadLevel(Alone);
 
     Host.Registry().Emplace<SEnvironmentComponent>(Host.Registry().Create());
     const ECS::FEntity Instance = Host.PlaceInstance(Level.World.Get());
     Host.Streaming->LoadLevel(Instance);
-    EXPECT_EQ(Host.Streaming->GetLevelEntities(Instance).Num(), 1u) << "the level's sky and what hangs off it stay out";
+    EXPECT_EQ(Host.NumLive(Instance), 1u) << "the level's sky and what hangs off it stay out";
+    EXPECT_EQ(Host.IndexAt(Instance, FVector3(2.0f)), Index) << "and what is left keeps its number, which is how a server and a client name it";
 }
 
 TEST(LevelStreaming, MovingOrDisablingTheInstanceCarriesItsLevel)
@@ -767,4 +788,355 @@ TEST(LevelStreaming, APrefabMadeFromAnEntityHoldingAnInstanceLeavesItsLevelOut)
     TStrongObjectPtr<CPrefab> Prefab = NewPrefab();
     Prefab->CaptureFromWorld(Host.World.Get(), Root);
     EXPECT_EQ(Prefab->Registry.NumEntities(), 2u) << "the root and the instance, which streams its level wherever the prefab is placed";
+}
+
+namespace
+{
+    // Everything a restore reads and writes, taken the way a save file takes it.
+    TVector<uint8> SaveWorld(FHost& Host)
+    {
+        TVector<uint8> Bytes;
+        FMemoryWriter Writer(Bytes);
+        EXPECT_TRUE(SaveGame::SerializeRegistry(Writer, Host.Registry()));
+        return Bytes;
+    }
+
+    void RestoreWorld(FHost& Host, const TVector<uint8>& Bytes)
+    {
+        FMemoryReader Reader(Bytes);
+        EXPECT_TRUE(SaveGame::SerializeRegistry(Reader, Host.Registry()));
+    }
+
+    int32& CoinsAt(FHost& Host, ECS::FEntity Instance)
+    {
+        return Host.Registry().Get<SSaveGameTestComponent>(FSavedLevelScene::Find(Host, Instance, ChestSpot)).Coins;
+    }
+}
+
+TEST(LevelStreaming, RestoringASaveMadeBeforeALevelWasVisitedPutsItBackAsAuthored)
+{
+    FHost Host(EWorldType::Game);
+    FSavedLevelScene Scene;
+    const ECS::FEntity Instance = Scene.Place(Host);
+    const TVector<uint8> Unvisited = SaveWorld(Host);
+
+    Host.Streaming->LoadLevel(Instance);
+    CoinsAt(Host, Instance) = 7;
+    Host.World->DestroyEntity(FSavedLevelScene::Find(Host, Instance, VaseSpot));
+    RestoreWorld(Host, Unvisited);
+
+    ASSERT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Loaded) << "a restore leaves streaming to the game";
+    EXPECT_EQ(CoinsAt(Host, Instance), 1);
+    EXPECT_FALSE(FSavedLevelScene::Find(Host, Instance, VaseSpot).IsNull());
+}
+
+TEST(LevelStreaming, RestoringBringsBackWhatWasDestroyedSinceTheSave)
+{
+    FHost Host(EWorldType::Game);
+    FSavedLevelScene Scene;
+    const ECS::FEntity Instance = Scene.Place(Host);
+    Host.Streaming->LoadLevel(Instance);
+    CoinsAt(Host, Instance) = 5;
+    const TVector<uint8> VaseWhole = SaveWorld(Host);
+
+    CoinsAt(Host, Instance) = 6;
+    Host.World->DestroyEntity(FSavedLevelScene::Find(Host, Instance, VaseSpot));
+    RestoreWorld(Host, VaseWhole);
+
+    EXPECT_EQ(CoinsAt(Host, Instance), 5);
+    EXPECT_FALSE(FSavedLevelScene::Find(Host, Instance, VaseSpot).IsNull());
+}
+
+TEST(LevelStreaming, ARestoreIsNotOverwrittenByTheNestedLevelItTakesAway)
+{
+    FHost Host(EWorldType::Game);
+    FSavedLevelScene Inner;
+    FTemplateLevel Outer;
+    Outer.AddInstanceOf(Inner.Level.World.Get());
+    Outer.Finish();
+    const ECS::FEntity Instance = Host.PlaceInstance(Outer.World.Get());
+    SaveGame::RecordLevelEntities(Host.Registry());
+
+    Host.Streaming->LoadLevel(Instance);
+    ECS::FEntity Nested = Host.Streaming->GetLevelEntities(Instance)[0];
+    const FString NestedKey = Host.Streaming->GetSaveKey(Nested);
+    ASSERT_FALSE(NestedKey.IsEmpty());
+    CoinsAt(Host, Nested) = 9;
+    Host.World->DestroyEntity(Nested);
+    Host.Streaming->OnUpdate(0.0f);
+    const TVector<uint8> NestedGone = SaveWorld(Host);
+
+    const auto SavedState = [&]
+    {
+        TVector<TPair<FString, TVector<uint8>>> Levels;
+        Host.Streaming->CaptureSaveState(Levels);
+        for (const TPair<FString, TVector<uint8>>& Level : Levels)
+        {
+            if (Level.Key == NestedKey)
+            {
+                return Level.Value;
+            }
+        }
+        return TVector<uint8>();
+    };
+    const TVector<uint8> AsSaved = SavedState();
+    ASSERT_FALSE(AsSaved.IsEmpty());
+
+    // The next session, with the nested level alive and holding something else.
+    Host.Streaming->RestoreSaveState({});
+    Nested = Host.Streaming->GetLevelEntities(Instance)[0];
+    ASSERT_EQ(Host.Streaming->GetLevelState(Nested), ELevelState::Loaded);
+    CoinsAt(Host, Nested) = 2;
+
+    RestoreWorld(Host, NestedGone);
+    EXPECT_FALSE(Host.Registry().IsValid(Nested));
+    EXPECT_EQ(SavedState(), AsSaved) << "what this session did to the nested level is what the save replaces";
+}
+
+TEST(LevelStreaming, ARequestFromAParallelPassWaitsForTheSyncPoint)
+{
+    FHost Host;
+    FTemplateLevel Level;
+    Level.Add(FVector3(1.0f, 0.0f, 0.0f));
+    Level.Finish();
+    const ECS::FEntity Instance = Host.PlaceInstance(Level.World.Get());
+    const ECS::FEntity Plain = Host.Registry().Create();
+
+    {
+        const ECS::FCommandBus::FDeferScope Parallel(true);
+        EXPECT_TRUE(Host.Streaming->LoadLevel(Instance));
+        EXPECT_FALSE(Host.Streaming->LoadLevel(Plain)) << "it is not a level instance, which is known at once";
+        EXPECT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Unloaded) << "others may be reading the levels";
+    }
+    Host.World->FlushCommands();
+    ASSERT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Loaded);
+
+    {
+        const ECS::FCommandBus::FDeferScope Parallel(true);
+        Host.Streaming->UnloadLevel(Instance);
+        EXPECT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Loaded);
+        EXPECT_EQ(Host.NumLive(Instance), 1u);
+    }
+    Host.World->FlushCommands();
+    EXPECT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Unloaded);
+    EXPECT_EQ(Host.Registry().NumEntities(), 2u) << "the instance and the plain entity";
+}
+
+namespace
+{
+    // Reaches a streamed copy before its scripts ready, which is where a test can give them something to do.
+    struct FBeforeReady final : INetworkRuntime
+    {
+        TFunction<void(TSpan<const ECS::FEntity>)> OnPlaced;
+        INetworkRuntime* Previous = nullptr;
+
+        FBeforeReady() { Previous = SetNetworkRuntime(this); }
+        ~FBeforeReady() { SetNetworkRuntime(Previous); }
+
+        void OnLevelInstantiated(CWorld*, ECS::FEntity, TSpan<const ECS::FEntity> Entities) override { OnPlaced(Entities); }
+    };
+
+    CEntityScriptTest* TestScriptOn(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        return Cast<CEntityScriptTest>(EntityScripts::Find(Registry, Entity, CEntityScriptTest::StaticClass()));
+    }
+
+    void DetachWithEntity(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        EntityScripts::DetachAll(Registry, Entity);
+    }
+
+    struct FStreamingHook
+    {
+        FHost* Host = nullptr;
+        TVector<ECS::FEntity> Instances;
+    };
+}
+
+TEST(LevelStreaming, ALevelThatUnloadsItselfAsItReadiesIsNotAnnouncedAsLoaded)
+{
+    FBeforeReady Runtime;
+    FWorldContext Context;
+    Context.NetMode = ENetMode::ListenServer;
+    FHost Host(EWorldType::Game);
+    FWorldTestAccess::SetOwningContext(*Host.World, &Context);
+
+    FTemplateLevel Level;
+    EntityScripts::Attach(Level.Registry(), Level.Add(FVector3(0.0f)), CEntityScriptTest::StaticClass());
+    Level.Finish();
+
+    FStreamingHook Hook{ &Host, { Host.PlaceInstance(Level.World.Get()) } };
+    Runtime.OnPlaced = [&](TSpan<const ECS::FEntity> Entities)
+    {
+        CEntityScriptTest* Script = TestScriptOn(Host.Registry(), Entities[0]);
+        ASSERT_NE(Script, nullptr);
+        Script->HookContext = &Hook;
+        Script->ReadyHook = [](CEntityScriptTest&, void* Given)
+        {
+            FStreamingHook& Mine = *static_cast<FStreamingHook*>(Given);
+            Mine.Host->Streaming->UnloadLevel(Mine.Instances[0]);
+        };
+    };
+
+    ECS::TEventReader<SLevelLoadedEvent> Loaded;
+    ECS::TEventReader<SLevelUnloadedEvent> Unloaded;
+    Host.Streaming->LoadLevel(Hook.Instances[0]);
+    Host.World->FlushCommands();
+
+    EXPECT_EQ(Host.Streaming->GetLevelState(Hook.Instances[0]), ELevelState::Unloaded);
+    EXPECT_EQ(ECS::ReadEvents(Host.World->GetEvents(), Unloaded).Num(), 1u);
+    EXPECT_EQ(ECS::ReadEvents(Host.World->GetEvents(), Loaded).Num(), 0u) << "it is already gone, so nobody should be told it arrived";
+    FWorldTestAccess::SetOwningContext(*Host.World, nullptr);
+}
+
+TEST(LevelStreaming, AScriptLeavingWithItsLevelMayLoadManyOthers)
+{
+    FHost Host(EWorldType::Game);
+    Host.Registry().GetSignals<SEntityScriptComponent>().OnDestroy.Connect<&DetachWithEntity>();
+
+    FTemplateLevel Level;
+    EntityScripts::Attach(Level.Registry(), Level.Add(FVector3(0.0f)), CEntityScriptTest::StaticClass());
+    Level.Add(FVector3(1.0f));
+    Level.Finish();
+    FTemplateLevel Other;
+    Other.Add(FVector3(0.0f));
+    Other.Finish();
+
+    const ECS::FEntity Instance = Host.PlaceInstance(Level.World.Get());
+    Host.Streaming->LoadLevel(Instance);
+
+    // Enough of them that the table holding every level has to grow.
+    constexpr int32 kOthers = 64;
+    FStreamingHook Hook{ &Host, {} };
+    for (int32 Index = 0; Index < kOthers; ++Index)
+    {
+        Hook.Instances.Add(Host.PlaceInstance(Other.World.Get()));
+    }
+    CEntityScriptTest* Script = TestScriptOn(Host.Registry(), Host.Streaming->GetLevelEntities(Instance)[0]);
+    ASSERT_NE(Script, nullptr);
+    Script->HookContext = &Hook;
+    Script->DetachHook = [](CEntityScriptTest&, void* Given)
+    {
+        FStreamingHook& Mine = *static_cast<FStreamingHook*>(Given);
+        for (ECS::FEntity Next : Mine.Instances)
+        {
+            Mine.Host->Streaming->LoadLevel(Next);
+        }
+    };
+
+    Host.Streaming->UnloadLevel(Instance);
+    EXPECT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Unloaded);
+    EXPECT_EQ(Host.Streaming->GetLevelEntities(Instance).Num(), 0u);
+    for (ECS::FEntity Next : Hook.Instances)
+    {
+        EXPECT_EQ(Host.Streaming->GetLevelState(Next), ELevelState::Loaded);
+    }
+    EXPECT_EQ(Host.Registry().NumEntities(), 1u + kOthers * 2u);
+}
+
+namespace
+{
+    // A game world with the camera system started, which is what notices a camera appearing.
+    struct FCameraHost : FHost
+    {
+        TStrongObjectPtr<CEntitySystem> Cameras;
+
+        FCameraHost()
+            : FHost(EWorldType::Game)
+        {
+            Registry().Ctx().Emplace<SCameraGlobalState>();
+            Registry().Ctx().Emplace<FResolvedSceneView>();
+            FWorldTestAccess::CreateSubsystem(*World, CCameraSubsystem::StaticClass());
+
+            Cameras = Cast<CEntitySystem>(NewObject(FindObject<CClass>(FName("CCameraSystem")), nullptr, NAME_None, FGuid::New(), OF_Transient).Get());
+            Cameras->SetOwningWorld(World.Get());
+            Cameras->ConfigureSystem();
+            Cameras->OnStartup(SExclusiveContext(FWorldTestAccess::SystemContext(*World)));
+        }
+
+        ~FCameraHost()
+        {
+            Cameras->OnTeardown(SExclusiveContext(FWorldTestAccess::SystemContext(*World)));
+            Cameras->SetOwningWorld(nullptr);
+        }
+
+        ECS::FEntity Viewed() const { return World->GetCamera()->GetActiveCameraEntity(); }
+        void Update() { Cameras->OnUpdate(FWorldTestAccess::SystemContext(*World)); }
+    };
+}
+
+TEST(LevelStreaming, ALevelsCameraIsUsedOnlyWhenNothingElseIsViewed)
+{
+    FTemplateLevel Level;
+    Level.Registry().Emplace<SCameraComponent>(Level.Add(FVector3(0.0f))).bAutoActivate = true;
+    Level.Finish();
+
+    FCameraHost Empty;
+    const ECS::FEntity Alone = Empty.PlaceInstance(Level.World.Get());
+    Empty.Streaming->LoadLevel(Alone);
+    EXPECT_EQ(Empty.Viewed(), Empty.Streaming->GetLevelEntities(Alone)[0]) << "a world that views nothing takes the level's";
+
+    FCameraHost Host;
+    const ECS::FEntity Player = Host.Registry().Create();
+    Host.Registry().Emplace<STransformComponent>(Player);
+    SCameraComponent StartsOnItsOwn;
+    StartsOnItsOwn.bAutoActivate = true;
+    Host.Registry().Emplace<SCameraComponent>(Player, StartsOnItsOwn);
+    ASSERT_EQ(Host.Viewed(), Player);
+
+    const ECS::FEntity Instance = Host.PlaceInstance(Level.World.Get());
+    Host.Streaming->LoadLevel(Instance);
+    const ECS::FEntity Arrived = Host.Streaming->GetLevelEntities(Instance)[0];
+    EXPECT_EQ(Host.Viewed(), Player) << "a level streaming in must not take the player's view";
+
+    Host.World->DestroyEntity(Player);
+    Host.Update();
+    EXPECT_EQ(Host.Viewed(), Arrived) << "with the player's camera gone, one that would start on its own takes over";
+}
+
+TEST(LevelStreaming, ABakedNavMeshGoesWhereItsLevelIsPlaced)
+{
+    NavTest::FNavWorld Baked;
+    Baked.Create(32.0f);
+    Baked.Start();
+    ASSERT_TRUE(Baked.WaitReady());
+
+    FTemplateLevel Level;
+    const ECS::FEntity Volume = Level.Add(FVector3(0.0f, 2.0f, 0.0f));
+    Level.Registry().Emplace<SNavMeshComponent>(Volume, Baked.Nav());
+    Level.Finish();
+    Baked.Stop();
+
+    const auto NavOf = [](FHost& Host, ECS::FEntity Instance) -> SNavMeshComponent&
+    {
+        return Host.Registry().Get<SNavMeshComponent>(Host.Streaming->GetLevelEntities(Instance)[0]);
+    };
+
+    FHost Host(EWorldType::Game);
+    const FVector3 Away(300.0f, 10.0f, -200.0f);
+    const ECS::FEntity Moved = Host.PlaceInstance(Level.World.Get(), Away);
+    Host.Streaming->LoadLevel(Moved);
+    const SNavMeshComponent& Nav = NavOf(Host, Moved);
+    EXPECT_EQ(Nav.Center, Away + FVector3(0.0f, 2.0f, 0.0f));
+
+    FNavMesh Mesh;
+    ASSERT_TRUE(Mesh.Initialize(Nav.Origin, Nav.TileWorldSize, Nav.Tiles.Num(), Nav.MaxPolysPerTile, TVector<SNavTileData>(Nav.Tiles)));
+    const FNavQueryFilter Filter;
+    FVector3 Ground;
+    EXPECT_TRUE(Mesh.ProjectPoint(Away + FVector3(3.0f, 0.0f, 4.0f), FVector3(0.5f), Filter, Ground));
+    EXPECT_NEAR(Ground.x, Away.x + 3.0f, 0.1f);
+    EXPECT_NEAR(Ground.y, Away.y, 0.5f);
+    EXPECT_FALSE(Mesh.ProjectPoint(FVector3(3.0f, 0.0f, 4.0f), FVector3(0.5f), Filter, Ground)) << "nothing is left where it was baked";
+    FNavPath Path;
+    EXPECT_TRUE(Mesh.FindPath(Away + FVector3(-12.0f, 0.0f, -12.0f), Away + FVector3(12.0f, 0.0f, 12.0f), Filter, Path));
+    EXPECT_FALSE(Path.bPartial);
+
+    // Tiles are squares along the world's axes, so a turned level has to bake its own.
+    const ECS::FEntity Turned = Host.PlaceInstance(Level.World.Get(), Away);
+    Host.Registry().Get<STransformComponent>(Turned).SetRotation(Math::FromYawDegrees(45.0f));
+    Host.Streaming->LoadLevel(Turned);
+    const SNavMeshComponent& Rebaked = NavOf(Host, Turned);
+    EXPECT_FALSE(Rebaked.HasBakedData());
+    EXPECT_TRUE(Rebaked.bBakeRequested || Rebaked.bAutoBake);
+    EXPECT_GT(Rebaked.Extents.x, Nav.Extents.x * 1.4f) << "the volume grows to cover the same ground once turned";
 }

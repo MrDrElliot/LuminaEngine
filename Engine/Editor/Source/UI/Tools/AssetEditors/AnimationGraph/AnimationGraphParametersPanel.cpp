@@ -15,6 +15,7 @@
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/NodeGraph/Animation/AnimationGraphNodeGraph.h"
 #include "UI/Widgets/ComponentPicker.h"
 #include "World/Entity/Components/AnimationGraphComponent.h"
@@ -404,12 +405,12 @@ namespace Lumina
                 else if (Binding.Type != EAnimParamValueType::Float && Binding.Type != EAnimParamValueType::Double)
                 {
                     int32 Whole = (int32)Value;
-                    bChanged = ImGui::DragInt("##Value", &Whole);
+                    bChanged = ImGuiX::DragInt("##Value", &Whole);
                     Value = (float)Whole;
                 }
                 else
                 {
-                    bChanged = ImGui::DragFloat("##Value", &Value, 0.01f, 0.0f, 0.0f, "%.3f");
+                    bChanged = ImGuiX::DragFloat("##Value", &Value, 0.01f, 0.0f, 0.0f, "%.3f");
                 }
                 ImGui::EndDisabled();
                 if (bChanged && bEditable)

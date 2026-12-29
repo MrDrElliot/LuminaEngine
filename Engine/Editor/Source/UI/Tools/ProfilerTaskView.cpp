@@ -1,6 +1,7 @@
 #include "ProfilerEditorTool.h"
 #include "ProfilerViewCommon.h"
 
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "imgui.h"
 #include "implot.h"
 #include "Core/Console/ConsoleVariable.h"
@@ -115,9 +116,9 @@ namespace Lumina
             return;
         }
 
-        ImGui::SetNextItemWidth(160); ImGui::SliderFloat("Zoom", &ZoomT, 0.05f, 1.0f, "%.2f");
+        ImGui::SetNextItemWidth(160); ImGuiX::SliderFloat("Zoom", &ZoomT, 0.05f, 1.0f, "%.2f");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(160); ImGui::SliderFloat("Pan", &PanT, 0.0f, 1.0f, "%.2f");
+        ImGui::SetNextItemWidth(160); ImGuiX::SliderFloat("Pan", &PanT, 0.0f, 1.0f, "%.2f");
         ImGui::SameLine();
         ImGui::Text("Frame: %.2f ms", T1 - T0);
 

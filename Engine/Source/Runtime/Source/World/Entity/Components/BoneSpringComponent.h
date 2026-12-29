@@ -52,7 +52,7 @@ namespace Lumina
         void ApplyToPose(const FSkeletonResource& Skeleton, TSpan<FMatrix4> SkinningMatrices, const FTransform* World,
                          const FBoneSpringFrame& Frame, TVector<Anim::FBoneSpringDelta>& Scratch);
 
-        PROPERTY(Editable, Category = "Bone Springs", ToolTip = "Which bones react and how loosely. The mesh also needs an animation or animation graph component.")
+        PROPERTY(Editable, Required, Category = "Bone Springs", ToolTip = "Which bones react and how loosely. The mesh also needs an animation or animation graph component.")
         TStrongObjectPtr<CBoneSpringProfile> Profile;
 
         PROPERTY(Editable, Category = "Bone Springs", ToolTip = "Turning it off blends the bones back onto the animation over Blend Time.")

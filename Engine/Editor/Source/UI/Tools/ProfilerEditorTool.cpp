@@ -3,6 +3,7 @@
 
 #include <cmath>
 
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "imgui.h"
 #include "Core/Profiler/GameplayProfiler.h"
 
@@ -51,7 +52,7 @@ namespace Lumina
 
         ProfilerView::Divider();
         ImGui::SetNextItemWidth(140.0f);
-        ImGui::SliderFloat("Smoothing", &Smoothing, 0.0f, 0.98f, "%.2f");
+        ImGuiX::SliderFloat("Smoothing", &Smoothing, 0.0f, 0.98f, "%.2f");
 
         // A stall while the panel is visible means the window is not being re-submitted.
         ++DrawTicks;

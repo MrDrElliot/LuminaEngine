@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -73,11 +74,24 @@ internal static class ScriptCompiler
         }
     }
 
-    // Set for the packaging compile, whose output ships optimized whatever is attached.
-    public static bool bForceOptimize { get; set; }
+    // False for a native library that ships beside a package's assemblies, which scripts load but the compiler cannot read.
+    internal static bool IsManaged(string FilePath)
+    {
+        using FileStream Stream = File.OpenRead(FilePath);
+        using var Image = new PEReader(Stream);
+        try
+        {
+            return Image.HasMetadata;
+        }
+        catch (BadImageFormatException)
+        {
+            // Left to the compiler when it claims to be an assembly, so the error names the damaged file.
+            return FilePath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     // Optimized unless a .NET debugger is attached, since unoptimized script code runs several times slower and editor profiling would measure that. Attach, then reload scripts, to read every local.
-    public static bool bOptimize => bForceOptimize || !System.Diagnostics.Debugger.IsAttached;
+    public static bool bOptimize => ScriptManager.bPackaging || !System.Diagnostics.Debugger.IsAttached;
 
     // Null for a reference built from an image (a sibling unit), which can never shadow a framework assembly.
     private static string? SimpleName(MetadataReference Reference)

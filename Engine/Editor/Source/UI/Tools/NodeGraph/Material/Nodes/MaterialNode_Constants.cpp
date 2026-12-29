@@ -2,6 +2,7 @@
 
 #include "Core/Object/Cast.h"
 #include "Core/Math/Math.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
 #include "MaterialNodePinHelpers.h"
@@ -61,7 +62,7 @@ namespace Lumina
     void CMaterialExpression_ConstantFloat::DrawNodeBody()
     {
         ImGui::SetNextItemWidth(126.0f);
-        if (ImGui::DragFloat("##", Math::ValuePtr(Value), 0.01f))
+        if (ImGuiX::DragFloat("##", Math::ValuePtr(Value), 0.01f))
         {
             NotifyValueEdited();
         }
@@ -81,7 +82,7 @@ namespace Lumina
     void CMaterialExpression_ConstantFloat2::DrawNodeBody()
     {
         ImGui::SetNextItemWidth(126.0f);
-        if (ImGui::DragFloat2("##", Math::ValuePtr(Value), 0.01f))
+        if (ImGuiX::DragFloat2("##", Math::ValuePtr(Value), 0.01f))
         {
             NotifyValueEdited();
         }

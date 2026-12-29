@@ -2,7 +2,7 @@
 #include "World/Entity/Systems/ExclusiveSystem.h"
 #include "World/ECS/Registry.h"
 #include "Core/Math/Math.h"
-#include "Systems/NetMovementInterpSystem.h"
+#include "World/Net/NetInterpolation.h"
 #include "Net/NetReplicationGraph.h"
 #include "NetworkSystem.generated.h"
 
@@ -38,11 +38,11 @@ namespace Lumina
         // Host, gives new networked entities their ids, and the children that inherit their networking theirs in the same tick.
         NETWORKINGRUNTIME_API void MaintainDynamicLifetime(ECS::FRegistry& Registry, FNetWorldState& State);
 
-        // A lost packet's entity as it is now, with every replicated component it has lost, written without moving the shared diff baseline.
-        NETWORKINGRUNTIME_API void WritePropertyResync(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, TVector<uint8>& OutMsg);
+        // A PropertyUpdate with everything about the entity that changed after Since, or nothing when no diff has seen it.
+        NETWORKINGRUNTIME_API void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, TVector<uint8>& OutMsg);
 
         // Client, applies a numbered property packet and acknowledges it only when every update in it landed.
-        NETWORKINGRUNTIME_API void ApplyPropertyPacket(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ApplyPropertyPacket(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         // Gives every descendant of Parent without a network component of its own a copy of its parent's, adding each one to OutAdded.
         NETWORKINGRUNTIME_API void InheritNetworking(ECS::FRegistry& Registry, ECS::FEntity Parent, TVector<ECS::FEntity>* OutAdded = nullptr);
@@ -58,10 +58,10 @@ namespace Lumina
 
         // A client is AutonomousProxy for what it owns and SimulatedProxy for the rest, every tick, and tags what it only mirrors.
         NETWORKINGRUNTIME_API void RefreshNetRoles(ECS::FRegistry& Registry, const FNetWorldState& State, bool bServer);
-        NETWORKINGRUNTIME_API void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
         NETWORKINGRUNTIME_API void ApplyDespawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
-        // Host, marks every networked entity dirty whose replicated component fields were written since the last scan.
+        // Host, marks every networked entity dirty that had a Sync field written, or gained or lost a component, since the last scan.
         NETWORKINGRUNTIME_API void MarkSyncChanges(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // Host, ends networking for the entities torn off since the last send, owing each client that held one a message to keep its copy.
@@ -73,7 +73,7 @@ namespace Lumina
 
         // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
         NETWORKINGRUNTIME_API void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority);
-        NETWORKINGRUNTIME_API void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State, TVector<uint8>& Batch);
+        NETWORKINGRUNTIME_API void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // Host, numbers a streamed level's networked entities and tells joined clients to load it. Client, does the same under the host's numbers and reports it ready.
         NETWORKINGRUNTIME_API void OnLevelInstantiated(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities);

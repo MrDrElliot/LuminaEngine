@@ -20,7 +20,7 @@ namespace Lumina
 
         using Requires = ECS::TRequires<STransformComponent, SSelectionRoot>;
 
-        PROPERTY(Editable, Category = "Level")
+        PROPERTY(Editable, Required, Category = "Level")
         TSoftObjectPtr<CWorld> Level;
 
         // Streams the level in as soon as the instance exists, otherwise it waits for LoadLevel.

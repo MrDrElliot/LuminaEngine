@@ -8,6 +8,7 @@
 #include "Core/Serialization/MemoryArchiver.h"
 #include "Core/Serialization/ObjectArchiver.h"
 #include "EntityUtils.h"
+#include "Networking/INetworkRuntime.h"
 #include "Scripting/EntityScript.h"
 #include "UI/UIScript.h"
 #include "World/World.h"
@@ -81,21 +82,38 @@ namespace Lumina
 
     void FPersistentCarry::Lift(CWorld* From)
     {
-        // A client gets the server's persistent entities through replication, and copies of its own would double them.
-        if (From == nullptr || From->GetNetMode() == ENetMode::Client)
+        if (From == nullptr)
         {
             return;
         }
 
+        // A client gets the host's persistent entities through replication, and copies of its own would double them.
+        const bool bClient = From->GetNetMode() == ENetMode::Client;
+        const auto ComesFromHost = [&](ECS::FEntity Entity) { return bClient && GetNetworkRuntime().IsEntityNetworked(From, Entity); };
+
         ECS::FRegistry& Registry = From->GetEntityRegistry();
         TVector<ECS::FEntity> Carried;
+        TVector<ECS::FEntity> Parented;
         Registry.View<SPersistentComponent>().ForEach([&](ECS::FEntity Entity, const SPersistentComponent&)
         {
-            if (!HasPersistentAncestor(Registry, Entity))
+            if (HasPersistentAncestor(Registry, Entity) || ComesFromHost(Entity))
             {
-                Carried.Add(Entity);
-                Registry.GetHierarchy().ForEachDescendant(Entity, [&](ECS::FEntity Child) { Carried.Add(Child); });
+                return;
             }
+            Carried.Add(Entity);
+            if (!Registry.GetHierarchy().GetParent(Entity).IsNull())
+            {
+                Parented.Add(Entity);
+            }
+            Registry.GetHierarchy().ForEachDescendantPruned(Entity, [&](ECS::FEntity Child)
+            {
+                if (ComesFromHost(Child))
+                {
+                    return false;
+                }
+                Carried.Add(Child);
+                return true;
+            });
         });
         if (Carried.IsEmpty())
         {
@@ -118,6 +136,15 @@ namespace Lumina
         ECS::FRegistry Staging;
         THashMap<ECS::FEntity, ECS::FEntity> ToStaging;
         ECS::Utils::CopyEntities(Registry, Staging, ToStaging, &Carried);
+
+        // What held it stays behind, so it leaves with the place it had in the world rather than under that parent.
+        for (ECS::FEntity Entity : Parented)
+        {
+            if (STransformComponent* Transform = Staging.TryGet<STransformComponent>(ToStaging[Entity]))
+            {
+                Transform->SetTransform(ECS::Utils::ComputeWorldTransform(Registry, Entity));
+            }
+        }
 
         for (auto& [Entity, Held] : Taken)
         {

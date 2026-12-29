@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Containers/String.h"
-#include "Core/Threading/Thread.h"
+#include "Module/BuildTool.h"
 
 namespace Lumina
 {
@@ -20,7 +20,6 @@ namespace Lumina
     public:
 
         FStandaloneLauncher() = default;
-        ~FStandaloneLauncher() { Shutdown(); }
         LE_NO_COPYMOVE(FStandaloneLauncher);
 
         void Request(const FStandaloneLaunchOptions& Options);
@@ -28,10 +27,10 @@ namespace Lumina
         /** Drives a pending build to its launch. Call once per frame from the editor. */
         void Tick();
 
-        // Kills a build in flight and joins its worker, so nothing it started outlives the editor.
+        // Kills a build in flight, so nothing it started outlives the editor.
         void Shutdown();
 
-        NODISCARD bool IsBuilding() const { return Worker.Joinable(); }
+        NODISCARD bool IsBuilding() const { return bLaunchWhenBuilt; }
 
         /** Whether the project's Game-target binaries are on disk, so the UI can say what a click will do. */
         NODISCARD static bool HasGameBinaries();
@@ -41,9 +40,8 @@ namespace Lumina
 
     private:
 
-        FThread                     Worker;
+        FBuildTool                  BuildTool;
         FStandaloneLaunchOptions    PendingOptions;
-        std::atomic<bool>           bBuildDone{false};
-        int32                       BuildExitCode = 0;
+        bool                        bLaunchWhenBuilt = false;
     };
 }

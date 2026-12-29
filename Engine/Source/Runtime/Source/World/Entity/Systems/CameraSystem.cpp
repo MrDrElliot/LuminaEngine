@@ -12,6 +12,7 @@
 #include "World/Entity/Components/PostProcessComponent.h"
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/TransformUtils.h"
+#include "World/Subsystems/LevelStreamingSubsystem.h"
 
 namespace Lumina
 {
@@ -70,6 +71,15 @@ namespace Lumina
             // Play-mode only, since auto-activate in the editor hijacks the viewport with no way back.
             CWorld* World = Registry.Ctx().Get<CWorld*>();
             if (World == nullptr || World->GetWorldType() == EWorldType::Editor)
+            {
+                return;
+            }
+
+            // A level streaming in brings a camera of its own, which must not take the view from the player's.
+            const SCameraGlobalState& State = Registry.Ctx().Get<SCameraGlobalState>();
+            const CLevelStreamingSubsystem* Streaming = World->GetLevelStreaming();
+            if (Streaming != nullptr && Streaming->IsPlacingLevel() && State.ActiveCameraEntity != State.FallbackCamera
+                && Registry.TryGet<ECS::Read<SCameraComponent>>(State.ActiveCameraEntity) != nullptr)
             {
                 return;
             }
@@ -198,6 +208,19 @@ namespace Lumina
         Context.GetRegistry().GetSignals<SCameraComponent>().OnConstruct.Connect<&CameraSystemInternal::NewCameraConstructed>();
     }
 
+    ECS::FEntity CCameraSystem::FindNextCamera(const SCameraGlobalState& State)
+    {
+        ECS::FEntity Next = ECS::NullEntity;
+        EnabledCameras.ForEach([&](ECS::FEntity Entity, const SCameraComponent& Camera)
+        {
+            if (Camera.bAutoActivate && (Next.IsNull() || Next == State.FallbackCamera))
+            {
+                Next = Entity;
+            }
+        });
+        return Next;
+    }
+
     void CCameraSystem::OnUpdate(const SSystemContext& Context)
     {
         using namespace CameraSystemInternal;
@@ -208,6 +231,13 @@ namespace Lumina
         Resolved.PostProcessMaterials.Reset();
 
         SCameraGlobalState& CameraState = *GlobalState;
+
+        // A null one was cleared on purpose, where one that went away leaves the view to the next.
+        if (Context.GetWorldType() != EWorldType::Editor && !CameraState.ActiveCameraEntity.IsNull() && Cameras.TryGet<SCameraComponent>(CameraState.ActiveCameraEntity) == nullptr)
+        {
+            CameraState.ActiveCameraEntity = FindNextCamera(CameraState);
+            CameraState.Blend.bActive = false;
+        }
         const ECS::FEntity CameraEntity = CameraState.ActiveCameraEntity;
         SCameraComponent* CameraPtr = Cameras.TryGet<SCameraComponent>(CameraEntity);
         if (CameraPtr == nullptr)

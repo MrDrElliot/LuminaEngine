@@ -32,6 +32,9 @@ namespace Lumina
         // An entity crosses as its NetGUID when this archive translates them, otherwise as its raw id.
         void  SerializeEntity(uint32& EntityId);
 
+        // A name crosses as the net index it was exported under when this archive has them, otherwise as its text.
+        void  SerializeName(FName& Name);
+
         // Advances to the next byte boundary so each changed net field stays byte-addressable. Writing pads with zero bits.
         void  AlignToByte();
 
@@ -67,6 +70,20 @@ namespace Lumina
         TFunction<uint32(const FName&)>         NameToNetIndex;
         TFunction<void(uint32, FName&)>         NetIndexToName;
 
+        // Fails the archive rather than the stack, since a type that can hold itself lets a sender nest as deep as it likes. Each success needs its LeaveStruct.
+        NODISCARD bool EnterStruct()
+        {
+            constexpr int32 MaxDepth = 64;
+            if (StructDepth == MaxDepth)
+            {
+                SetHasError(true);
+                return false;
+            }
+            ++StructDepth;
+            return true;
+        }
+        void LeaveStruct() { --StructDepth; }
+
         // Set by a reader that met an index whose export has not arrived yet, so the sender can be asked to send it again.
         bool bUnresolvedReference = false;
 
@@ -79,6 +96,7 @@ namespace Lumina
         const uint8*    ReadBytes  = nullptr; // reader source (null when writing)
         int64           BitCursor  = 0;
         int64           TotalBits  = 0;
+        int32           StructDepth = 0;
     };
 
     // LEB128 varint over the archive byte path; 1 byte for values < 128.

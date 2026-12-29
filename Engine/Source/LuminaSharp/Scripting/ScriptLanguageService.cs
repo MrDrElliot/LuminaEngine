@@ -349,7 +349,7 @@ internal sealed class ScriptLanguageService
             }
             foreach (string Reference in Unit.References)
             {
-                if (File.Exists(Reference))
+                if (File.Exists(Reference) && ScriptCompiler.IsManaged(Reference))
                 {
                     Extra.Add(MetadataReference.CreateFromImage(File.ReadAllBytes(Reference)));
                 }

@@ -1,6 +1,8 @@
 #include "RuntimePCH.h"
 #include "PropertyValidation.h"
 
+#include "Containers/Algorithm.h"
+#include "Containers/StringFormat.h"
 #include "Core/Object/Class.h"
 #include "Core/Reflection/Type/Function.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
@@ -30,6 +32,20 @@ namespace Lumina::PropertyValidation
                 return nullptr;
             }
             return Function;
+        }
+
+        // Empty is what the property's type starts as, so a null reference, an empty string and an empty list all are.
+        bool IsEmptyValue(const FProperty* Property, const void* Value)
+        {
+            alignas(16) uint8 Empty[128] = {};
+            if (Property->GetElementSize() > sizeof(Empty))
+            {
+                return false;
+            }
+            Property->ConstructValue(Empty);
+            const bool bEmpty = Property->Identical(Value, Empty);
+            Property->DestructValue(Empty);
+            return bEmpty;
         }
     }
 
@@ -77,5 +93,26 @@ namespace Lumina::PropertyValidation
             }
         }
         return Errors;
+    }
+
+    TVector<FPropertyError> CollectUnset(const CStruct* Type, const void* Container)
+    {
+        TVector<FPropertyError> Unset;
+        for (const FProperty* Property : Type != nullptr && Container != nullptr ? Type->GetProperties() : TSpan<FProperty* const>())
+        {
+            if (Property->HasEditorFlag(EPropertyEditorFlags::Required) && IsEmptyValue(Property, Property->GetValuePtr<uint8>(Container)))
+            {
+                Unset.Add({ Property, Format("{} is not set.", Property->GetPropertyDisplayName()) });
+            }
+        }
+        return Unset;
+    }
+
+    bool HasRules(const CStruct* Type)
+    {
+        return Type != nullptr && Algo::AnyOf(Type->GetProperties(), [](const FProperty* Property)
+        {
+            return Property->HasEditorFlag(EPropertyEditorFlags::Required) || Property->HasMetadata("EditValidate");
+        });
     }
 }

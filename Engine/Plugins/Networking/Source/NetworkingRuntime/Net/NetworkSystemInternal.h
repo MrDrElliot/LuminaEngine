@@ -14,6 +14,14 @@ namespace Lumina
     // What the network system's source files share with each other and with nothing else.
     namespace NetworkSystemInternal
     {
+        //~ NetEntityLifetime.cpp
+
+        // Host, sends a despawn or tear-off to every client that holds the entity, and keeps it for each one that loads the map or level later.
+        void SendRemoval(FNetWorldState& State, uint32 Guid, const TVector<uint8>& Message);
+
+        // Client, an id has its entity, so the states that named it can be asked for again.
+        void NoteArrival(FNetWorldState& State, uint32 Guid);
+
         //~ NetSubLevels.cpp
 
         // Host, the levels streamed in before networking started, numbered after the map's own ids.
@@ -21,9 +29,6 @@ namespace Lumina
 
         // Client, places and loads each level the host streamed in whose instance can now be found.
         void ProcessSubLevelRequests(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State);
-
-        // Host, true when Guid is a streamed level's, which records it for clients that load that level later.
-        bool RecordSubLevelDespawn(FNetWorldState& State, uint32 Guid);
 
         // Host, a joiner loads the map fresh, so it is told each level streamed in since.
         void SendSubLevelsToJoiner(FNetWorldState& State, FConnectionHandle Connection);
@@ -50,33 +55,40 @@ namespace Lumina
         void CollectBaseline(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid,
             FComponentRepState* DiffState, TVector<uint8>* OutMsg);
 
-        // Diffs each dirty entity once for every client, then clears the tag. Each client's copy goes out in its property packets.
-        void ReplicateDirtyProperties(ECS::FRegistry& Registry, FNetWorldState& State, double NowTime);
+        // Diffs each dirty entity once for every client, then clears the tag. What each client is told of it is up to its own budget.
+        NETWORKINGRUNTIME_API void ReplicateDirtyProperties(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // False when the entity has not spawned here yet or a reference's export has not arrived, so the host should send it again.
-        bool ApplyPropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, const uint8* Data, SIZE_T Size);
+        bool ApplyPropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+
+        // Client, asks the host again for the states whose references have entities now.
+        NETWORKINGRUNTIME_API void SendStateRequests(FNetWorldState& State);
+        NETWORKINGRUNTIME_API void ApplyStateRequest(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size);
 
         void SeedDirtyBaselines(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // CScriptSyncSystem compares Sync fields only where this marks the entity networked, so a standalone script costs it nothing.
-        void TrackScriptSync(ECS::FRegistry& Registry);
+        void TrackScriptSync(ECS::FRegistry& Registry, bool bServer);
 
         //~ NetTransformStream.cpp
 
         // Quantum is coarser the farther away and both peers derive it from the wire tier; the anchor rides once per snapshot, so 1 cm stays cheap.
         constexpr double SnapshotAnchorQuantum = 0.01;
 
-        constexpr SIZE_T TransformHeaderBytes = 7 + 30;
+        constexpr SIZE_T TransformHeaderBytes = 11 + 30;
         constexpr SIZE_T MaxRecordBytes       = 5 + 30 + 6 + 2 + 30;
         constexpr int32  MaxRecordsPerFrame   = (Net::MaxFramedMessageSize - TransformHeaderBytes) / MaxRecordBytes;
         static_assert(MaxRecordsPerFrame >= 1 && MaxRecordsPerFrame <= 0xFFFF, "frame chunk size invalid");
 
-        // Frames Records as messages of at most MaxRecordsPerFrame, each led by WriteHeader, and returns the largest message size.
+        // About a datagram of records, so a lost packet costs only the entities in it rather than a whole snapshot's.
+        constexpr int32  RecordsPerDatagram   = 80;
+
+        // Frames Records as messages of at most RecordsPerFrame, each led by WriteHeader, and returns the largest message size.
         uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
-                                     TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
+                                     int32 RecordsPerFrame, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
 
         // Runs on the exclusive network system, so structural changes are safe here.
-        void EnsureRepTransforms(ECS::FRegistry& Registry);
+        NETWORKINGRUNTIME_API void EnsureRepTransforms(ECS::FRegistry& Registry);
         void SendOwnedTransforms(ECS::FRegistry& Registry, FNetWorldState& State, float DeltaTime);
 
         // Client, buffer each received pose into the entity's ring; the interp system writes the smoothed pose.
@@ -85,15 +97,21 @@ namespace Lumina
         //~ NetServerReplication.cpp
 
         // Host, decides what each client is owed this tick and builds its reliable and unreliable packets.
-        void ServerReplicateRelevant(ECS::FRegistry& Registry, FNetWorldState& State,
-            const SDefaultWorldSettings& Settings, float DeltaTime,
-            float ServerTime, TVector<uint8>& ReliableBroadcast);
+        NETWORKINGRUNTIME_API void ServerReplicateRelevant(ECS::FRegistry& Registry, FNetWorldState& State, const SDefaultWorldSettings& Settings, float DeltaTime, double ServerTime);
 
         //~ NetRpcDispatch.cpp
 
         // The server always trusts its own idea of the sender, never the caller id a client wrote.
         void ReceiveScriptRpc(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, uint32 Sender, const uint8* Data, SIZE_T Size);
-        void FlushRpcs(FNetWorldState& State);
+        NETWORKINGRUNTIME_API void ApplyEventMessage(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size);
+
+        // Host, sends Call to every client it is meant for but its caller, each after the entity it is about.
+        NETWORKINGRUNTIME_API void SendToClients(FNetWorldState& State, uint32 Guid, uint32 Owner, FScriptRpcCall& Call);
+        NETWORKINGRUNTIME_API void SendEarlyCalls(ECS::FRegistry& Registry, FNetWorldState& State);
+
+        // Sends what is queued for one connection now, for a host about to close it.
+        void FlushMessages(FNetWorldState& State, uint32 Connection);
+        void FlushMessages(FNetWorldState& State);
 
         //~ NetConnections.cpp
 
@@ -104,14 +122,18 @@ namespace Lumina
         void HandleDisconnected(CWorld* World, FNetWorldState& State, bool bServer, FConnectionHandle Connection, uint32 Code);
 
         // The joining handshake. False when Type is not part of it and the message is someone else's.
-        bool HandleSessionMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, FConnectionHandle Connection,
+        NETWORKINGRUNTIME_API bool HandleSessionMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, FConnectionHandle Connection,
             ENetMessage Type, const uint8* Data, SIZE_T Size);
 
         // Host, whether a client finished joining, which is when the host starts taking gameplay messages from it.
         bool HasJoined(const FNetWorldState& State, uint32 Connection);
 
+        // The part of an address that names the player's machine or account, which a ban holds on to.
+        FString BanKey(const INetworkTransport& Transport, FConnectionHandle Connection);
+
         // Host, closes a client's connection and tells it why.
         void RefuseClient(FNetWorldState& State, uint32 Connection, ENetLeaveReason Reason);
+        void SendTransfer(FNetWorldState& State, uint32 Connection, FStringView Address);
 
         // Host, drops connections that never finished joining.
         void TickHostSession(FNetWorldState& State);

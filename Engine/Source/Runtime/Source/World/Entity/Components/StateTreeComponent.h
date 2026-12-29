@@ -45,7 +45,7 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        PROPERTY(Editable, Category = "AI")
+        PROPERTY(Editable, Required, Category = "AI")
         TStrongObjectPtr<CStateTree> StateTree;
 
         // Replaces the tree's default parameters when it holds the tree's parameter struct.

@@ -8,16 +8,6 @@
 
 namespace Lumina
 {
-    class IModuleInterface;
-
-    // Runtime state for one loaded plugin module; scoped to the plugin for ordered unload.
-    struct FLoadedPluginModule
-    {
-        FPluginModuleDescriptor Descriptor;
-        IModuleInterface*       ModuleInterface = nullptr;
-        bool                    bStartupCalled  = false;
-    };
-
     // Runtime state for one plugin, with the discovery location that resolves module DLL paths and Content/.
     class RUNTIME_API FPlugin
     {
@@ -39,9 +29,6 @@ namespace Lumina
         // Whether the mount holds assets, which a plugin whose descriptor declares no content never does.
         bool                     IsContentMounted() const { return bMounted && Descriptor.bContainsContent; }
 
-        TVector<FLoadedPluginModule>&       GetLoadedModules()       { return LoadedModules; }
-        const TVector<FLoadedPluginModule>& GetLoadedModules() const { return LoadedModules; }
-
         // "/" + Name, mounted on the plugin's own folder, so Content, Scripts and Shaders sit under it as they do under /Game.
         FString GetMountAlias() const;
 
@@ -55,12 +42,11 @@ namespace Lumina
         FString ResolveModuleBinaryPath(FStringView ModuleName) const;
 
     private:
-        FPluginDescriptor            Descriptor;
-        FString                      PluginDirectory;   // absolute, no trailing slash
-        FString                      DescriptorPath;    // absolute .lplugin path
+        FPluginDescriptor Descriptor;
+        FString           PluginDirectory;   // absolute, no trailing slash
+        FString           DescriptorPath;    // absolute .lplugin path
 
-        bool                         bEnabled         = true;
-        bool                         bMounted         = false;
-        TVector<FLoadedPluginModule> LoadedModules;
+        bool              bEnabled = true;
+        bool              bMounted = false;
     };
 }

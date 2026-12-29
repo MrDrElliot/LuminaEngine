@@ -10,7 +10,10 @@
 #include "Core/Math/Transform.h"
 #include "GUID/GUID.h"
 #include "UI/UIDocumentRef.h"
-#include "Networking/INetworkTransport.h"
+#include "Networking/NetSchema.h"
+#include "Networking/NetworkTypes.h"
+#include "Scripting/ScriptNet.h"
+#include "Net/INetworkTransport.h"
 #include "World/ECS/EventQueue.h"
 #include "World/Net/NetGUID.h"
 #include "Net/NetReplicationGraph.h"
@@ -65,6 +68,8 @@ namespace Lumina
         LoadSubLevel      = 24,// host to client, stream a level in under the ids the host gave it
         UnloadSubLevel    = 25,// host to client, stream a level out
         SubLevelReady     = 26,// client to host, a level finished streaming in
+        Transfer          = 27,// host to client, the address of the host to go on to
+        StateRequest      = 28,// client to host, entities whose state named one that was not here yet
     };
 
     // How a client finds the instance a host streams a level under, since only a map entity has the same handle on both.
@@ -88,8 +93,8 @@ namespace Lumina
         // Host, the clients that have the level loaded, the only ones its entities replicate to.
         THashSet<uint32> ReadyClients;
 
-        // Host, its ids destroyed since it loaded, replayed to each client once that client has it.
-        TVector<uint32> Destroyed;
+        // Host, the despawns and tear-offs of its entities since it loaded, replayed to each client once that client has it.
+        TVector<uint8> Removals;
 
         // Host, the LoadSubLevel message, the same for every client.
         TVector<uint8> LoadMessage;
@@ -172,12 +177,11 @@ namespace Lumina
 
         struct FEntry
         {
-            uint32   Hash    = 0;
             CStruct* Struct  = nullptr;
             void*    Default = nullptr;
         };
 
-        // Sorted by name hash, so the same build gives the same order and the wire carries an index, not the hash.
+        // Sorted by name, so peers that agree on the schema agree on the order and the wire carries an index.
         TVector<FEntry> ByIndex;
         TVector<int32>  TypeIdToIndex;
     };
@@ -226,10 +230,30 @@ namespace Lumina
         TVector<FNetMoveCommand>       MoveCommands;
     };
 
+    // Host, a call made on an entity before it had an id, sent once it has one.
+    struct FNetEarlyCall
+    {
+        ECS::FEntity   Entity = ECS::NullEntity;
+        FScriptRpcCall Call;
+    };
+
+    // Host, a reliable call that some client could not take for want of the entity, which goes to it after the spawn.
+    struct FNetMissedCall
+    {
+        uint32         Guid   = 0;
+        uint32         Caller = 0;
+        uint32         Owner  = 0; // the one client it is for, 0 for every client
+        uint64         Tick   = 0;
+        TVector<uint8> Message;
+    };
+
     // Per-world networking state.
     struct FNetWorldState
     {
         FReplTypeTable                ReplTypes;
+
+        // What a peer must match to join, taken as the session starts.
+        FNetSchema                    Schema;
 
         TUniquePtr<INetworkTransport> Transport;
 
@@ -269,9 +293,17 @@ namespace Lumina
         // Host, each client's slot in the deterministic simulation, so a relayed message carries its sender's real slot.
         THashMap<uint32, uint32>      SimPlayerOfConnection;
 
-        // Outgoing script RPCs keyed by destination connection, flushed after the frame's replication.
-        THashMap<uint32, TVector<uint8>> PendingRpcReliable;
-        THashMap<uint32, TVector<uint8>> PendingRpcUnreliable;
+        // The reliable calls and net messages owed to each connection, in the order they were made. Locked, since a parallel system may send a message.
+        FMutex                           MessageLock;
+        THashMap<uint32, TVector<uint8>> PendingMessages;
+
+        // The unreliable calls, which may overtake everything else.
+        THashMap<uint32, TVector<uint8>> PendingUnreliable;
+
+        TVector<FNetEarlyCall>           EarlyCalls;
+
+        // Kept until every client has been serviced since, which is when an entity a call was about would have spawned there.
+        TVector<FNetMissedCall>          MissedCalls;
 
         // Periodic stats line, on when the process was started with -netstats=Seconds.
         float                         StatsTimer = 0.0f;
@@ -311,15 +343,12 @@ namespace Lumina
         // Server, joiners still owed the owners of map entities, which no spawn message carries.
         TVector<uint32>               OwnershipJoiners;
 
-        // Server, this tick's property deltas, each sent only to clients that hold the entity.
-        struct FPendingProperty
-        {
-            uint32 Guid   = 0;
-            uint32 Offset = 0;
-            uint32 Size   = 0;
-        };
-        TVector<FPendingProperty>     PendingProperties;
-        TVector<uint8>                PendingPropertyBytes;
+        // Host, counts the property diffs, so a client's news can be told apart by when it changed.
+        uint32                        PropertyChange = 1;
+
+        // Host, the entities the last property diff found news about.
+        TVector<uint32>               ChangedGuids;
+        TVector<ECS::FEntity>         DirtyScratch;
 
         // Client side, set once the link to the server is established.
         bool                          bClientConnected = false;
@@ -335,18 +364,14 @@ namespace Lumina
         // Server side, adopted stable NetGUIDs still live, diffed each tick so a destroyed level entity despawns for clients.
         TVector<uint32>               KnownStableGuids;
 
-        // Net messages queued per destination connection, sent with the RPCs. Locked, since a parallel system may send.
-        FMutex                           MessageLock;
-        THashMap<uint32, TVector<uint8>> PendingMessages;
-
-        // The event type each arriving message names, found once by scanning the registered types.
-        THashMap<uint32, ECS::FComponentTypeID> MessageTypes;
-
         // Server, entities torn off since the last send, whose networking ends before anything replicates this tick.
         TVector<ECS::FEntity>         PendingTearOffs;
 
-        // Server side, stable NetGUIDs destroyed at runtime, replayed to late joiners so they remove copies.
-        TVector<uint32>               DestroyedStableGuids;
+        // Host, the despawns and tear-offs of the map's own entities, replayed to each joiner, whose fresh map still has them networked.
+        TVector<uint8>                MapRemovals;
+
+        // Counts the maps this host has been on, so a client still loading one it has left is not taken for ready.
+        uint32                        MapSerial = 0;
 
         bool                          bInitialized = false;
         bool                          bStableEntitiesAdopted = false;
@@ -366,13 +391,20 @@ namespace Lumina
         // Newest server time received, mirrored into FNetInterpClock for the render clock.
         double                        LatestServerTime   = 0.0;
 
-        // Net-index caches, with incoming maps kept per sender connection since the index space is sender-owned.
+        // Net-index caches. Only a host exports, so a client keeps the one set its host sent.
         FNetObjectMap                    OutObjects;
         FNetAssetMap                     OutAssets;
         FNetNameMap                      OutNames;
-        THashMap<uint32, FNetObjectMap>  InObjects;
-        THashMap<uint32, FNetAssetMap>   InAssets;
-        THashMap<uint32, FNetNameMap>    InNames;
+        FNetObjectMap                    InObjects;
+        FNetAssetMap                     InAssets;
+        FNetNameMap                      InNames;
+
+        // Client, which states name which entities, and the holders to ask the host for again at the next send.
+        FNetReferences                   References;
+        TVector<uint32>                  StaleHolders;
+
+        // Client, the next predicted move, above every one this peer has sent, so a character it takes over again is not ignored as old news.
+        uint32                           NextMoveSeq = 1;
 
         // Replication-layer instrumentation surfaced by the network debug tool.
         FNetReplicationStats             Stats;
@@ -391,9 +423,8 @@ namespace Lumina
         // Per-connection relevancy and send schedule, created on connect and erased on disconnect without touching GuidTable.
         THashMap<uint32, FNetClientView> ClientViews;
 
-        // Host, the change tick of the last scan for writes to replicated component fields, and each pool's write epoch then, so an untouched pool is skipped.
+        // Host, the change tick of the last scan for writes to replicated component fields.
         uint32                           SyncChangeTick = 0;
-        TVector<uint64>                  SyncWriteEpochs;
         TVector<ECS::FEntity>            SyncChangeScratch;
 
         // Host and client, the streamed levels this world holds, sorted by Base.
@@ -405,6 +436,26 @@ namespace Lumina
 
         // Client, levels the host streamed in whose instance is not here yet.
         TVector<FNetSubLevelRequest> SubLevelRequests;
+
+        // Every open connection's, or on a client its link to the host.
+        TVector<FConnectionStats> GetConnectionStats() const
+        {
+            TVector<FConnectionStats> All;
+            const auto Gather = [&](FConnectionHandle Connection)
+            {
+                FConnectionStats Stats;
+                if (Transport->GetConnectionStats(Connection, Stats))
+                {
+                    All.Add(Stats);
+                }
+            };
+            Gather(ServerConnection);
+            for (const auto& [Connection, View] : ClientViews)
+            {
+                Gather(FConnectionHandle{ Connection });
+            }
+            return All;
+        }
 
         FNetSubLevel* FindSubLevelOf(uint32 Guid)
         {
@@ -452,6 +503,7 @@ namespace Lumina
         // One slot per Jobs::GetThreadSlot(), sized to Jobs::GetNumThreadSlots() before each client-parallel pass.
         TVector<TVector<FNetGatheredRecord>>      GatheredScratch;
         TVector<TVector<FNetDueRecord>>           DueScratch;
+        TVector<TVector<FNetOwedPick>>            OwedScratch;
         mutable TVector<TVector<FNetOwnerRecord>> OwnershipPickedScratch;
     };
 }

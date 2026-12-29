@@ -7,6 +7,8 @@ public class LuminaTestSuiteTarget : LuminaTargetRules
     public LuminaTestSuiteTarget(TargetInfo Target)
         : base(Target)
     {
+        // Every configuration writes this one assembly, so a suite brings back the one it was built with.
+        AddManagedEngine();
     }
 }
 

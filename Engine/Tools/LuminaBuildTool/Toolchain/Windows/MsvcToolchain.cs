@@ -7,7 +7,7 @@ using LuminaBuildTool.Graph;
 namespace LuminaBuildTool.Toolchain.Windows;
 
 /// <summary>Drives cl.exe, link.exe and lib.exe.</summary>
-public sealed class MsvcToolchain : IToolchain
+public sealed class MsvcToolchain : CppToolchain
 {
     private readonly MsvcInstallation Compiler;
 
@@ -23,14 +23,14 @@ public sealed class MsvcToolchain : IToolchain
         Environment = BuildEnvironment();
     }
 
-    public string Name => "MSVC";
+    public override string Name => "MSVC";
 
-    public string Description => $"{Compiler} with {Sdk}";
+    public override string Description => $"{Compiler} with {Sdk}";
 
-    public string VersionKey => $"MSVC-{Compiler.ToolsVersion}-SDK-{Sdk.Version}";
+    public override string VersionKey => $"MSVC-{Compiler.ToolsVersion}-SDK-{Sdk.Version}";
 
     /// <summary>Derived from the compiler's major and minor version.</summary>
-    public string ProjectToolsetName
+    public override string ProjectToolsetName
     {
         get
         {
@@ -64,98 +64,53 @@ public sealed class MsvcToolchain : IToolchain
         // cl.exe loads its own DLLs from the toolset bin directory, so it must be on PATH.
         string ExistingPath = System.Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
 
+        // An empty one is removed, since cl and link add whatever flags those four hold to every command.
         return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["INCLUDE"] = string.Join(';', IncludePaths),
             ["LIB"] = string.Join(';', LibraryPaths),
+            ["CL"] = string.Empty,
+            ["_CL_"] = string.Empty,
+            ["LINK"] = string.Empty,
+            ["_LINK_"] = string.Empty,
             ["PATH"] = string.Join(';', new[] { Compiler.BinDirectory, Sdk.BinDirectory, ExistingPath }),
         };
     }
 
     // Compilation.
 
-    public List<BuildAction> CreateCompileActions(BuildTarget Target, BuildModule Module)
+    protected override string ObjectExtension => ".obj";
+
+    protected override BuildAction CreateSourceAction(BuildTarget Target, BuildModule Module, FileItem Source, bool bIsC, string? PchFile)
     {
-        List<BuildAction> Actions = new();
-
-        if (!Module.BinaryType.ProducesCompiledOutput())
-        {
-            return Actions;
-        }
-
-        // What a C++ compile is was settled when the graph was assembled, a source alone or a unity blob.
-        List<FileItem> CppFiles = Module.CppCompileInputs;
-        List<FileItem> CFiles = Module.Sources.CFiles;
-
-        if (CppFiles.Count == 0 && CFiles.Count == 0)
-        {
-            return Actions;
-        }
-
-        BuildAction? PchAction = null;
-        string? PchFile = null;
-        FileItem? PchSourceItem = null;
-
-        if (Module.Rules.PrecompiledHeader is not null && !Module.Rules.bCompileAsC)
-        {
-            PchSourceItem = FileItem.Get(Module.Rules.ModulePath(Module.Rules.PrecompiledHeader.Source));
-
-            if (!PchSourceItem.Exists)
-            {
-                throw new BuildException(
-                    $"Module '{Module.Name}' declares PCH source '{PchSourceItem.Location}', which does not exist.");
-            }
-
-            PchFile = Path.Combine(Module.IntermediateDirectory, Module.Name + ".pch");
-            PchAction = CreateCompileAction(Target, Module, PchSourceItem, bIsC: false, PchFile, PchMode.Create);
-            Actions.Add(PchAction);
-        }
-
-        foreach (FileItem Source in CppFiles)
-        {
-            if (PchSourceItem is not null && Source.Equals(PchSourceItem))
-            {
-                continue;
-            }
-
-            BuildAction Action = CreateCompileAction(
-                Target, Module, Source, bIsC: false, PchFile, PchFile is null ? PchMode.None : PchMode.Use);
-
-            // Declared so the first build, and any after a cache clear, still sees an edit to a member.
-            if (Module.SubsumedSourceFiles.TryGetValue(Source.Location, out List<FileItem>? Members))
-            {
-                Action.PrerequisiteItems.AddRange(Members);
-                Action.StatusText = $"{Source.Name} ({Members.Count} files)";
-            }
-
-            if (PchAction is not null)
-            {
-                Action.OrderDependencies.Add(PchAction);
-                Action.PrerequisiteItems.AddRange(PchAction.ProducedItems);
-            }
-
-            Actions.Add(Action);
-        }
-
-        // C sources never share the C++ precompiled header.
-        foreach (FileItem Source in CFiles)
-        {
-            Actions.Add(CreateCompileAction(Target, Module, Source, bIsC: true, null, PchMode.None));
-        }
-
-        // A static library cannot carry resources into the image that absorbs it.
-        if (Module.BinaryType.IsLoadableImage())
-        {
-            foreach (FileItem Script in Module.Sources.ResourceFiles.Where(F => F.Extension.Equals(".rc", StringComparison.OrdinalIgnoreCase)))
-            {
-                Actions.Add(CreateResourceCompileAction(Module, Script));
-            }
-        }
-
-        return Actions;
+        return CreateCompileAction(Target, Module, Source, bIsC, PchFile, PchFile is null ? PchMode.None : PchMode.Use);
     }
 
-    public BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source)
+    protected override FileItem? FindPrecompiledHeaderSource(BuildModule Module)
+    {
+        if (Module.Rules.PrecompiledHeader is null || Module.Rules.bCompileAsC)
+        {
+            return null;
+        }
+
+        FileItem Source = FileItem.Get(Module.Rules.ModulePath(Module.Rules.PrecompiledHeader.Source));
+        return Source.Exists ? Source : throw new BuildException($"Module '{Module.Name}' declares PCH source '{Source.Location}', which does not exist.");
+    }
+
+    protected override BuildAction CreatePrecompiledHeaderAction(BuildTarget Target, BuildModule Module, FileItem Source, string PchFile)
+    {
+        return CreateCompileAction(Target, Module, Source, bIsC: false, PchFile, PchMode.Create);
+    }
+
+    // A static library cannot carry resources into the image that absorbs it.
+    protected override IEnumerable<BuildAction> CreateResourceActions(BuildModule Module)
+    {
+        return Module.BinaryType.IsLoadableImage()
+            ? Module.Sources.ResourceFiles.Where(File => File.Extension.Equals(".rc", StringComparison.OrdinalIgnoreCase)).Select(Script => CreateResourceCompileAction(Module, Script))
+            : [];
+    }
+
+    public override BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source)
     {
         BuildAction Action = CreateCompileAction(Target, Module, Source, bIsC: false, null, PchMode.None);
         Action.ResponseFileContents += System.Environment.NewLine + "/Zs";
@@ -438,7 +393,7 @@ public sealed class MsvcToolchain : IToolchain
     }
 
     /// <summary>The instrumented image imports this by name, so it will not start without it beside the exe.</summary>
-    public IEnumerable<string> GetProfileRuntimeFiles(BuildTarget Target)
+    public override IEnumerable<string> GetProfileRuntimeFiles(BuildTarget Target)
     {
         if (Target.Rules.Pgo != PgoMode.Instrument)
         {
@@ -534,37 +489,17 @@ public sealed class MsvcToolchain : IToolchain
         return Path.HasExtension(Library) ? Library : Library + ".lib";
     }
 
-    /// <summary>Turns the named warning map into /wd, /w4 and /we flags. Emitted after the raw lists so it wins.</summary>
-    private static void AddNamedWarningFlags(BuildTarget Target, BuildModule Module, List<string> Arguments)
+    protected override string? GetWarningFlag(CompilerWarningInfo Warning, WarningSeverity Severity)
     {
-        WarningSettings Merged = new();
-        Merged.Apply(Target.Rules.Warnings);
-        Merged.Apply(Module.Rules.Warnings);
-
-        foreach ((CompilerWarning Warning, WarningSeverity Level) in Merged.Entries)
+        return Warning.MsvcCode is not string Code ? null : Severity switch
         {
-            CompilerWarningInfo Info = CompilerWarnings.Get(Warning);
+            WarningSeverity.Off => $"/wd{Code}",
 
-            if (Info.MsvcCode is not string Code)
-            {
-                continue;
-            }
-
-            string? Flag = Level switch
-            {
-                WarningSeverity.Off => $"/wd{Code}",
-
-                // /w1 both enables the warning and pins it to a level this target's /W is sure to show.
-                WarningSeverity.Warning => $"/w1{Code}",
-                WarningSeverity.Fatal => $"/we{Code}",
-                _ => null,
-            };
-
-            if (Flag is not null)
-            {
-                Arguments.Add(Flag);
-            }
-        }
+            // /w1 both enables the warning and pins it to a level this target's /W is sure to show.
+            WarningSeverity.Warning => $"/w1{Code}",
+            WarningSeverity.Fatal => $"/we{Code}",
+            _ => null,
+        };
     }
 
     /// <summary>Keeps only numeric MSVC codes; GCC-style warning names belong to the Clang toolchain.</summary>
@@ -575,58 +510,9 @@ public sealed class MsvcToolchain : IToolchain
         return Trimmed.Length > 0 && Trimmed.All(char.IsDigit) ? Trimmed : null;
     }
 
-    /// <summary>Mirrors the module's layout under Intermediates so same-named sources cannot collide.</summary>
-    private static string GetObjectFilePath(BuildModule Module, FileItem Source)
-    {
-        // Generated sources live outside the module tree, so they get their own stable subdirectory.
-        if (Module.GeneratedCodeDirectory.Length > 0 && PathUtils.IsUnder(Source.Location, Module.GeneratedCodeDirectory))
-        {
-            return Path.Combine(Module.IntermediateDirectory, "Generated", Path.ChangeExtension(Source.Name, ".obj"));
-        }
-
-        // Unity files are generated into the intermediates, so they would otherwise be keyed by a moving directory.
-        if (PathUtils.IsUnder(Source.Location, Path.Combine(Module.IntermediateDirectory, UnityBuildStep.BlobDirectoryName)))
-        {
-            return Path.ChangeExtension(Source.Location, ".obj");
-        }
-
-        string Relative = PathUtils.MakeRelativeTo(Source.Location, Module.Rules.ModuleDirectory);
-
-        if (Relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(Relative))
-        {
-            // Outside the module tree; key it by its own directory so it stays unique and stable.
-            Relative = Path.Combine("External", ContentHash.OfString(Source.Directory), Source.Name);
-        }
-
-        return Path.Combine(Module.IntermediateDirectory, Path.ChangeExtension(Relative, ".obj"));
-    }
-
     // Linking.
 
-    public BuildAction? CreateLinkAction(BuildTarget Target, BuildModule Module, IReadOnlyList<BuildAction> CompileActions)
-    {
-        if (!Module.BinaryType.ProducesCompiledOutput() || Module.OutputFile.Length == 0)
-        {
-            return null;
-        }
-
-        List<FileItem> ObjectFiles = CompileActions
-            .SelectMany(A => A.ProducedItems)
-            .Where(F => F.Extension.Equals(".obj", StringComparison.OrdinalIgnoreCase)
-                || F.Extension.Equals(".res", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        if (ObjectFiles.Count == 0)
-        {
-            return null;
-        }
-
-        return Module.BinaryType == ModuleBinaryType.StaticLibrary
-            ? CreateArchiveAction(Target, Module, ObjectFiles, CompileActions)
-            : CreateBinaryLinkAction(Target, Module, ObjectFiles, CompileActions);
-    }
-
-    private BuildAction CreateArchiveAction(
+    protected override BuildAction CreateArchiveAction(
         BuildTarget Target,
         BuildModule Module,
         IReadOnlyList<FileItem> ObjectFiles,
@@ -685,13 +571,14 @@ public sealed class MsvcToolchain : IToolchain
         }
     }
 
-    private BuildAction CreateBinaryLinkAction(
+    protected override BuildAction CreateBinaryLinkAction(
         BuildTarget Target,
         BuildModule Module,
         IReadOnlyList<FileItem> ObjectFiles,
         IReadOnlyList<BuildAction> CompileActions)
     {
         bool bIsSharedLibrary = Module.BinaryType == ModuleBinaryType.SharedLibrary;
+        string ManifestFile = bIsSharedLibrary ? string.Empty : Target.Rules.ProgramManifestFile;
 
         List<string> Arguments = new()
         {
@@ -714,6 +601,12 @@ public sealed class MsvcToolchain : IToolchain
             Arguments.Add(Module.BinaryType == ModuleBinaryType.WindowedApplication
                 ? "/SUBSYSTEM:WINDOWS"
                 : "/SUBSYSTEM:CONSOLE");
+        }
+
+        if (ManifestFile.Length > 0)
+        {
+            Arguments.Add("/MANIFEST:EMBED");
+            Arguments.Add($"/MANIFESTINPUT:{PathUtils.Quote(PathUtils.Normalize(ManifestFile))}");
         }
 
         if (Target.Rules.bDebugSymbols)
@@ -797,6 +690,11 @@ public sealed class MsvcToolchain : IToolchain
         };
 
         Action.PrerequisiteItems.AddRange(ObjectFiles);
+
+        if (ManifestFile.Length > 0)
+        {
+            Action.PrerequisiteItems.Add(FileItem.Get(ManifestFile));
+        }
 
         // Editing a visualizer has to relink, because the linker bakes it into the PDB.
         if (Target.Rules.bDebugSymbols)

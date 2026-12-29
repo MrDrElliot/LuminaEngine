@@ -6,8 +6,6 @@ namespace LuminaBuildTool.Graph;
 /// <summary>Builds the target's .NET projects through the dotnet SDK; the engine loads them at run time.</summary>
 public static class ManagedProjectStep
 {
-    private static readonly string[] IgnoredDirectories = { "obj", "bin", ".vs", ".idea" };
-
     public static IEnumerable<BuildAction> CreateActions(BuildTarget Target, BuildAction? GenerateReflection)
     {
         foreach (ManagedProject Project in Target.Rules.ManagedProjects)
@@ -66,11 +64,7 @@ public static class ManagedProjectStep
                 Action.DiscoverLatePrerequisites = () => EnumerateGeneratedBindings(Target, Project);
             }
 
-            FileItem OutputAssembly = FileItem.Get(Project.OutputAssembly);
-            Action.ProducedItems.Add(OutputAssembly);
-
-            // Every configuration writes this one assembly but keeps its own history, so a rewrite by another configuration must rebuild.
-            Action.PrerequisiteItems.Add(OutputAssembly);
+            Action.ProducedItems.Add(FileItem.Get(Project.OutputAssembly));
 
             yield return Action;
         }
@@ -153,19 +147,7 @@ public static class ManagedProjectStep
     {
         foreach (string Source in Directory.EnumerateFiles(ProjectDirectory, "*.cs", SearchOption.AllDirectories))
         {
-            bool bIgnored = false;
-
-            foreach (string Segment in PathUtils.MakeRelativeTo(Source, ProjectDirectory)
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-            {
-                if (IgnoredDirectories.Contains(Segment, StringComparer.OrdinalIgnoreCase))
-                {
-                    bIgnored = true;
-                    break;
-                }
-            }
-
-            if (!bIgnored)
+            if (!GeneratedDirectories.HoldsFile(Source, ProjectDirectory))
             {
                 yield return FileItem.Get(Source);
             }

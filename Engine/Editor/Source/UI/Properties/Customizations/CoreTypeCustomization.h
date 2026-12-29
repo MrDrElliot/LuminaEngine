@@ -14,6 +14,7 @@
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
 #include "UI/Properties/NamePicker.h"
 #include "UI/Properties/Customizations/AssetPickerFilter.h"
+#include "UI/Properties/Customizations/ValueFields.h"
 #include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "World/ECS/Entity.h"
 
@@ -84,8 +85,8 @@ namespace Lumina
     {
         switch (dt)
         {
-        case ImGuiDataType_Float:
-        case ImGuiDataType_Double: return "%.3f";
+        case ImGuiDataType_Float:  return "%.3f";
+        case ImGuiDataType_Double: return "%.6f";
         case ImGuiDataType_S64:    return "%lld";
         case ImGuiDataType_U64:    return "%llu";
         case ImGuiDataType_U8:
@@ -95,26 +96,22 @@ namespace Lumina
         }
     }
 
-    // Printf format with the "Units" metadata appended, or empty so the caller passes nullptr. Percent signs in the unit are escaped.
+    // Printf format with the "Units" metadata appended, if there is any. Percent signs in the unit are escaped.
     inline FString BuildUnitFormat(const FProperty* Prop, const char* BaseFormat)
     {
-        if (!Prop->HasMetadata("Units"))
-        {
-            return FString();
-        }
-
-        FString Unit = *Prop->GetMetadata("Units");
-        if (Unit.IsEmpty())
-        {
-            return FString();
-        }
-
         FString Format = BaseFormat;
-        Format.Append(" ");
-        for (char c : Unit)
+        const FCStringView Unit = Prop->GetMetadata("Units");
+        if (!Unit.IsEmpty())
         {
-            if (c == '%') Format.Append("%%");
-            else          Format.AppendChar(c);
+            Format.Append(" ");
+        }
+        for (const char Letter : Unit)
+        {
+            if (Letter == '%')
+            {
+                Format.AppendChar('%');
+            }
+            Format.AppendChar(Letter);
         }
         return Format;
     }
@@ -142,15 +139,14 @@ namespace Lumina
             const ValueType* Min = MinOpt ? &MinOpt.GetValue() : nullptr;
             const ValueType* Max = MaxOpt ? &MaxOpt.GetValue() : nullptr;
 
-            const FString UnitFormat = BuildUnitFormat(Prop, DefaultScalarFormat(DT));
-            const char* Format = UnitFormat.IsEmpty() ? nullptr : *UnitFormat;
+            const FString Format = BuildUnitFormat(Prop, DefaultScalarFormat(DT));
 
             ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
             if (Prop->HasEditorFlag(EPropertyEditorFlags::NoDrag))
             {
                 // Type-only entry stepping by the unscaled base, so a button press is always the same amount.
                 ValueType Step = static_cast<ValueType>(ResolveBaseStep(Prop, IsFloatType(DT) ? 0.01f : 1.0f));
-                ImGuiX::InputScalar("##Value", DT, &DisplayValue, &Step, nullptr, Format);
+                ImGuiX::InputScalar("##Value", DT, &DisplayValue, &Step, nullptr, *Format);
                 if (Min && DisplayValue < *Min)
                 {
                     DisplayValue = *Min;
@@ -162,25 +158,16 @@ namespace Lumina
             }
             else
             {
-                ImGuiX::DragScalar("##Value", DT, &DisplayValue, Speed, Min, Max, Format);
+                ImGuiX::DragScalarTrimmed("##Value", DT, &DisplayValue, Speed, Min, Max, *Format);
+                if (Min && Max && *Max > *Min && !ImGuiX::IsTypingValue(ImGui::GetItemID()))
+                {
+                    const double Low = static_cast<double>(*Min);
+                    ValueFields::DrawRangeFill((static_cast<double>(DisplayValue) - Low) / (static_cast<double>(*Max) - Low));
+                }
             }
             ImGui::PopItemWidth();
 
-            EPropertyChangeOp Result = EPropertyChangeOp::None;
-            if (ImGui::IsItemEdited())
-            {
-                Result = EPropertyChangeOp::Updated;
-            }
-            if (ImGui::IsItemActivated())
-            {
-                Result = EPropertyChangeOp::Started;
-            }
-            if (ImGui::IsItemDeactivatedAfterEdit())
-            {
-                Result = EPropertyChangeOp::Finished;
-            }
-        
-            return Result;
+            return ValueFields::ItemChangeOp();
         }
         
         void UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property) override
@@ -229,21 +216,7 @@ namespace Lumina
         {
             ImGuiX::ToggleSwitch("##Value", &bValue);
 
-            EPropertyChangeOp Result = EPropertyChangeOp::None;
-            if (ImGui::IsItemEdited())
-            {
-                Result = EPropertyChangeOp::Updated;
-            }
-            if (ImGui::IsItemActivated())
-            {
-                Result = EPropertyChangeOp::Started;
-            }
-            if (ImGui::IsItemDeactivatedAfterEdit())
-            {
-                Result = EPropertyChangeOp::Finished;
-            }
-        
-            return Result;
+            return ValueFields::ItemChangeOp();
         }
         
         void UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property) override
@@ -320,11 +293,8 @@ namespace Lumina
 
         // Why the last pick was refused, kept until a pick is accepted so the user sees what went wrong.
         FString RefusedMessage;
-        ImGuiTextFilter SearchFilter;
-        AssetPickerFilter::FAssetsOfClassCache AssetsOfClass;
-
-        // Object edits are one-frame events, so Started and Finished land on consecutive frames to form an undo transaction.
-        bool bFinishPending = false;
+        AssetPickerFilter::FAssetSlot Slot;
+        FPropertyEditSession EditSession;
     };
 
     // Soft-object asset picker that edits the FSoftObjectPath by string and never loads the asset.
@@ -344,9 +314,8 @@ namespace Lumina
     private:
 
         FSoftObjectPath Path;
-        ImGuiTextFilter SearchFilter;
-        AssetPickerFilter::FAssetsOfClassCache AssetsOfClass;
-        bool bFinishPending = false;
+        AssetPickerFilter::FAssetSlot Slot;
+        FPropertyEditSession EditSession;
     };
 
     // TSubclassOf<T> picker, searchable over every CClass derived from MetaClass and stored as the CClass* at offset 0.
@@ -503,13 +472,15 @@ namespace Lumina
         TVector<FString> CachedPickerPaths;
     };
 
-    class FVec2PropertyCustomization : public IPropertyTypeCustomization
+    // Two to four floats as one line of axis fields, or a color swatch where the property asks for one.
+    template<int32 N>
+    class TVectorPropertyCustomization : public IPropertyTypeCustomization
     {
     public:
-        
-        static TSharedPtr<FVec2PropertyCustomization> MakeInstance()
+
+        static TSharedPtr<TVectorPropertyCustomization> MakeInstance()
         {
-            return MakeShared<FVec2PropertyCustomization>();
+            return MakeShared<TVectorPropertyCustomization>();
         }
 
         EPropertyChangeOp DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args) override;
@@ -518,36 +489,19 @@ namespace Lumina
 
     private:
 
-        FVector2 CachedValue{};
-        FVector2 DisplayValue{};
+        TVec<float, N>          CachedValue{};
+        TVec<float, N>          DisplayValue{};
+        FPropertyEditSession    EditSession;
     };
 
-    class FVec3PropertyCustomization : public IPropertyTypeCustomization
+    // A rotation edited in degrees.
+    class EDITOR_API FRotationPropertyCustomization : public IPropertyTypeCustomization
     {
     public:
-        
-        static TSharedPtr<FVec3PropertyCustomization> MakeInstance()
+
+        static TSharedPtr<FRotationPropertyCustomization> MakeInstance()
         {
-            return MakeShared<FVec3PropertyCustomization>();
-        }
-
-        EPropertyChangeOp DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args) override;
-        void UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property) override;
-        void HandleExternalUpdate(const TSharedPtr<FPropertyHandle>& Property) override;
-
-    private:
-        
-        FVector3 CachedValue{};
-        FVector3 DisplayValue{};
-    };
-
-    class FVec4PropertyCustomization : public IPropertyTypeCustomization
-    {
-    public:
-        
-        static TSharedPtr<FVec4PropertyCustomization> MakeInstance()
-        {
-            return MakeShared<FVec4PropertyCustomization>();
+            return MakeShared<FRotationPropertyCustomization>();
         }
 
         EPropertyChangeOp DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args) override;
@@ -556,27 +510,10 @@ namespace Lumina
 
     private:
 
-        FVector4 CachedValue{};
-        FVector4 DisplayValue{};
-    };
-
-    class FQuatPropertyCustomization : public IPropertyTypeCustomization
-    {
-    public:
-        
-        static TSharedPtr<FQuatPropertyCustomization> MakeInstance()
-        {
-            return MakeShared<FQuatPropertyCustomization>();
-        }
-
-        EPropertyChangeOp DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args) override;
-        void UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property) override;
-        void HandleExternalUpdate(const TSharedPtr<FPropertyHandle>& Property) override;
-
-    private:
-
-        FQuat CachedValue{};
-        FQuat DisplayValue{};
+        FQuat                       CachedValue = FQuat::Identity();
+        FQuat                       DisplayValue = FQuat::Identity();
+        ValueFields::FEulerAngles   Euler;
+        FPropertyEditSession        EditSession;
     };
 
     // The click-to-listen field that binds one SKey, shared by the key and shortcut customizations.
@@ -617,8 +554,7 @@ namespace Lumina
         SKey DisplayValue;
         FKeyCaptureField Field;
 
-        // A binding is a one-frame discrete edit, Started this frame and Finished the next, so it forms one undo step.
-        bool bFinishPending = false;
+        FPropertyEditSession EditSession;
     };
 
     class EDITOR_API FTransformPropertyCustomization : public IPropertyTypeCustomization
@@ -633,16 +569,15 @@ namespace Lumina
         EPropertyChangeOp DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args) override;
         void UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property) override;
         void HandleExternalUpdate(const TSharedPtr<FPropertyHandle>& Property) override;
+        TSpan<const FCStringView> GetLineNames() const override;
+        bool LineDiffers(const FPropertyHandle& Property, int32 Line) const override;
+        void ResetLine(const FPropertyHandle& Property, int32 Line) override;
 
         FTransform CachedValue{};
         FTransform DisplayValue{};
+        ValueFields::FEulerAngles Euler;
 
-        // Authored euler, kept because re-deriving it from the quaternion snaps 179 to a gimbal-equivalent triple.
-        FVector3 EulerDegrees = FVector3(0.0f);
-        FQuat EulerRotationSource = FQuat::Identity();
-
-        // Clicking an axis tag resets that component to 0 as a discrete edit, Started on the click frame and Finished the next.
-        bool bFinishPending = false;
+        FPropertyEditSession EditSession;
 
         // Scale-row lock: edits carry to the other two axes by ratio. Session-only, per widget.
         bool bUniformScale = false;

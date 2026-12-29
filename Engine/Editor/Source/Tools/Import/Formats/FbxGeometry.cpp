@@ -564,6 +564,71 @@ namespace Lumina::Import
         }
     }
 
+    void FFbxReader::CollectShape(int32 Object)
+    {
+        const int32       Source = Objects[Object].Source;
+        FFbxFile::FShape& Shape  = File.Shapes[ItemOf(Object)];
+        Reads.Add(Document.Find(Source, "Indexes"), Shape.Positions);
+        Reads.Add(Document.Find(Source, "Vertices"), Shape.Offsets);
+        Reads.Add(Document.Find(Source, "Normals"), Shape.Normals);
+    }
+
+    bool FFbxReader::ReadBlendShapes()
+    {
+        const auto ForEachHeld = [this](int32 Object, EKind Kind, auto&& Visit)
+        {
+            Objects.ForEachInto(Object, [&](const FFbxObjects::FLink& Link)
+            {
+                if (Link.FromProperty.IsEmpty() && Objects[Link.From].Kind == Kind)
+                {
+                    Visit(Link.From);
+                }
+            });
+        };
+
+        for (int32 Object = 0; Object < Objects.Num(); ++Object)
+        {
+            if (Objects[Object].Kind == EKind::Mesh)
+            {
+                ForEachHeld(Object, EKind::Blend, [&](int32 Blend)
+                {
+                    ForEachHeld(Blend, EKind::BlendChannel, [&](int32 Channel) { File.Meshes[ItemOf(Object)].BlendChannels.Add(ItemOf(Channel)); });
+                });
+            }
+            else if (Objects[Object].Kind == EKind::BlendChannel)
+            {
+                FFbxFile::FBlendChannel& Channel = File.BlendChannels[ItemOf(Object)];
+                Channel.Name    = Objects[Object].Name;
+                Channel.Percent = Objects.Real(Object, "DeformPercent", 0.0);
+                ForEachHeld(Object, EKind::Shape, [&](int32 Shape) { Channel.Shapes.Add(ItemOf(Shape)); });
+
+                // Without a percentage for every shape they are spread evenly.
+                const int32 Count = Channel.Shapes.Num();
+                if (Channel.FullWeights.Num() < Count)
+                {
+                    Channel.FullWeights.SetNum(Count);
+                    for (int32 i = 0; i < Count; ++i)
+                    {
+                        Channel.FullWeights[i] = 100.0 * (i + 1) / Count;
+                    }
+                }
+            }
+            else if (Objects[Object].Kind == EKind::Shape)
+            {
+                FFbxFile::FShape& Shape = File.Shapes[ItemOf(Object)];
+                if (Shape.Positions.Num() != Shape.Offsets.Num())
+                {
+                    return Fail("a blend shape is damaged.");
+                }
+                if (Shape.Normals.Num() != Shape.Offsets.Num())
+                {
+                    Shape.Normals.Reset();
+                }
+            }
+        }
+        return true;
+    }
+
     bool FFbxReader::ReadSkins()
     {
         constexpr int32 kMatrixSize = 16;

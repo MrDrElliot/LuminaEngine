@@ -4,6 +4,7 @@
 #include "Modeling/ModelMeshBuild.h"
 #include "Modeling/ModelPrimitives.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "UI/Tools/BrushModeUI.h"
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/DynamicMeshComponent.h"
@@ -688,10 +689,10 @@ namespace Lumina
         }
         BrushUI::RowLabel("Offset");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::DragFloat2("##UVOffset", &UVOffset.x, 0.01f);
+        ImGuiX::DragFloat2("##UVOffset", &UVOffset.x, 0.01f);
         BrushUI::RowLabel("Scale");
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::DragFloat2("##UVScale", &UVScaleStep.x, 0.01f, 0.01f, 100.0f);
+        ImGuiX::DragFloat2("##UVScale", &UVScaleStep.x, 0.01f, 0.01f, 100.0f);
         BrushUI::Slider("Rotation", &UVRotation, -180.0f, 180.0f, "%.0f deg", kAccent);
         if (ActionButton(LE_ICON_AXIS_ARROW, "Apply UV Transform", "Moves, scales and turns the current UVs.", true))
         {

@@ -8,6 +8,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Progress/SlowTask.h"
 #include "FBXMeshBuilder.h"
+#include "MorphImport.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
 #include "Paths/Paths.h"
@@ -475,6 +476,11 @@ namespace Lumina
                     {
                         Key.Add(static_cast<uint32>(Material));
                     }
+                    // Alike at rest says nothing about how two meshes bend.
+                    if (!Mesh.BlendChannels.IsEmpty())
+                    {
+                        Key.Add(static_cast<uint32>(Index));
+                    }
                 });
             }
 
@@ -483,11 +489,27 @@ namespace Lumina
             {
                 NodeToBone.SetNum(File.Nodes.Num(), Constants::kIndexNone);
                 TVector<bool> bBone(File.Nodes.Num(), false);
-                for (const FFbxFile::FCluster& Cluster : File.Clusters)
+                const auto AddWithAncestors = [&](int32 Node)
                 {
-                    for (int32 Node = Cluster.Bone; Node > 0 && !bBone[Node]; Node = File.Nodes[Node].Parent)
+                    for (; Node > 0 && !bBone[Node]; Node = File.Nodes[Node].Parent)
                     {
                         bBone[Node] = true;
+                    }
+                };
+                for (const FFbxFile::FCluster& Cluster : File.Clusters)
+                {
+                    AddWithAncestors(Cluster.Bone);
+                }
+
+                HangsFrom.SetNum(File.Meshes.Num(), Constants::kIndexNone);
+                for (const int32 Mesh : Builder.UniqueMeshes())
+                {
+                    const bool  bNeedsBone = Settings.bImportBlendShapes && !File.Meshes[Mesh].BlendChannels.IsEmpty() && File.Meshes[Mesh].Skins.IsEmpty();
+                    const int32 Placed     = bNeedsBone ? Builder.FirstPlacement(Mesh) : Constants::kIndexNone;
+                    if (Placed != Constants::kIndexNone)
+                    {
+                        HangsFrom[Mesh] = NodeVisitOrder[Placed];
+                        AddWithAncestors(HangsFrom[Mesh]);
                     }
                 }
 
@@ -540,6 +562,14 @@ namespace Lumina
                     Skeleton->BoneNameToIndex[Bone.Name] = BoneIndex;
                 }
 
+                for (const int32 Node : HangsFrom)
+                {
+                    if (Node != Constants::kIndexNone)
+                    {
+                        Skeleton->Bones[NodeToBone[Node]].InvBindMatrix = Math::Inverse(Basis.BoneLocal(File.Nodes[Node].World, true));
+                    }
+                }
+
                 for (const FFbxFile::FSkin& Skin : File.Skins)
                 {
                     for (const int32 Index : Skin.Clusters)
@@ -567,8 +597,15 @@ namespace Lumina
                     [this](int32 Index, FStringView MeshName, FMeshResource& Static, FMeshResource& Skinned)
                     {
                         const FFbxFile::FMesh& Mesh = File.Meshes[Index];
-                        BuildFbxMesh(File, Mesh, NodeToBone, MeshName, [this](int32 Material) { return Builder.MaterialSlot(Material); },
-                                     !Mesh.Skins.IsEmpty() && !BoneNodes.IsEmpty() ? Skinned : Static);
+                        const int32    Node     = HangsFrom[Index];
+                        const bool     bSkinned = (!Mesh.Skins.IsEmpty() && !BoneNodes.IsEmpty()) || Node != Constants::kIndexNone;
+                        FMeshResource& Resource = bSkinned ? Skinned : Static;
+                        BuildFbxMesh(File, Mesh, NodeToBone, MeshName, bSkinned && Settings.bImportBlendShapes,
+                                     [this](int32 Material) { return Builder.MaterialSlot(Material); }, Resource);
+                        if (Node != Constants::kIndexNone)
+                        {
+                            BindToBone(Resource, NodeToBone[Node], Basis.World(File.Nodes[Node].World));
+                        }
                     });
             }
 
@@ -605,7 +642,21 @@ namespace Lumina
                     AddChannel(EPath::Rotation, Track.Rotation, &FAnimationChannel::Rotations, [&](const FDoubleQuat& Q) { return Basis.BoneRotation(Q, bTopLevel); });
                     AddChannel(EPath::Scale, Track.Scale, &FAnimationChannel::Scales, [&](const FDVector3& S) { return Basis.BoneScale(S, bTopLevel); });
                 }
-                if (!Clip->Channels.IsEmpty())
+                for (const FFbxFile::FBlendTrack& Track : Source.BlendTracks)
+                {
+                    TVector<float> Times;
+                    TVector<float> Weights;
+                    for (int32 i = 0; Settings.bImportBlendShapes && i < Track.Percent.Times.Num(); ++i)
+                    {
+                        Times.Add(static_cast<float>(Track.Percent.Times[i]));
+                        Weights.Add(static_cast<float>(Track.Percent.Values[i] / 100.0));
+                    }
+                    if (!Times.IsEmpty())
+                    {
+                        AddMorphCurve(*Clip, MorphTargetName(File.BlendChannels[Track.Channel].Name, static_cast<uint32>(Track.Channel)), Times, Weights);
+                    }
+                }
+                if (!Clip->Channels.IsEmpty() || !Clip->Curves.IsEmpty())
                 {
                     Data.Animations.Add(Move(Clip));
                 }
@@ -622,6 +673,8 @@ namespace Lumina
             TVector<int32>                NodeVisitOrder;     // parents before children
             TVector<int32>                NodeToBone;
             TVector<int32>                BoneNodes;
+            // The node each mesh with blend shapes but no skin hangs from, which is a bone as well.
+            TVector<int32>                HangsFrom;
         };
     }
 

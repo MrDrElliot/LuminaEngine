@@ -64,13 +64,6 @@ FGpuPoseArgs* Pass() { return GetPassArgs<FGpuPoseArgs>(); }
 
 groupshared float4 gWorld[LOCAL_SIZE_X * 3];
 
-// Four 16-bit signed normalized components, two to a word, sign-extended by the arithmetic shifts.
-float4 UnpackSnorm4(uint2 P)
-{
-    const int4 V = int4(int(P.x << 16) >> 16, int(P.x) >> 16, int(P.y << 16) >> 16, int(P.y) >> 16);
-    return max(float4(V) / 32767.0, -1.0);
-}
-
 // Locates the frame pair the way the CPU sampler does, so a time lands on the same two keys.
 void SampleBone(FGpuPoseClip Clip, float Time, uint Bone, out float4 Q, out float3 T)
 {

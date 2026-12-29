@@ -17,5 +17,7 @@ namespace Lumina::SaveGame
 
     // One streamed level's state, found again by each entity's id in the level file, so it outlives an unload and an edit to the level.
     RUNTIME_API void WriteStreamedLevel(TVector<uint8>& Out, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids);
-    RUNTIME_API void ReadStreamedLevel(const TVector<uint8>& In, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids);
+
+    // False when the level is damaged or misses an entity the save has alive, which only streaming it in again brings back.
+    RUNTIME_API bool ReadStreamedLevel(const TVector<uint8>& In, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids);
 }

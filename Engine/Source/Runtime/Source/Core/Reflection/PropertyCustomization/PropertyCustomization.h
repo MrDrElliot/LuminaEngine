@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include "Containers/Function.h"
+#include "Containers/Span.h"
+#include "Containers/String.h"
 #include "Memory/SmartPtr.h"
 #include "Core/Reflection/PropertyCustomization/PropertyEditContext.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
@@ -111,8 +113,8 @@ namespace Lumina
     {
     public:
 
-        // bInteractionActive is a held drag or an open popup; false closes the session on the next frame.
-        EPropertyChangeOp Advance(bool bDirty, bool bInteractionActive)
+        // bInteractionActive is a held drag or an open popup; false closes the session on the next frame, as a click or a pick wants.
+        EPropertyChangeOp Advance(bool bDirty, bool bInteractionActive = false)
         {
             if (bDirty)
             {
@@ -138,6 +140,16 @@ namespace Lumina
         bool bOpen = false;
     };
     
+    // What a details search is looking for.
+    struct FPropertySearch
+    {
+        FStringView Text;
+        // Only what differs from its default.
+        bool        bOnlyChanged = false;
+
+        bool IsActive() const { return bOnlyChanged || !Text.IsEmpty(); }
+    };
+
     struct RUNTIME_API IPropertyTypeCustomization : TSharedFromThis<IPropertyTypeCustomization>
     {
     public:
@@ -153,10 +165,20 @@ namespace Lumina
         virtual void HandleExternalUpdate(const TSharedPtr<FPropertyHandle>& Property) = 0;
 
         // Narrows what DrawProperty shows to the details search, and reports whether anything is left.
-        virtual bool ApplySearch(const TSharedPtr<FPropertyHandle>& Property, FStringView Text) { return true; }
+        virtual bool ApplySearch(const TSharedPtr<FPropertyHandle>& Property, const FPropertySearch& Search) { return true; }
 
         // Value editors stop at a set width so they stay beside their label, and a wide one such as a curve takes the whole row instead.
         virtual bool FillsRow() const { return false; }
+
+        // Names for the lines of a value drawn on several, one frame high each, which the panel shows where a heading already names the property.
+        virtual TSpan<const FCStringView> GetLineNames() const { return {}; }
+
+        // Whether one of those lines differs from the default, and puts just that one back.
+        virtual bool LineDiffers(const FPropertyHandle& Property, int32 Line) const { return false; }
+        virtual void ResetLine(const FPropertyHandle& Property, int32 Line) {}
+
+        // Set by the panel while those names are beside the value, so it need not mark the lines itself.
+        bool bLinesNamed = false;
 
         // Set by the panel. One whose own widgets write while it draws calls this before the first write, so undo keeps the old value.
         TFunction<void()> OpenEdit;

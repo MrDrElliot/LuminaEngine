@@ -1,4 +1,6 @@
+using LuminaBuildTool.Configuration;
 using LuminaBuildTool.Modes;
+using LuminaBuildTool.ProjectFiles.VisualStudio;
 using Xunit;
 
 namespace LuminaBuildTool.Tests;
@@ -10,6 +12,12 @@ public sealed class CleanModeTests : IDisposable
     public void Dispose()
     {
         Directory.Delete(TempDirectory, recursive: true);
+    }
+
+    private BuildDirectories MakeEngine()
+    {
+        Directory.CreateDirectory(Path.Combine(TempDirectory, "Engine", "Source", "Runtime"));
+        return BuildDirectories.Discover(TempDirectory, null);
     }
 
     [Fact]
@@ -30,37 +38,21 @@ public sealed class CleanModeTests : IDisposable
     }
 
     [Fact]
-    public void DeleteSolutionFiles_MatchesExactExtensionOnly()
+    public void FullClean_DeletesOnlyTheSolutionTheToolGenerates()
     {
-        string SolutionFile = Path.Combine(TempDirectory, "Foo.sln");
-        string SolutionXFile = Path.Combine(TempDirectory, "Foo.slnx");
-        string SettingsFile = Path.Combine(TempDirectory, "Foo.sln.DotSettings.user");
+        BuildDirectories Directories = MakeEngine();
+        string[] Generated = [Path.Combine(TempDirectory, "Lumina.sln"), Path.Combine(TempDirectory, "Lumina.slnx")];
+        string[] Kept = [Path.Combine(TempDirectory, "MyOwn.sln"), Path.Combine(TempDirectory, "Lumina.sln.DotSettings.user")];
+        foreach (string FilePath in Generated.Concat(Kept))
+        {
+            File.WriteAllText(FilePath, string.Empty);
+        }
 
-        File.WriteAllText(SolutionFile, string.Empty);
-        File.WriteAllText(SolutionXFile, string.Empty);
-        File.WriteAllText(SettingsFile, string.Empty);
+        Assert.Equal(Generated, SolutionWriter.GetPaths(Directories).Order(StringComparer.Ordinal));
+        Assert.True(CleanMode.CleanRoot(Directories, bFull: true, bDryRun: false));
 
-        bool bDeleted = CleanMode.DeleteSolutionFiles(TempDirectory, bDryRun: false);
-
-        Assert.True(bDeleted);
-        Assert.False(File.Exists(SolutionFile));
-        Assert.False(File.Exists(SolutionXFile));
-        Assert.True(File.Exists(SettingsFile));
-    }
-
-    [Theory]
-    [InlineData("-Full", "Full")]
-    [InlineData("-Key=Value", "Key")]
-    [InlineData("-Key:Value", "Key")]
-    public void OptionName_ParsesFlagsAndKeyValuePairs(string Argument, string Expected)
-    {
-        Assert.Equal(Expected, CleanMode.OptionName(Argument));
-    }
-
-    [Fact]
-    public void OptionName_ReturnsNullForBarePositional()
-    {
-        Assert.Null(CleanMode.OptionName("SomeTarget"));
+        Assert.All(Generated, FilePath => Assert.False(File.Exists(FilePath)));
+        Assert.All(Kept, FilePath => Assert.True(File.Exists(FilePath)));
     }
 
     [Fact]
@@ -68,7 +60,7 @@ public sealed class CleanModeTests : IDisposable
     {
         string[] Arguments =
         [
-            "Clean", "-Full", "-regenerate", "-Project=Game.lproject", "/EngineRoot:H:/Engine",
+            "Clean", "-Full", "-regenerate", "-Project=Game.lproject", "-EngineRoot:H:/Engine",
             "-Configuration=Debug", "-Verbose", "--", "-Platform=Linux",
         ];
 

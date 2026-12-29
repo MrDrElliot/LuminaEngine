@@ -90,6 +90,7 @@ namespace Lumina
             Prim.BoneSliceCount     = 0u;
             Prim.UploadedSliceBase  = kNoBoneSlice;
             Prim.UploadedPoseSerial = 0u;
+            Prim.UploadedMorphHash  = 0u;
         }
     }
 
@@ -501,35 +502,34 @@ namespace Lumina
 
     //~ Bone slices
 
-    uint32 FScenePrimitiveSet::TouchBoneSlice(uint32 Index, uint32 Count, uint32 FrameNumber)
+    uint32 FScenePrimitiveSet::TouchBoneSlice(uint32 Index, uint32 FrameNumber)
     {
         FScenePrimitive& Prim = Primitives[Index];
         Prim.BoneSliceFrame = FrameNumber;
 
-        return (Prim.BoneSliceBase != kNoBoneSlice && Prim.BoneSliceCount == Count)
-             ? Prim.BoneSliceBase
+        return (Prim.BoneSliceBase != kNoBoneSlice && Prim.BoneSliceCount == Prim.GetSliceSize())
+             ? Prim.BoneSliceBase + Prim.GetLeadRecords()
              : kNoBoneSlice;
     }
 
-    uint32 FScenePrimitiveSet::AcquireBoneSlice(uint32 Index, uint32 Count, uint32 FrameNumber)
+    uint32 FScenePrimitiveSet::AcquireBoneSlice(uint32 Index, uint32 FrameNumber)
     {
-        FScenePrimitive& Prim = Primitives[Index];
-        Prim.BoneSliceFrame = FrameNumber;
-
-        if (Prim.BoneSliceBase != kNoBoneSlice && Prim.BoneSliceCount == Count)
+        const uint32 Held = TouchBoneSlice(Index, FrameNumber);
+        if (Held != kNoBoneSlice)
         {
-            return Prim.BoneSliceBase;
+            return Held;
         }
 
+        FScenePrimitive& Prim = Primitives[Index];
         ScenePrimitiveSetInternal::ReleasePrimitiveBoneSlice(BoneSlices, Prim);
-        if (Count == 0u)
+        if (Prim.BoneCount == 0u)
         {
             return kNoBoneSlice;
         }
 
-        Prim.BoneSliceBase  = BoneSlices.Acquire(Count);
-        Prim.BoneSliceCount = Count;
-        return Prim.BoneSliceBase;
+        Prim.BoneSliceBase  = BoneSlices.Acquire(Prim.GetSliceSize());
+        Prim.BoneSliceCount = Prim.GetSliceSize();
+        return Prim.BoneSliceBase + Prim.GetLeadRecords();
     }
 
     void FScenePrimitiveSet::ReleaseStaleBoneSlices(uint32 FrameNumber, uint32 GraceFrames)

@@ -1,6 +1,7 @@
 #include "EditorPCH.h"
 #include "GLTFImporter.h"
 
+#include "MorphImport.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
 #include "Containers/StringFormat.h"
 #include "Core/Math/SIMD/PackHalf.h"
@@ -77,6 +78,7 @@ namespace Lumina
                 Scene.Step(0.15f, "Discovering scene...");
                 ReadScene();
                 ReadSkins();
+                HangBlendShapes();
                 ReadAnimations();
                 if (File.HasInvalidReference())
                 {
@@ -339,6 +341,7 @@ namespace Lumina
                 }
 
                 const int32 Added = Scene.AddNode(Move(Node));
+                NodeVisitOrder.Add(Index);
                 if (Source.Mesh != Constants::kIndexNone)
                 {
                     Scene.PlaceMesh(Added, Source.Mesh, World);
@@ -402,6 +405,10 @@ namespace Lumina
                     {
                         Key.Append({ static_cast<uint32>(Primitive.Mode), static_cast<uint32>(Primitive.Indices),
                                      static_cast<uint32>(Scene.MaterialSlot(Primitive.Material)), static_cast<uint32>(Primitive.Attributes.Num()) });
+                        for (const FGltfFile::FTarget& Target : Primitive.Targets)
+                        {
+                            Key.Append({ static_cast<uint32>(Target.Positions), static_cast<uint32>(Target.Normals) });
+                        }
                         for (const FGltfFile::FAttribute& Attribute : Primitive.Attributes)
                         {
                             const uint64 Semantic = Containers::HashBytes(Attribute.Semantic.GetData(), static_cast<size_t>(Attribute.Semantic.Len()));
@@ -428,7 +435,9 @@ namespace Lumina
                 for (int32 s = 0; s < Skins.Num(); ++s)
                 {
                     TVector<int32> Joints;
-                    THashMap<int32, int32> NodeToJoint;
+                    // A mesh is bound by the first skeleton, so what hangs from a node looks its bones up there as well.
+                    THashMap<int32, int32> OtherJoints;
+                    THashMap<int32, int32>& NodeToJoint = s == 0 ? NodeToBone : OtherJoints;
                     for (const FJsonValue& Joint : Skins[s]["joints"].AsArray())
                     {
                         if (const int32 Node = File.Reference(Joint, Root["nodes"]); Node != Constants::kIndexNone)
@@ -475,6 +484,65 @@ namespace Lumina
                 }
             }
 
+            // Makes a bone of a node and of everything above it that is not one yet.
+            int32 AddNodeBone(FSkeletonResource& Skeleton, int32 Node)
+            {
+                if (Node == Constants::kIndexNone)
+                {
+                    return Constants::kIndexNone;
+                }
+                if (const int32* Known = NodeToBone.Find(Node))
+                {
+                    return *Known;
+                }
+
+                const int32 Parent = AddNodeBone(Skeleton, File.Nodes()[Node].Parent);
+                const int32 Index  = Skeleton.Bones.Num();
+                FSkeletonResource::FBoneInfo& Bone = Skeleton.Bones.AddDefaultedGetRef();
+                Bone.Name           = SourceNameOr(File.Nodes()[Node].Name, "Bone", Node);
+                Bone.ParentIndex    = Parent;
+                Bone.LocalTransform = LocalMatrix(File.Nodes()[Node]);
+                Bone.InvBindMatrix  = Math::Inverse(WorldMatrix(Node));
+                Skeleton.BoneNameToIndex[Bone.Name] = Index;
+                NodeToBone.TryAdd(Node, Index);
+                return Index;
+            }
+
+            // Every mesh that has blend shapes but no skin hangs from the node that places it.
+            void HangBlendShapes()
+            {
+                HangsFrom.SetNum(File.Meshes().Num(), Constants::kIndexNone);
+                for (const int32 Index : Scene.UniqueMeshes())
+                {
+                    const FGltfFile::FMesh& Mesh = File.Meshes()[Index];
+                    const bool  bNeedsBone = Settings.bImportBlendShapes && !Mesh.TargetNames.IsEmpty() && !Algo::AnyOf(Mesh.Primitives, IsSkinned);
+                    const int32 Placed     = bNeedsBone ? Scene.FirstPlacement(Index) : Constants::kIndexNone;
+                    if (Placed == Constants::kIndexNone)
+                    {
+                        continue;
+                    }
+                    if (Data.Skeletons.IsEmpty())
+                    {
+                        Data.Skeletons.AddGetRef(MakeUnique<FSkeletonResource>())->Name = FName(*(FString(Scene.SourceName()) + "_Skeleton"));
+                    }
+                    HangsFrom[Index] = NodeVisitOrder[Placed];
+                    AddNodeBone(*Data.Skeletons[0], HangsFrom[Index]);
+                    Data.Skeletons[0]->BuildBindPoseCache();
+                }
+            }
+
+            TVector<FName> MorphNames(const FGltfFile::FMesh& Mesh) const
+            {
+                FMorphTargetSet Named;
+                TVector<FName>  Names;
+                for (int32 t = 0; t < Mesh.TargetNames.Num(); ++t)
+                {
+                    Names.Add(Named.MakeUniqueName(MorphTargetName(Mesh.TargetNames[t], static_cast<uint32>(t))));
+                    Named.Targets.AddDefaultedGetRef().Name = Names.Last();
+                }
+                return Names;
+            }
+
             void ReadAnimations()
             {
                 const TSpan<const FJsonValue> Animations = Root["animations"].AsArray();
@@ -499,7 +567,8 @@ namespace Lumina
                 const FStringView Target = Source["target"]["path"].AsString();
                 const int32 Node    = File.Reference(Source["target"]["node"], Root["nodes"]);
                 const int32 Sampler = File.Reference(Source["sampler"], Samplers);
-                if (Node == Constants::kIndexNone || Sampler == Constants::kIndexNone || (Target != "translation" && Target != "rotation" && Target != "scale"))
+                const bool  bWeights = Target == "weights";
+                if (Node == Constants::kIndexNone || Sampler == Constants::kIndexNone || (!bWeights && Target != "translation" && Target != "rotation" && Target != "scale"))
                 {
                     return;
                 }
@@ -514,6 +583,12 @@ namespace Lumina
                 // A cubic key is stored as its incoming tangent, value and outgoing tangent.
                 const bool  bCubic = Samplers[Sampler]["interpolation"].AsString() == "CUBICSPLINE";
                 const int32 Stride = bCubic ? 3 : 1;
+                if (bWeights)
+                {
+                    ReadWeights(File.Nodes()[Node].Mesh, Times, Values, bCubic, Clip);
+                    return;
+                }
+
                 const int32 Keys   = Math::Min(File.Count(Times), File.Count(Values) / Stride);
                 if (Keys == 0)
                 {
@@ -555,6 +630,34 @@ namespace Lumina
                 Clip.Channels.Add(Move(Channel));
             }
 
+            // Every key holds a weight for each blend shape in turn, and a cubic one has all of its tangents around them.
+            void ReadWeights(int32 Mesh, int32 TimesAccessor, int32 ValuesAccessor, bool bCubic, FAnimationResource& Clip) const
+            {
+                const TVector<FName> Names  = Mesh != Constants::kIndexNone && Settings.bImportBlendShapes ? MorphNames(File.Meshes()[Mesh]) : TVector<FName>();
+                const int32          Shapes = Names.Num();
+                const int32          Stride = Shapes * (bCubic ? 3 : 1);
+                const int32          Keys   = Shapes > 0 ? Math::Min(File.Count(TimesAccessor), File.Count(ValuesAccessor) / Stride) : 0;
+                if (Keys == 0)
+                {
+                    return;
+                }
+
+                TVector<float> Times(Keys);
+                TVector<float> Values(Keys * Stride);
+                TVector<float> Weights(Keys);
+                File.ReadFloats(TimesAccessor, Times.GetData(), Keys, 1);
+                File.ReadFloats(ValuesAccessor, Values.GetData(), Keys * Stride, 1);
+                for (int32 Shape = 0; Shape < Shapes; ++Shape)
+                {
+                    for (int32 Key = 0; Key < Keys; ++Key)
+                    {
+                        Weights[Key] = Values[Key * Stride + (bCubic ? Shapes : 0) + Shape];
+                    }
+                    AddMorphCurve(Clip, Names[Shape], Times, Weights);
+                }
+                Clip.Duration = Math::Max(Clip.Duration, Times.Last());
+            }
+
             bool ReadMeshes()
             {
                 for (const int32 Mesh : Scene.UniqueMeshes())
@@ -570,8 +673,10 @@ namespace Lumina
                     [&](int32 Index, FStringView MeshName, FMeshResource& Static, FMeshResource& Skinned)
                     {
                         const FGltfFile::FMesh& Mesh = File.Meshes()[Index];
-                        ReserveMesh(Mesh, Static, Skinned);
+                        const int32 Hangs = HangsFrom[Index];
+                        ReserveMesh(Mesh, Static, Skinned, Hangs != Constants::kIndexNone);
 
+                        const TVector<FName> Shapes = Settings.bImportBlendShapes ? MorphNames(Mesh) : TVector<FName>();
                         TVector<float> Scratch;
                         for (const FGltfFile::FPrimitive& Primitive : Mesh.Primitives)
                         {
@@ -580,16 +685,20 @@ namespace Lumina
                                 continue;
                             }
 
-                            FMeshResource& Resource = IsSkinned(Primitive) ? Skinned : Static;
+                            FMeshResource& Resource = IsSkinned(Primitive) || Hangs != Constants::kIndexNone ? Skinned : Static;
                             FFixedString SurfaceName(MeshName);
                             if (Mesh.Primitives.Num() > 1)
                             {
                                 SurfaceName.Append("_").Append(Format("{}", Resource.GetNumSurfaces()));
                             }
-                            if (!ReadPrimitive(Primitive, SurfaceName, Resource, Scratch))
+                            if (!ReadPrimitive(Primitive, SurfaceName, Shapes, Resource, Scratch))
                             {
                                 bIndicesFit = false;
                             }
+                        }
+                        if (Hangs != Constants::kIndexNone && Skinned.GetNumVertices() > 0)
+                        {
+                            BindToBone(Skinned, *NodeToBone.Find(Hangs), WorldMatrix(Hangs));
                         }
                     });
                 return bIndicesFit;
@@ -605,7 +714,7 @@ namespace Lumina
                 return Primitive.Find("JOINTS") != Constants::kIndexNone && Primitive.Find("WEIGHTS") != Constants::kIndexNone;
             }
 
-            void ReserveMesh(const FGltfFile::FMesh& Mesh, FMeshResource& Static, FMeshResource& Skinned) const
+            void ReserveMesh(const FGltfFile::FMesh& Mesh, FMeshResource& Static, FMeshResource& Skinned, bool bAllSkinned) const
             {
                 for (FMeshResource* Resource : { &Static, &Skinned })
                 {
@@ -613,7 +722,7 @@ namespace Lumina
                     int32 Indices  = 0;
                     for (const FGltfFile::FPrimitive& Primitive : Mesh.Primitives)
                     {
-                        if (IsGeometry(Primitive) && IsSkinned(Primitive) == Resource->bSkinnedMesh)
+                        if (IsGeometry(Primitive) && (bAllSkinned || IsSkinned(Primitive)) == Resource->bSkinnedMesh)
                         {
                             const int32 Count = File.Count(Primitive.Find("POSITION"));
                             Vertices += Count;
@@ -632,8 +741,42 @@ namespace Lumina
                 SIMD::PackHalf2x16Array(Scratch.GetData(), Out, static_cast<uint32>(Count));
             }
 
+            void ReadTargets(const FGltfFile::FPrimitive& Primitive, const TVector<FName>& Shapes, int32 Base, int32 Count, FMeshResource& Resource) const
+            {
+                FMorphTargetSet Morphs;
+                Morphs.NumVertices = static_cast<uint32>(Count);
+                TVector<FVector3> Positions(Count);
+                TVector<FVector3> Normals(Count);
+                const auto Read = [&](int32 Accessor, TVector<FVector3>& Out)
+                {
+                    Algo::Fill(Out, FVector3(0.0f));
+                    if (Accessor != Constants::kIndexNone)
+                    {
+                        File.ReadFloats(Accessor, &Out[0].x, Count, 3);
+                    }
+                };
+
+                for (int32 t = 0; t < Math::Min(Primitive.Targets.Num(), Shapes.Num()); ++t)
+                {
+                    Read(Primitive.Targets[t].Positions, Positions);
+                    Read(Primitive.Targets[t].Normals, Normals);
+                    TVector<FMorphOffset> Offsets;
+                    for (int32 i = 0; i < Count; ++i)
+                    {
+                        if (Positions[i] != FVector3(0.0f) || Normals[i] != FVector3(0.0f))
+                        {
+                            Offsets.Add({ static_cast<uint32>(i), ToEngineSpace(Positions[i]), ToEngineSpace(Normals[i]) });
+                        }
+                    }
+                    FMorphTarget& Target = Morphs.Targets.AddDefaultedGetRef();
+                    Target.Name = Shapes[t];
+                    Target.Frames.AddDefaultedGetRef().Pack(Move(Offsets));
+                }
+                Resource.Morphs.Append(Morphs, static_cast<uint32>(Base));
+            }
+
             // Appends one primitive as a surface, and returns false when its indices leave its vertices.
-            bool ReadPrimitive(const FGltfFile::FPrimitive& Primitive, const FFixedString& SurfaceName, FMeshResource& Resource, TVector<float>& Scratch) const
+            bool ReadPrimitive(const FGltfFile::FPrimitive& Primitive, const FFixedString& SurfaceName, const TVector<FName>& Shapes, FMeshResource& Resource, TVector<float>& Scratch) const
             {
                 const int32 Position = Primitive.Find("POSITION");
                 const int32 Count    = File.Count(Position);
@@ -704,6 +847,10 @@ namespace Lumina
 
                 if (Resource.bSkinnedMesh)
                 {
+                    ReadTargets(Primitive, Shapes, Base, Count, Resource);
+                }
+                if (IsSkinned(Primitive))
+                {
                     Scratch.SetNum(Count * 4);
                     File.ReadFloats(Primitive.Find("JOINTS"), Scratch.GetData(), Count, 4);
                     for (int32 i = 0; i < Count * 4; ++i)
@@ -757,6 +904,11 @@ namespace Lumina
 
             TVector<int32>              ImageSlots;
             THashMap<int32, FTransform> RootJointParents;
+            TVector<int32>              NodeVisitOrder;
+            // The bones of the first skeleton.
+            THashMap<int32, int32>      NodeToBone;
+            // The node each mesh with blend shapes but no skin hangs from, which is a bone as well.
+            TVector<int32>              HangsFrom;
         };
     }
 

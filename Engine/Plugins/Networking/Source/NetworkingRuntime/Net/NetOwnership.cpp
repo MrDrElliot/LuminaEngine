@@ -5,7 +5,6 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
-#include "Net/NetMessages.h"
 #include "Net/NetPrediction.h"
 #include "Net/NetReplication.h"
 #include "Net/NetSimulation.h"
@@ -21,6 +20,7 @@
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/SocketAttachmentComponent.h"
 #include "World/Entity/Systems/SystemContext.h"
+#include "World/Net/NetInterpolation.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
 
@@ -156,21 +156,7 @@ namespace Lumina
                     return;
                 }
 
-                const Physics::EPhysicsBodyStatus Status = PhysScene->GetBodyStatus(Entity);
-                if (Status == Physics::EPhysicsBodyStatus::Ready)
-                {
-                    // Recorded first, because the scene writes the new type into the component too.
-                    if (const SRigidBodyComponent* Body = Registry.TryGet<ECS::Read<SRigidBodyComponent>>(Entity))
-                    {
-                        Net.AuthoredBodyType = Body->BodyType;
-                    }
-                    PhysScene->ChangeBodyMotionType(Entity, EBodyType::Kinematic);
-                    Net.bProxyPhysicsConfigured = true;
-                }
-                else if (Status == Physics::EPhysicsBodyStatus::Missing || Status == Physics::EPhysicsBodyStatus::Failed)
-                {
-                    Net.bProxyPhysicsConfigured = !Registry.HasAny<SRigidBodyComponent>(Entity);
-                }
+                Net.bProxyPhysicsConfigured = NetInterpolation::FreezeBody(Registry, *PhysScene, Entity, Net.AuthoredBodyType);
             });
         }
     }

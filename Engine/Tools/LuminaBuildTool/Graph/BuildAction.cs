@@ -68,14 +68,15 @@ public sealed class BuildAction
 
     public IEnumerable<FileItem> AllProducedItems => ProducedItems.Concat(OptionalProducedItems);
 
-    private string? HistoryKeyOverride;
+    // Set when several targets write the same primary output, so each keeps its own command and input record.
+    public string RecordOwner { get; set; } = string.Empty;
 
-    // Set when several targets produce the same primary output, so each keeps its own command and input record.
-    public string HistoryKey
-    {
-        get => HistoryKeyOverride ?? ProducedItems[0].Location;
-        set => HistoryKeyOverride = value;
-    }
+    public string HistoryKey => RecordOwner.Length == 0 ? ProducedItems[0].Location : ProducedItems[0].Location + OwnerSeparator + RecordOwner;
+
+    // Not legal in a Windows path, and no output of ours has one on Linux.
+    private const char OwnerSeparator = '|';
+
+    public static string OutputOf(string HistoryKey) => HistoryKey.Split(OwnerSeparator)[0];
 
     /// <summary>Explicit ordering edges for actions that do not communicate through files.</summary>
     public List<BuildAction> OrderDependencies { get; } = new();

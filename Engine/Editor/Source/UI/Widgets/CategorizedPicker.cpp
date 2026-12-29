@@ -15,10 +15,8 @@ namespace Lumina
     namespace
     {
         // Unscaled, so they follow the editor's UI scale like the fonts do.
-        constexpr float kPickerWidth      = 380.0f;
         constexpr float kPickerListHeight = 380.0f;
 
-        float PickerWidth()      { return kPickerWidth * ImGuiX::GetUIScale(); }
         float PickerListHeight() { return kPickerListHeight * ImGuiX::GetUIScale(); }
 
         // Up to this many items, every category starts open, since collapsing a short list only hides it.
@@ -145,8 +143,9 @@ namespace Lumina
         }
 
         const float UIScale = ImGuiX::GetUIScale();
+        const float PickerWidth = Width * UIScale;
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * UIScale, 6.0f * UIScale));
-        ImGui::SetNextItemWidth(PickerWidth());
+        ImGui::SetNextItemWidth(PickerWidth);
         if (bAppearing)
         {
             ImGui::SetKeyboardFocusHere();
@@ -181,9 +180,11 @@ namespace Lumina
 
         int32 Picked = -1;
         DrawingOrder.Reset();
+        const int32 Total = Items.Num();
+        const int32 Shown = IsSearching() ? CountItems(0, true) : Total;
 
         ImGui::Spacing();
-        if (ImGui::BeginChild("##PickerList", ImVec2(PickerWidth(), PickerListHeight())))
+        if (ImGui::BeginChild("##PickerList", ImVec2(PickerWidth, PickerListHeight())))
         {
             // Searching expands categories under its own ids, so the user's browsing layout survives clearing the query.
             ImGui::PushID(IsSearching() ? 1 : 0);
@@ -200,7 +201,7 @@ namespace Lumina
             }
             ImGui::PopID();
 
-            if (DrawingOrder.IsEmpty())
+            if (Shown == 0)
             {
                 ImGui::Spacing();
                 ImGui::TextDisabled(Items.IsEmpty() ? "Nothing to pick from." : "No matches.");
@@ -209,8 +210,6 @@ namespace Lumina
         ImGui::EndChild();
 
         ImGui::Separator();
-        const int32 Total = Items.Num();
-        const int32 Shown = IsSearching() ? CountItems(0, true) : Total;
         const FString Count = IsSearching()
             ? Lumina::Format("{} of {} {}", Shown, Total, ItemNoun)
             : Lumina::Format("{} {}", Total, ItemNoun);
@@ -218,7 +217,7 @@ namespace Lumina
         if (SelectedItem >= 0)
         {
             constexpr const char* EnterHint = "Enter to pick";
-            ImGui::SameLine(PickerWidth() - ImGui::CalcTextSize(EnterHint).x);
+            ImGui::SameLine(PickerWidth - ImGui::CalcTextSize(EnterHint).x);
             ImGui::TextDisabled("%s", EnterHint);
         }
 
@@ -450,6 +449,7 @@ namespace Lumina
         ImGui::PushID(ItemIndex);
         ImGui::BeginDisabled(Item.bDisabled);
         const ImVec2 RowStart = ImGui::GetCursorScreenPos();
+        const float RowRight = RowStart.x + ImGui::GetContentRegionAvail().x;
         if (ImGui::Selectable("##Item", bSelected, ImGuiSelectableFlags_SpanAvailWidth, ImVec2(0.0f, ImGui::GetTextLineHeight() + 4.0f)))
         {
             OutPicked = ItemIndex;
@@ -468,6 +468,14 @@ namespace Lumina
             ImGui::SameLine();
         }
         DrawPickerMatchedName(Item.Name, ItemMatches[ItemIndex]);
+        if (!Item.Detail.IsEmpty())
+        {
+            ImGui::SameLine();
+            const ImVec2 NameEnd = ImGui::GetCursorScreenPos();
+            const float DetailX = RowRight - ImGui::CalcTextSize(*Item.Detail).x - ImGui::GetStyle().FramePadding.x;
+            ImGui::SetCursorScreenPos(ImVec2(Math::Max(NameEnd.x, DetailX), NameEnd.y));
+            ImGui::TextDisabled("%s", *Item.Detail);
+        }
         ImGui::EndDisabled();
 
         if (bHovered && !Item.Tooltip.IsEmpty())

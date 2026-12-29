@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "ModuleInterface.h"
-#include "Containers/HashTable.h"
 #include "Containers/Pair.h"
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
@@ -67,16 +66,15 @@
 
 #else
 
-// A game module draws developer UI with its own copy of ImGui, so it always exports the hook that shares the engine's context.
-#if defined(LUMINA_GAME_MODULE) && USING(WITH_DEV_UI)
+// Set by the build rules for a module that lists ImGui, which has its own copy of it and needs the engine's context.
+#if defined(LUMINA_DRAWS_IMGUI)
 #include "Tools/UI/ImGui/ImGuiModule.h"
-#define LUMINA_GAME_MODULE_IMGUI() LUMINA_MODULE_IMGUI()
 #else
-#define LUMINA_GAME_MODULE_IMGUI() static_assert(true, "")
+#define LUMINA_MODULE_IMGUI() static_assert(true, "")
 #endif
 
 #define IMPLEMENT_MODULE(ModuleClass, ModuleName)                                           \
-    LUMINA_GAME_MODULE_IMGUI();                                                             \
+    LUMINA_MODULE_IMGUI();                                                                  \
     extern "C" DLL_EXPORT const char* LuminaModuleABISignature()                            \
     {                                                                                       \
         return LUMINA_MODULE_ABI_SIGNATURE;                                                 \
@@ -92,14 +90,6 @@
 
 namespace Lumina
 {
-    struct RUNTIME_API FModuleInfo
-    {
-        FName ModuleName;
-        TUniquePtr<IModuleInterface> ModuleInterface;
-        // Null in monolithic builds, so UnloadModule must guard FreeDLLHandle on it.
-        void* ModuleHandle = nullptr;
-    };
-
     using ModuleInitFunc = IModuleInterface* (*)();
     // ABI guard export (see LUMINA_MODULE_ABI_SIGNATURE); returns a static string, ABI-safe to call.
     using ModuleABIFunc = const char* (*)();
@@ -123,60 +113,43 @@ namespace Lumina
 
         RUNTIME_API static FModuleManager& Get();
 
-        // Monolithic builds resolve through the static registry by basename without touching the filesystem.
-        RUNTIME_API IModuleInterface* LoadModule(FStringView ModulePath);
-        RUNTIME_API bool UnloadModule(FStringView ModuleName);
+        // Starts the module linked into this program under Name, or else the library at BinaryPath. Null leaves the reason in OutProblem, worded to follow the name.
+        RUNTIME_API IModuleInterface* LoadModule(const FName& Name, FStringView BinaryPath, FString& OutProblem);
 
-        // Newest first, so a module is gone before anything it was loaded on top of.
+        // Newest first, so a module still has everything it was loaded on top of.
+        RUNTIME_API void NotifyEngineShutdown();
         RUNTIME_API void UnloadAllModules();
 
-        // Safe at file-scope init because the Meyer's singleton resolves on first use.
+        // For a host that links a module in without IMPLEMENT_MODULE.
         RUNTIME_API void AddStaticModuleFactory(const FName& Name, ModuleInitFunc Factory);
 
-        // True if a module with this bare name is statically linked (monolithic builds).
-        bool HasStaticFactory(const FName& Name) const { return FindStaticFactory(Name) != nullptr; }
-
-        // Why the most recent LoadModule failed, or empty on success. Reset at the start of each call.
-        RUNTIME_API const FString& GetLastLoadError() const { return LastLoadError; }
-
-        // ImGui is a StaticLib, so each module DLL has its own context and allocator globals.
+        // ImGui is a static library, so each module that draws has its own context and allocator globals.
         RUNTIME_API void NotifyImGuiReady(void* InImGuiContext, void* InImPlotContext);
 
         // False when Directory is already on the list.
         RUNTIME_API bool AddDLLSearchPath(const FString& Directory);
         RUNTIME_API TVector<FString> GetDLLSearchPaths() const;
 
-
     private:
 
-        FModuleInfo* GetOrCreateModuleInfo(const FName& ModuleName);
+        struct FLoadedModule
+        {
+            FName                        Name;
+            TUniquePtr<IModuleInterface> Interface;
+            // Null for a module linked into the program.
+            void*                        Library = nullptr;
+        };
 
-        // No-op for static modules, modules without the hook, or before NotifyImGuiReady has run.
-        void SyncModuleImGui(const FModuleInfo& ModuleInfo);
-
-        // Static-registry lookup by bare name (no config suffix); nullptr if not registered.
+        IModuleInterface* StartModule(const FName& Name, ModuleInitFunc Factory, void* Library);
+        void SyncModuleImGui(const FLoadedModule& Module) const;
         ModuleInitFunc FindStaticFactory(const FName& Name) const;
 
-
-    private:
-
-        THashMap<FName, FModuleInfo> ModuleHashMap;
-
-        // Appended once StartupModule returns, so a module it loaded itself counts as older.
-        TVector<FName> LoadOrder;
-
-        // Static module factories from IMPLEMENT_MODULE in monolithic builds (linear list).
+        // In the order they finished starting, so a module that loads another counts as newer.
+        TVector<FLoadedModule> Modules;
         TVector<TPair<FName, ModuleInitFunc>> StaticModuleFactories;
-
-        // Drains FStaticModuleRegistration::Head into StaticModuleFactories exactly once.
-        mutable bool bStaticFactoriesDrained = false;
-
-        // Reason the last LoadModule failed, such as an ABI or BuildId mismatch; see GetLastLoadError.
-        FString LastLoadError;
-
         TMutex<TVector<FString>> DLLSearchPaths;
 
-        // Opaque void* keeps ImGui out of this header, and these stay null until NotifyImGuiReady.
+        // Opaque to keep ImGui out of this header, and null until NotifyImGuiReady.
         void* ImGuiContextPtr  = nullptr;
         void* ImPlotContextPtr = nullptr;
     };

@@ -206,6 +206,97 @@ namespace Lumina::Physics
             Query.OverlapCount = Written + 1;
             return true;
         }
+
+        struct FNearbyShapes
+        {
+            TSpan<const ECS::FEntity> IgnoreEntities;
+            TSpan<FRoundedBox>        Out;
+            int32                     Count    = 0;
+            bool                      bSurface = false;
+        };
+
+        // The box along the hull's own faces, which is the hull itself when that is a box.
+        FRoundedBox BoxAroundHull(const b3HullData& Hull)
+        {
+            const b3Plane* Planes = b3GetHullPlanes(&Hull);
+            const FVector3 X = Box3DUtils::FromB3Vec3(Planes[0].normal);
+            FVector3 Across  = FVector3(0.0f);
+            float    Aligned = 1.0f;
+            for (int32 i = 1; i < Hull.faceCount; ++i)
+            {
+                const FVector3 Normal = Box3DUtils::FromB3Vec3(Planes[i].normal);
+                const float    Along  = Math::Abs(Math::Dot(X, Normal));
+                if (Along < Aligned)
+                {
+                    Aligned = Along;
+                    Across  = Normal;
+                }
+            }
+            const FVector3 Y = Math::Normalize(Across - X * Math::Dot(X, Across));
+            const FMatrix3 Axes(X, Y, Math::Cross(X, Y));
+            const FMatrix3 ToAxes = Math::Transpose(Axes);
+
+            SAABB Box(FVector3(FLT_MAX), FVector3(-FLT_MAX));
+            const b3Vec3* Points = b3GetHullPoints(&Hull);
+            for (int32 i = 0; i < Hull.vertexCount; ++i)
+            {
+                const FVector3 Point = ToAxes * Box3DUtils::FromB3Vec3(Points[i]);
+                Box.Min = Math::Min(Box.Min, Point);
+                Box.Max = Math::Max(Box.Max, Point);
+            }
+            return { Axes * Box.GetCenter(), 0.0f, Math::ToQuat(Axes), Box.GetSize() * 0.5f };
+        }
+
+        bool NearbyShapeCallback(b3ShapeId ShapeId, void* Context)
+        {
+            FNearbyShapes&  Nearby = *static_cast<FNearbyShapes*>(Context);
+            const b3BodyId  Body   = b3Shape_GetBody(ShapeId);
+            if (b3Shape_IsSensor(ShapeId) || IsIgnored(Nearby.IgnoreEntities, EntityOfBody(Body)))
+            {
+                return true;
+            }
+
+            FRoundedBox Shape;
+            switch (b3Shape_GetType(ShapeId))
+            {
+            case b3_sphereShape:
+                {
+                    const b3Sphere Sphere = b3Shape_GetSphere(ShapeId);
+                    Shape.Center = Box3DUtils::FromB3Vec3(Sphere.center);
+                    Shape.Radius = Sphere.radius;
+                    break;
+                }
+            case b3_capsuleShape:
+                {
+                    const b3Capsule Capsule = b3Shape_GetCapsule(ShapeId);
+                    const FVector3  First   = Box3DUtils::FromB3Vec3(Capsule.center1);
+                    const FVector3  Along   = Box3DUtils::FromB3Vec3(Capsule.center2) - First;
+                    const float     Length  = Math::Length(Along);
+                    Shape.Center     = First + Along * 0.5f;
+                    Shape.Radius     = Capsule.radius;
+                    Shape.HalfExtent = FVector3(0.0f, Length * 0.5f, 0.0f);
+                    Shape.Rotation   = Length > Math::kSmallNumber ? Math::RotationBetween(FVector3(0.0f, 1.0f, 0.0f), Along / Length) : FQuat::Identity();
+                    break;
+                }
+            case b3_hullShape:
+                Shape = BoxAroundHull(*b3Shape_GetHull(ShapeId));
+                break;
+            default:
+                Nearby.bSurface = true;
+                return true;
+            }
+
+            if (Nearby.Count >= Nearby.Out.Num())
+            {
+                return !Nearby.bSurface;
+            }
+            const b3WorldTransform At       = b3Body_GetTransform(Body);
+            const FQuat            Rotation = Box3DUtils::FromB3Quat(At.q);
+            Shape.Center   = Box3DUtils::FromB3Vec3(At.p) + Rotation * Shape.Center;
+            Shape.Rotation = Rotation * Shape.Rotation;
+            Nearby.Out[Nearby.Count++] = Shape;
+            return true;
+        }
     }
 
     int32 FBox3DPhysicsScene::ResolveHitBoneIndex(ECS::FEntity Entity, b3BodyId BodyId) const
@@ -457,6 +548,16 @@ namespace Lumina::Physics
 
         b3World_OverlapShape(WorldId, Box3DUtils::ToB3Vec3(Center), &Proxy, MakeLayerFilter(LayerMask), &OverlapCallback, &Query);
         return Query.OverlapCount;
+    }
+
+    int32 FBox3DPhysicsScene::GatherNearbyShapes(const SAABB& Bounds, ECollisionProfiles LayerMask, TSpan<const ECS::FEntity> IgnoreEntities,
+                                                 TSpan<FRoundedBox> Out, bool& bOutSurface) const
+    {
+        FNearbyShapes Nearby{ IgnoreEntities, Out };
+        const b3AABB Box{ Box3DUtils::ToB3Vec3(Bounds.Min), Box3DUtils::ToB3Vec3(Bounds.Max) };
+        b3World_OverlapAABB(WorldId, Box, MakeLayerFilter(LayerMask), &NearbyShapeCallback, &Nearby);
+        bOutSurface = Nearby.bSurface;
+        return Nearby.Count;
     }
 
     bool FBox3DPhysicsScene::GetClosestPointOnBody(ECS::FEntity Entity, const FVector3& Point, FVector3& OutPoint) const

@@ -9,8 +9,6 @@
 
 namespace Lumina
 {
-    class FObjectProperty;
-
     enum class EAssetIssueSeverity : uint8
     {
         Warning,
@@ -63,12 +61,6 @@ namespace Lumina
 
     private:
 
-        struct FEntry
-        {
-            TStrongObjectPtr<CAssetValidator> Validator;
-            const FObjectProperty*            AssetProperty = nullptr;
-        };
-
-        TVector<FEntry> Entries;
+        TVector<TStrongObjectPtr<CAssetValidator>> Validators;
     };
 }

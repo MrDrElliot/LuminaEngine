@@ -15,6 +15,7 @@
 namespace Lumina
 {
     namespace ECS { class FRegistry; }
+    struct SLevelInstanceComponent;
 
     REFLECT()
     enum class ELevelState : uint8
@@ -75,10 +76,14 @@ namespace Lumina
         FUNCTION()
         bool IsHostDriven() const;
 
+        // Outer levels come before the ones nested in them.
         FUNCTION()
         void GetLoadedLevels(TVector<ECS::FEntity>& Out) const;
 
-        // What the instance brought in, in level order, so an entry's position is its SStreamedEntityComponent::LevelIndex, and empty until it has loaded.
+        // True while a level's entities are being copied in, for what reacts to a component appearing and should leave a level's alone.
+        bool IsPlacingLevel() const { return bPlacingLevel; }
+
+        // What the instance brought in, in level order, so an entry's position is its SStreamedEntityComponent::LevelIndex. An entity left out or destroyed since keeps its place, no longer valid.
         FUNCTION()
         TSpan<const ECS::FEntity> GetLevelEntities(ECS::FEntity Instance) const;
 
@@ -135,12 +140,20 @@ namespace Lumina
         void RetireNestedIn(ECS::FEntity Instance);
         void Restream(const FGuid& Level);
 
-        bool StreamIn(ECS::FEntity Instance);
+        // Runs Edit now on the main thread, or at the next flush from a parallel system or worker, which others may be reading beside.
+        template<typename TEdit>
+        void AtSyncPoint(TEdit&& Edit);
+
+        const SLevelInstanceComponent* FindInstance(ECS::FEntity Instance) const;
+        uint32 GetNestingDepth(ECS::FEntity Instance) const;
+
+        void StreamIn(ECS::FEntity Instance);
         void StreamOut(ECS::FEntity Instance);
 
         void OnTemplateLoaded(ECS::FEntity Instance, uint32 Serial, CWorld* Template);
         void Instantiate(ECS::FEntity Instance, uint32 Serial);
-        void DropEntities(ECS::FEntity Instance, FLevelRecord& Record);
+        void CopyLevel(ECS::FEntity Instance, FLevelRecord& Record, ECS::FRegistry& Source, THashMap<ECS::FEntity, ECS::FEntity>& OutMap);
+        void DropEntities(ECS::FEntity Instance);
         void FlushPending();
 
         // Queues instances placed or given another level since the last look, which a property edit or a script reports to nothing.
@@ -160,5 +173,10 @@ namespace Lumina
 
         // Instances whose entities are being destroyed, which hold only levels already retired.
         TVector<ECS::FEntity> Dropping;
+
+        bool bPlacingLevel = false;
+
+        // While a save is read back, so a level it takes away does not write this session's state over what was read.
+        bool bRestoring = false;
     };
 }

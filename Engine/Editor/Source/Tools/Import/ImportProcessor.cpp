@@ -121,7 +121,8 @@ namespace Lumina
             {
                 if (Resource >= 0 && Resource < Local.Num())
                 {
-                    Grow(Local[Resource].ToWorld(Instance.WorldTransform));
+                    // A skinned mesh is placed by its bones alone.
+                    Grow(Data.Resources[Resource]->bSkinnedMesh ? Local[Resource] : Local[Resource].ToWorld(Instance.WorldTransform));
                 }
             }
         }

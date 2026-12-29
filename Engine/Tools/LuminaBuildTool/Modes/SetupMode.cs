@@ -332,16 +332,23 @@ public static class SetupMode
     }
 
     // A build against an older bundle fails in ways that never name External/, so it says so first.
-    public static void WarnIfStale(BuildDirectories Directories)
+    public static void WarnIfMissingOrStale(BuildDirectories Directories)
     {
         DependencyBundle? Bundle = Bundles.FirstOrDefault(B => B.Platform == BuildPlatformRegistry.HostPlatform);
         string ExternalDirectory = Path.Combine(Directories.EngineRoot, "External");
-        if (Bundle is null || Bundle.Sha256.Length == 0 || !File.Exists(Bundle.SentinelIn(ExternalDirectory)) || Bundle.IsInstalledIn(ExternalDirectory))
+        if (Bundle is null || Directories.bInstalled)
         {
             return;
         }
 
-        Log.Warning("External/ is not the {0} bundle this checkout pins. Run {1} to update it.", Bundle.AssetName, RunMode.HostScriptName("Setup"));
+        if (!File.Exists(Bundle.SentinelIn(ExternalDirectory)))
+        {
+            Log.Warning("External/ does not hold the engine's dependencies yet. Run {0} once to fetch them.", RunMode.HostScriptName("Setup"));
+        }
+        else if (Bundle.Sha256.Length > 0 && !Bundle.IsInstalledIn(ExternalDirectory))
+        {
+            Log.Warning("External/ is not the {0} bundle this checkout pins. Run {1} to update it.", Bundle.AssetName, RunMode.HostScriptName("Setup"));
+        }
     }
 
     private static bool VerifyChecksum(string FilePath, string Expected)

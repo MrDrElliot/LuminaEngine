@@ -132,19 +132,6 @@ public sealed class RulesAssembly
         return TargetFiles.TryGetValue(Name, out RulesFile? File) ? File.Location : string.Empty;
     }
 
-    public IEnumerable<string> GetAllRulesFilePaths()
-    {
-        foreach (RulesFile File in TargetFiles.Values)
-        {
-            yield return File.Location;
-        }
-
-        foreach (RulesFile File in ModuleFiles.Values)
-        {
-            yield return File.Location;
-        }
-    }
-
     public TargetRules CreateTargetRules(string Name, TargetInfo Info)
     {
         if (TestSuites.TryGetValue(Name, out TestSuite? Suite))
@@ -196,6 +183,7 @@ public sealed class RulesAssembly
         }
 
         RulesFile File = ModuleFiles[Name];
+        ModuleHostType? Listed = FindListedHostType(Name, File);
 
         ModuleRules.PendingConstruction = new ModuleRules.ConstructionContext
         {
@@ -203,11 +191,20 @@ public sealed class RulesAssembly
             RulesFile = File.Location,
             ModuleDirectory = File.Directory,
             PluginName = File.PluginName ?? string.Empty,
+            HostType = Listed ?? ModuleHostType.Runtime,
         };
 
         try
         {
             ModuleRules Rules = (ModuleRules)Instantiate(RulesType, Info, File);
+
+            if (Listed is not null && Rules.HostType != Listed)
+            {
+                throw new BuildException(
+                    $"'{File.Location}' sets HostType to {Rules.HostType}, but plugin '{File.PluginName}' lists {Name} as {Listed}. Take HostType out of the Build.cs.");
+            }
+
+            Rules.OnDeclared();
 
             // A Build.cs sitting at its own source root would otherwise walk its suites back into itself.
             foreach (TestSuite OwnSuite in TestSuites.Values)
@@ -224,6 +221,13 @@ public sealed class RulesAssembly
         {
             ModuleRules.PendingConstruction = null;
         }
+    }
+
+    private ModuleHostType? FindListedHostType(string Name, RulesFile File)
+    {
+        return Plugins.FirstOrDefault(Plugin => Plugin.Name == File.PluginName)?
+            .Modules.FirstOrDefault(Entry => string.Equals(Entry.Name, Name, StringComparison.OrdinalIgnoreCase))?
+            .GetHostType();
     }
 
     private ModuleRules CreateTestSuiteModuleRules(TestSuite Suite, TargetInfo Info)

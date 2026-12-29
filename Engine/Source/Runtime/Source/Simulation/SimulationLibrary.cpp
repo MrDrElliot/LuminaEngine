@@ -185,10 +185,7 @@ namespace Lumina
             LOG_ERROR("Simulation: a client joins the session its host starts, so it cannot start one.");
             return false;
         default:
-            {
-                INetworkRuntime* Runtime = GetNetworkRuntime();
-                return Runtime != nullptr && Runtime->StartSimulationSession(World, Struct, Seed);
-            }
+            return GetNetworkRuntime().StartSimulationSession(World, Struct, Seed);
         }
     }
 

@@ -47,16 +47,40 @@ namespace Lumina::Import::Mesh
             return Placed;
         }
 
+        struct FPart
+        {
+            int32 FirstVertex;
+            int32 VertexCount;
+            int32 FirstIndex;
+            int32 IndexCount;
+        };
+
+        void TransformPart(FMeshResource& Mesh, const FPart& Part, const FMatrix4& World)
+        {
+            const FMatrix3 Linear(World);
+            const FMatrix3 NormalMatrix = Math::Transpose(Math::Inverse(Linear));
+            for (int32 i = Part.FirstVertex; i < Part.FirstVertex + Part.VertexCount; ++i)
+            {
+                Mesh.Positions[i] = FVector3(World * FVector4(Mesh.Positions[i], 1.0f));
+                Mesh.Normals[i]   = PackNormal(Math::Normalize(NormalMatrix * UnpackNormal(Mesh.Normals[i])));
+            }
+
+            // A mirrored placement turns every triangle over, so two corners trade places to keep it facing out.
+            const bool bMirrored = Math::Determinant(Linear) < 0.0f;
+            for (int32 i = Part.FirstIndex; bMirrored && i + 2 < Part.FirstIndex + Part.IndexCount; i += 3)
+            {
+                Mesh.Indices.Swap(i + 1, i + 2);
+            }
+        }
+
         void CopyPlaced(const FPlacedMesh& Placed, FMeshResource& Target)
         {
             const FMeshResource& Source = *Placed.Mesh;
-            const FMatrix3 Linear(Placed.World);
-            const FMatrix3 NormalMatrix = Math::Transpose(Math::Inverse(Linear));
             for (int32 i = 0; i < Source.GetNumVertices(); ++i)
             {
                 const int32 Out = Placed.FirstVertex + i;
-                Target.Positions[Out] = FVector3(Placed.World * FVector4(Source.Positions[i], 1.0f));
-                Target.Normals[Out]   = PackNormal(Math::Normalize(NormalMatrix * UnpackNormal(Source.Normals[i])));
+                Target.Positions[Out] = Source.Positions[i];
+                Target.Normals[Out]   = Source.Normals[i];
                 Target.UVs[Out]       = Source.UVs[i];
                 Target.UVs1[Out]      = Source.UVs1[i];
                 Target.Colors[Out]    = Source.Colors[i];
@@ -66,19 +90,11 @@ namespace Lumina::Import::Mesh
                     Target.JointWeights[Out] = Source.JointWeights[i];
                 }
             }
-
-            const int32 IndexCount = Source.GetNumIndices();
-            for (int32 i = 0; i < IndexCount; ++i)
+            for (int32 i = 0; i < Source.GetNumIndices(); ++i)
             {
                 Target.Indices[Placed.FirstIndex + i] = Source.Indices[i] + (uint32)Placed.FirstVertex;
             }
-
-            // A mirrored placement turns every triangle over, so two corners trade places to keep it facing out.
-            const bool bMirrored = Math::Determinant(Linear) < 0.0f;
-            for (int32 i = Placed.FirstIndex; bMirrored && i + 2 < Placed.FirstIndex + IndexCount; i += 3)
-            {
-                Target.Indices.Swap(i + 1, i + 2);
-            }
+            TransformPart(Target, { Placed.FirstVertex, Source.GetNumVertices(), Placed.FirstIndex, Source.GetNumIndices() }, Placed.World);
         }
 
         bool MergePlacements(TSpan<FPlacedMesh> Placed, FMeshResource& Target, FString& OutError)
@@ -113,8 +129,21 @@ namespace Lumina::Import::Mesh
             {
                 CopyPlaced(Placed[Index], Target);
             });
+
+            // Only skinned pieces carry blend shapes, and those are placed by their bones rather than a transform.
+            for (const FPlacedMesh& Piece : Placed)
+            {
+                Target.Morphs.Append(Piece.Mesh->Morphs, (uint32)Piece.FirstVertex);
+            }
+            Target.Morphs.NumVertices = (uint32)Vertices;
             return true;
         }
+    }
+
+    void BakeTransform(FMeshResource& Mesh, const FMatrix4& World)
+    {
+        TransformPart(Mesh, { 0, Mesh.GetNumVertices(), 0, Mesh.GetNumIndices() }, World);
+        Mesh.Morphs.Transform(FMatrix3(World));
     }
 
     bool MergeMeshes(FMeshImportData& Data, FString& OutError)

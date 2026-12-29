@@ -16,11 +16,11 @@ public readonly struct Connection : IEquatable<Connection>
 
     public static Connection Host => default;
 
-    public static Connection Local => new(Networking.LocalConnectionId(Engine.World));
+    public static Connection Local => new(Engine.World.Net.GetLocalConnection());
 
     public bool IsHost => Id == 0;
 
-    public bool IsLocal => Id == Networking.LocalConnectionId(Engine.World);
+    public bool IsLocal => this == Local;
 
     public bool Equals(Connection Other) => Id == Other.Id;
     public override bool Equals(object? Obj) => Obj is Connection Other && Equals(Other);
@@ -45,37 +45,16 @@ public static class Networking
     public static bool IsBot => Engine.World.IsBotWorld();
 
     // Remote connections that finished joining, which a client has no view of.
-    public static IReadOnlyList<Connection> Connections => GetConnections(Engine.World);
+    public static IReadOnlyList<Connection> Connections => Array.ConvertAll(Engine.World.Net.GetConnections(), Id => new Connection(Id));
 
     // A host and a standalone world are always in session, and a client is once it has joined.
-    public static bool IsConnected => !Engine.World.IsClient || Engine.World.Net.IsJoined();
+    public static bool IsConnected => Engine.World.Net.IsJoined();
 
     // The entity Connection owns, preferring one with a character controller, or FEntity.Null.
     public static FEntity PawnOf(Connection Connection) => Engine.World.Net.GetOwnedPawn(Connection.Id);
 
     // This peer's own pawn, found by ownership.
     public static FEntity LocalPawn => PawnOf(Connection.Local);
-
-    internal static uint LocalConnectionId(Lumina.CWorld World)
-    {
-        return World.IsClient ? World.Net.GetLocalConnection() : 0u;
-    }
-
-    internal static IReadOnlyList<Connection> GetConnections(Lumina.CWorld World)
-    {
-        if (!World.IsServer)
-        {
-            return Array.Empty<Connection>();
-        }
-
-        uint[] Ids = World.Net.GetConnections();
-        var Result = new Connection[Ids.Length];
-        for (int Index = 0; Index < Ids.Length; ++Index)
-        {
-            Result[Index] = new Connection(Ids[Index]);
-        }
-        return Result;
-    }
 }
 
 // Who controls an entity, and whether this peer does.
@@ -92,16 +71,16 @@ public readonly struct EntityNetwork
 
     public static EntityNetwork Of(FEntity Entity) => new(Engine.World, Entity);
 
-    // Needs an SNetworkComponent on the entity.
-    public bool IsNetworked => World.IsNetworked && World.Net.IsEntityNetworked(Entity);
+    // Needs a networked world, and an SNetworkComponent on the entity or a CNetBackend that bound it.
+    public bool IsNetworked => World.Net.IsEntityNetworked(Entity);
 
     public Connection Owner => new(World.Net.GetOwner(Entity));
 
     // Always true in a standalone world, where nothing else could control it.
-    public bool IsOwner => !IsNetworked || Owner.Id == Networking.LocalConnectionId(World);
+    public bool IsOwner => World.Net.IsOwner(Entity);
 
     // Another peer controls the entity, so this one only mirrors it.
-    public bool IsProxy => IsNetworked && !IsOwner;
+    public bool IsProxy => World.Net.IsProxy(Entity);
 
     // Host only, a client asking is refused.
     public bool AssignOwnership(Connection Connection) => World.Net.SetOwner(Entity, Connection.Id);
@@ -151,7 +130,7 @@ public static class Rpc
     }
 
     // The local connection when the call did not arrive from the network.
-    public static Connection Caller => RpcRuntime.CurrentCaller();
+    public static Connection Caller => new(Engine.World.Net.GetRpcCaller());
 
-    public static bool IsRemote => RpcRuntime.IsReceiving;
+    public static bool IsRemote => Lumina.ScriptNet.IsReceiving();
 }

@@ -490,6 +490,67 @@ namespace Lumina
             return (Skeleton != nullptr && Skeleton->GetNumBones() > 0) ? Skeleton : nullptr;
         }
 
+        const FMorphTargetSet* FindMorphTargets(const SSkeletalMeshComponent& Mesh)
+        {
+            const FMeshResource* Resource = Mesh.SkeletalMesh.IsValid() ? Mesh.SkeletalMesh->TryGetMeshResource() : nullptr;
+            return Resource != nullptr && !Resource->Morphs.IsEmpty() ? &Resource->Morphs : nullptr;
+        }
+
+        // Adds a curve to the blend shape sharing its name. Next carries the search along, since a clip lists curves in the mesh's own order.
+        void AddMorphCurve(const FMorphTargetSet& Morphs, FName Curve, float Value, TVector<float>& Weights, int32& Next)
+        {
+            const int32 Target = Morphs.Find(Curve, Next);
+            if (Target != Constants::kIndexNone)
+            {
+                if (Weights.IsEmpty())
+                {
+                    Weights.Init(0.0f, Morphs.Targets.Num());
+                }
+                Weights[Target] += Value;
+                Next = Target + 1;
+            }
+        }
+
+        void AddClipMorphs(const FMorphTargetSet& Morphs, const CAnimation* Clip, float Time, float Alpha, TVector<float>& Weights)
+        {
+            int32 Next = 0;
+            for (const FAnimationCurve& Curve : Clip->GetCurves())
+            {
+                AddMorphCurve(Morphs, Curve.Name, Curve.Curve.Evaluate(Time) * Alpha, Weights, Next);
+            }
+        }
+
+        // Weights Mesh's blend shapes by the curves an animator plays, which is its own or its pose leader's.
+        void DriveMorphs(SSkeletalMeshComponent& Mesh, const SSimpleAnimationComponent* Simple, const SAnimationGraphComponent* Graph)
+        {
+            const FMorphTargetSet* Morphs = FindMorphTargets(Mesh);
+            if (Morphs == nullptr)
+            {
+                return;
+            }
+
+            Mesh.AnimatedMorphs.Reset();
+            if (Graph != nullptr && Graph->Graph.IsValid())
+            {
+                int32 Next = 0;
+                const TVector<FName>& Names  = Graph->Graph->CurveNames;
+                const TVector<float>& Values = Graph->VMState.CurveValues;
+                for (int32 i = 0; i < Math::Min(Names.Num(), Values.Num()); ++i)
+                {
+                    AddMorphCurve(*Morphs, Names[i], Values[i], Mesh.AnimatedMorphs, Next);
+                }
+            }
+            else if (Simple != nullptr && Simple->Animation.IsValid())
+            {
+                const float Alpha = Simple->GetFadeAlpha();
+                AddClipMorphs(*Morphs, Simple->Animation.Get(), Simple->CurrentTime, Alpha, Mesh.AnimatedMorphs);
+                if (Alpha < 1.0f)
+                {
+                    AddClipMorphs(*Morphs, Simple->FadeFrom.Get(), Simple->FadeFromTime, 1.0f - Alpha, Mesh.AnimatedMorphs);
+                }
+            }
+        }
+
         // One entity's single-clip update, parallel-safe because it touches only this entity.
         void UpdateSimple(SSimpleAnimationComponent& Anim, SSkeletalMeshComponent& Mesh, ECS::FEntity Entity,
                           float DeltaTime, double Now)
@@ -508,6 +569,12 @@ namespace Lumina
                 Anim.bAdvancedThisFrame = false;
                 return;
             }
+
+            if (Anim.ShownSerial != Anim.PlaySerial)
+            {
+                Anim.ShowRemotePlay(kRemotePlayBlend);
+            }
+            Anim.ShownClip = Anim.Animation;
 
             // A clip at rest is recorded again only to lay the overrides over it.
             const bool bAtRest = !Anim.IsAdvancing() && !Anim.bDirty && !Anim.IsFading();
@@ -547,6 +614,7 @@ namespace Lumina
                         Anim.CurrentTime = Duration;
                         Anim.bPlaying    = false;
                         Anim.bFinished   = true;
+                        Anim.bReachedEnd = true;
                     }
                 }
 
@@ -570,12 +638,6 @@ namespace Lumina
                 }
 
                 const TVector<FAnimationNotifyState>& States = Asset->GetNotifyStates();
-            if (Anim.ShownSerial != Anim.PlaySerial)
-            {
-                Anim.ShowRemotePlay(kRemotePlayBlend);
-            }
-            Anim.ShownClip = Anim.Animation;
-
 
                 thread_local TVector<int32> NowActive;
                 NowActive.Reset();
@@ -614,7 +676,6 @@ namespace Lumina
                     EmitState(Idx, EAnimNotifyEventType::Tick);
                 }
                 for (int32 Idx : Anim.ActiveNotifyStates)
-                        Anim.bReachedEnd = true;
                 {
                     if (Idx >= 0 && Idx < States.Num() &&
                         !Algo::Contains(NowActive, Idx))
@@ -691,12 +752,11 @@ namespace Lumina
                 From.Clip = Anim.FadeFrom.Get();
                 From.Time = Anim.FadeFromTime;
 
-                const float U = Math::Clamp(Anim.FadeElapsed / Anim.FadeDuration, 0.0f, 1.0f);
                 FAnimTask Fade;
                 Fade.Type  = EAnimTaskType::Blend;
                 Fade.DepA  = Tasks.Add(From);
                 Fade.DepB  = Tasks.OutputTask;
-                Fade.Alpha = U * U * (3.0f - 2.0f * U);
+                Fade.Alpha = Anim.GetFadeAlpha();
                 Tasks.OutputTask = Tasks.Add(Fade);
             }
             else if (Anim.FadeFrom.IsValid())
@@ -727,6 +787,7 @@ namespace Lumina
                 }
             }
 
+            DriveMorphs(Mesh, &Anim, nullptr);
             Anim.bDirty = false;
         }
 
@@ -957,6 +1018,7 @@ namespace Lumina
             if (TakesGpuCrowdTier(Settings, *Graph, *Skeleton, Mesh, bNeedsCpuPose))
             {
                 UpdateGpuCrowd(System, *Graph, Skeleton, StepTime, AnimGraph, Mesh, GraphRootMotion, SceneContext);
+                DriveMorphs(Mesh, nullptr, &AnimGraph);
                 AnimGraph.PendingRootMotion = GraphRootMotion.Delta;
                 return;
             }
@@ -965,6 +1027,7 @@ namespace Lumina
             FAnimationGraphVM::BuildTasks(Graph, Skeleton, StepTime, AnimGraph.VMState, Mesh.AnimTasks,
                                           GraphRootMotion, &AnimGraph.NotifyEvents, &AnimGraph.Montages,
                                           &SceneContext);
+            DriveMorphs(Mesh, nullptr, &AnimGraph);
             ApplyBoneLOD(Mesh, Skeleton, Mesh.AnimTasks);
 
             if (CVarDumpGraphTasks.GetValue())
@@ -1362,6 +1425,10 @@ namespace Lumina
                 SSimpleAnimationComponent& Anim = AnimMut.BypassChangeDetection();
                 const bool bWasPlaying = Anim.bPlaying;
                 UpdateSimple(Anim, Mesh, Entity, DeltaTime, Now);
+                if (Anim.bPlaying != bWasPlaying)
+                {
+                    (void)AnimMut.GetMut();
+                }
                 if (bFuseExecute && !GraphView.Contains(Entity))
                 {
                     ExecuteMeshRecipe(Mesh, SpringLayerFor(Entity));
@@ -1393,6 +1460,10 @@ namespace Lumina
                 const bool bWasPlaying = AnimGraph.bPlaying;
                 const FSpringLayer Springs = SpringLayerFor(Entity);
                 UpdateGraph(Context, Entity, AnimGraph, Mesh, DeltaTime, Now, SharedKinematics, *this, *WorldSettings, Springs.IsActive());
+                if (AnimGraph.bPlaying != bWasPlaying)
+                {
+                    (void)AnimGraphMut.GetMut();
+                }
                 SendMontageEvents(MontageStarted, MontageBlendingOut, MontageEnded, Entity, AnimGraph.Montages);
 
                 // Run while this mesh is hot, instead of after a barrier that waits for every graph.
@@ -1426,10 +1497,6 @@ namespace Lumina
 
         // Each mesh has at most one recipe, so no entity is touched twice by the execute pass.
         Meshes.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SSkeletalMeshComponent> MeshMut)
-                if (Anim.bPlaying != bWasPlaying)
-                {
-                    (void)AnimMut.GetMut();
-                }
         {
             SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
             if (!Mesh.AnimTasks.HasWork() && LaysOverrides(Mesh) && !IsAnimated(Entity) && !IsPoseHeldOffscreen(Mesh, Now))
@@ -1460,10 +1527,6 @@ namespace Lumina
                 const ECS::FEntity LeaderEntity = SkeletalUtils::ResolvePoseLeader(PoseLinks, LeaderMeshes, Context.GetHierarchy(), [&Context](ECS::FEntity Candidate) { return Context.IsValidEntity(Candidate); }, Entity);
                 if (LeaderEntity == ECS::NullEntity)
                 {
-                if (AnimGraph.bPlaying != bWasPlaying)
-                {
-                    (void)AnimGraphMut.GetMut();
-                }
                     return;
                 }
 
@@ -1472,6 +1535,10 @@ namespace Lumina
                 {
                     return;
                 }
+
+                // A face following a body smiles by the body's clip, whichever of the two the curves were made for.
+                DriveMorphs(Mesh, SimpleAnimators.TryGetUntracked<SSimpleAnimationComponent>(LeaderEntity),
+                            GraphAnimators.TryGetUntracked<SAnimationGraphComponent>(LeaderEntity));
 
                 CSkeleton* LeaderSkeletonAsset   = SkeletalUtils::GetSkeletonAsset(*LeaderMesh);
                 CSkeleton* FollowerSkeletonAsset = SkeletalUtils::GetSkeletonAsset(Mesh);

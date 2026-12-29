@@ -13,6 +13,7 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/EntitySystem.h"
 #include "World/Entity/Systems/ExclusiveSystem.h"
+#include "Networking/NetBackend.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "ScriptableTest.generated.h"
 
@@ -39,11 +40,11 @@ namespace Lumina
         virtual CWorld* OnEchoWorld(CWorld* In) { return In; }
 
         // A reflected optional, so the frame marshaller has a real TOptional slot to bind a C# nullable to.
-        FUNCTION()
+        FUNCTION(ScriptHidden)
         virtual TOptional<float> OnEchoOptional(TOptional<float> In) { return In; }
 
         // A reflected container, so the frame marshaller has a real vector slot to bind a C# view to.
-        FUNCTION()
+        FUNCTION(ScriptHidden)
         virtual void OnAppendSum(TVector<float>& Values) { Values.Add(0.0f); }
 
         // A native inspector button, so the generated function table has metadata to carry.
@@ -574,5 +575,48 @@ namespace Lumina
         void OnSpeedChanged(float Old, float New) { Changes.Add(Lumina::Format("{} {}", Old, New)); }
 
         TVector<FString> Changes;
+    };
+
+    REFLECT()
+    class RUNTIME_API CEntityScriptBroadcastTest : public CEntityScript
+    {
+        GENERATED_BODY()
+    public:
+
+        FUNCTION(Rpc = Broadcast)
+        virtual void Shout(int32 Value) { ++Shouts; }
+
+        int32 Shouts = 0;
+    };
+
+    // Hands each packet straight to the backends it is linked to, so a test runs a whole session with no socket.
+    REFLECT()
+    class RUNTIME_API CNetBackendTest : public CNetBackend
+    {
+        GENERATED_BODY()
+    public:
+
+        bool ShouldCreate() override { return bCreate; }
+        void OnStart() override { Log.Add("start"); }
+        void OnUpdate(float DeltaTime) override { ++Updates; }
+        void OnWorldChanged() override { Log.Add("world"); }
+        void OnStop() override { Log.Add("stop"); }
+        bool OnConnect(const SNetAddress& Address) override;
+        bool OnHost(const SNetAddress& Address) override;
+        void OnSend(const SNetPacket& Packet) override;
+        bool OnKick(uint32 Connection, bool bBan) override;
+
+        // Set on the default object by a test that wants game worlds to pick this backend up, and off for every other.
+        bool bCreate = false;
+        bool bAccept = true;
+
+        // The other end of the link, and the id this peer is known by there.
+        CNetBackendTest*          Host = nullptr;
+        TVector<CNetBackendTest*> Peers;
+        uint32                    Id = 0;
+
+        TVector<FString>    Log;
+        TVector<SNetPacket> Sent;
+        int32               Updates = 0;
     };
 }

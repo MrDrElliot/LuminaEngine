@@ -29,37 +29,7 @@ namespace Lumina
 
     void FNameProperty::NetSerialize(FNetArchive& Ar, void* Value)
     {
-        FName* NameValue = static_cast<FName*>(Value);
-
-        if (Ar.IsWriting())
-        {
-            // An indexed path uses a compact net index, with the string exported once via NameExport.
-            if (Ar.NameToNetIndex)
-            {
-                WriteVarUInt(Ar, NameValue->IsNone() ? 0u : Ar.NameToNetIndex(*NameValue));
-                return;
-            }
-
-            Ar << *NameValue;
-        }
-        else
-        {
-            if (Ar.NetIndexToName)
-            {
-                const uint32 Index = ReadVarUInt(Ar);
-                if (Index != 0)
-                {
-                    Ar.NetIndexToName(Index, *NameValue);
-                }
-                else
-                {
-                    *NameValue = FName();
-                }
-                return;
-            }
-
-            Ar << *NameValue;
-        }
+        Ar.SerializeName(*static_cast<FName*>(Value));
     }
 
     bool FStringProperty::Identical(const void* ValueA, const void* ValueB) const

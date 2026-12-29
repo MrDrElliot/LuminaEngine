@@ -32,6 +32,9 @@ namespace Lumina::Import::Mesh
     /** When Progress is set, advances StepPerSurface of progress for each surface meshletized. */
     RUNTIME_API void GenerateMeshlets(FMeshResource& MeshResource, FScopedSlowTask* Progress = nullptr, float StepPerSurface = 0.0f);
 
+    // Moves a mesh that has no meshlets yet, with its normals and blend shapes, and keeps its triangles facing out.
+    RUNTIME_API void BakeTransform(FMeshResource& Mesh, const FMatrix4& World);
+
     // Flattens every placement into one static and one skinned mesh, baking where the scene put each piece.
     RUNTIME_API bool MergeMeshes(FMeshImportData& Data, FString& OutError);
 

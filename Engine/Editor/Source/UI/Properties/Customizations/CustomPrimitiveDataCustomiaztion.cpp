@@ -34,7 +34,7 @@ namespace Lumina
             case ECustomPrimitiveDataType::Float:
             {
                 float V = Value.Data.AsFloat();
-                if (ImGuiX::DragFloat("##Value", &V, 0.01f))
+                if (ImGuiX::DragScalarTrimmed("##Value", ImGuiDataType_Float, &V, 0.01f, nullptr, nullptr, "%.3f"))
                 {
                     Value.Data = SCustomPrimitiveDataUnion::FromFloat(V);
                     bWasChanged = true;
@@ -93,25 +93,7 @@ namespace Lumina
         
         ImGui::PopItemWidth();
 
-        if (bWasChanged)
-        {
-            // Fold an ongoing edit (e.g. a multi-frame drag) into the already-open transaction.
-            if (bFinishPending)
-            {
-                return EPropertyChangeOp::Updated;
-            }
-            // Opened now, since StartChangeCallback snapshots the old value before the new one is written.
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(bWasChanged);
     }
 
     void FCustomPrimDataPropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)

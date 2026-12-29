@@ -5,6 +5,7 @@
 #include "Core/Reflection/Type/Properties/EnumProperty.h"
 #include "Physics/PhysicsTypes.h"
 #include "Renderer/RenderLayers.h"
+#include "Tools/UI/ImGui/ImGuiX.h"
 
 namespace Lumina
 {
@@ -52,45 +53,35 @@ namespace Lumina
         bool DrawLayerMaskCombo(uint32& Bits, uint32 LayerCount, FLayerLabelFn Label)
         {
             const uint32 AllBits = LayerCount >= 32 ? 0xFFFFFFFFu : (1u << LayerCount) - 1u;
-            bool bChanged = false;
 
-            ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
-            if (ImGui::BeginCombo("##layers", *MaskPreview(Bits, AllBits, LayerCount, Label), ImGuiComboFlags_HeightLarge))
+            // What clicking each row leaves behind, the first two setting them all and clearing them all.
+            TVector<uint32> Results = { AllBits, 0u };
+            TVector<FFixedString> Labels = { FFixedString("Everything"), FFixedString("Nothing") };
+            if (ImGuiX::IsSearchableComboOpen("##layers"))
             {
-                if (ImGui::Selectable("Everything", Bits == AllBits))
-                {
-                    Bits     = AllBits;
-                    bChanged = true;
-                }
-                if (ImGui::Selectable("Nothing", Bits == 0u))
-                {
-                    Bits     = 0u;
-                    bChanged = true;
-                }
-                ImGui::Separator();
-
                 for (uint32 Layer = 0; Layer < LayerCount; ++Layer)
                 {
-                    const uint32 Bit = 1u << Layer;
                     FFixedString Name;
-                    if (!Label(Layer, Name) && (Bits & Bit) == 0u)
+                    if (Label(Layer, Name) || (Bits & (1u << Layer)) != 0u)
                     {
-                        continue;
+                        Results.Add(Bits ^ (1u << Layer));
+                        Labels.Add(Name);
                     }
-
-                    bool bSet = (Bits & Bit) != 0u;
-                    ImGui::PushID((int)Layer);
-                    if (ImGui::Checkbox(*Name, &bSet))
-                    {
-                        Bits     = bSet ? (Bits | Bit) : (Bits & ~Bit);
-                        bChanged = true;
-                    }
-                    ImGui::PopID();
                 }
-                ImGui::EndCombo();
             }
+
+            ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
+            const int32 Picked = ImGuiX::SearchableCheckCombo("##layers", *MaskPreview(Bits, AllBits, LayerCount, Label), Results.Num(),
+                [&](int32 Row) { return Labels[Row]; },
+                [&](int32 Row) { return Row < 2 ? Results[Row] == Bits : Results[Row] < Bits; });
             ImGui::PopItemWidth();
-            return bChanged;
+
+            if (Picked == Constants::kIndexNone || Results[Picked] == Bits)
+            {
+                return false;
+            }
+            Bits = Results[Picked];
+            return true;
         }
 
         bool RenderLayerLabel(uint32 Layer, FFixedString& OutLabel)

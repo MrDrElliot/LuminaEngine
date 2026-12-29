@@ -3,7 +3,10 @@
 #include "World/World.h"
 
 #include "Networking/INetworkRuntime.h"
+#include "Networking/NetBackend.h"
+#include "Scripting/ManagedTypeRegistry.h"
 #include "Scripting/ScriptNet.h"
+#include "World/WorldContext.h"
 
 namespace Lumina
 {
@@ -26,13 +29,22 @@ namespace Lumina
         {
             return;
         }
+        NetInterpolation::SettleFollowed(*World);
 
         // Read every frame, even with nothing bound, so a handler bound later never sees a stale join.
         for (const SNetSessionEvent& Event : ECS::ReadEvents(World->GetEvents(), SessionEvents))
         {
             switch (Event.Kind)
             {
-                case ENetSessionEventKind::ClientJoined: OnClientJoined.Broadcast(Event.ConnectionId); break;
+                case ENetSessionEventKind::ClientJoined:
+                {
+                    Kept.ForEach([&](ECS::FComponentTypeID TypeID, const void* Message)
+                    {
+                        SendMessageOfType(ENetMessageTarget::Client, Event.ConnectionId, TypeID, Message);
+                    });
+                    OnClientJoined.Broadcast(Event.ConnectionId);
+                    break;
+                }
                 case ENetSessionEventKind::ClientLeft:   OnClientLeft.Broadcast(Event.ConnectionId);   break;
                 case ENetSessionEventKind::JoinedHost:   OnJoinedHost.Broadcast();                     break;
                 case ENetSessionEventKind::LeftHost:     OnLeftHost.Broadcast(Event.Reason);           break;
@@ -71,68 +83,59 @@ namespace Lumina
 
     uint32 CNetSubsystem::GetLocalConnection()
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->GetLocalConnectionId(World) : 0u;
+        return GetNetworkRuntime().GetLocalConnectionId(GetWorld());
     }
 
     void CNetSubsystem::GetConnections(TVector<uint32>& OutConnections)
     {
-        CWorld* World = GetWorld();
         OutConnections.Reset();
-        if (INetworkRuntime* Net = GetNetworkRuntime(); Net != nullptr && World != nullptr)
-        {
-            Net->GetConnectionIds(World, OutConnections);
-        }
+        GetNetworkRuntime().GetConnectionIds(GetWorld(), OutConnections);
     }
 
     FString CNetSubsystem::GetConnectionAddress(uint32 ConnectionId)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->GetConnectionAddress(World, ConnectionId) : FString();
+        return GetNetworkRuntime().GetConnectionAddress(GetWorld(), ConnectionId);
     }
 
     uint32 CNetSubsystem::GetPing(uint32 ConnectionId)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->GetConnectionPing(World, ConnectionId) : 0u;
+        return GetNetworkRuntime().GetConnectionPing(GetWorld(), ConnectionId);
     }
 
     FString CNetSubsystem::GetConnectionOption(uint32 ConnectionId, const FString& Key)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->GetConnectionOption(World, ConnectionId, Key) : FString();
+        return GetNetworkRuntime().GetConnectionOption(GetWorld(), ConnectionId, Key);
     }
 
     bool CNetSubsystem::Kick(uint32 ConnectionId, bool bBan)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr && Net->KickConnection(World, ConnectionId, bBan);
+        return GetNetworkRuntime().KickConnection(GetWorld(), ConnectionId, bBan);
+    }
+
+    bool CNetSubsystem::TransferClient(uint32 ConnectionId, const FString& Address)
+    {
+        return IsHost() && GetNetworkRuntime().TransferConnection(GetWorld(), ConnectionId, Address);
+    }
+
+    CNetBackend* CNetSubsystem::GetBackend()
+    {
+        const FWorldContext* Context = GetWorld()->GetWorldContext();
+        return Context != nullptr ? Context->Backend.Get() : nullptr;
     }
 
     bool CNetSubsystem::IsEntityNetworked(ECS::FEntity Entity)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr && Net->IsEntityNetworked(World, Entity);
+        return GetNetworkRuntime().IsEntityNetworked(GetWorld(), Entity);
     }
 
     uint32 CNetSubsystem::GetOwner(ECS::FEntity Entity)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->GetEntityOwner(World, Entity) : 0u;
+        return GetNetworkRuntime().GetEntityOwner(GetWorld(), Entity);
     }
 
     bool CNetSubsystem::SetOwner(ECS::FEntity Entity, uint32 ConnectionId)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr && Net->SetEntityOwner(World, Entity, ConnectionId);
+        return GetNetworkRuntime().SetEntityOwner(GetWorld(), Entity, ConnectionId);
     }
 
     bool CNetSubsystem::SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message)
@@ -141,93 +144,123 @@ namespace Lumina
             && SendMessageOfType(static_cast<ENetMessageTarget>(Target), Connection, static_cast<ECS::FComponentTypeID>(TypeId), Message);
     }
 
-    void CNetSubsystem::RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 Count)
+    void CNetSubsystem::RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 NumEntities, void* NameOffsets, uint32 NumNames, const FString& Fields)
     {
-        if (INetworkRuntime* Net = GetNetworkRuntime())
-        {
-            Net->RegisterScriptNetMessage(static_cast<ECS::FComponentTypeID>(TypeId), SenderOffset, TSpan<const uint32>(static_cast<const uint32*>(EntityOffsets), Count));
-        }
+        FScriptNetMessageLayout Layout;
+        Layout.SenderOffset = SenderOffset;
+        Layout.EntityOffsets.Append(static_cast<const uint32*>(EntityOffsets), static_cast<int32>(NumEntities));
+        Layout.NameOffsets.Append(static_cast<const uint32*>(NameOffsets), static_cast<int32>(NumNames));
+        Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(static_cast<ECS::FComponentTypeID>(TypeId), Move(Layout), FStringView(*Fields, Fields.Len()));
     }
 
     bool CNetSubsystem::SendMessageOfType(ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message)
     {
-        CWorld* World = GetWorld();
-        if (World == nullptr || Message == nullptr)
+        return Message != nullptr && GetNetworkRuntime().SendNetMessage(GetWorld(), Target, Connection, TypeID, Message);
+    }
+
+    bool CNetSubsystem::KeepMessageOfType(ECS::FComponentTypeID TypeID, uint64 Key, const void* Message)
+    {
+        if (Message == nullptr || !IsHost())
         {
             return false;
         }
-        if (INetworkRuntime* Net = GetNetworkRuntime())
-        {
-            return Net->SendNetMessage(World, Target, Connection, TypeID, Message);
-        }
-        // With no netcode loaded the world is its own host, so a message for the host or everyone simply lands here.
-        const bool bHere = Target == ENetMessageTarget::Host || Target == ENetMessageTarget::Everyone || (Target == ENetMessageTarget::Client && Connection == 0);
-        if (bHere)
-        {
-            World->GetEventQueues().Get(TypeID).Send(Message);
-        }
-        return bHere;
+        Kept.Keep(TypeID, Key, Message);
+        SendMessageOfType(ENetMessageTarget::Clients, 0, TypeID, Message);
+        return true;
+    }
+
+    bool CNetSubsystem::KeepScriptMessage(uint32 TypeId, uint64 Key, void* Message)
+    {
+        return KeepMessageOfType(static_cast<ECS::FComponentTypeID>(TypeId), Key, Message);
+    }
+
+    bool CNetSubsystem::ForgetScriptMessage(uint32 TypeId, uint64 Key)
+    {
+        return Kept.Forget(static_cast<ECS::FComponentTypeID>(TypeId), Key);
+    }
+
+    void CNetSubsystem::ForgetScriptMessages(uint32 TypeId)
+    {
+        Kept.ForgetAll(static_cast<ECS::FComponentTypeID>(TypeId));
     }
 
     void CNetSubsystem::TearOff(ECS::FEntity Entity)
     {
-        CWorld* World = GetWorld();
-        if (INetworkRuntime* Net = GetNetworkRuntime(); Net != nullptr && World != nullptr)
-        {
-            Net->TearOff(World, Entity);
-        }
+        GetNetworkRuntime().TearOff(GetWorld(), Entity);
     }
 
     void CNetSubsystem::MarkEntityDirty(ECS::FEntity Entity)
     {
-        CWorld* World = GetWorld();
-        if (INetworkRuntime* Net = GetNetworkRuntime(); Net != nullptr && World != nullptr)
-        {
-            Net->MarkEntityDirty(World, Entity);
-        }
+        GetNetworkRuntime().MarkEntityDirty(GetWorld(), Entity);
     }
 
     uint32 CNetSubsystem::EntityToNetId(ECS::FEntity Entity)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->EntityToNetId(World, Entity) : 0u;
+        return GetNetworkRuntime().EntityToNetId(GetWorld(), Entity);
     }
 
     ECS::FEntity CNetSubsystem::NetIdToEntity(uint32 NetId)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->NetIdToEntity(World, NetId) : ECS::NullEntity;
+        return GetNetworkRuntime().NetIdToEntity(GetWorld(), NetId);
     }
 
     bool CNetSubsystem::IsJoined()
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr && Net->IsJoined(World);
+        return IsHost() || GetNetworkRuntime().IsJoined(GetWorld());
     }
 
     ECS::FEntity CNetSubsystem::GetOwnedPawn(uint32 ConnectionId)
     {
+        return GetNetworkRuntime().FindOwnedPawn(GetWorld(), ConnectionId);
+    }
+
+    void CNetSubsystem::AddRemotePose(ECS::FEntity Entity, double Time, FVector3 Location, FQuat Rotation)
+    {
+        AddRemoteCharacterPose(Entity, Time, Location, Rotation, false, 0);
+    }
+
+    void CNetSubsystem::AddRemoteCharacterPose(ECS::FEntity Entity, double Time, FVector3 Location, FQuat Rotation, bool bCrouched, int32 JumpCount)
+    {
         CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->FindOwnedPawn(World, ConnectionId) : ECS::NullEntity;
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        if (!Registry.IsValid(Entity) || (IsEntityNetworked(Entity) && IsOwner(Entity)))
+        {
+            return;
+        }
+
+        // A pose that arrives out of order has already been drawn past.
+        FNetInterpState& Ring = Registry.GetOrEmplace<FNetInterpolation>(Entity).Ring;
+        if (Ring.Count > 0 && Time <= Ring.Newest().Time)
+        {
+            return;
+        }
+        Ring.Push(Time, Location, Rotation, FNetCharacterMoveState::Pack(bCrouched, JumpCount));
+        NetInterpolation::Follow(*World, Entity);
+
+        FNetInterpClock& Clock = Registry.Ctx().GetOrEmplace<FNetInterpClock>();
+        Clock.LatestServerTime = Math::Max(Clock.LatestServerTime, Time);
+    }
+
+    void CNetSubsystem::StopRemoteMovement(ECS::FEntity Entity)
+    {
+        if (CWorld* World = GetWorld(); World->GetEntityRegistry().IsValid(Entity))
+        {
+            NetInterpolation::Release(*World, Entity);
+        }
+    }
+
+    void CNetSubsystem::SetSmoothing(const SNetSmoothing& Smoothing)
+    {
+        GetWorld()->GetEntityRegistry().Ctx().GetOrEmplace<FNetInterpClock>().Smoothing = Smoothing;
     }
 
     uint32 CNetSubsystem::PredictSpawn(ECS::FEntity StandIn, bool bKeepStandIn)
     {
-        CWorld* World = GetWorld();
-        INetworkRuntime* Net = GetNetworkRuntime();
-        return Net != nullptr && World != nullptr ? Net->PredictSpawn(World, StandIn, bKeepStandIn) : 0;
+        return GetNetworkRuntime().PredictSpawn(GetWorld(), StandIn, bKeepStandIn);
     }
 
     void CNetSubsystem::ConfirmPredictedSpawn(ECS::FEntity Entity, uint32 ConnectionId, uint32 Key)
     {
-        CWorld* World = GetWorld();
-        if (INetworkRuntime* Net = GetNetworkRuntime(); Net != nullptr && World != nullptr)
-        {
-            Net->ConfirmPredictedSpawn(World, Entity, ConnectionId, Key);
-        }
+        GetNetworkRuntime().ConfirmPredictedSpawn(GetWorld(), Entity, ConnectionId, Key);
     }
 }

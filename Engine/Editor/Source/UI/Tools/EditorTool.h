@@ -49,6 +49,8 @@ namespace Lumina
         bool                bDisableScrolling = false;
         // Unset keeps the style's padding.
         TOptional<ImVec2>   Padding;
+        // Opens as a floating window with a close button next to this, rather than joining the tool's docked panels.
+        TOptional<ImRect>   FloatBeside;
     };
 
     // Which component visualizers the viewport draws.
@@ -96,6 +98,8 @@ namespace Lumina
             TFunction<void(bool)>   DrawFunction;
             bool                    bViewport = false;
             FToolWindowOptions      Options;
+            // Cleared by a floating window's close button, for the tool to answer with CloseToolWindow.
+            bool                    bOpen = true;
         };
 
         struct FViewportHit
@@ -133,6 +137,9 @@ namespace Lumina
 
         // The name's content hash rather than its index, since an ImGui dock class has to mean the same thing next session.
         NODISCARD uint64 GetID() const { return GetToolName().GetStableHash(); }
+
+        // The active edit mode's actions, which win a key both use, and then the tool's own.
+        void ForEachAction(TFunctionRef<void(const FEditorAction&)> Visit) const;
 
         NODISCARD ImGuiID CalculateDockspaceID() const;
         void RequestDock(ImGuiID DockID) { Docking.RequestedDockID = DockID; }
@@ -325,6 +332,8 @@ namespace Lumina
         FTransactionManager& GetTransactionManager() { return TransactionManager; }
 
         FToolWindow* CreateToolWindow(FName InName, const TFunction<void(bool)>& DrawFunction, const FToolWindowOptions& Options = {});
+        // Never from a window's own DrawFunction, since the list being drawn would change.
+        void CloseToolWindow(const FToolWindow* Window);
 
         virtual void DrawHelpMenu() { DrawHelpTextRow("No Help Available", ""); }
         void DrawHelpTextRow(const char* Label, const char* Text) const;

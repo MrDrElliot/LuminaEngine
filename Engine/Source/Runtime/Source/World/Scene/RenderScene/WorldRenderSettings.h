@@ -38,6 +38,10 @@ namespace Lumina
         PROPERTY(Editable)
         bool bDrawBillboards = true;
 
+        // Cloth farther than this from the camera follows its mesh's bones, fading over the last of it. 0 simulates none.
+        PROPERTY(Editable, Category = "Cloth", ClampMin = 0.0f, Units = "m")
+        float ClothDistance = 40.0f;
+
         //~ Debug views, left out of the save so a level never reopens in one.
 
         // The main view's own, while every other view brings its settings to SetCaptureView.

@@ -50,7 +50,7 @@ namespace
             TVector<uint8> Msg;
             WriteSpawnMessage(Server, ServerState, Source, SpawnedGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
             const SIZE_T Size = static_cast<SIZE_T>(Msg.Num());
-            ApplySpawnEntity(Registry, *State, ServerConnection, Msg.GetData(), bTruncated ? Size / 2 : Size);
+            ApplySpawnEntity(Registry, *State, Msg.GetData(), bTruncated ? Size / 2 : Size);
         }
 
         void ReceiveDespawn()

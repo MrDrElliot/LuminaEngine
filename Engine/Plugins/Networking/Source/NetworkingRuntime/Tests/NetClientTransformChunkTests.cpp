@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Net/NetInterpolation.h"
 
 #include "Components/NetworkComponent.h"
 #include "Components/RepTransformComponent.h"
@@ -76,10 +77,10 @@ TEST(NetClientTransformChunk, ALargeOwnedUploadSplitsAndTheServerAppliesEveryRec
     EXPECT_EQ(TotalCount, NumOwned);
     for (uint32 Index = 0; Index < NumOwned; ++Index)
     {
-        const FRepTransform* Rep = Server.TryGet<ECS::Read<FRepTransform>>(ServerEntities[Index]);
-        ASSERT_NE(Rep, nullptr) << "record " << Index;
-        ASSERT_EQ(Rep->Ring.Count, 1);
-        EXPECT_NEAR(Rep->Ring.Newest().Pos.x, PoseOf(Index).x, 0.01f);
-        EXPECT_NEAR(Rep->Ring.Newest().Pos.z, PoseOf(Index).z, 0.01f);
+        const FNetInterpolation* Remote = Server.TryGet<ECS::Read<FNetInterpolation>>(ServerEntities[Index]);
+        ASSERT_NE(Remote, nullptr) << "record " << Index;
+        ASSERT_EQ(Remote->Ring.Count, 1);
+        EXPECT_NEAR(Remote->Ring.Newest().Pos.x, PoseOf(Index).x, 0.01f);
+        EXPECT_NEAR(Remote->Ring.Newest().Pos.z, PoseOf(Index).z, 0.01f);
     }
 }

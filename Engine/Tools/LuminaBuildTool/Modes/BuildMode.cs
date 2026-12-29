@@ -41,7 +41,7 @@ public static class BuildMode
         Stopwatch Timer = Stopwatch.StartNew();
 
         bPhaseTimings = Arguments.HasFlag("PhaseTimings");
-        SetupMode.WarnIfStale(Directories);
+        SetupMode.WarnIfMissingOrStale(Directories);
 
         Stopwatch RulesTimer = Stopwatch.StartNew();
         RulesAssembly Assembly = RulesAssembly.Create(Directories, Arguments.HasFlag("RecompileRules"));
@@ -146,16 +146,13 @@ public static class BuildMode
         return FromMemory;
     }
 
-    // Held while anything writes or deletes a target's output, keyed on platform, type and configuration, and rooted where shared binaries live.
-    public static BuildLock AcquireOutputLock(BuildTarget Target, CancellationToken Cancellation = default)
+    // One per engine, since every type and configuration writes the same C# bindings, managed assembly, Reflector and generators.
+    public static BuildLock AcquireOutputLock(BuildDirectories Directories, CancellationToken Cancellation = default)
     {
-        string OutputKey =
-            $"output|{Target.Directories.EngineRoot}|{Target.Info.PlatformName}|{Target.Info.Type}|{Target.Info.Configuration}";
-
         return BuildLock.Acquire(
-            Target.Directories.EngineRoot,
-            OutputKey,
-            $"another build of {Target.Info.PlatformName} {Target.Info.Type} {Target.Info.Configuration} to finish",
+            Directories.EngineRoot,
+            $"output|{Directories.EngineRoot}",
+            "another build of this engine to finish",
             TimeSpan.FromHours(1),
             Cancellation);
     }
@@ -236,15 +233,15 @@ public static class BuildMode
         {
             string Key = $"{TargetName}|{TypeValue}|{PlatformValue}|{ConfigurationValue}";
 
-            if (!Completed.Add(Key))
-            {
-                return 0;
-            }
-
             if (InProgress.Contains(Key, StringComparer.OrdinalIgnoreCase))
             {
                 throw new BuildException(
                     "Circular prerequisite targets: " + string.Join(" -> ", InProgress.Append(Key)));
+            }
+
+            if (!Completed.Add(Key))
+            {
+                return 0;
             }
 
             InProgress.Add(Key);
@@ -255,14 +252,15 @@ public static class BuildMode
                 TargetInfo Info = new(
                     TargetName, TypeValue, PlatformValue, ConfigurationValue, Directories,
                     bIsPrimary ? Options : Options.WithoutPgo());
-                // Assembling first touches the rules assembly, a fifth of a second of one-time JIT to hide behind.
-                BuildRecords PrefetchRecords = new(Directories, PlatformValue, ConfigurationValue, TypeValue);
-                Task<(ActionHistory History, DependencyCache Dependencies)> Prefetch = Task.Run(
-                    () => (PrefetchRecords.LoadHistory(), PrefetchRecords.LoadDependencies()), Cancellation);
 
                 Stopwatch AssembleTimer = Stopwatch.StartNew();
                 BuildTarget Target = new TargetAssembler(Assembly, Directories, PlatformSupport).Assemble(TargetName, Info);
                 Phase($"  Assemble {TargetName}", AssembleTimer);
+
+                foreach (string Feature in bIsPrimary ? Info.Options.GetUnreadFeatures() : Enumerable.Empty<string>())
+                {
+                    Log.Warning("Nothing in {0} reads a feature named '{1}', so -{1} changes nothing.", TargetName, Feature);
+                }
 
                 // Prerequisite tools must exist before this target's graph is built, since it references their output.
                 foreach (string Prerequisite in Target.Rules.PreBuildTargetNames)
@@ -311,7 +309,7 @@ public static class BuildMode
                     }
                 }
 
-                return await BuildResolvedAsync(Target, PrefetchRecords, Prefetch, Cancellation).ConfigureAwait(false);
+                return await BuildResolvedAsync(Target, bIsPrimary, Cancellation).ConfigureAwait(false);
             }
             finally
             {
@@ -319,51 +317,41 @@ public static class BuildMode
             }
         }
 
-        private async Task<int> BuildResolvedAsync(
-            BuildTarget Target,
-            BuildRecords PrefetchRecords,
-            Task<(ActionHistory History, DependencyCache Dependencies)> Prefetch,
-            CancellationToken Cancellation)
+        private async Task<int> BuildResolvedAsync(BuildTarget Target, bool bIsPrimary, CancellationToken Cancellation)
         {
             Stopwatch Timer = Stopwatch.StartNew();
 
-            using BuildLock OutputLock = AcquireOutputLock(Target, Cancellation);
+            using BuildLock OutputLock = AcquireOutputLock(Target.Directories, Cancellation);
+
+            if (OutputLock.bWaited)
+            {
+                FileItem.InvalidateAll();
+            }
 
             Log.Info("Building {0} - {1} - {2}", Target.Name, Target.Info.PlatformName, Target.Info.Configuration);
 
             // Building over a half-cleaned tree links against stale objects.
-            if (Arguments.HasFlag("Clean") && !CleanMode.CleanTarget(Target, Arguments.HasFlag("DryRun")))
+            if (bIsPrimary && Arguments.HasFlag("Clean") && !CleanMode.CleanTarget(Target, Arguments.HasFlag("DryRun")))
             {
                 return CleanMode.ReportHalfCleaned();
             }
 
             Stopwatch PhaseTimer = Stopwatch.StartNew();
-            ActionGraph Graph = ActionGraph.Build(Target, Toolchain);
-            Phase("  ActionGraph.Build", PhaseTimer);
 
+            // Read under the lock, since whoever held it last rewrote them, and alongside the graph, which takes about as long.
             BuildRecords Records = new(Target.Directories, Target.Info.Platform, Target.Info.Configuration, Target.Info.Type);
+            Task<(ActionHistory, DependencyCache)> Loading = Task.Run(() => (Records.LoadHistory(), Records.LoadDependencies()), Cancellation);
 
-            ActionHistory History;
-            DependencyCache HeaderDependencies;
-
-            // A target may pin its own configuration, which lands the records somewhere the prefetch did not look.
-            if (Records.IsSameLocation(PrefetchRecords))
-            {
-                (History, HeaderDependencies) = await Prefetch.ConfigureAwait(false);
-            }
-            else
-            {
-                History = Records.LoadHistory();
-                HeaderDependencies = Records.LoadDependencies();
-            }
-            Phase("  Build records (prefetched)", PhaseTimer);
+            ActionGraph Graph = ActionGraph.Build(Target, Toolchain);
+            (ActionHistory History, DependencyCache HeaderDependencies) = await Loading.ConfigureAwait(false);
+            Phase("  Action graph and build records", PhaseTimer);
 
             List<BuildAction> Outdated = Graph.DetermineOutdatedActions(History, HeaderDependencies);
             Phase("  DetermineOutdatedActions", PhaseTimer);
 
             // Hashed before anything compiles, so a header edited mid-build cannot be stamped as already built.
-            string EngineBuildId = ModuleManifest.ComputeEngineBuildId(Target.Directories);
-            Phase("  ModuleManifest.ComputeEngineBuildId", PhaseTimer);
+            string BuildId = ModuleManifest.ComputeBuildId(Target);
+            Phase("  ModuleManifest.ComputeBuildId", PhaseTimer);
 
             Log.Info("{0} of {1} actions are out of date.", Outdated.Count, Graph.Actions.Count);
 
@@ -385,7 +373,7 @@ public static class BuildMode
                 Phase("  Build records save", PhaseTimer);
 
                 // A header no module here includes still moves the BuildId, and these binaries are unaffected by it.
-                ModuleManifest.Write(Target, EngineBuildId);
+                ModuleManifest.Write(Target, BuildId, IsCurrent: _ => true);
 
                 Log.Info("{0} is up to date ({1:F2}s).", Target.Name, Timer.Elapsed.TotalSeconds);
                 return 0;
@@ -407,6 +395,12 @@ public static class BuildMode
             {
                 History.Save();
                 HeaderDependencies.Save();
+
+                HashSet<BuildAction> Planned = Outdated.ToHashSet();
+                ModuleManifest.Write(
+                    Target,
+                    BuildId,
+                    IsCurrent: Module => Graph.FindProducer(Module.OutputFile) is BuildAction Link && (!Planned.Contains(Link) || Executor.HasFinished(Link)));
 
                 // Written even for a failed build, since a build that died partway is exactly when the timeline matters.
                 Timeline?.Write(Path.Combine(
@@ -438,8 +432,6 @@ public static class BuildMode
                 Result.ActionsExecuted,
                 Result.Elapsed.TotalSeconds,
                 Result.ActionsSkipped > 0 ? $" ({Result.ActionsSkipped} became unnecessary)" : string.Empty);
-
-            ModuleManifest.Write(Target, EngineBuildId);
 
             if (Target.LaunchModule is not null && Target.LaunchModule.OutputFile.Length > 0)
             {

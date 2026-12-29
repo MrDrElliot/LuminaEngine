@@ -36,7 +36,7 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        PROPERTY(Editable, Category = "Sprite")
+        PROPERTY(Editable, Required, Category = "Sprite")
         TStrongObjectPtr<CTexture> Texture;
 
         /** World units per texture pixel, so the quad measures frame size times this. */

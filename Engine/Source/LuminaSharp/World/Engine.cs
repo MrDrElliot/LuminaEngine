@@ -56,7 +56,7 @@ public static partial class Engine
 
     /// <summary>The world the current callback runs in. Throws if accessed outside a gameplay callback.</summary>
     public static Lumina.CWorld World => ActiveWorld ?? EventWorld() ?? throw new InvalidOperationException(
-        "No active world: Engine.World / Time / Sound / Trace / Gizmo are only valid inside a script, world subsystem or exclusive system callback.");
+        "No active world: Engine.World / Time / Sound / Trace / Gizmo are only valid inside a script, world subsystem, net backend or exclusive system callback.");
 
     /// <summary>True while a gameplay callback is running (so <see cref="World"/> is available).</summary>
     public static bool InWorld => ActiveWorld != null || EventWorld() != null;
@@ -74,6 +74,7 @@ public static partial class Engine
         {
             Lumina.CEntityScript Script => Script.World,
             Lumina.CWorldSubsystem Subsystem => Subsystem.GetWorld(),
+            Lumina.CNetBackend Backend => Backend.GetWorld(),
             Lumina.CExclusiveSystem System => System.GetWorld(),
             _ => null,
         };

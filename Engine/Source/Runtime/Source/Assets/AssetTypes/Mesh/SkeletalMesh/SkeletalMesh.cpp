@@ -1,7 +1,10 @@
 ﻿#include "RuntimePCH.h"
+#include "Containers/Algorithm.h"
 #include "Memory/MemoryTracking.h"
 #include "SkeletalMesh.h"
+#include "Assets/AssetTypes/PhysicsAsset/PhysicsAsset.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
+#include "Renderer/MeshQuantization.h"
 #include "Renderer/SkeletonResource.h"
 #include "Animation/BoneLOD.h"
 
@@ -17,12 +20,98 @@ namespace Lumina
     {
         CMesh::PostLoad();
         JointIndicesSkeleton = Skeleton;
+        MatchClothBudgets();
+    }
+
+    TVector<FName> CSkeletalMesh::GetMorphTargetNames() const
+    {
+        TVector<FName> Names;
+        if (const FMeshResource* Resource = TryGetMeshResource())
+        {
+            for (const FMorphTarget& Target : Resource->Morphs.Targets)
+            {
+                Names.Add(Target.Name);
+            }
+        }
+        return Names;
+    }
+
+    bool CSkeletalMesh::HasMorphTarget(const FName& Target) const
+    {
+        const FMeshResource* Resource = TryGetMeshResource();
+        return Resource != nullptr && Resource->Morphs.Find(Target) != Constants::kIndexNone;
+    }
+
+    const SMorphPose* CSkeletalMesh::FindMorphPose(const FName& Pose) const
+    {
+        return MorphPoses.FindByPredicate([&](const SMorphPose& Existing) { return Existing.Name == Pose; });
+    }
+
+    static TVector<uint16> BudgetsOf(const TVector<SClothSettings>& Pieces)
+    {
+        TVector<uint16> Budgets;
+        for (const SClothSettings& Piece : Pieces)
+        {
+            Budgets.Add(static_cast<uint16>(Piece.MaxParticles));
+        }
+        return Budgets;
+    }
+
+    void CSkeletalMesh::SetClothPieces(FClothMap&& Cloth, TVector<SClothSettings>&& Settings)
+    {
+        Cloth.Budgets = BudgetsOf(Settings);
+        ClothPieces   = Move(Settings);
+        SetCloth(Move(Cloth));
+    }
+
+    void CSkeletalMesh::MatchClothBudgets()
+    {
+        const FMeshResource* Resource = TryGetMeshResource();
+        if (Resource == nullptr || Resource->Cloth.Budgets == BudgetsOf(ClothPieces))
+        {
+            return;
+        }
+        // The settings stay where they are, since a panel may be editing them.
+        FClothMap Cloth = Resource->Cloth;
+        ClothPieces.SetNum(Cloth.Budgets.Num());
+        Cloth.Budgets = BudgetsOf(ClothPieces);
+        SetCloth(Move(Cloth));
+    }
+
+    // The box grown by as far as each vertex can bend with every blend shape at once.
+    static SAABB BoundsWithMorphs(const SAABB& Local, const FMeshResource& Resource)
+    {
+        if (!Local.IsValid() || Resource.Morphs.IsEmpty())
+        {
+            return Local;
+        }
+
+        const FMeshletData&     Meshlets = Resource.MeshletData;
+        const TVector<FVector3> Reach    = Resource.Morphs.GetVertexReach();
+        SAABB Grown = Local;
+        for (int32 v = 0; v < Meshlets.MeshletSourceVertices.Num(); ++v)
+        {
+            const FVector3& Move = Reach[Meshlets.MeshletSourceVertices[v]];
+            if (Move != FVector3(0.0f))
+            {
+                const FVector3 Position = DecodeMeshPosition(Meshlets.PositionGrid, Meshlets.MeshletSkinnedVertices[v].Position);
+                Grown.Min = Math::Min(Grown.Min, Position - Move);
+                Grown.Max = Math::Max(Grown.Max, Position + Move);
+            }
+        }
+        return Grown;
     }
 
     // A rig can bake an axis change into its bind pose, so the vertex box is carried through each skinning bone's bind matrix.
     SAABB CSkeletalMesh::GetCullBounds() const
     {
-        const SAABB& Local = GetAABB();
+        const FMeshResource* Geometry = TryGetMeshResource();
+        SAABB Local = Geometry != nullptr ? BoundsWithMorphs(GetAABB(), *Geometry) : GetAABB();
+        if (Local.IsValid() && Geometry != nullptr && Geometry->MeshBuffers.ClothBounds.IsValid())
+        {
+            Local.Min = Math::Min(Local.Min, Geometry->MeshBuffers.ClothBounds.Min);
+            Local.Max = Math::Max(Local.Max, Geometry->MeshBuffers.ClothBounds.Max);
+        }
         const FSkeletonResource* Resource = Skeleton.IsValid() ? Skeleton->GetSkeletonResource() : nullptr;
         if (!Local.IsValid() || Resource == nullptr || Resource->GetNumBones() == 0)
         {
@@ -71,6 +160,7 @@ namespace Lumina
         // Undo restores Skeleton alone, so the indices have to follow it back from here.
         RemapJointIndicesToSkeleton();
         BumpSocketGeneration();
+        MatchClothBudgets();
     }
 
     const SMeshSocket* CSkeletalMesh::FindSocket(const FName& SocketName) const
@@ -260,6 +350,9 @@ namespace Lumina
         Remapped->GeometrySurfaces = Current.GeometrySurfaces;
         Remapped->MeshletData      = Current.MeshletData;
         Remapped->DistanceField    = Current.DistanceField;
+        Remapped->Impostor         = Current.Impostor;
+        Remapped->Morphs           = Current.Morphs;
+        Remapped->Cloth            = Current.Cloth;
 
         float WorstBindPoseDelta = 0.0f;
         uint32 WorstBone = 0;

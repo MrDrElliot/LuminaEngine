@@ -5,14 +5,21 @@ namespace LuminaBuildTool.Configuration;
 /// <summary>Resolved directory layout for one build.</summary>
 public sealed class BuildDirectories
 {
+    // Must match Paths::InstalledBuildMarker, which is how the engine knows it was packaged.
+    public const string InstalledBuildMarker = "Engine/InstalledBuild.json";
+
     private BuildDirectories(string EngineRoot, string? ProjectRoot)
     {
         this.EngineRoot = EngineRoot;
         this.ProjectRoot = ProjectRoot;
+        bInstalled = File.Exists(Path.Combine(EngineRoot, InstalledBuildMarker));
     }
 
     /// <summary>Engine installation root, the directory containing Engine/Source/Runtime.</summary>
     public string EngineRoot { get; }
+
+    // A packaged engine, which has no source or toolchain, so it can start projects but build nothing.
+    public bool bInstalled { get; }
 
     /// <summary>Game project root, or null when building the engine itself.</summary>
     public string? ProjectRoot { get; }
@@ -148,7 +155,8 @@ public sealed class BuildDirectories
 
     private static bool LooksLikeEngineRoot(string Candidate)
     {
-        return System.IO.Directory.Exists(Path.Combine(Candidate, "Engine", "Source", "Runtime"));
+        return System.IO.Directory.Exists(Path.Combine(Candidate, "Engine", "Source", "Runtime"))
+            || File.Exists(Path.Combine(Candidate, InstalledBuildMarker));
     }
 
     private static string? SearchUpwardForEngineRoot(string StartDirectory)

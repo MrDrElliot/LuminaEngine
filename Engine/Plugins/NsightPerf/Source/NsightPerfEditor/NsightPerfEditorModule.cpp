@@ -18,7 +18,6 @@
 #include "UI/EditorUI.h"                          // FEditorUI::ToggleTool / IsToolActive
 #include "UI/Tools/ToolsMenuRegistry.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"      // LE_ICON_*
-#include "Tools/UI/ImGui/ImGuiModule.h"           // LUMINA_MODULE_IMGUI
 #include "NsightPerfTool.h"
 #include "Core/CommandLine/CommandLine.h"
 #include "Core/Delegates/CoreDelegates.h"
@@ -28,7 +27,6 @@
 using namespace Lumina;
 
 IMPLEMENT_MODULE(FNsightPerfEditorModule, "NsightPerfEditor");
-LUMINA_MODULE_IMGUI();
 
 void FNsightPerfEditorModule::StartupModule()
 {

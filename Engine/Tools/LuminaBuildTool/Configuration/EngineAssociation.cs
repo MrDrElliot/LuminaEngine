@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LuminaBuildTool.Core;
+using LuminaBuildTool.Execution;
 
 namespace LuminaBuildTool.Configuration;
 
@@ -56,9 +57,11 @@ public static class EngineAssociation
 
     public static string? FindProjectFile(string ProjectRoot)
     {
-        return Directory.Exists(ProjectRoot)
-            ? Directory.EnumerateFiles(ProjectRoot, "*.lproject", SearchOption.TopDirectoryOnly).FirstOrDefault()
-            : null;
+        string[] Found = Directory.Exists(ProjectRoot) ? Directory.GetFiles(ProjectRoot, "*.lproject", SearchOption.TopDirectoryOnly) : [];
+
+        return Found.Length <= 1
+            ? Found.FirstOrDefault()
+            : throw new BuildException($"'{ProjectRoot}' has {Found.Length} .lproject files, and a project folder holds one. Keep the right one and remove the rest.");
     }
 
     public static string? ReadAssociation(string ProjectFile)
@@ -159,8 +162,8 @@ public static class EngineAssociation
 
         Log.Info("{0} uses the engine at {1}.", Path.GetFileName(ProjectFile), TargetRoot);
 
-        // That engine's script appends its own root, so this one's is dropped.
-        List<string> Forwarded = Args.Where(Arg => !Arg.TrimStart('-', '/').StartsWith("EngineRoot", StringComparison.OrdinalIgnoreCase)).ToList();
+        // That engine's script passes its own root, so this one's is dropped.
+        List<string> Forwarded = Args.Where(Arg => !string.Equals(CommandLine.SplitOption(Arg)?.Name, "EngineRoot", StringComparison.OrdinalIgnoreCase)).ToList();
 
         ProcessStartInfo StartInfo;
         if (OperatingSystem.IsWindows())
@@ -179,9 +182,7 @@ public static class EngineAssociation
         StartInfo.UseShellExecute = false;
         StartInfo.Environment[ForwardedVariable] = EngineRoot;
 
-        using Process Child = Process.Start(StartInfo) ?? throw new BuildException($"Could not start {Script}.");
-        Child.WaitForExit();
-        ExitCode = Child.ExitCode;
+        ExitCode = ProcessRunner.RunAttached(StartInfo);
         return true;
     }
 }

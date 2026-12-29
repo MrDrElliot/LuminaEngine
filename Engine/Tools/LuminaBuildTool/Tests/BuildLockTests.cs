@@ -40,6 +40,32 @@ public sealed class BuildLockTests : IDisposable
     }
 
     [Fact]
+    public void AcquireFile_SaysWhetherItHadToWait()
+    {
+        string LockFile = Path.Combine(TempDirectory, "Shared.lock");
+        BuildLock First = BuildLock.AcquireFile(LockFile, "first holder", TimeSpan.FromSeconds(5));
+        Task<BuildLock> SecondAcquire = Task.Run(() => BuildLock.AcquireFile(LockFile, "second holder", TimeSpan.FromSeconds(5)));
+        Assert.False(SecondAcquire.Wait(TimeSpan.FromMilliseconds(300)));
+        First.Dispose();
+        using BuildLock Second = SecondAcquire.Result;
+
+        Assert.False(First.bWaited);
+        Assert.True(Second.bWaited);
+    }
+
+    [Fact]
+    public void AcquireFile_AFolderInTheWayFailsAtOnceInsteadOfWaiting()
+    {
+        string LockFile = Path.Combine(TempDirectory, "Shared.lock");
+        Directory.CreateDirectory(LockFile);
+
+        Task<BuildLock> Acquire = Task.Run(() => BuildLock.AcquireFile(LockFile, "holder", TimeSpan.FromMinutes(5)));
+
+        Assert.True(Task.WaitAny([Acquire], TimeSpan.FromSeconds(5)) == 0);
+        Assert.IsType<BuildException>(Acquire.Exception!.InnerException);
+    }
+
+    [Fact]
     public void AcquireFile_SucceedsImmediatelyAfterHolderDisposes()
     {
         string LockFile = Path.Combine(TempDirectory, "Shared.lock");

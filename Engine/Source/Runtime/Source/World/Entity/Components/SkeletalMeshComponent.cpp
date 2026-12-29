@@ -49,6 +49,72 @@ namespace Lumina
         BoneOverrides.RemoveAll([&](const SBoneOverride& Existing) { return Existing.Bone == Bone; });
     }
 
+    TVector<FName> SSkeletalMeshComponent::GetMorphTargetNames() const
+    {
+        return SkeletalMesh.IsValid() ? SkeletalMesh->GetMorphTargetNames() : TVector<FName>();
+    }
+
+    void SSkeletalMeshComponent::SetMorphWeight(const FName& Target, float Weight)
+    {
+        MorphWeights.Set(Target, Weight);
+    }
+
+    float SSkeletalMeshComponent::GetMorphWeight(const FName& Target) const
+    {
+        const FMeshResource* Resource = SkeletalMesh.IsValid() ? SkeletalMesh->TryGetMeshResource() : nullptr;
+        const int32 Index = Resource != nullptr ? Resource->Morphs.Find(Target) : Constants::kIndexNone;
+        if (Index == Constants::kIndexNone)
+        {
+            return 0.0f;
+        }
+        TInlineVector<float, 128> Weights;
+        Weights.SetNum(Resource->Morphs.Targets.Num());
+        ResolveMorphWeights(Resource->Morphs, Weights);
+        return Weights[Index];
+    }
+
+    void SSkeletalMeshComponent::ClearMorphWeight(const FName& Target)
+    {
+        MorphWeights.Remove(Target);
+    }
+
+    void SSkeletalMeshComponent::ClearMorphWeights()
+    {
+        MorphWeights.Entries.Reset();
+    }
+
+    bool SSkeletalMeshComponent::ApplyMorphPose(const FName& Pose, float Amount)
+    {
+        const SMorphPose* Found = SkeletalMesh.IsValid() ? SkeletalMesh->FindMorphPose(Pose) : nullptr;
+        if (Found == nullptr)
+        {
+            return false;
+        }
+        for (const SMorphTargetWeight& Part : Found->Weights.Entries)
+        {
+            SetMorphWeight(Part.Target, Part.Weight * Amount);
+        }
+        return true;
+    }
+
+    void SSkeletalMeshComponent::ResolveMorphWeights(const FMorphTargetSet& Morphs, TSpan<float> OutWeights) const
+    {
+        for (int32 i = 0; i < OutWeights.Num(); ++i)
+        {
+            OutWeights[i] = AnimatedMorphs.IsValidIndex(i) ? AnimatedMorphs[i] : 0.0f;
+        }
+        int32 Next = 0;
+        for (const SMorphTargetWeight& Held : MorphWeights.Entries)
+        {
+            const int32 Index = Morphs.Find(Held.Target, Next);
+            if (Index != Constants::kIndexNone)
+            {
+                OutWeights[Index] = Held.Weight;
+                Next = Index + 1;
+            }
+        }
+    }
+
     FTransform SSkeletalMeshComponent::GetBoneTransform(const FName& Bone) const
     {
         const FSkeletonResource* Skeleton = SkeletalUtils::GetSkeleton(*this);

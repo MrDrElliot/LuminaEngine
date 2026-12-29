@@ -222,6 +222,11 @@ namespace Lumina
             return FViewLens{ Projection, FOV, OrthoWidth };
         }
 
+        FString GetSetupWarning(const ECS::FRegistry&, ECS::FEntity) const
+        {
+            return NearPlane < FarPlane ? FString() : FString("Its near plane is past its far plane, so it sees nothing.");
+        }
+
         // Kept above zero, where a perspective projection has no depth.
         float GetNearPlane() const { return Math::Max(NearPlane, kMinNearPlane); }
 

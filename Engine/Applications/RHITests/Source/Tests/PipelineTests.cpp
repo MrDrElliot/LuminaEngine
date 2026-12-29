@@ -119,7 +119,7 @@ namespace Lumina::RHITests
             return Lit != Any ? 4 : Lit == 0 ? 0 : Lit == 1 ? 1 : Lit == 2 ? 2 : Lit == 4 ? 3 : 4;
         }
         constexpr uint32 kBlack = 0;
-        constexpr uint32 kGreen = 2;
+        constexpr uint32 kGreenOnly = 2;
 
         // One pixel in view, with every test failing.
         void SetHostileState(RHI::FCmdListH CL, RHI::ECullMode CullMode)
@@ -135,7 +135,7 @@ namespace Lumina::RHITests
         template<typename TRecordFn>
         void RenderAndCheckPixel(FTestContext& Ctx, const char* Name, TRecordFn&& Record)
         {
-            RHI_CHECK_EQ(ColorAt(RenderPixels(Ctx, Name, static_cast<TRecordFn&&>(Record)), 0, 0), kGreen);
+            RHI_CHECK_EQ(ColorAt(RenderPixels(Ctx, Name, static_cast<TRecordFn&&>(Record)), 0, 0), kGreenOnly);
         }
     }
 
@@ -425,7 +425,7 @@ namespace Lumina::RHITests
             });
         };
         RHI_CHECK_EQ(ColorAt(DrawWithCount(0), 0, 0), kBlack);
-        RHI_CHECK_EQ(ColorAt(DrawWithCount(1), 0, 0), kGreen);
+        RHI_CHECK_EQ(ColorAt(DrawWithCount(1), 0, 0), kGreenOnly);
     }
 
     // The usual mask, one draw that always passes and writes the stencil, then one that only lands where it did.
@@ -461,10 +461,10 @@ namespace Lumina::RHITests
             RHI::CmdDraw(CL, ColorArgs(0.0f, 1.0f, 0.0f), 3);
         }, DepthStencil);
 
-        RHI_CHECK_EQ(ColorAt(Pixels, 0, 0), kGreen);
-        RHI_CHECK_EQ(ColorAt(Pixels, Half - 1, kTargetSize - 1), kGreen);
+        RHI_CHECK_EQ(ColorAt(Pixels, 0, 0), kGreenOnly);
+        RHI_CHECK_EQ(ColorAt(Pixels, Half - 1, kTargetSize - 1), kGreenOnly);
         RHI_CHECK_EQ(ColorAt(Pixels, Half, kTargetSize - 1), kBlack);
-        RHI_CHECK_EQ(ColorAt(Pixels, kTargetSize - 1, 0), kGreen);
+        RHI_CHECK_EQ(ColorAt(Pixels, kTargetSize - 1, 0), kGreenOnly);
     }
 
     // Whatever an earlier pass left behind, a new one sees its whole area with nothing tested or culled.
@@ -486,10 +486,10 @@ namespace Lumina::RHITests
         {
             constexpr uint32 Last = kTargetSize - 1;
             const TVector<uint8> Pixels = RenderPixels(Ctx, "RHITests.DefaultStateColor", Draw, DepthStencil, BeforePass);
-            RHI_CHECK_EQ(ColorAt(Pixels, 0, 0), kGreen);
-            RHI_CHECK_EQ(ColorAt(Pixels, Last, 0), kGreen);
-            RHI_CHECK_EQ(ColorAt(Pixels, 0, Last), kGreen);
-            RHI_CHECK_EQ(ColorAt(Pixels, Last, Last), kGreen);
+            RHI_CHECK_EQ(ColorAt(Pixels, 0, 0), kGreenOnly);
+            RHI_CHECK_EQ(ColorAt(Pixels, Last, 0), kGreenOnly);
+            RHI_CHECK_EQ(ColorAt(Pixels, 0, Last), kGreenOnly);
+            RHI_CHECK_EQ(ColorAt(Pixels, Last, Last), kGreenOnly);
         };
         CheckAfter([](RHI::FCmdListH CL) { SetHostileState(CL, RHI::ECullMode::Front); });
         CheckAfter([](RHI::FCmdListH CL) { SetHostileState(CL, RHI::ECullMode::Back); });

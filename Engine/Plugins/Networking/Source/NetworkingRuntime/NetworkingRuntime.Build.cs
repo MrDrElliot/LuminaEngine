@@ -5,9 +5,6 @@ public class NetworkingRuntime : LuminaModuleRules
     public NetworkingRuntime(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-        HostType = ModuleHostType.Runtime;
-
         PublicIncludePaths.Add("..");
 
         PublicDependencyModuleNames.Add("Runtime");
@@ -21,7 +18,6 @@ public class NetworkingRuntime : LuminaModuleRules
 
         PrivateDependencyModuleNames.AddRange(new[]
         {
-            "ImGui",
             "Tracy",
         });
     }

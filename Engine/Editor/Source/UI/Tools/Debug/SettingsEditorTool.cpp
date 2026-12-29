@@ -121,7 +121,7 @@ namespace Lumina
         SelectedClass = SettingsClass;
         if (FPropertyTable* Table = GetOrCreateTable(SettingsClass))
         {
-            Table->SetSearchText(Search);
+            Table->SetSearch({ Search });
         }
     }
 

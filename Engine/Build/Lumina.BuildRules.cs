@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using LuminaBuildTool.Configuration;
 using LuminaBuildTool.Platform;
 
@@ -85,6 +86,9 @@ public abstract class LuminaTargetRules : TargetRules
             GlobalCompilerOptions.Add("/bigobj");
         }
 
+        // Without it a path from the command line or a third-party library cannot hold a letter the machine's own code page lacks.
+        ProgramManifestFile = Path.Combine(Target.EngineSourceDirectory, "..", "Build", "Program.manifest");
+
         ConfigureWarnings(Target);
 
         // Checked across the whole closure, so routing through an intermediate module does not get past it.
@@ -100,6 +104,14 @@ public abstract class LuminaTargetRules : TargetRules
             "NsightPerf",
             "The Nsight SDK belongs to the NsightPerf plugin. Nothing in the runtime should be built "
             + "against a vendor profiler that a project is free to disable.");
+    }
+
+    // Nothing links the managed engine assembly, but it is loaded at startup and scripting is silently dead without it.
+    protected void AddManagedEngine()
+    {
+        AddManagedProject(
+            Path.Combine(Target.EngineSourceDirectory, "LuminaSharp", "LuminaSharp.csproj"),
+            Path.Combine(Target.EngineDirectory, "Binaries", Target.PlatformName, "DotNet", "Managed", "LuminaSharp.dll"));
     }
 
     /// <summary>
@@ -233,6 +245,16 @@ public abstract class LuminaModuleRules : ModuleRules
         // An image without its own new/delete binds to the CRT, and one out of step hands the engine heap a CRT block.
         PerImageSourceFiles.Add(
             Path.Combine(Target.EngineSourceDirectory, "Runtime", "Source", "Memory", "GlobalAllocatorOverrides.cpp"));
+    }
+
+    // Listing ImGui is how a module says it draws, and IMPLEMENT_MODULE then shares the engine's context with the module's own copy.
+    protected override void OnDeclared()
+    {
+        if (LuminaFeatures.IsActive(Target, LuminaFeatures.DevUI)
+            && PublicDependencyModuleNames.Concat(PrivateDependencyModuleNames).Contains("ImGui"))
+        {
+            PrivateDefinitions.Add("LUMINA_DRAWS_IMGUI");
+        }
     }
 }
 

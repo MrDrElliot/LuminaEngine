@@ -1,4 +1,5 @@
 using LuminaBuildTool.Configuration;
+using LuminaBuildTool.Graph;
 
 namespace LuminaBuildTool.Execution;
 
@@ -21,27 +22,21 @@ public sealed class BuildRecords
 
     public string EngineDirectory { get; }
 
-    public bool IsSameLocation(BuildRecords Other)
-    {
-        return string.Equals(LocalDirectory, Other.LocalDirectory, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(EngineDirectory, Other.EngineDirectory, StringComparison.OrdinalIgnoreCase);
-    }
-
     // Engine-owned outputs keep their record in the engine's cache so projects share it.
-    public string ResolveFile(string Output, string FileName)
+    public string ResolveFile(string RecordKey, string FileName)
     {
-        bool bEngineOwned = Path.IsPathRooted(Output) && Directories.IsEngineOwned(Output);
+        bool bEngineOwned = Directories.IsEngineOwned(BuildAction.OutputOf(RecordKey));
         return Path.Combine(bEngineOwned ? EngineDirectory : LocalDirectory, FileName);
     }
 
     public ActionHistory LoadHistory()
     {
-        return ActionHistory.Load(FilesNamed(HistoryFileName), Output => ResolveFile(Output, HistoryFileName));
+        return ActionHistory.Load(FilesNamed(HistoryFileName), Key => ResolveFile(Key, HistoryFileName));
     }
 
     public DependencyCache LoadDependencies()
     {
-        return DependencyCache.Load(FilesNamed(DependenciesFileName), Output => ResolveFile(Output, DependenciesFileName));
+        return DependencyCache.Load(FilesNamed(DependenciesFileName), Key => ResolveFile(Key, DependenciesFileName));
     }
 
     private string[] FilesNamed(string FileName)

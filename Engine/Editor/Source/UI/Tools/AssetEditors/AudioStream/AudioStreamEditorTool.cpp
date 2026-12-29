@@ -6,6 +6,7 @@
 #include "Core/Math/Math.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Containers/StringFormat.h"
 
 namespace Lumina
@@ -211,7 +212,7 @@ namespace Lumina
 
             ImGui::SameLine(0, 12);
             ImGui::SetNextItemWidth(140);
-            if (ImGui::SliderFloat("Volume", &PreviewVolume, 0.0f, 1.0f, "%.2f") && bPreviewPlaying)
+            if (ImGuiX::SliderFloat("Volume", &PreviewVolume, 0.0f, 1.0f, "%.2f") && bPreviewPlaying)
             {
                 Audio::Context().SetVolume(PreviewHandle, PreviewVolume);
             }

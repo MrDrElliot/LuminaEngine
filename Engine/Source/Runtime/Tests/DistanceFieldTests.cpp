@@ -483,7 +483,7 @@ TEST(DistanceField, SerializationRoundTrips)
 // Transcribed from FMeshletHeader in Common.slang, which is hand-written; if one moves, check it.
 TEST(DistanceField, MeshletHeaderMatchesGPUMirrorSize)
 {
-    EXPECT_EQ(sizeof(FMeshletHeaderGPU), 240u);
+    EXPECT_EQ(sizeof(FMeshletHeaderGPU), 256u);
 
     EXPECT_EQ(offsetof(FMeshletHeaderGPU, MeshletsAddress), 0u);
     EXPECT_EQ(offsetof(FMeshletHeaderGPU, SpheresAddress), 8u);
@@ -536,10 +536,10 @@ TEST(DistanceField, MeshletHeaderMatchesGPUMirrorSize)
     EXPECT_EQ(offsetof(FMeshletHeaderGPU, ImpostorTransitionScale), 220u);
     EXPECT_EQ(offsetof(FMeshletHeaderGPU, ImpostorEmissiveIndex), 224u);
     EXPECT_EQ(offsetof(FMeshletHeaderGPU, ImpostorEmissiveScale), 228u);
-    EXPECT_EQ(offsetof(FMeshletHeaderGPU, _ImpostorPad0), 232u);
-    EXPECT_EQ(offsetof(FMeshletHeaderGPU, _ImpostorPad1), 236u);
+    EXPECT_EQ(offsetof(FMeshletHeaderGPU, MorphAddress), 232u);
+    EXPECT_EQ(offsetof(FMeshletHeaderGPU, ClothAddress), 240u);
+    EXPECT_EQ(offsetof(FMeshletHeaderGPU, Pad), 248u);
 
     // Every member is accounted for above, so a new one shows up here as a size mismatch.
-    EXPECT_EQ(offsetof(FMeshletHeaderGPU, _ImpostorPad1) + sizeof(FMeshletHeaderGPU::_ImpostorPad1),
-              sizeof(FMeshletHeaderGPU));
+    EXPECT_EQ(offsetof(FMeshletHeaderGPU, Pad) + sizeof(FMeshletHeaderGPU::Pad), sizeof(FMeshletHeaderGPU));
 }

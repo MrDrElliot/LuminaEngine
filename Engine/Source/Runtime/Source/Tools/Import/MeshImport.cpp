@@ -118,10 +118,10 @@ namespace Lumina::Import::Mesh
     namespace
     {
         // Callers size their array from this, so adding a stream cannot silently overflow it.
-        constexpr uint32 kMaxVertexStreams = 8;
+        constexpr uint32 kMaxVertexStreams = 9;
 
         // Describe every active SoA vertex stream for meshopt's multi-stream remap.
-        uint32 BuildVertexStreams(FMeshResource& M, meshopt_Stream* OutStreams)
+        uint32 BuildVertexStreams(FMeshResource& M, const TVector<uint64>& MorphKeys, meshopt_Stream* OutStreams)
         {
             uint32 Count = 0;
             OutStreams[Count++] = { M.Positions.GetData(), sizeof(FVector3),   sizeof(FVector3) };
@@ -134,6 +134,10 @@ namespace Lumina::Import::Mesh
             {
                 OutStreams[Count++] = { M.JointIndices.GetData(), sizeof(FU16Vector4), sizeof(FU16Vector4) };
                 OutStreams[Count++] = { M.JointWeights.GetData(), sizeof(FU8Vector4), sizeof(FU8Vector4) };
+            }
+            if (!MorphKeys.IsEmpty())
+            {
+                OutStreams[Count++] = { MorphKeys.GetData(), sizeof(uint64), sizeof(uint64) };
             }
             LUMINA_ASSERT(Count <= kMaxVertexStreams, "BuildVertexStreams overflowed the caller's array");
             return Count;
@@ -159,6 +163,14 @@ namespace Lumina::Import::Mesh
             {
                 RemapStream(M.JointIndices);
                 RemapStream(M.JointWeights);
+            }
+            if (!M.Morphs.IsEmpty())
+            {
+                M.Morphs.Remap(TSpan<const uint32>(Remap, OldCount), (uint32)NewCount);
+            }
+            if (!M.Cloth.IsEmpty())
+            {
+                M.Cloth.Remap(TSpan<const uint32>(Remap, OldCount), (uint32)NewCount);
             }
         }
     }
@@ -306,7 +318,8 @@ namespace Lumina::Import::Mesh
         }
 
         meshopt_Stream Streams[kMaxVertexStreams];
-        const uint32 StreamCount = BuildVertexStreams(MeshResource, Streams);
+        const TVector<uint64> MorphKeys = MeshResource.Morphs.IsEmpty() ? TVector<uint64>() : MeshResource.Morphs.BuildVertexKeys((uint32)NumVertices);
+        const uint32 StreamCount = BuildVertexStreams(MeshResource, MorphKeys, Streams);
 
         TVector<uint32> Remap(NumVertices);
         const int32 UniqueVerts = IntCastChecked<int32>(meshopt_generateVertexRemapMulti(
@@ -456,6 +469,16 @@ namespace Lumina::Import::Mesh
             Key = Key * 0x100000001B3ull ^ Bits[1];
             Key = Key * 0x100000001B3ull ^ Bits[2];
             return Key;
+        }
+
+        // Points that would only become equal once packed must already be equal here, or the simplifier pulls the seam between them apart.
+        void RoundToPositionGrid(TVector<FVector3>& Positions)
+        {
+            const FMeshPositionGrid Grid = ComputeMeshPositionGrid(Positions.GetData(), Positions.Num());
+            Jobs::ParallelFor(static_cast<uint32>(Positions.Num()), [&](uint32 i)
+            {
+                Positions[i] = DecodeMeshPosition(Grid, EncodeMeshPosition(Grid, Positions[i]));
+            }, 4096);
         }
 
         // A vertex sharing its position with another surface is locked, so neighboring surfaces stay sealed at every level.
@@ -1139,6 +1162,10 @@ namespace Lumina::Import::Mesh
 
         // Callers that rebuild often (dynamic meshes) keep only the source level, a hierarchy of one.
         const bool bBuildHierarchy = MeshResource.bLODHierarchy;
+        if (bBuildHierarchy)
+        {
+            RoundToPositionGrid(MeshResource.Positions);
+        }
 
         const TVector<FSurfaceSimplifyInput> SimplifyInputs = bBuildHierarchy ? BuildSurfaceSimplifyInputs(MeshResource) : TVector<FSurfaceSimplifyInput>();
 
@@ -1326,6 +1353,10 @@ namespace Lumina::Import::Mesh
             MeshResource.MeshletData.MeshletSkinnedVertices.Reserve(IntCastChecked<int32>(TotalVertices));
             MeshResource.MeshletData.MeshletBonePalettes.Reserve(IntCastChecked<int32>(TotalMeshlets));
             MeshResource.MeshletData.MeshletBoneIndices.Reserve(IntCastChecked<int32>(TotalMeshlets * 16));
+            if (MeshResource.NeedsSourceVertices())
+            {
+                MeshResource.MeshletData.MeshletSourceVertices.Reserve(IntCastChecked<int32>(TotalVertices));
+            }
         }
 
         for (FGeometrySurface& Section : MeshResource.GeometrySurfaces)
@@ -1467,6 +1498,10 @@ namespace Lumina::Import::Mesh
                         Packed.JointIndices = LocalJoints;
                         memcpy(&Packed.JointWeights, &MeshResource.JointWeights[GlobalIdx], sizeof(uint32));
                         MeshResource.MeshletData.MeshletSkinnedVertices.Add(Packed);
+                        if (MeshResource.NeedsSourceVertices())
+                        {
+                            MeshResource.MeshletData.MeshletSourceVertices.Add(GlobalIdx);
+                        }
                     }
 
                     // Indexed in lockstep with Meshlets, which Out is pushed into at the end of this body.
@@ -1586,6 +1621,38 @@ namespace Lumina::Import::Mesh
         }
     }
 
+    namespace
+    {
+        // Many exporters write blend shapes without their normals, which then would keep shading like the mesh at rest.
+        void SolveMissingMorphNormals(FMeshResource& Mesh)
+        {
+            TVector<FMorphFrame*> Unlit;
+            for (FMorphTarget& Target : Mesh.Morphs.Targets)
+            {
+                for (FMorphFrame& Frame : Target.Frames)
+                {
+                    const bool bHasNormals = Algo::AnyOf(Frame.Deltas, [](const FMorphDelta& Delta) { return (Delta.Normal[0] | Delta.Normal[1] | Delta.Normal[2]) != 0; });
+                    if (!bHasNormals && !Frame.Deltas.IsEmpty())
+                    {
+                        Unlit.Add(&Frame);
+                    }
+                }
+            }
+            if (Unlit.IsEmpty())
+            {
+                return;
+            }
+
+            const FMorphNormalSolver Solver(Mesh.Positions, Mesh.Normals, Mesh.Indices);
+            Jobs::ParallelFor((uint32)Unlit.Num(), [&](uint32 i)
+            {
+                TVector<FMorphOffset> Offsets = Unlit[(int32)i]->UnpackAll();
+                Solver.Solve(Offsets);
+                Unlit[(int32)i]->Pack(Move(Offsets));
+            }, 1);
+        }
+    }
+
     void FinalizeMeshImportData(FMeshImportData& Data, const FMeshImportOptions& Options, FScopedSlowTask* Progress, float ProgressBudget)
     {
         const float Scale          = Options.Scale;
@@ -1631,7 +1698,16 @@ namespace Lumina::Import::Mesh
                         M.Normals[i] = PackNormal(-UnpackNormal(M.Normals[i]));
                     }
                 }
+                M.Morphs.Transform(FMatrix3(Scale), bFlipNormals ? -1.0f : 1.0f);
             });
+        }
+
+        for (const TUniquePtr<FMeshResource>& Mesh : Data.Resources)
+        {
+            if (Mesh)
+            {
+                SolveMissingMorphNormals(*Mesh);
+            }
         }
 
         // Rotation is untouched, since a uniform scale commutes with the transpose.

@@ -9,7 +9,7 @@
 #include "World/Subsystems/WorldSettings.h"
 #include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 #include "Log/Log.h"
 #include "Config/NetworkSettings.h"
 
@@ -147,6 +147,22 @@ namespace Lumina::NetPrediction
         return ClampViewPitch((float)Pitch / 100.0f);
     }
 
+    void ForgetLostCharacters(ECS::FRegistry& Registry)
+    {
+        TVector<ECS::FEntity> Lost;
+        for (ECS::FEntity Entity : Registry.View<ECS::Read<FNetCharacterDrive>>())
+        {
+            if (!IsCharacter(Registry, Entity))
+            {
+                Lost.Add(Entity);
+            }
+        }
+        for (ECS::FEntity Entity : Lost)
+        {
+            Registry.Remove<FNetCharacterDrive, FNetPredictionClient>(Entity);
+        }
+    }
+
     void RefreshDrives(CWorld* World, ECS::FRegistry& Registry, bool bServer)
     {
         Physics::IPhysicsScene* Scene = World->GetPhysicsScene();
@@ -154,6 +170,7 @@ namespace Lumina::NetPrediction
         {
             return;
         }
+        ForgetLostCharacters(Registry);
 
         TVector<ECS::FEntity> Characters;
         for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>>())
@@ -191,7 +208,12 @@ namespace Lumina::NetPrediction
 
                 if (!bServer && Net.LocalRole == ENetRole::AutonomousProxy)
                 {
-                    Registry.EmplaceOrReplace<FNetPredictionClient>(Entity);
+                    FNetPredictionClient& Prediction = Registry.EmplaceOrReplace<FNetPredictionClient>(Entity);
+                    if (const FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>())
+                    {
+                        Prediction.NextSeq   = State->NextMoveSeq;
+                        Prediction.LastAcked = State->NextMoveSeq - 1;
+                    }
                 }
                 else
                 {
@@ -222,6 +244,7 @@ namespace Lumina::NetPrediction
 
     void OnCharacterStep(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, bool bAfter)
     {
+        FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
         auto View = Registry.View<ECS::Write<FNetPredictionClient>>();
         for (ECS::FEntity Entity : View)
         {
@@ -244,6 +267,10 @@ namespace Lumina::NetPrediction
 
             FNetMoveCommand Command;
             Command.Seq = Prediction.NextSeq++;
+            if (State != nullptr)
+            {
+                State->NextMoveSeq = Math::Max(State->NextMoveSeq, Prediction.NextSeq);
+            }
             const FVector3 Move = Movement->bHasPendingMoveInput
                 ? Movement->PendingMoveDirection * Movement->PendingMoveThrottle : FVector3(0.0f);
             Command.MoveX   = QuantizeAxis(Move.x);
@@ -539,6 +566,8 @@ namespace Lumina::NetPrediction
         if (!bAgrees)
         {
             // Rewind to what the host computed, then replay every move it has not seen yet on top of it.
+            Physics::FCharacterNetState Shown;
+            const bool bShown = Scene.GetCharacterNetState(Entity, Shown);
             Physics::FCharacterNetState Corrected = Predicted;
             Corrected.Position  = Host.Position;
             Corrected.Velocity  = Host.Velocity;
@@ -553,6 +582,13 @@ namespace Lumina::NetPrediction
                 Move.bHasAfter = Scene.GetCharacterNetState(Entity, Move.After);
             }
 
+            Physics::FCharacterNetState Now;
+            if (bShown && Scene.GetCharacterNetState(Entity, Now) && Math::Length(Now.Position - Shown.Position) < EasedCorrection)
+            {
+                Now.Position = Math::Lerp(Shown.Position, Now.Position, EasedShare);
+                Scene.SetCharacterNetState(Entity, Now);
+            }
+
             if (++Prediction->Corrections <= 5 || (Prediction->Corrections % 100) == 0)
             {
                 LOG_DISPLAY("[Net][Predict] Correction {} on move {}, off by {:.3f} m, velocity {:.3f} m/s, grounded {}/{}, jumps {}/{}",
@@ -565,12 +601,3 @@ namespace Lumina::NetPrediction
         Prediction->Pending.RemoveAt(0, Index + 1);
     }
 }
-            Physics::FCharacterNetState Shown;
-            const bool bShown = Scene.GetCharacterNetState(Entity, Shown);
-            Physics::FCharacterNetState Now;
-            if (bShown && Scene.GetCharacterNetState(Entity, Now) && Math::Length(Now.Position - Shown.Position) < EasedCorrection)
-            {
-                Now.Position = Math::Lerp(Shown.Position, Now.Position, EasedShare);
-                Scene.SetCharacterNetState(Entity, Now);
-            }
-

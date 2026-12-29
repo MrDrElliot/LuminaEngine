@@ -2,6 +2,7 @@
 #include "MeshComponent.h"
 #include "Animation/TaskSystem/AnimTask.h"
 #include "Animation/TaskSystem/AnimTaskRecord.h"
+#include "Assets/AssetTypes/Mesh/MorphPose.h"
 #include "Core/Math/AABB.h"
 #include "Core/Object/ObjectMacros.h"
 #include "SkeletalMeshComponent.generated.h"
@@ -11,6 +12,7 @@ namespace Lumina
 {
     class CMaterialInterface;
     class CSkeletalMesh;
+    struct FMorphTargetSet;
 
     /** Controls whether the animation pose is evaluated when the mesh isn't being rendered. */
     REFLECT()
@@ -72,6 +74,36 @@ namespace Lumina
         FUNCTION()
         FTransform GetBoneTransform(const FName& Bone) const;
 
+        // The mesh's blend shapes, in the order it lists them.
+        FUNCTION()
+        TVector<FName> GetMorphTargetNames() const;
+
+        // Holds one blend shape at Weight, over whatever the animation does with it, until cleared. 0 rests it and 1 is the shape as sculpted.
+        FUNCTION()
+        void SetMorphWeight(const FName& Target, float Weight);
+
+        // The weight a blend shape has now, whether set here or driven by the animation.
+        FUNCTION()
+        float GetMorphWeight(const FName& Target) const;
+
+        // Hands a blend shape back to the animation, or to rest without one.
+        FUNCTION()
+        void ClearMorphWeight(const FName& Target);
+
+        FUNCTION()
+        void ClearMorphWeights();
+
+        // Sets every blend shape one of the mesh's saved poses names, scaled by Amount. False when the mesh has no such pose.
+        FUNCTION()
+        bool ApplyMorphPose(const FName& Pose, float Amount = 1.0f);
+
+        // Starts the cloth over from the pose the mesh is in now, for a cut or a costume change.
+        FUNCTION()
+        void ResetCloth() { ++ClothResets; }
+
+        // One weight per target of Morphs, with those set by hand winning over the animation's.
+        void ResolveMorphWeights(const FMorphTargetSet& Morphs, TSpan<float> OutWeights) const;
+
         PROPERTY(Editable, Category = "Animation", ToolTip = "Transforms laid over bones after the animation, or over the rest pose when nothing animates the mesh.")
         TVector<SBoneOverride> BoneOverrides;
 
@@ -115,8 +147,25 @@ namespace Lumina
         CSkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh.Get(); }
 
         /** The skeletal mesh asset to render and animate for this component. */
-        PROPERTY(Editable, Sync, Category = "Mesh")
+        PROPERTY(Editable, Required, Sync, Category = "Mesh")
         TStrongObjectPtr<CSkeletalMesh> SkeletalMesh;
+
+        PROPERTY(Editable, Category = "Blend Shapes", ToolTip = "Blend shapes held at a weight. The rest follow animation curves that share their names.")
+        SMorphWeights MorphWeights;
+
+        // Lets the cloth painted on the mesh swing. Without it that cloth moves with the bones.
+        PROPERTY(Editable, Category = "Cloth")
+        bool bSimulateCloth = true;
+
+        // Pushes the cloth on top of gravity and wind, as an acceleration along the world's axes.
+        PROPERTY(Editable, Category = "Cloth", Units = "m/s2")
+        FVector3 ClothForce = FVector3(0.0f);
+
+        // Counts ResetCloth calls, so the renderer sees each one. Transient.
+        uint32 ClothResets = 0;
+
+        // The weight animation curves give each of the mesh's targets, empty when none drive any. Transient.
+        TVector<float> AnimatedMorphs;
 
         // Sized to the skeleton's bone count by the animation system, and the render scene uploads exactly this many matrices.
         TVector<FMatrix4> BoneTransforms;

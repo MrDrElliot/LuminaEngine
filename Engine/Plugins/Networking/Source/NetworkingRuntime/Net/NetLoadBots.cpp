@@ -6,6 +6,7 @@
 #include "NetworkGlobals.h"
 #include "Core/CommandLine/CommandLine.h"
 #include "Core/Serialization/NetArchive.h"
+#include "Scripting/ScriptNet.h"
 #include "Core/Serialization/NetQuantize.h"
 #include "Platform/Time/PlatformTime.h"
 #include "TaskSystem/TaskSystem.h"
@@ -27,17 +28,6 @@ namespace Lumina
                 return std::strtof(*(*Value), nullptr);
             }
             return Default;
-        }
-
-        uint32 StableRpcId(const FString& Text)
-        {
-            uint32 Hash = 2166136261u;
-            for (char Character : Text)
-            {
-                Hash ^= static_cast<uint8>(Character);
-                Hash *= 16777619u;
-            }
-            return Hash;
         }
     }
 
@@ -80,8 +70,8 @@ namespace Lumina
     void FNetLoadBotSwarm::Begin(const FConfig& InConfig)
     {
         Config       = InConfig;
-        ChatRpcId    = StableRpcId(Config.RpcClass + ".Chat");
-        AttackRpcId  = StableRpcId(Config.RpcClass + ".Attack");
+        ChatRpcId    = ScriptNet::RpcIdOf(Config.RpcClass + ".Chat");
+        AttackRpcId  = ScriptNet::RpcIdOf(Config.RpcClass + ".Attack");
         StartTime    = PlatformTime::Seconds();
         LastTick     = StartTime;
         LastStats    = StartTime;
@@ -93,9 +83,9 @@ namespace Lumina
     void FNetLoadBotSwarm::Tick()
     {
         // Asked on the first tick rather than in Begin, so every module has registered its component types.
-        if (ProtocolHash == 0)
+        if (Schema.Format == 0)
         {
-            ProtocolHash = Net::GetProtocolHash(FReplTypeTable());
+            Schema = FNetSchema::Build(Net::WireFormat);
         }
 
         const double Now = PlatformTime::Seconds();
@@ -204,8 +194,7 @@ namespace Lumina
                 return;
             }
             const uint8 Type = Message[0];
-            const uint8 Bucket = Type == static_cast<uint8>(ENetMessage::PropertyPacket) ? static_cast<uint8>(ENetMessage::PropertyUpdate) : Type;
-            Bot.BytesInByType[Bucket < 16 ? Bucket : 0] += MessageSize + 2;
+            Bot.BytesInByType[Type < FNetCountingTransport::TypeCount ? Type : 0] += MessageSize + 2;
 
             FNetArchive Reader(Message, MessageSize);
             uint8 TypeByte = 0;
@@ -219,26 +208,27 @@ namespace Lumina
 
                 case ENetMessage::Welcome:
                 {
-                    uint32 Protocol = 0;
-                    Reader << Protocol;
-                    if (Protocol != ProtocolHash)
+                    FNetSchema Host;
+                    Host.Serialize(Reader);
+                    if (Host != Schema)
                     {
-                        LOG_ERROR("[NetBots] Server protocol {:#x} does not match this build's {:#x}.", Protocol, ProtocolHash);
+                        LOG_ERROR("[NetBots] The server runs a different build, whose {} differ.", *Schema.Difference(Host));
                         Bot.bLost = true;
                         return;
                     }
                     // A host that changed map welcomes again, and expects the join to be asked for again.
-                    uint8 Reload = 0;
-                    Reader << Reload;
+                    uint8  Reload = 0;
+                    uint32 Serial = 0;
+                    Reader << Reload << Serial;
                     if (!Bot.bReadySent || Reload != 0)
                     {
                         Bot.bReadySent = true;
                         TVector<uint8> Ready;
                         FNetArchive Writer(Ready);
                         uint8 ReadyType = static_cast<uint8>(ENetMessage::ClientReady);
-                        uint32 ReadyProtocol = ProtocolHash;
                         Writer << ReadyType;
-                        Writer << ReadyProtocol;
+                        Schema.Serialize(Writer);
+                        Writer << Serial;
                         Net::SendFramed(*Bot.Transport, Bot.Server, Ready.GetData(), static_cast<SIZE_T>(Ready.Num()), 0, ESendMode::Reliable);
                         Bot.BytesOut += Ready.Num() + 2;
                     }
@@ -360,10 +350,16 @@ namespace Lumina
 
     void FNetLoadBotSwarm::SendRpc(FBot& Bot, uint32 RpcId, uint8 Target, uint8 Flags, const TVector<uint8>& Payload)
     {
+        FScriptRpcCall Call;
+        Call.RpcId   = RpcId;
+        Call.Caller  = Bot.PeerId;
+        Call.Target  = static_cast<ERpcTarget>(Target);
+        Call.Flags   = static_cast<ENetFlags>(Flags);
+        Call.Payload = Payload;
+
         TVector<uint8> Batch;
-        Net::AppendScriptRpc(Batch, Bot.PawnGuid, 0, RpcId, static_cast<ERpcTarget>(Target), Flags, Bot.PeerId,
-            Payload.GetData(), static_cast<uint32>(Payload.Num()));
-        const bool bReliable = (Flags & static_cast<uint8>(ENetFlags::Unreliable)) == 0;
+        Net::AppendScriptRpc(Batch, Bot.PawnGuid, Call);
+        const bool bReliable = Call.IsReliable();
         Bot.Transport->Send(Bot.Server, Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), bReliable ? 0 : 1,
             bReliable ? ESendMode::Reliable : ESendMode::UnreliableSequenced);
         Bot.BytesOut += Batch.Num();
@@ -376,11 +372,10 @@ namespace Lumina
 
         uint32 Connected = 0, Pawned = 0, Lost = 0;
         uint64 InTotal = 0, OutTotal = 0, InMax = 0;
-        uint64 ByType[16] = {};
+        uint64 ByType[FNetCountingTransport::TypeCount] = {};
         uint32 SnapshotMin = UINT32_MAX, SnapshotSum = 0, RpcsIn = 0, RttMax = 0, RttSum = 0, RttCount = 0;
         double WorstGap = 0.0, JoinSum = 0.0, TravelSum = 0.0;
         uint32 JoinCount = 0;
-        TVector<FConnectionStats> Peer;
 
         for (FBot& Bot : Bots)
         {
@@ -407,15 +402,14 @@ namespace Lumina
             OutTotal += Bot.BytesOut;
             InMax     = Math::Max(InMax, Bot.BytesIn);
             RpcsIn   += Bot.RpcsIn;
-            for (uint32 Type = 0; Type < 16; ++Type)
+            for (uint32 Type = 0; Type < FNetCountingTransport::TypeCount; ++Type)
             {
                 ByType[Type] += Bot.BytesInByType[Type];
                 Bot.BytesInByType[Type] = 0;
             }
 
-            Peer.Reset();
-            Bot.Transport->GetConnectionStats(Peer);
-            for (const FConnectionStats& Stats : Peer)
+            FConnectionStats Stats;
+            if (Bot.Transport->GetConnectionStats(Bot.Server, Stats))
             {
                 RttMax = Math::Max(RttMax, Stats.RoundTripTimeMs);
                 RttSum += Stats.RoundTripTimeMs;
@@ -438,14 +432,12 @@ namespace Lumina
             WorstGap * 1000.0, RpcsIn / Seconds, JoinCount ? JoinSum / JoinCount : 0.0,
             TickCount ? TickMsSum / TickCount : 0.0, TickMsMax, TravelSum / Seconds / PawnedDiv);
 
-        static const char* const Names[16] = { "other", "transform", "rpc", "peer", "ownership", "spawn", "despawn", "property",
-                                                "clienttransform", "welcome", "ready", "objects", "assets", "names", "commands", "moveack" };
         FString Breakdown;
-        for (uint32 Type = 0; Type < 16; ++Type)
+        for (uint32 Type = 0; Type < FNetCountingTransport::TypeCount; ++Type)
         {
             if (ByType[Type] > 0)
             {
-                Breakdown += *Format("  {} {:.1f}", Names[Type], ByType[Type] / 1024.0 / Seconds);
+                Breakdown += *Format("  {} {:.1f}", Net::MessageName(Type), ByType[Type] / 1024.0 / Seconds);
             }
         }
         LOG_DISPLAY("[NetBots][Stats] in KB/s by type{}", *Breakdown);

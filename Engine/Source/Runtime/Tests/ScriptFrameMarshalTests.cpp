@@ -1708,6 +1708,21 @@ TEST_F(FFrameMarshalTest, AContinuationRunsOnTheGameThreadAtTheNextTick)
     EXPECT_EQ(OnGameThread, 1) << "the continuation resumed somewhere other than the game thread";
 }
 
+// The engine starts the host on a thread of its own to boot faster, and script code must still come back to the game thread.
+TEST_F(FFrameMarshalTest, ScriptsReturnToTheThreadThatAdoptedThem)
+{
+    using FIsOnGameThreadFn = int32 (*)();
+    auto* IsOnGameThread = (FIsOnGameThreadFn)DotNet::ResolveManagedExport("Test_IsOnGameThread");
+    ASSERT_NE(IsOnGameThread, nullptr);
+
+    FThread Other(FThreadOptions{ "Script Host Test" }, [] { DotNet::AdoptGameThread(); });
+    Other.Join();
+    EXPECT_EQ(IsOnGameThread(), 0);
+
+    DotNet::AdoptGameThread();
+    EXPECT_EQ(IsOnGameThread(), 1);
+}
+
 // An unload that leaves an await pending leaves its site never resuming and its finally blocks never running.
 TEST_F(FFrameMarshalTest, APendingAwaitIsCanceledWhenTheGenerationUnloads)
 {

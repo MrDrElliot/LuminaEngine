@@ -313,6 +313,24 @@ namespace Lumina::ClangUtils
         return Text;
     }
 
+    // Whether every name in a list joined with '|' is one of Known.
+    inline bool NamesOnly(std::string_view List, std::initializer_list<std::string_view> Known)
+    {
+        while (true)
+        {
+            const size_t Bar = List.find('|');
+            if (std::ranges::find(Known, TrimSpacing(List.substr(0, Bar))) == Known.end())
+            {
+                return false;
+            }
+            if (Bar == std::string_view::npos)
+            {
+                return true;
+            }
+            List.remove_prefix(Bar + 1);
+        }
+    }
+
     /// A C++ identifier built from a template argument, with scopes dropped and punctuation folded to '_'.
     inline std::string MangleTemplateArgument(std::string_view Argument)
     {

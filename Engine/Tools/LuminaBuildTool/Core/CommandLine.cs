@@ -3,7 +3,7 @@ namespace LuminaBuildTool.Core;
 /// <summary>Parses "Mode Positional... -Flag -Key=Value" argument lists. Keys are case insensitive.</summary>
 public sealed class CommandLine
 {
-    private readonly Dictionary<string, string> Options = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> OptionValues = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly List<string> Positionals = new();
 
@@ -33,25 +33,31 @@ public sealed class CommandLine
                 continue;
             }
 
-            if (Arg[0] is '-' or '/')
+            if (SplitOption(Arg) is (string Name, string Value))
             {
-                string Body = Arg.Substring(1).TrimStart('-');
-                int Split = Body.IndexOfAny(new[] { '=', ':' });
-
-                if (Split >= 0)
-                {
-                    Options[Body.Substring(0, Split)] = Body.Substring(Split + 1).Trim('"');
-                }
-                else
-                {
-                    Options[Body] = "true";
-                }
+                OptionValues[Name] = Value;
             }
             else
             {
                 Positionals.Add(Arg);
             }
         }
+    }
+
+    public IReadOnlyDictionary<string, string> Options => OptionValues;
+
+    // Null for a positional. A leading slash is an option on Windows alone, since every absolute path starts with one elsewhere.
+    public static (string Name, string Value)? SplitOption(string Arg)
+    {
+        if (Arg.Length == 0 || !(Arg[0] == '-' || (Arg[0] == '/' && OperatingSystem.IsWindows())))
+        {
+            return null;
+        }
+
+        string Body = Arg.Substring(1).TrimStart('-');
+        int Split = Body.IndexOfAny(new[] { '=', ':' });
+
+        return Split < 0 ? (Body, "true") : (Body.Substring(0, Split), Body.Substring(Split + 1).Trim('"'));
     }
 
     public IReadOnlyList<string> Arguments => Positionals;
@@ -62,11 +68,11 @@ public sealed class CommandLine
         CommandLine Copy = new(Array.Empty<string>());
         Copy.Positionals.AddRange(Positionals);
         Copy.Forwarded.AddRange(Forwarded);
-        foreach ((string Key, string Existing) in Options)
+        foreach ((string Key, string Existing) in OptionValues)
         {
-            Copy.Options[Key] = Existing;
+            Copy.OptionValues[Key] = Existing;
         }
-        Copy.Options[Name] = Value;
+        Copy.OptionValues[Name] = Value;
         return Copy;
     }
 
@@ -76,15 +82,15 @@ public sealed class CommandLine
     // The options as arguments again, minus the names given, for a mode that reruns the tool elsewhere.
     public IEnumerable<string> OptionArguments(params string[] Except)
     {
-        return Options.Where(Pair => !Except.Contains(Pair.Key, StringComparer.OrdinalIgnoreCase))
+        return OptionValues.Where(Pair => !Except.Contains(Pair.Key, StringComparer.OrdinalIgnoreCase))
             .Select(Pair => Pair.Value == "true" ? $"-{Pair.Key}" : $"-{Pair.Key}={Pair.Value}");
     }
 
     public string? GetPositional(int Index) => Index < Positionals.Count ? Positionals[Index] : null;
 
-    public bool HasFlag(string Name) => Options.ContainsKey(Name);
+    public bool HasFlag(string Name) => GetBool(Name, false);
 
-    public string? GetString(string Name) => Options.TryGetValue(Name, out string? Value) ? Value : null;
+    public string? GetString(string Name) => OptionValues.TryGetValue(Name, out string? Value) ? Value : null;
 
     public string GetString(string Name, string Default) => GetString(Name) ?? Default;
 

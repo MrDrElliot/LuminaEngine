@@ -321,8 +321,9 @@ threshold, which is how to see the rejection dialog on hardware that passes.
 
 5. **Start developing**
 
-   Create a project from the editor, or copy `Templates/Blank/` by hand and run
-   its `GenerateProject.bat` to produce a solution.
+   Create a project from the editor, or run
+   `LuminaBuild.bat CreateProject MyGame -Location=<folder>`. Both write a
+   solution to open.
 
 ### Installation (Linux)
 
@@ -406,8 +407,8 @@ takes the same arguments.
 
 6. **Start developing**
 
-   Create a project from the editor, or copy `Templates/Blank/` by hand and run
-   its `GenerateProject.sh`. Every generated project ships both
+   Create a project from the editor, or run
+   `./LuminaBuild.sh CreateProject MyGame -Location=<folder>`. Every project ships both
    `GenerateProject.bat` and `GenerateProject.sh`, so a project created on one
    platform still works on the other.
 

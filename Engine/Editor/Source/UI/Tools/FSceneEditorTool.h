@@ -2,10 +2,12 @@
 
 #include "AssetEditors/AssetEditorTool.h"
 #include "Containers/Queue.h"
+#include "Core/Object/ObjectHandleTyped.h"
 #include "imgui.h"
 #include "Tools/Gizmo/EntityGizmoDrag.h"
 #include "Tools/Gizmo/TransformGizmo.h"
 #include "OutlinerQuery.h"
+#include "Scene/EntityWarnings.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
 #include "UI/Properties/PropertyEditContexts.h"
@@ -18,7 +20,9 @@ namespace Lumina::DragDrop
 
 namespace Lumina
 {
+    class IPropertyKeyer;
     class CComponentVisualizer;
+    class CEntityScript;
     class CObject;
     class CPackage;
     class CPrefab;
@@ -26,6 +30,7 @@ namespace Lumina
     class CStruct;
     class CWorld;
     class IRenderScene;
+    struct FComponentClipboard;
     struct FPrefabInstanceChange;
     struct FPropertyChangedEvent;
     struct SSceneFolderComponent;
@@ -157,6 +162,7 @@ namespace Lumina
         // The order of the buttons at the end of an outliner row.
         enum EOutlinerToggle : uint8
         {
+            OutlinerToggle_Warning,
             OutlinerToggle_Enabled,
             OutlinerToggle_Script,
             OutlinerToggle_Visible,
@@ -168,6 +174,14 @@ namespace Lumina
             ECS::FEntity    EntityID = ECS::NullEntity;
         };
 
+        // By name, since a script reload can replace the function before the press is run.
+        struct FScriptButtonRequest
+        {
+            ECS::FEntity                    Entity = ECS::NullEntity;
+            TStrongObjectPtr<CEntityScript> Script;
+            FName                           Button;
+        };
+
         // A table edits component memory in place, so the instances it was built over are kept to tell when they move.
         struct FComponentTableEntry
         {
@@ -177,6 +191,14 @@ namespace Lumina
             void*                       Instance = nullptr;
             TVector<void*>              OtherInstances;
             float                       LastDrawnHeight = 0.0f;
+            bool                        bShowsKeys = false;
+        };
+
+        struct FPropertyKeyRequest
+        {
+            ECS::FEntity                Entity = ECS::NullEntity;
+            const CStruct*              Component = nullptr;
+            FString                     Path;
         };
 
         struct FOutliner
@@ -195,6 +217,8 @@ namespace Lumina
             // Removed in one batch at the next flush, since a streaming burst destroys thousands.
             TVector<ECS::FEntity>               PendingRemovals;
             TVector<ECS::FEntity>               PendingFolderRemovals;
+
+            FEntityWarnings                     Warnings;
 
             // Hidden through an undo, which recreates entities without the tags that are not saved.
             TVector<ECS::FEntity>               HiddenThroughRestore;
@@ -222,17 +246,22 @@ namespace Lumina
             bool                                bSnapshotRequested = false;
         };
 
-        // The property tables of the selection's components.
+        // One details panel, the property tables of its entity's components.
         struct FDetails
         {
             TVector<FComponentTableEntry>       Tables;
             ECS::FEntity                        Entity = ECS::NullEntity;
+            // The rest of the selection, which an edit here is copied to. Empty while the panel is locked.
             TVector<ECS::FEntity>               OtherEntities;
             ImGuiTextFilter                     Filter;
+            bool                                bOnlyChanged = false;
             bool                                bDirty = false;
+            // Stays on Entity whatever is selected.
+            bool                                bLocked = false;
 
-            // A table points into a value buffer and a layout that a script reload frees, so the next draw drops them all.
-            bool                                bScriptsReloaded = false;
+            // The floating window this panel fills and its number, or null for the docked one.
+            FToolWindow*                        Window = nullptr;
+            int32                               WindowNumber = 0;
 
             // A prefab refresh rewrites an instance's components and replaces the baselines its reset-to-prefab points into.
             uint32                              PrefabGeneration = 0;
@@ -354,6 +383,12 @@ namespace Lumina
         NODISCARD uint64 GetOutlinerRowHash(ECS::FEntity Entity) const;
         NODISCARD static uint64 GetFolderRowHash(uint32 FolderID) { return (0xF01DE4ull << 32) | FolderID; }
 
+        // What is set up wrong on an entity of the scene being edited, and nothing in a world being played.
+        NODISCARD const TVector<FEntityWarning>& GetEntityWarnings(ECS::FEntity Entity);
+
+        // The problems of one component, drawn under its header.
+        void DrawComponentWarnings(const CStruct* Component, ECS::FEntity Entity);
+
         void PrepareOutlinerRow(FTreeListView& Tree, FTreeNodeID Item);
         void HandleOutlinerDrop(FTreeListView& Tree, FTreeNodeID Item, ETreeDropZone Zone);
         void DrawInspectedEntityMenu(ECS::FEntity Entity);
@@ -408,7 +443,8 @@ namespace Lumina
         void DrawOutliner(bool bFocused);
         void DrawFilterOptions();
         NODISCARD int32 CountOutlinerEntities() const;
-        void DrawAddToEntityOrWorldPopup(ECS::FEntity Entity = ECS::NullEntity);
+        // Adds to Targets, the first of which the menu was opened on, or creates an entity when there are none.
+        void DrawAddToEntityOrWorldPopup(const TVector<ECS::FEntity>& Targets = {});
 
         // The folder table lives on the world's singleton entity, which the outliner hides.
         NODISCARD const SSceneFolderComponent* GetSceneFolders() const;
@@ -458,22 +494,48 @@ namespace Lumina
         void DrawPlacementAdjustment(const FViewportHit& Hit) const;
         NODISCARD FQuat GetPlacementRotation() const;
 
-        void RebuildPropertyTables(ECS::FEntity Entity);
+        void RebuildPropertyTables(FDetails& Panel, ECS::FEntity Entity);
 
         // False once any table's component moved or went, as a swap remove from another entity does to it.
-        NODISCARD bool AreDetailsTablesCurrent() const;
+        NODISCARD bool AreDetailsTablesCurrent(const FDetails& Panel) const;
 
-        void DrawDetailsPanel(bool bFocused);
-        void DrawEntityProperties(ECS::FEntity Entity);
-        void DrawComponentList(ECS::FEntity Entity);
+        // The entity the panel is locked to, otherwise the last selected one. Null when it is gone.
+        NODISCARD ECS::FEntity GetDetailsEntity(const FDetails& Panel) const;
+        NODISCARD static TVector<ECS::FEntity> GetDetailsTargets(const FDetails& Panel);
+
+        // Every panel rebuilds its tables before it next draws, without touching the old ones.
+        void MarkDetailsDirty();
+        // Empties and unlocks every panel, for a world whose entity handles no longer mean anything.
+        void DropDetails();
+
+        struct FDetailsWindowRequest
+        {
+            ECS::FEntity Entity = ECS::NullEntity;
+            ImRect       Beside;
+        };
+
+        // Opens a floating panel locked to the entity before the next frame draws.
+        void RequestDetailsWindow(const FDetailsWindowRequest& Request) { DetailsWindowRequest = Request; }
+        void ProcessDetailsWindows();
+        NODISCARD FName MakeDetailsWindowName(const FDetails& Panel) const;
+
+        void DrawDetailsPanel(FDetails& Panel);
+        void DrawEntityProperties(FDetails& Panel);
+        void DrawComponentList(FDetails& Panel);
 
         // One search box over the whole panel, matching a component by title and otherwise filtering into its table.
-        void DrawComponentSearchBar();
+        void DrawComponentSearchBar(FDetails& Panel);
 
-        void DrawComponentHeader(FComponentTableEntry& Entry, ECS::FEntity Entity);
+        void DrawComponentHeader(FDetails& Panel, FComponentTableEntry& Entry);
         void DrawStaticMeshCollisionHint(ECS::FEntity Entity, const SStaticMeshComponent& MeshComponent);
         void DrawAddCollisionMenuItem(ECS::FEntity Entity);
         void AddMeshCollisionTransacted(const TVector<ECS::FEntity>& Entities);
+
+        // Null when nothing is copied, or it is a type only the editor adds and a target has none.
+        NODISCARD const FComponentClipboard* GetPasteableComponent(const TVector<ECS::FEntity>& Targets) const;
+        // Gives each target the copied values, and the component first where it has none, as one undo step.
+        void PasteComponent(const FComponentClipboard& Clipboard, const TVector<ECS::FEntity>& Targets);
+        void DrawPasteComponentMenuItem(ECS::FEntity Entity);
 
         void BuildSocketPickerData(ECS::FEntity Entity, FSocketEditContext& Out);
 
@@ -481,8 +543,18 @@ namespace Lumina
 
         void ProcessComponentEditRequests();
 
-        void OnPostPropertyChangeEvent(const FPropertyChangedEvent& Event);
-        void BeginPropertyEditTransaction(CStruct* ComponentType);
+        void ProvidePropertyContexts();
+
+        // Runs the script buttons pressed since the last frame, each as one undo step over the whole level.
+        void ProcessScriptButtonRequests();
+
+        // Keyed after the panel is drawn, since a sequence rebinding may add and destroy entities.
+        virtual IPropertyKeyer* GetPropertyKeyer() const { return nullptr; }
+        void SyncKeyControls(FDetails& Panel);
+        void DrawKeyControl(ECS::FEntity Entity, const CStruct* Component, FStringView Path);
+        void ProcessPropertyKeyRequests();
+
+        void OnPostPropertyChangeEvent(const FDetails& Panel, const FPropertyChangedEvent& Event);
         void RecordPrefabOverrideSnapshot(const TVector<ECS::FEntity>& Entities);
 
         // What can be done with the placed prefab copy Entity belongs to, shared by every entity menu. Nothing for a plain entity.
@@ -545,7 +617,11 @@ namespace Lumina
         ImGuiTextFilter                         AddEntityComponentFilter;
         FPlacement                              Placement;
         FDetails                                Details;
+        TVector<TUniquePtr<FDetails>>           DetailsWindows;
+        FDetailsWindowRequest                   DetailsWindowRequest;
         TQueue<FComponentDestroyRequest>        ComponentDestroyRequests;
+        TVector<FScriptButtonRequest>           ScriptButtonRequests;
+        TVector<FPropertyKeyRequest>            PropertyKeyRequests;
         TQueue<ECS::FEntity>                    EntityDestroyRequests;
 
         FPropertyEditContext                    PropertyContext;

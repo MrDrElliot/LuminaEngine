@@ -183,6 +183,10 @@ namespace Lumina
         uint32                              BoneCount = 0;
         // Highest bone the mesh's weights reference, cached so the per-frame emit never reads the asset.
         uint32                              RequiredBoneCount = 0;
+        // Records of blend shape weights the slice holds ahead of its bones.
+        uint32                              MorphRecordCount = 0;
+        // One when the mesh has cloth, for the record ahead of those that says where its particles are.
+        uint32                              ClothRecordCount = 0;
 
         // Bone-arena slice held while this primitive keeps being gathered; stable across frames.
         uint32                              BoneSliceBase = kNoBoneSlice;
@@ -192,6 +196,10 @@ namespace Lumina
         // What the GPU arena currently holds for this primitive. Either half differing forces a re-upload.
         uint32                              UploadedSliceBase = kNoBoneSlice;
         uint32                              UploadedPoseSerial = 0;
+        uint64                              UploadedMorphHash = 0;
+
+        uint32 GetLeadRecords() const { return ClothRecordCount + MorphRecordCount; }
+        uint32 GetSliceSize() const { return GetLeadRecords() + BoneCount; }
     };
 
     // Cull-hot per-primitive data, kept in its own array so the reject path streams it densely.
@@ -355,10 +363,10 @@ namespace Lumina
         uint32 TakeGrassBlock(uint32 Capacity);
         void   AddFreeSlotBlock(uint32 Base, uint32 Count);
 
-        // Touches only Primitives[Index], so this half is parallel-safe; kNoBoneSlice means it needs one.
-        uint32                      TouchBoneSlice(uint32 Index, uint32 Count, uint32 FrameNumber);
+        // The first bone of the slice, past any blend shape weights. Touches only Primitives[Index], so this half is parallel-safe; kNoBoneSlice means it needs one.
+        uint32                      TouchBoneSlice(uint32 Index, uint32 FrameNumber);
         // Recycled by EXACT size and mutates the free lists, so this half must stay serial.
-        uint32                      AcquireBoneSlice(uint32 Index, uint32 Count, uint32 FrameNumber);
+        uint32                      AcquireBoneSlice(uint32 Index, uint32 FrameNumber);
         // Rolling sweep over the skeletal primitives, a slab per call, so the cost never scales with the scene at once.
         void                        ReleaseStaleBoneSlices(uint32 FrameNumber, uint32 GraceFrames);
         uint32                      GetBoneSliceExtent() const { return BoneSlices.GetExtent(); }

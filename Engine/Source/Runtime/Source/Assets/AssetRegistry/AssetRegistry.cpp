@@ -1261,7 +1261,7 @@ namespace Lumina
         DispatchRegistryChanged();
     }
 
-    void FAssetRegistry::WriteToArchive(FArchive& Ar, const THashSet<FGuid>& Shipped) const
+    void FAssetRegistry::WriteToArchive(FArchive& Ar, const THashSet<FGuid>& Shipped, const TFunction<bool(FStringView)>& ShipsTextFile) const
     {
         uint32 Tag = kAssetRegistryCacheTag;
         Ar << Tag;
@@ -1317,9 +1317,17 @@ namespace Lumina
 
         // Text-asset identity table (v2+).
         FReadScopeLock TextLock(TextAssetsMutex);
-        uint32 TextCount = (uint32)TextAssets.Num();
-        Ar << TextCount;
+        TVector<FTextAssetDataPtr> ListedText;
         for (const FTextAssetDataPtr& Data : TextAssets)
+        {
+            if (!ShipsTextFile || ShipsTextFile(Data->Path))
+            {
+                ListedText.Add(Data);
+            }
+        }
+        uint32 TextCount = (uint32)ListedText.Num();
+        Ar << TextCount;
+        for (const FTextAssetDataPtr& Data : ListedText)
         {
             FTextAssetData& Entry = const_cast<FTextAssetData&>(*Data);
             Ar << Entry.Guid;
@@ -1332,28 +1340,19 @@ namespace Lumina
         }
     }
 
-    bool FAssetRegistry::LoadFromArchive(FArchive& Ar)
+    bool FAssetRegistry::ReadListing(FArchive& Ar, FAssetListing& OutListing)
     {
         LUMINA_MEMORY_SCOPE("Asset Registry");
         uint32 Tag = 0;
         Ar << Tag;
-        if (Tag != kAssetRegistryCacheTag)
-        {
-            return false;
-        }
-
         uint32 Count = 0;
         Ar << Count;
-        if (!Ar.CanHoldCount(Count))
+        if (Tag != kAssetRegistryCacheTag || !Ar.CanHoldCount(Count))
         {
             return false;
         }
 
-        FWriteScopeLock Lock(AssetsMutex);
-        InvalidatePathIndex();
-        Assets.Reset();
-        Assets.Reserve(Count);
-
+        OutListing.Assets.Reserve(Count);
         for (uint32 i = 0; i < Count && !Ar.HasError(); ++i)
         {
             auto Data = MakeShared<FAssetData>();
@@ -1371,8 +1370,7 @@ namespace Lumina
             Ar << DepCount;
             if (!Ar.CanHoldCount(DepCount))
             {
-                Ar.SetHasError(true);
-                break;
+                return false;
             }
             Data->Dependencies.SetNum(DepCount);
             for (uint32 d = 0; d < DepCount; ++d)
@@ -1390,8 +1388,7 @@ namespace Lumina
             Ar << BundleCount;
             if (!Ar.CanHoldCount(BundleCount))
             {
-                Ar.SetHasError(true);
-                break;
+                return false;
             }
             Data->Bundles.SetNum(BundleCount);
             for (FAssetBundleEntry& Entry : Data->Bundles)
@@ -1399,46 +1396,137 @@ namespace Lumina
                 Ar << Entry.Bundle;
                 Ar << Entry.Target;
             }
-
-            Assets.TryAdd(Move(Data));
+            OutListing.Assets.Add(Move(Data));
         }
 
         // Text-asset identity table (v2+).
+        uint32 TextCount = 0;
+        Ar << TextCount;
+        if (!Ar.CanHoldCount(TextCount))
         {
-            FWriteScopeLock TextLock(TextAssetsMutex);
-            TextAssets.Reset();
-            bTextPathIndexValid = false;
+            return false;
+        }
+        OutListing.TextAssets.Reserve(TextCount);
+        for (uint32 i = 0; i < TextCount && !Ar.HasError(); ++i)
+        {
+            auto Data = MakeShared<FTextAssetData>();
+            Ar << Data->Guid;
+            Ar << Data->Path;
+            Ar << Data->Name;
+            uint8 Kind = 0;
+            Ar << Kind;
+            Data->Kind = (ETextAssetKind)Kind;
+            Ar << Data->OwningPlugin;
+            Ar << Data->SourceMTimeNs;
+            OutListing.TextAssets.Add(Move(Data));
+        }
+        return !Ar.HasError();
+    }
 
-            uint32 TextCount = 0;
-            Ar << TextCount;
-            if (!Ar.CanHoldCount(TextCount))
+    bool FAssetRegistry::LoadFromArchive(FArchive& Ar)
+    {
+        FAssetListing Listing;
+        if (!ReadListing(Ar, Listing))
+        {
+            return false;
+        }
+
+        {
+            FWriteScopeLock Lock(AssetsMutex);
+            InvalidatePathIndex();
+            Assets.Reset();
+            Assets.Reserve(Listing.Assets.Num());
+            for (FAssetDataPtr& Data : Listing.Assets)
             {
-                Ar.SetHasError(true);
-                TextCount = 0;
+                Assets.TryAdd(Move(Data));
             }
-            TextAssets.Reserve(TextCount);
-            for (uint32 i = 0; i < TextCount && !Ar.HasError(); ++i)
+        }
+        {
+            FWriteScopeLock Lock(TextAssetsMutex);
+            TextAssets.Reset();
+            TextAssets.Reserve(Listing.TextAssets.Num());
+            bTextPathIndexValid = false;
+            for (FTextAssetDataPtr& Data : Listing.TextAssets)
             {
-                auto Data = MakeShared<FTextAssetData>();
-                Ar << Data->Guid;
-                Ar << Data->Path;
-                Ar << Data->Name;
-                uint8 Kind = 0;
-                Ar << Kind;
-                Data->Kind = (ETextAssetKind)Kind;
-                Ar << Data->OwningPlugin;
-                Ar << Data->SourceMTimeNs;
-
                 AddTextAssetLocked(Move(Data));
             }
         }
+        MarkReverseMapDirty();
+        return true;
+    }
 
+    FAssetListing FAssetRegistry::AddListing(const FAssetListing& Listing)
+    {
+        FAssetListing Replaced;
         {
-            FWriteScopeLock RLock(ReverseMapMutex);
-            bReverseMapDirty = true;
+            FWriteScopeLock Lock(AssetsMutex);
+            for (const FAssetDataPtr& Data : Listing.Assets)
+            {
+                const FAssetDataPtr* const SamePath = FindByPathLocked(Data->Path);
+                const FAssetDataPtr* const SameGuid = Assets.FindAs(Data->AssetGUID, FGuidHash(), FAssetDataGuidEqual());
+                if (SamePath != nullptr)
+                {
+                    Replaced.Assets.Add(*SamePath);
+                }
+                if (SameGuid != nullptr && (SamePath == nullptr || *SameGuid != *SamePath))
+                {
+                    Replaced.Assets.Add(*SameGuid);
+                }
+                InsertListedLocked(Data);
+            }
         }
+        {
+            FWriteScopeLock Lock(TextAssetsMutex);
+            for (const FTextAssetDataPtr& Data : Listing.TextAssets)
+            {
+                const auto IsReplaced = [&Data](const FTextAssetDataPtr& Listed) { return Listed->Guid == Data->Guid || Listed->Path == Data->Path; };
+                for (auto It = Algo::FindIf(TextAssets, IsReplaced); It != TextAssets.end(); It = Algo::FindIf(TextAssets, IsReplaced))
+                {
+                    Replaced.TextAssets.Add(*It);
+                    TextAssets.Remove(It);
+                }
+                AddTextAssetLocked(Data);
+            }
+        }
+        MarkReverseMapDirty();
+        NotifyRegistryChanged();
+        return Replaced;
+    }
 
-        return !Ar.HasError();
+    void FAssetRegistry::RemoveListing(const FAssetListing& Listing, const FAssetListing& Replaced)
+    {
+        {
+            FWriteScopeLock Lock(AssetsMutex);
+            InvalidatePathIndex();
+            for (const FAssetDataPtr& Data : Listing.Assets)
+            {
+                Assets.Remove(Data);
+            }
+            for (const FAssetDataPtr& Data : Replaced.Assets)
+            {
+                Assets.TryAdd(Data);
+            }
+        }
+        {
+            FWriteScopeLock Lock(TextAssetsMutex);
+            bTextPathIndexValid = false;
+            for (const FTextAssetDataPtr& Data : Listing.TextAssets)
+            {
+                TextAssets.Remove(Data);
+            }
+            for (const FTextAssetDataPtr& Data : Replaced.TextAssets)
+            {
+                AddTextAssetLocked(Data);
+            }
+        }
+        MarkReverseMapDirty();
+        NotifyRegistryChanged();
+    }
+
+    void FAssetRegistry::MarkReverseMapDirty()
+    {
+        FWriteScopeLock Lock(ReverseMapMutex);
+        bReverseMapDirty = true;
     }
 
     // FGuid and FFixedString have no leaf overload, so they round-trip through an FString.

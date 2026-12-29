@@ -22,11 +22,11 @@ namespace Lumina
         RUNTIME_API void* GetOrCreateInstance(CObject* Object);
 
         /** The managed instance to dispatch event Slot on, or null to leave the native body in place. */
-        FORCEINLINE void* GetOverrideInstance(CObject* Object, int32 Slot)
+        FORCEINLINE void* GetOverrideInstance(const CObject* Object, int32 Slot)
         {
             const CScriptClass* ScriptClass = ToScriptClass(Object->GetClass());
             return (ScriptClass != nullptr && ScriptClass->HasScriptOverrideSlot(Slot))
-                ? GetOrCreateInstance(Object) : nullptr;
+                ? GetOrCreateInstance(const_cast<CObject*>(Object)) : nullptr;
         }
     }
 

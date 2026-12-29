@@ -48,11 +48,12 @@ TEST(NetTearOff, ATornOffHierarchyLivesOnLocallyOnEveryPeer)
     ECS::FRegistry Client;
     FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();
     FNetClientView& View = ServerState.ClientViews[kClientConnection];
+    View.bJoined = true;
     for (const ECS::FEntity Entity : { Body, Weapon })
     {
         TVector<uint8> Msg;
         NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Entity, GuidOf(Server, Entity), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
-        NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, 1, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+        NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
         View.Relevant[GuidOf(Server, Entity)] = FRelevantEntry{ .bDynamic = true };
     }
     const ECS::FEntity ClientBody   = ClientState.GuidTable.Find(SNetGUID{ BodyGuid });
@@ -70,10 +71,10 @@ TEST(NetTearOff, ATornOffHierarchyLivesOnLocallyOnEveryPeer)
     }
     EXPECT_EQ(ServerState.GuidTable.Find(SNetGUID{ BodyGuid }), ECS::NullEntity);
     EXPECT_TRUE(View.Relevant.IsEmpty()) << "the client view forgets them without owing a despawn";
-    ASSERT_FALSE(View.PendingReliable.IsEmpty());
+    ASSERT_FALSE(View.PendingRemovals.IsEmpty());
 
     int32 Messages = 0;
-    Net::ForEachFramedMessage(View.PendingReliable.GetData(), static_cast<SIZE_T>(View.PendingReliable.Num()), [&](const uint8* Msg, SIZE_T Size)
+    Net::ForEachFramedMessage(View.PendingRemovals.GetData(), static_cast<SIZE_T>(View.PendingRemovals.Num()), [&](const uint8* Msg, SIZE_T Size)
     {
         ++Messages;
         NetworkSystemInternal::ApplyTearOff(Client, nullptr, ClientState, Msg, Size);
@@ -175,6 +176,26 @@ TEST(NetTearOff, TearingOffBeforeTheFreezeAppliesStillLeavesTheBodyFree)
     }
     EXPECT_EQ(Registry.Get<SRigidBodyComponent>(Crate).BodyType, EBodyType::Dynamic);
     EXPECT_LT(World->GetPhysicsScene()->GetBodyPosition(Crate).y, -0.5f);
+}
+
+// A joiner loads the map with the entity still networked, so it is told what the clients already here were.
+TEST(NetTearOff, AMapEntityTornOffIsRememberedForWhoeverJoinsLater)
+{
+    ECS::FRegistry Server;
+    FNetWorldState State;
+    const ECS::FEntity Crate = Server.Create();
+    Server.Emplace<STransformComponent>(Crate);
+    Server.Emplace<SNetworkComponent>(Crate);
+    NetworkSystemInternal::AdoptStableNetworkEntities(Server, State, true);
+    const uint32 Guid = GuidOf(Server, Crate);
+    ASSERT_LT(Guid, State.SubLevelStart);
+    FNetClientView& Here = State.ClientViews[kClientConnection];
+    Here.bJoined = true;
+
+    State.PendingTearOffs.Add(Crate);
+    NetworkSystemInternal::ProcessTearOffs(nullptr, Server, State);
+    EXPECT_FALSE(Here.PendingRemovals.IsEmpty()) << "a client that never had it in range still loaded it with the map";
+    EXPECT_EQ(State.MapRemovals.Num(), Here.PendingRemovals.Num());
 }
 
 // The step runs every host tick, so without a request it must leave every networked entity as it was.

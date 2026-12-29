@@ -17,7 +17,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "Components/NetworkComponent.h"
-#include "Networking/INetworkTransport.h"
+#include "Net/INetworkTransport.h"
 #include "Log/Log.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Scripting/EntityScript.h"
@@ -34,12 +34,12 @@ namespace Lumina
             // Event types are bound to the type registry too, without component ops.
             if (St->GetComponentOps() != nullptr)
             {
-                ByIndex.Emplace(Hash::GetHash32(*St->GetName()), St);
+                ByIndex.Emplace(St);
             }
         });
         Algo::Sort(ByIndex, [](const FEntry& A, const FEntry& B)
         {
-            return A.Hash < B.Hash;
+            return strcmp(*A.Struct->GetName(), *B.Struct->GetName()) < 0;
         });
 
         for (int32 i = 0; i < ByIndex.Num(); ++i)
@@ -155,12 +155,12 @@ namespace Lumina::Net
                 State->PendingAttach[ChildKey] = ParentGuid; // the parent is not spawned yet, so retry on its spawn
             }
         }
+    }
 
-        uint32 GetReplicatedParentGuid(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity);
-            return ParentReplicates(Registry, Parent) ? Registry.Get<ECS::Read<SNetworkComponent>>(Parent).NetGUID.Value : 0;
-        }
+    uint32 GetReplicatedParentGuid(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity);
+        return ParentReplicates(Registry, Parent) ? Registry.Get<ECS::Read<SNetworkComponent>>(Parent).NetGUID.Value : 0;
     }
 
     void DrainPendingAttach(ECS::FRegistry& Registry, FNetWorldState& State, uint32 NewGuid, ECS::FEntity NewEntity)
@@ -191,22 +191,6 @@ namespace Lumina::Net
         }
         const SNetworkComponent* PNet = Registry.TryGet<ECS::Read<SNetworkComponent>>(Parent);
         return PNet != nullptr && PNet->bReplicates && PNet->bNetLoadOnClient && PNet->NetGUID.Value != 0;
-    }
-
-    uint32 GetProtocolHash(const FReplTypeTable& Types)
-    {
-        // Bump on any hand-rolled wire-format change (message layout, codec) that reflection won't catch.
-        constexpr uint32 NetProtocolVersion = 7;
-
-        // The same build gives the same table order, so a differing component set flips the hash.
-        uint32 H = 2166136261u;
-        auto Combine = [&H](uint32 V) { H ^= V; H *= 16777619u; };
-        Combine(NetProtocolVersion);
-        for (const FReplTypeTable::FEntry& T : Types.ByIndex)
-        {
-            Combine(T.Hash);
-        }
-        return H;
     }
 
     void WriteNetGuid(FNetArchive& Ar, uint32 Guid)
@@ -262,7 +246,7 @@ namespace Lumina::Net
                 FComponentRepOut& C = NextOut();
                 C.WireIndex = Pair.Key;
                 C.bRemoved = true;
-                DiffState->RemovedWireIndices.AddUnique(Pair.Key);
+                DiffState->Removed.Emplace(Pair.Key, State.PropertyChange);
                 return true;
             });
         }
@@ -274,14 +258,25 @@ namespace Lumina::Net
             const uint32 N = CurOffsets.IsEmpty() ? 0u : (uint32)CurOffsets.Num() - 1u;
 
             FRepFieldSnapshot* Base = nullptr;
+            bool bGained = false;
             if (DiffState != nullptr)
             {
+                bGained = !DiffState->LastSent.Contains(WireIndex);
                 Base = &DiffState->LastSent[WireIndex];
-                DiffState->RemovedWireIndices.Remove(WireIndex);
+                if (bGained)
+                {
+                    Base->Added = State.PropertyChange;
+                    DiffState->Removed.RemoveAll([WireIndex](const FComponentRepState::FRemoved& R) { return R.WireIndex == WireIndex; });
+                }
             }
 
             // A layout change makes the old snapshot meaningless, so every field counts as changed.
             const bool bBaseUsable = Base != nullptr && Base->Num() == N;
+
+            if (Base != nullptr)
+            {
+                Base->Changed.SetNum(N, State.PropertyChange);
+            }
 
             const uint32 MaskBytes = (N + 7) / 8;
             Mask.Reset();
@@ -298,6 +293,10 @@ namespace Lumina::Net
 
                 if (bChanged)
                 {
+                    if (Base != nullptr)
+                    {
+                        Base->Changed[i] = State.PropertyChange;
+                    }
                     Mask[i >> 3] |= static_cast<uint8>(1u << (i & 7));
                     bAny = true;
                 }
@@ -311,8 +310,8 @@ namespace Lumina::Net
                 Base->Offsets.Append(CurOffsets.begin(), CurOffsets.end());
             }
 
-            // A baseline keeps a fieldless component so the client still emplaces the tag-only one.
-            if (!bBaseline && !bAny)
+            // A component without fields still goes out once, so the client gains the tag too.
+            if (!bBaseline && !bAny && !bGained)
             {
                 return;
             }
@@ -533,6 +532,10 @@ namespace Lumina::Net
             const FObjectHandle ScriptHandle(Script);
             FRepFieldSnapshot* Base = DiffState != nullptr ? &DiffState->ScriptLastSent[ScriptHandle] : nullptr;
             const bool bBaseUsable = Base != nullptr && Base->Num() == N;
+            if (Base != nullptr)
+            {
+                Base->Changed.SetNum(N, State.PropertyChange);
+            }
 
             FScriptRepOut Rep;
             Rep.ScriptIndex = Index;
@@ -577,6 +580,10 @@ namespace Lumina::Net
                     }
                 }
 
+                if (Base != nullptr)
+                {
+                    Base->Changed[i] = State.PropertyChange;
+                }
                 Rep.Block[i >> 3] |= static_cast<uint8>(1u << (i & 7));
                 bAny = true;
             }
@@ -671,6 +678,82 @@ namespace Lumina::Net
         }
     }
 
+    namespace
+    {
+        // A field mask and the fields it names, as NetReadSyncMasked takes them, straight from the bytes the last diff kept.
+        void WriteFieldsSince(FNetArchive& Ar, const FRepFieldSnapshot& Snapshot, uint32 Since)
+        {
+            const uint32 Count = Snapshot.Num();
+            for (uint32 First = 0; First < Count; First += 8)
+            {
+                uint8 Bits = 0;
+                for (uint32 i = First; i < Math::Min(First + 8, Count); ++i)
+                {
+                    Bits |= Snapshot.Changed[i] > Since ? static_cast<uint8>(1u << (i - First)) : uint8(0);
+                }
+                Ar << Bits;
+            }
+            for (uint32 i = 0; i < Count; ++i)
+            {
+                if (Snapshot.Changed[i] > Since && Snapshot.FieldSize(i) > 0)
+                {
+                    Ar.Serialize(const_cast<uint8*>(Snapshot.FieldData(i)), static_cast<int64>(Snapshot.FieldSize(i)));
+                }
+            }
+        }
+    }
+
+    void WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, const FComponentRepState& State, uint32 Since)
+    {
+        uint16 Components = 0;
+        for (const auto& [WireIndex, Snapshot] : State.LastSent)
+        {
+            Components += Snapshot.HasNewsSince(Since) ? 1 : 0;
+        }
+        for (const FComponentRepState::FRemoved& Removed : State.Removed)
+        {
+            Components += Removed.At > Since ? 1 : 0;
+        }
+        Ar << Components;
+        for (const FComponentRepState::FRemoved& Removed : State.Removed)
+        {
+            if (Removed.At > Since)
+            {
+                WriteVarUInt(Ar, (Removed.WireIndex << 1) | 1u);
+            }
+        }
+        for (const auto& [WireIndex, Snapshot] : State.LastSent)
+        {
+            if (Snapshot.HasNewsSince(Since))
+            {
+                WriteVarUInt(Ar, WireIndex << 1);
+                WriteFieldsSince(Ar, Snapshot, Since);
+            }
+        }
+        WriteNetGuid(Ar, State.ParentGuid);
+
+        const SEntityScriptComponent* Component = State.ScriptLastSent.IsEmpty() ? nullptr : ScriptsOf(Registry, Entity);
+        const auto ForEachScript = [&](auto&& Func)
+        {
+            for (int32 Index = 0; Component != nullptr && Index < Component->Scripts.Num(); ++Index)
+            {
+                const FRepFieldSnapshot* Snapshot = State.ScriptLastSent.Find(FObjectHandle(Component->Scripts[Index].Get()));
+                if (Snapshot != nullptr && Snapshot->HasNewsSince(Since))
+                {
+                    Func(static_cast<uint32>(Index), *Snapshot);
+                }
+            }
+        };
+        uint32 Scripts = 0;
+        ForEachScript([&Scripts](uint32, const FRepFieldSnapshot&) { ++Scripts; });
+        WriteVarUInt(Ar, Scripts);
+        ForEachScript([&Ar, Since](uint32 Index, const FRepFieldSnapshot& Snapshot)
+        {
+            WriteVarUInt(Ar, Index);
+            WriteFieldsSince(Ar, Snapshot, Since);
+        });
+    }
+
     void ReadEntityScripts(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         LUMINA_PROFILE_SCOPE();
@@ -738,46 +821,14 @@ namespace Lumina::Net
         }
     }
 
-    int32 FindScriptIndex(ECS::FRegistry& Registry, ECS::FEntity Entity, const CEntityScript* Script)
-    {
-        if (const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity))
-        {
-            for (int32 Index = 0; Index < Component->Scripts.Num(); ++Index)
-            {
-                if (Component->Scripts[Index].Get() == Script)
-                {
-                    return Index;
-                }
-            }
-        }
-        return Constants::kIndexNone;
-    }
-
-    CEntityScript* GetScriptAt(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Index)
-    {
-        const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
-        return (Component != nullptr && Index < (uint32)Component->Scripts.Num()) ? Component->Scripts[Index].Get() : nullptr;
-    }
-
-    void AppendScriptRpc(TVector<uint8>& Batch, uint32 Guid, uint32 ScriptIndex, uint32 RpcId, ERpcTarget Target,
-                         uint8 Flags, uint32 Caller, const uint8* Payload, uint32 PayloadSize)
+    void AppendScriptRpc(TVector<uint8>& Batch, uint32 Guid, FScriptRpcCall& Call)
     {
         TVector<uint8> Message;
         FNetArchive Writer(Message);
         uint8 Type = static_cast<uint8>(ENetMessage::ScriptRpc);
-        uint8 TargetByte = static_cast<uint8>(Target);
         Writer << Type;
         WriteNetGuid(Writer, Guid);
-        WriteVarUInt(Writer, ScriptIndex);
-        WriteVarUInt(Writer, RpcId);
-        Writer << TargetByte;
-        Writer << Flags;
-        WriteVarUInt(Writer, Caller);
-        WriteVarUInt(Writer, PayloadSize);
-        if (PayloadSize > 0)
-        {
-            Writer.Serialize(const_cast<uint8*>(Payload), static_cast<int64>(PayloadSize));
-        }
+        Call.Serialize(Writer);
         AppendFramedMessage(Batch, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
     }
 
@@ -889,7 +940,7 @@ namespace Lumina::Net
     {
         for (uint32 Index = 0; Index < Count && !Ar.HasError(); ++Index)
         {
-            CEntityScript* Script = GetScriptAt(Registry, Entity, Index);
+            CEntityScript* Script = ScriptNet::ScriptAt(Registry, Entity, Index);
             if (Script == nullptr)
             {
                 // Without the class the bytes cannot be skipped, so the rest of the message is unreadable.
@@ -908,7 +959,7 @@ namespace Lumina::Net
         }
         if (MsgSize > MaxFramedMessageSize)
         {
-            LOG_WARN("[Net] Message of {} bytes exceeds the 64K frame limit -- dropped.", (uint64)MsgSize);
+            LOG_ERROR("[Net] A message of type {} takes {} bytes and one may hold {}, so it was not sent.", Msg[0], (uint64)MsgSize, (uint64)MaxFramedMessageSize);
             return;
         }
         const uint16 Len = static_cast<uint16>(MsgSize);
@@ -1153,30 +1204,65 @@ namespace Lumina::Net
         Ar.NetGUIDToEntity = [&State](uint32 Guid) { return NetGuidToEntity(State, Guid); };
     }
 
-    void BindReaders(FNetArchive& Ar, FNetWorldState& State, uint32 SenderConn)
+    const char* MessageName(uint32 Type)
     {
-        FNetObjectMap& InObj = State.InObjects[SenderConn]; // operator[] default-creates the per-connection entry
-        FNetAssetMap&  InAst = State.InAssets[SenderConn];
-        FNetNameMap&   InNme = State.InNames[SenderConn];
-
-        Ar.NetGUIDToEntity    = [&State](uint32 Guid) { return NetGuidToEntity(State, Guid); };
-
-        Ar.NetIndexToObject   = [&InObj, &Ar](uint32 I)
+        switch (static_cast<ENetMessage>(Type))
         {
-            Ar.bUnresolvedReference |= I != 0 && InObj.IndexToGuid.Find(I) == nullptr && InObj.IndexToObject.Find(I) == nullptr;
-            return NetObj_Resolve(InObj, I);
+            case ENetMessage::TransformSnapshot: return "transform";
+            case ENetMessage::ScriptRpc:         return "rpc";
+            case ENetMessage::OwnershipUpdate:   return "ownership";
+            case ENetMessage::SpawnEntity:       return "spawn";
+            case ENetMessage::DespawnEntity:     return "despawn";
+            case ENetMessage::TearOffEntity:     return "tearoff";
+            case ENetMessage::EventMessage:      return "message";
+            case ENetMessage::LoadSubLevel:
+            case ENetMessage::UnloadSubLevel:    return "sublevel";
+            case ENetMessage::PropertyUpdate:
+            case ENetMessage::PropertyPacket:    return "property";
+            case ENetMessage::MoveAck:           return "moveack";
+            case ENetMessage::ObjectExport:      return "objects";
+            case ENetMessage::AssetExport:       return "assets";
+            case ENetMessage::NameExport:        return "names";
+            case ENetMessage::AssignPeerId:
+            case ENetMessage::Welcome:
+            case ENetMessage::ClientReady:       return "handshake";
+            case ENetMessage::SimStart:
+            case ENetMessage::SimInput:
+            case ENetMessage::SimChecksum:       return "simulation";
+            case ENetMessage::PropertyFence:     return "fence";
+            case ENetMessage::Transfer:          return "transfer";
+            case ENetMessage::StateRequest:      return "staterequest";
+            default:                             return "other";
+        }
+    }
+
+    void BindReaders(FNetArchive& Ar, FNetWorldState& State)
+    {
+        // An update that failed halfway leaves names behind that are not this one's.
+        State.References.Named.Reset();
+        Ar.NetGUIDToEntity = [&State](uint32 Guid)
+        {
+            State.References.Name(Guid);
+            return NetGuidToEntity(State, Guid);
         };
 
-        Ar.NetIndexToDocumentRef = [&InAst, &Ar](uint32 I, SUIDocumentRef& Out)
+        Ar.NetIndexToObject = [&State, &Ar](uint32 I)
         {
-            Ar.bUnresolvedReference |= I != 0 && InAst.IndexToRef.Find(I) == nullptr;
-            Out = NetAsset_Resolve(InAst, I);
+            const FNetObjectMap& Map = State.InObjects;
+            Ar.bUnresolvedReference |= I != 0 && Map.IndexToGuid.Find(I) == nullptr && Map.IndexToObject.Find(I) == nullptr;
+            return NetObj_Resolve(State.InObjects, I);
         };
 
-        Ar.NetIndexToName     = [&InNme, &Ar](uint32 I, FName& Out)
+        Ar.NetIndexToDocumentRef = [&State, &Ar](uint32 I, SUIDocumentRef& Out)
         {
-            Ar.bUnresolvedReference |= I != 0 && InNme.IndexToName.Find(I) == nullptr;
-            Out = NetName_Resolve(InNme, I);
+            Ar.bUnresolvedReference |= I != 0 && State.InAssets.IndexToRef.Find(I) == nullptr;
+            Out = NetAsset_Resolve(State.InAssets, I);
+        };
+
+        Ar.NetIndexToName = [&State, &Ar](uint32 I, FName& Out)
+        {
+            Ar.bUnresolvedReference |= I != 0 && State.InNames.IndexToName.Find(I) == nullptr;
+            Out = NetName_Resolve(State.InNames, I);
         };
     }
 

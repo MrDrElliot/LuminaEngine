@@ -592,10 +592,21 @@ namespace Lumina::Import
                     Attribute.Accessor = Accessor;
                     bSameLength &= Count(Accessor) == Count(Primitive.Attributes[0].Accessor);
                 }
+                for (const FJsonValue& Target : Source["targets"].AsArray())
+                {
+                    Primitive.Targets.Add({ Reference(Target["POSITION"], AccessorList), Reference(Target["NORMAL"], AccessorList) });
+                }
+                Mesh.TargetNames.SetNum(Math::Max(Mesh.TargetNames.Num(), Primitive.Targets.Num()));
                 if (!bSameLength)
                 {
                     LOG_WARN("[glTF] mesh {} ('{}') has vertex attributes of different lengths, so some of its vertices import without them.", i, Mesh.Name);
                 }
+            }
+
+            const TSpan<const FJsonValue> Names = Sources[i]["extras"]["targetNames"].AsArray();
+            for (int32 t = 0; t < Math::Min(Names.Num(), Mesh.TargetNames.Num()); ++t)
+            {
+                Mesh.TargetNames[t] = Names[t].AsString();
             }
         }
     }

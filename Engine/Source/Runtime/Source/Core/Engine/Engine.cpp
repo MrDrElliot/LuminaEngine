@@ -28,7 +28,7 @@
 #include "Log/Log.h"
 #include "Memory/Allocators/Allocator.h"
 #include "Networking/INetworkRuntime.h"
-#include "Networking/INetworkTransport.h"
+#include "Networking/NetBackend.h"
 #include "Paths/Paths.h"
 #include "Physics/Physics.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
@@ -50,6 +50,8 @@
 #include "World/WorldManager.h"
 #include "World/Entity/PersistentEntities.h"
 
+#include "Assets/ContentPacks.h"
+#include "SaveGame/SaveStorage.h"
 #if defined(LUMINA_WITH_GPU_PROFILING)
 #include "Renderer/GPUProfiler.h"
 #endif
@@ -70,7 +72,12 @@ namespace Lumina
 
     static TConsoleVar CVarTrimAllocatorCaches("Core.TrimAllocatorCaches", true, "Hand memory the heap has not needed for a few seconds back to the OS, such as what an unloaded level leaves");
 
-    FEngine::FEngine() = default;
+    FEngine::FEngine()
+        : SaveStorage(MakeUnique<FSaveStorageOwner>())
+        , ContentPacks(MakeUnique<FContentPacks>())
+    {
+    }
+
     FEngine::~FEngine() = default;
     
     #if USING(WITH_DEV_UI)
@@ -269,10 +276,7 @@ namespace Lumina
         Jobs::Initialize();
         Boot.Mark("Jobs::Initialize");
 
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime())
-        {
-            NetRuntime->Initialize();
-        }
+        GetNetworkRuntime().Initialize();
         Boot.Mark("Net Initialize");
         Physics::Initialize();
         Boot.Mark("Physics::Initialize");
@@ -348,6 +352,7 @@ namespace Lumina
         if (DotNetThread.Joinable())
         {
             DotNetThread.Join();
+            DotNet::AdoptGameThread();
         }
         Boot.Mark("Join parallel init");
     }
@@ -422,13 +427,16 @@ namespace Lumina
     {
         DefaultFont.Reset();
         PrimitiveManager.Reset();
+        SaveStorage->Drop();
     }
 
     void FEngine::Shutdown()
     {
         LUMINA_PROFILE_SCOPE();
 
-        FCoreDelegates::OnEngineShutdownStarted.Broadcast();
+        SaveStorage->FinishWrites();
+
+        FModuleManager::Get().NotifyEngineShutdown();
         FCoreDelegates::Get().OnPreEngineShutdown.BroadcastAndClear();
         
         Jobs::WaitForSpawned();
@@ -475,10 +483,7 @@ namespace Lumina
         {
             Audio::Shutdown();
         }
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime())
-        {
-            NetRuntime->Shutdown();
-        }
+        GetNetworkRuntime().Shutdown();
         Jobs::Shutdown();
 
         FModuleManager::Get().UnloadAllModules();
@@ -615,10 +620,7 @@ namespace Lumina
             Audio::Update();
         }
 
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime())
-        {
-            NetRuntime->Update();
-        }
+        GetNetworkRuntime().Update();
 
         // Drained even while minimized, since a tool request or an import queued here would otherwise wait for the window to come back.
         MainThread::ProcessQueue();
@@ -1080,14 +1082,19 @@ namespace Lumina
         Carry.Lift(OldWorld);
 
         // Joining another host carries nothing over, so the last session closes with the world it ran in.
-        if (INetworkRuntime* NetRuntime = GetNetworkRuntime(); NetRuntime != nullptr && OldWorld != nullptr && !bJoinHost)
+        if (OldWorld != nullptr && !bJoinHost)
         {
-            NetRuntime->OnWorldTraveling(OldWorld, NewWorld.Get(), NetMode);
+            GetNetworkRuntime().OnWorldTraveling(OldWorld, NewWorld.Get(), NetMode);
         }
+
+        // Moving between hosting and following a host ends a session as well, and the next one starts with a fresh backend.
+        const bool bSessionEnds = bJoinHost || (OldContext->NetMode != ENetMode::Standalone && IsServerMode(OldContext->NetMode) != IsServerMode(NetMode));
+        const TStrongObjectPtr<CNetBackend> Backend = bSessionEnds ? nullptr : Move(OldContext->Backend);
+        const bool bBot = OldContext->bBot;
 
         Global::GWorldManager->DestroyWorldContext(OldWorld);
 
-        FWorldContext* NewContext = Global::GWorldManager->CreateWorldContext(NewWorld.Get(), Type, NetMode);
+        FWorldContext* NewContext = Global::GWorldManager->CreateWorldContext(NewWorld.Get(), Type, NetMode, bBot, Backend.Get());
         if (NewContext != nullptr)
         {
             NewContext->bPIE         = bPIE;
@@ -1166,10 +1173,11 @@ namespace Lumina
             LOG_ERROR("FEngine::ConnectToServer: no game world to connect from; open a level first.");
             return;
         }
-        Context->NetMode    = ENetMode::Client;
-        Context->NetHost    = URL.Host;
-        Context->NetPort    = URL.Port;
-        Context->NetOptions = URL.Options;
+        Context->NetMode      = ENetMode::Client;
+        Context->NetHost      = URL.Host;
+        Context->NetPort      = URL.Port;
+        Context->NetOptions   = URL.Options;
+        Context->bNetAnswered = false;
         LOG_DISPLAY("[Net] Connecting to {}:{} ...", *URL.Host, URL.Port);
     }
 }

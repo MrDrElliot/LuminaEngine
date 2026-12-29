@@ -70,11 +70,7 @@ public static class HeadersMode
             await File.WriteAllTextAsync(UnitPath, $"#include \"{Item.Header.Location.Replace('\\', '/')}\"\n", Token).ConfigureAwait(false);
 
             BuildAction Action = Toolchain.CreateSyntaxCheckAction(Target, Item.Module, FileItem.Get(UnitPath));
-            if (Action.ResponseFilePath is not null)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(Action.ResponseFilePath)!);
-                await File.WriteAllTextAsync(Action.ResponseFilePath, Action.ResponseFileContents, Token).ConfigureAwait(false);
-            }
+            ActionExecutor.WriteResponseFile(Action);
 
             ProcessResult Result = await ProcessRunner.RunAsync(Action.ToolPath, Action.Arguments, Action.WorkingDirectory,
                 Action.EnvironmentOverrides, Token).ConfigureAwait(false);

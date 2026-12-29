@@ -3,10 +3,12 @@
 #include "Core/Application/Application.h"
 #include "DialogWidgets.h"
 #include "FileSystem/FileSystem.h"
-#include "LuminaEditor.h"
+#include "Core/Engine/Engine.h"
+#include "Module/BuildTool.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Platform/GenericPlatform.h"
+#include "Platform/Process/PlatformProcess.h"
 #include "RecentProjects.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
@@ -102,15 +104,10 @@ namespace Lumina
             ImGui::PopStyleColor(2);
         }
 
-        FString GetSolutionFile(const FString& ProjectFile)
-        {
-            return ProjectFile.Left(ProjectFile.FindLastOf('.')) + ".slnx";
-        }
-
-        bool DrawCreated(const FString& ProjectFile, const FString& SolutionFile)
+        bool DrawCreated(const FString& ProjectFile)
         {
             DialogWidgets::Title(LE_ICON_CHECK_CIRCLE " Project Created", EditorColors::TextPrimary());
-            DialogWidgets::DimText("Your project was created. Its Visual Studio solution is being generated in the background, and the editor log shows the progress.");
+            DialogWidgets::DimText("Build it here to open it in the editor, or open its solution to work on the C++ first.");
             ImGui::Spacing();
 
             ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorColors::RowBg());
@@ -130,12 +127,6 @@ namespace Lumina
             ImGui::EndChild();
             ImGui::PopStyleColor();
 
-            // A stat of one local file, cheap enough to ask every frame.
-            const bool bSolutionReady = Filesystem::Exists(SolutionFile);
-            ImGui::Spacing();
-            ImGui::TextColored(bSolutionReady ? EditorColors::Success() : EditorColors::TextMuted(), "%s",
-                bSolutionReady ? LE_ICON_CHECK " Solution ready." : LE_ICON_CLOCK_OUTLINE " Waiting for the solution...");
-
             const float Gap = ImGui::GetStyle().ItemSpacing.x;
             const ImVec2 ButtonSize((ImGui::GetContentRegionAvail().x - Gap * 2.0f) / 3.0f, DialogWidgets::ConfirmRowHeight());
             DialogWidgets::AlignToBottom(ButtonSize.y);
@@ -145,24 +136,22 @@ namespace Lumina
                 Platform::ShowFileInExplorer(UTF8_TO_TCHAR(*ProjectFile));
             }
 
+            const FString SolutionFile = ProjectFile.Left(ProjectFile.FindLastOf('.')) + ".slnx";
             ImGui::SameLine(0.0f, Gap);
-            const bool bCloseEditor = ImGui::Button(LE_ICON_POWER "  Close Editor", ButtonSize);
+            ImGui::BeginDisabled(!Filesystem::Exists(SolutionFile));
+            const bool bOpenSolution = ImGui::Button(LE_ICON_OPEN_IN_NEW "  Open Solution", ButtonSize);
+            ImGui::EndDisabled();
 
             ImGui::SameLine(0.0f, Gap);
-            ImGui::BeginDisabled(!bSolutionReady);
-            const bool bOpenSolution = ImGuiX::ToneButton(LE_ICON_PLAY "  Open Solution", ImGuiX::EButtonTone::Primary, ButtonSize);
-            ImGui::EndDisabled();
+            const bool bBuild = ImGuiX::ToneButton(LE_ICON_PLAY "  Build and Open", ImGuiX::EButtonTone::Primary, ButtonSize);
 
             if (bOpenSolution)
             {
                 Platform::LaunchURL(UTF8_TO_TCHAR(*SolutionFile));
-            }
-            if (bOpenSolution || bCloseEditor)
-            {
                 FApplication::RequestExit();
                 return true;
             }
-            return false;
+            return bBuild && FEngine::BuildAndReopen(ProjectFile);
         }
     }
 
@@ -179,10 +168,7 @@ namespace Lumina
 
     void FProjectDialogs::ShowCreated(FString ProjectFile)
     {
-        FString SolutionFile = GetSolutionFile(ProjectFile);
-        Modals.CreateDialogue("Project Created", ImVec2(640, 400),
-            [ProjectFile = Move(ProjectFile), SolutionFile = Move(SolutionFile)] { return DrawCreated(ProjectFile, SolutionFile); },
-            /*bBlocking=*/true, /*bCloseable=*/false);
+        Modals.CreateDialogue("Project Created", ImVec2(640, 260), [ProjectFile = Move(ProjectFile)] { return DrawCreated(ProjectFile); });
     }
 
     bool FProjectDialogs::DrawOpen()
@@ -255,6 +241,19 @@ namespace Lumina
 
     bool FProjectDialogs::DrawNew()
     {
+        const bool bCreating = !CreatingFile.IsEmpty();
+        if (bCreating && !BuildTool.IsRunning())
+        {
+            NewError = BuildTool.GetProblem();
+            if (NewError.IsEmpty())
+            {
+                FinishCreating();
+                return true;
+            }
+            CreatingFile.Reset();
+        }
+        ImGui::BeginDisabled(bCreating);
+
         DialogWidgets::Title(LE_ICON_FOLDER_PLUS " Create New Project", EditorColors::TextPrimary());
 
         // Scrolls on its own, so the footer stays put.
@@ -299,7 +298,8 @@ namespace Lumina
         ImGui::SameLine();
         ImGuiX::AlignRight(CreateWidth);
         ImGui::BeginDisabled(NewName.IsEmpty() || NewFolder.IsEmpty());
-        const bool bCreate = ImGuiX::ToneButton(LE_ICON_CHECK "  Create Project", ImGuiX::EButtonTone::Primary, ImVec2(CreateWidth, kFooterButtonHeight));
+        const bool bCreate = ImGuiX::ToneButton(bCreating ? LE_ICON_CLOCK_OUTLINE "  Creating..." : LE_ICON_CHECK "  Create Project", ImGuiX::EButtonTone::Primary, ImVec2(CreateWidth, kFooterButtonHeight));
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
 
         if (bBack)
@@ -307,27 +307,35 @@ namespace Lumina
             Modals.RunWhenFree([this] { ShowOpen(); });
             return true;
         }
-        return bCreate && CreateProject();
+        if (bCreate)
+        {
+            StartCreating();
+        }
+        return false;
     }
 
-    bool FProjectDialogs::CreateProject()
+    void FProjectDialogs::StartCreating()
     {
-        FFixedString ProjectFile;
-        if (!Global::GEditorEngine->CreateProject(NewName, NewFolder, ProjectFile, NewError))
-        {
-            return false;
-        }
-        RecentProjects::Add(ProjectFile);
+        // Explorer puts quotes around a path it copies.
+        const FString Folder = NewFolder.Replace("\"", "").Replace("\\", "/");
+        CreatingFile = FString(*Paths::Combine(Folder, NewName, NewName + ".lproject"));
+        NewError.Reset();
+        BuildTool.Start("Creating the project", Format("CreateProject {} -Location={}", FBuildTool::Quote(NewName), FBuildTool::Quote(Folder)));
+    }
 
-        // Its template carries no C++ module, so there is no solution to wait for.
+    void FProjectDialogs::FinishCreating()
+    {
+        RecentProjects::Add(CreatingFile);
+
+        // An installed engine's projects carry no C++, so there is nothing to build first.
         if (Paths::IsInstalledBuild())
         {
-            LoadProject(ProjectFile);
-            return true;
+            LoadProject(CreatingFile);
         }
-
-        Global::GEditorEngine->GenerateProjectFiles(VFS::Parent(ProjectFile));
-        Modals.RunWhenFree([this, Created = FString(*ProjectFile)]() mutable { ShowCreated(Move(Created)); });
-        return true;
+        else
+        {
+            Modals.RunWhenFree([this, Created = CreatingFile]() mutable { ShowCreated(Move(Created)); });
+        }
+        CreatingFile.Reset();
     }
 }

@@ -74,7 +74,7 @@ public static unsafe partial class Host
                 return 4;
             }
 
-            // Installed from the game thread, so every await in script code resumes back on it.
+            // The engine may start the host on a thread of its own, and then says which one is the game thread with AdoptGameThread.
             GameThreadContext.Install();
 
             Scripts = new ScriptManager();
@@ -188,12 +188,12 @@ public static unsafe partial class Host
         return Scripts?.Generation ?? 0;
     }
 
-    // Takes effect on the next LoadScripts. The packager sets it so shipped assemblies are optimized even under a debugger, then clears it.
+    // Called before the first LoadScripts of a process that makes a package.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
-    public static void SetScriptCompileOptimization(int bOptimize)
+    public static void CompileScriptsForPackage()
     {
-        ScriptCompiler.bForceOptimize = bOptimize != 0;
+        ScriptManager.bPackaging = true;
     }
 
     /// Fills the editor's C# Diagnostics snapshot (heap, GC, ALC health). Returns 1 on success. ForceCollect != 0 runs a blocking GC first.
@@ -214,6 +214,10 @@ public static unsafe partial class Host
                 {
                     GC.Collect();
                     GC.WaitForPendingFinalizers();
+                }
+                if (GameThreadContext.OnGameThread)
+                {
+                    ObjectReference.DrainReleases();
                 }
             }
 
@@ -525,6 +529,11 @@ public static unsafe partial class Host
             return 3;
         }
     }
+
+    // Called from the game thread, so every await in script code resumes back on it.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static void AdoptGameThread() => GameThreadContext.Install();
 
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

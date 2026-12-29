@@ -29,235 +29,31 @@ namespace Lumina
 {
     EPropertyChangeOp FCObjectPropertyCustomization::DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args)
     {
-        FObjectProperty* ObjectProperty = static_cast<FObjectProperty*>(Property->Property);
-        
-        bool bWasChanged = false;
+        const FObjectProperty* ObjectProperty = static_cast<const FObjectProperty*>(Property->Property);
+        const CPackage* Package = Object.IsValid() ? Object->GetPackage() : nullptr;
+        const FString Name = Object.IsValid() ? Object->GetName().ToString() : FString();
+        const FString Path = Package != nullptr ? Package->GetName().ToString() : FString();
 
-        ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
-
-        ImGui::PushID(this);
-        // A group rather than an auto-sizing child, which keeps a stale height while clipped and collapses the row under it.
-        ImGui::BeginGroup();
+        bool bChanged = false;
+        if (const AssetPickerFilter::FAssetSlot::FEdit Edit = Slot.Draw(ObjectProperty->GetPropertyClass(), { Name, Path, AssetPickerFilter::IsSlotRequired(ObjectProperty) }))
         {
-            const auto& Style = ImGui::GetStyle();
-
-            const TStrongObjectPtr<CObject>& HardObject = Object;
-
-            const char* Label = HardObject.IsValid() ? *Object.Get()->GetName() : "<None>";
-            ImGui::BeginDisabled(Object == nullptr);
-
-            TOptional<ImTextureRef> ButtonTexture;
-            if (Object.IsValid() && HardObject->GetPackage())
-            {
-                if (FPackageThumbnail* Thumbnail = FThumbnailManager::Get().GetThumbnailForPackage(HardObject->GetPackage()->GetName()))
-                {
-                    ButtonTexture = ImGuiX::ToImTextureRef(Thumbnail->LoadedImage);
-                }
-            }
-
-            if (!ButtonTexture.IsSet())
-            {
-                ButtonTexture = ImGuiX::ToImTextureRef(Paths::GetEngineResourceDirectory() + "/Textures/File.png");
-            }
-            
-            ImGui::ImageButton(Label, ButtonTexture.GetValue(), ImVec2(64, 64));
-            ImGui::EndDisabled();
-
-            // Any dragged asset whose class is-a the property's declared class binds to it.
-            if (ImGui::BeginDragDropTarget())
-            {
-                if (CObject* Dropped = DragDrop::AcceptAssetOfClass(ObjectProperty->GetPropertyClass()))
-                {
-                    bWasChanged |= TryAssign(*Property, Dropped);
-                }
-                ImGui::EndDragDropTarget();
-            }
-
-            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-            {
-                if (HardObject)
-                {
-                    FEditorUI::Get()->OpenAssetEditor(HardObject->GetGUID());
-                }
-            }
-
-            ImGui::SameLine();
-
-            ImGui::BeginGroup();
-
-            float const ComboArrowWidth = ImGui::GetFrameHeight();
-            float const TotalPathWidgetWidth = ImGui::GetContentRegionAvail().x;
-            float const TextWidgetWidth = TotalPathWidgetWidth - ComboArrowWidth;
-
-            ImGui::SetNextItemWidth(TextWidgetWidth);
-            
-            const bool bHasObject = Object != nullptr;
-
-            FFixedString PathString = bHasObject ? *Object.Get()->GetName() : "<None>";
-        
-            ImGui::PushStyleColor(ImGuiCol_Text, bHasObject ? ImVec4(0.6f, 0.6f, 0.6f, 1.0f) : ImVec4(1.0f, 0.19f, 0.19f, 1.0f));
-        
-            ImGuiX::InputText("##ObjectPathText", PathString, ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_ReadOnly);
-        
-            ImGuiX::TextTooltip("{}", PathString);
-        
-            ImGui::PopStyleColor();
-
-            const ImVec2 ComboDropDownSize = ImMax(ImVec2(200, 200), ImVec2(TextWidgetWidth, 300.0f));
-
-            ImGui::SameLine(0, 0);
-        
-            bool bComboOpen = ImGui::BeginCombo("##ObjectPath", "", ImGuiComboFlags_HeightLarge | ImGuiComboFlags_PopupAlignLeft | ImGuiComboFlags_NoPreview);
-
-            if (bComboOpen)
-            {
-                SearchFilter.Draw("##Search", ComboDropDownSize.x - 30.0f);
-                
-                if (ImGui::IsWindowAppearing())
-                {
-                    ImGui::SetKeyboardFocusHere(-1);
-                }
-                
-                if (!SearchFilter.IsActive())
-                {
-                    ImDrawList* DrawList = ImGui::GetWindowDrawList();
-                    ImVec2 TextPos = ImGui::GetItemRectMin();
-                    TextPos.x += Style.FramePadding.x + 2.0f;
-                    TextPos.y += Style.FramePadding.y;
-                    DrawList->AddText(TextPos, IM_COL32(100, 100, 110, 255), LE_ICON_FILE_SEARCH " Search Assets...");
-                }
-                
-                ImGui::SameLine();
-                AssetPickerFilter::DrawFilterButton(30.0f);
-                ImGui::SetNextWindowSizeConstraints(ImVec2(200, 200), ComboDropDownSize);
-
-                if (ImGui::BeginChild("##OptList", ComboDropDownSize, false, ImGuiChildFlags_NavFlattened))
-                {
-                    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4, 4));
-                    if (ImGui::BeginTable("##AssetTable", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInner))
-                    {
-                        ImGui::TableSetupColumn("##Thumb", ImGuiTableColumnFlags_WidthFixed, 42.0f);
-                        ImGui::TableSetupColumn("##Name",  ImGuiTableColumnFlags_WidthStretch);
-                        
-                        for (const FAssetDataPtr& Asset : AssetsOfClass.Get(ObjectProperty->GetPropertyClass()))
-                        {
-                            if (!ImGuiX::PassSearchFilter(SearchFilter, *Asset->AssetName))
-                            {
-                                continue;
-                            }
-
-                            if (!AssetPickerFilter::PassesSourceFilter(Asset->Path))
-                            {
-                                continue;
-                            }
-
-                            ImGui::PushID(Asset.Get());
-                            ImGui::TableNextRow(ImGuiTableRowFlags_None, 42.0f);
-                            ImGui::TableSetColumnIndex(0);
-                            
-                            bool bSelected = ImGui::Selectable("##sel", false, 
-                                ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap, ImVec2(0, 42.0f));
-                            
-                            ImGuiX::TextTooltip("{}", Asset->Path);
-                            
-                            ImGui::SameLine();
-                            
-                            if (FPackageThumbnail* Thumbnail = FThumbnailManager::Get().GetThumbnailForPackage(Asset->Path))
-                            {
-                                ImGui::Image(ImGuiX::ToImTextureRef(Thumbnail->LoadedImage), ImVec2(42, 42));
-                            }
-                            else
-                            {
-                                ImGui::Image(ImGuiX::ToImTextureRef(Paths::GetEngineResourceDirectory() + "/Textures/File.png"), ImVec2(42, 42));
-                            }
-                            
-                            ImGui::TableSetColumnIndex(1);
-                            ImGui::TextUnformatted(*Asset->AssetName);
-
-                            if (bSelected)
-                            {
-                                bWasChanged |= TryAssign(*Property, LoadObject<CObject>(Asset->AssetGUID));
-                                ImGui::CloseCurrentPopup();
-                            }
-                        
-                            ImGui::PopID();
-                        }
-                        
-                        ImGui::EndTable();
-                    }
-                    ImGui::PopStyleVar();
-                }
-                
-                ImGui::EndChild();
-                ImGui::EndCombo();
-            }
-        
-            // Outside the disabled block, since this is most useful exactly when the slot is empty.
-            const FAssetDataPtr BrowserSelection = AssetPickerFilter::GetSelectedAssetOfClass(ObjectProperty->GetPropertyClass());
-            if (AssetPickerFilter::DrawUseSelectedButton(BrowserSelection != nullptr, "Select a compatible asset in the Content Browser to use it here."))
-            {
-                if (CObject* Loaded = LoadObject<CObject>(BrowserSelection->AssetGUID))
-                {
-                    bWasChanged |= TryAssign(*Property, Loaded);
-                }
-            }
-
-            ImGui::SameLine();
-
-            const FString PackageName = HardObject && HardObject->GetPackage() ? HardObject->GetPackage()->GetName().ToString() : FString();
-            AssetPickerFilter::DrawBrowseButton(FStringView(*PackageName, PackageName.Len()));
-
-            ImGui::SameLine();
-
-            ImGui::BeginDisabled(Object == nullptr);
-
-            if (ImGui::Button(LE_ICON_CONTENT_COPY "##Copy", AssetPickerFilter::kButtonSize))
-            {
-                ImGui::SetClipboardText(*HardObject->GetName());
-            }
-
-            ImGui::SameLine();
-
-            if (AssetPickerFilter::DrawClearButton("Clear the reference."))
+            if (Edit.bCleared)
             {
                 Object.Reset();
                 RefusedMessage.Empty();
-                bWasChanged = true;
+                bChanged = true;
             }
-
-            ImGui::EndDisabled();
-            ImGui::EndGroup();
+            else if (CObject* Candidate = Edit.Dropped != nullptr ? Edit.Dropped : LoadObject<CObject>(Edit.Picked->AssetGUID))
+            {
+                bChanged = TryAssign(*Property, Candidate);
+            }
         }
-        ImGui::EndGroup();
 
         if (!RefusedMessage.IsEmpty())
         {
             DrawPropertyError(FStringView(*RefusedMessage, RefusedMessage.Len()));
         }
-
-        ImGui::PopID();
-
-        ImGui::PopItemWidth();
-
-        if (bWasChanged)
-        {
-            // A transaction from a prior change is still settling; fold this one into it.
-            if (bFinishPending)
-            {
-                return EPropertyChangeOp::Updated;
-            }
-            // Opened now, since StartChangeCallback snapshots the old value before the new one is written.
-            bFinishPending = true;
-            return EPropertyChangeOp::Started;
-        }
-
-        if (bFinishPending)
-        {
-            bFinishPending = false;
-            return EPropertyChangeOp::Finished;
-        }
-
-        return EPropertyChangeOp::None;
+        return EditSession.Advance(bChanged);
     }
 
     bool FCObjectPropertyCustomization::TryAssign(const FPropertyHandle& Property, CObject* Candidate)

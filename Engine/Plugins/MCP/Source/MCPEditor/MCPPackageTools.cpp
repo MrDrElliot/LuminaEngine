@@ -3,6 +3,7 @@
 #include "Agent/AgentToolRegistry.h"
 #include "Assets/AssetRegistry/CookRoot.h"
 #include "Config/EngineSettings.h"
+#include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
 #include "Cooker/PackageJob.h"
 #include "Core/Engine/Engine.h"
@@ -70,17 +71,17 @@ namespace Lumina::MCP
         void FillPackageStatus(const SPackageStatusParams& In, SPackageStatusResult& Out)
         {
             const FPackageJob& Job = Global::GEditorEngine->GetPackageJob();
-            const EPackageStage Stage = Job.GetStage();
-            Out.Stage = LexToString(Stage);
-            Out.bSuccess = Stage == EPackageStage::Succeeded;
-            Out.bFinished = Out.bSuccess || Stage == EPackageStage::Failed;
-            Out.Error = Job.GetError();
+            const FPackageStatus Status = Job.GetStatus();
+            Out.Stage = LexToString(Status.Stage);
+            Out.bSuccess = Status.Stage == EPackageStage::Succeeded;
+            Out.bFinished = Status.IsFinished();
+            Out.Error = Status.Error;
             Out.Configuration = Job.GetOptions().BuildConfiguration;
             Out.OutputDirectory = Job.GetOptions().OutputDirectory;
-            Out.Executable = Job.GetExecutable();
-            Out.AssetsCooked = Job.GetCookResult().NumAssetsCooked;
+            Out.Executable = Status.Executable;
+            Out.AssetsCooked = Status.AssetsCooked;
             Out.ElapsedSeconds = static_cast<float>(Job.GetElapsedSeconds());
-            for (const FCookChunkResult& Chunk : Job.GetCookResult().Chunks)
+            for (const FCookChunkResult& Chunk : Status.Chunks)
             {
                 SPackageChunkInfo Info;
                 Info.Chunk = Chunk.Chunk.ToString();
@@ -205,7 +206,7 @@ namespace Lumina::MCP
 
         FString LaunchPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
         {
-            const FString Executable = In.Executable.IsEmpty() ? Global::GEditorEngine->GetPackageJob().GetExecutable() : In.Executable;
+            const FString Executable = In.Executable.IsEmpty() ? Global::GEditorEngine->GetPackageJob().GetStatus().Executable : In.Executable;
             if (Executable.IsEmpty())
             {
                 return "No packaged executable yet. Run package.build first, or pass Executable.";
@@ -361,6 +362,7 @@ namespace Lumina
             SPackageCookRootInfo Info;
             Info.Asset = Root.Asset;
             Info.Chunk = Root.Chunk.IsNone() ? FString("Main") : FString(*Root.Chunk.ToString());
+            Info.bOnDemand = Root.bOnDemand;
             Out.CookRoots.Add(Info);
         }
         return {};
@@ -374,19 +376,12 @@ namespace Lumina
         {
             return "No project is open.";
         }
-        if (In.Configuration != "Shipping" && In.Configuration != "Development" && In.Configuration != "Debug")
+        if (!Algo::Contains(kPackageConfigurations, FStringView(In.Configuration)))
         {
             return Lumina::Format("Configuration must be Shipping, Development or Debug, not {}.", In.Configuration);
         }
 
-        TOptional<EPackagePlatform> Platform;
-        for (const EPackagePlatform Candidate : { EPackagePlatform::Windows64, EPackagePlatform::Linux64 })
-        {
-            if (FStringView(*In.Platform, In.Platform.Len()) == FPackagePlatformRules::For(Candidate).Name)
-            {
-                Platform = Candidate;
-            }
-        }
+        const TOptional<EPackagePlatform> Platform = FPackagePlatformRules::Find(In.Platform);
         if (!Platform)
         {
             return Lumina::Format("Platform must be Windows64 or Linux64, not {}.", In.Platform);

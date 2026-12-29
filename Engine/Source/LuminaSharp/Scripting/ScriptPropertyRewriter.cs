@@ -483,6 +483,11 @@ internal static class ScriptPropertyRewriter
                     Errors.Add($"{Where} has a ref or out parameter, which a remote call has no way to hand back.");
                     continue;
                 }
+                if (Symbol.Parameters.FirstOrDefault(Parameter => WhyUnsendable(Parameter.Type) != null) is IParameterSymbol Unsendable)
+                {
+                    Errors.Add($"{Where} takes '{Unsendable.Name}' of type '{Unsendable.Type.ToDisplayString()}': {WhyUnsendable(Unsendable.Type)}");
+                    continue;
+                }
                 if (!DerivesFrom(Symbol.ContainingType, EntityScriptSymbol))
                 {
                     Errors.Add($"{Where} is declared on {Symbol.ContainingType.Name}, and only an CEntityScript has an entity to route the call through.");
@@ -506,6 +511,13 @@ internal static class ScriptPropertyRewriter
                 });
             }
             return Result;
+        }
+
+        // A call frame also takes a nullable and a component by value, which a stored field does not.
+        private static string? WhyUnsendable(ITypeSymbol Type)
+        {
+            ITypeSymbol Sent = Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } Optional ? Optional.TypeArguments[0] : Type;
+            return ScriptPropertyClassifier.IsComponent(Sent) ? null : ScriptPropertyClassifier.Classify(Sent).Rejection;
         }
 
         // Every declarator of one field shares its attributes, so the first one answers for all of them.
@@ -825,7 +837,7 @@ internal static class ScriptPropertyRewriter
 
             // An enum constant arrives as its underlying integer, whatever width the native enum chose.
             uint Flags = ScriptPropertyClassifier.NamedArgument(Property, "Sync") is System.IConvertible Raw ? System.Convert.ToUInt32(Raw) : 0u;
-            bool bFromOwner = (Flags & 1u) != 0;
+            bool bFromOwner = (Flags & (uint)Lumina.ESyncFlags.FromOwner) != 0;
             double Quantize = ScriptPropertyClassifier.NamedArgument(Property, "Quantize") is double Snap ? Snap : 0.0;
             string? Validate = ScriptPropertyClassifier.NamedArgument(Property, "Validate") as string;
             string? Change = ScriptPropertyClassifier.NamedArgument(Property, "Change") as string;
@@ -860,7 +872,7 @@ internal static class ScriptPropertyRewriter
             Body.Append("    ").Append(Member.SetKeyword).Append(" { if (__HasNativeStorage) { ");
             if (Quantize > 0.0)
             {
-                Body.Append("value = (").Append(Type).Append(")(global::System.Math.Round((double)value / ").Append(Step).Append(") * ").Append(Step).Append("); ");
+                Body.Append("value = (").Append(Type).Append(")(global::System.Math.Round((double)value / ").Append(Step).Append(", global::System.MidpointRounding.AwayFromZero) * ").Append(Step).Append("); ");
             }
             Body.Append("var __old = ").Append(Get).Append("; ").Append(Set)
                 .Append("; if (!global::System.Collections.Generic.EqualityComparer<").Append(Type)
@@ -869,8 +881,7 @@ internal static class ScriptPropertyRewriter
             // Native sends the stored value through the field's FProperty, as it does for a C++ PROPERTY(Sync = FromOwner).
             if (bFromOwner)
             {
-                Body.Append("if (global::LuminaSharp.SyncRuntime.ShouldForward(this)) { global::LuminaSharp.SyncRuntime.Forward(this, \"")
-                    .Append(Symbol.Name).Append("\"); } ");
+                Body.Append("global::LuminaSharp.SyncRuntime.Forward(this, \"").Append(Symbol.Name).Append("\"); ");
             }
 
             if (Change != null)
@@ -886,7 +897,7 @@ internal static class ScriptPropertyRewriter
         private static string? ScriptOnlySyncOption(ISymbol Symbol)
         {
             AttributeData Property = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute)!;
-            if (ScriptPropertyClassifier.NamedArgument(Property, "Sync") is System.IConvertible Raw && (System.Convert.ToUInt32(Raw) & 1u) != 0)
+            if (ScriptPropertyClassifier.NamedArgument(Property, "Sync") is System.IConvertible Raw && (System.Convert.ToUInt32(Raw) & (uint)Lumina.ESyncFlags.FromOwner) != 0)
             {
                 return "Sync = ESyncFlags.FromOwner";
             }

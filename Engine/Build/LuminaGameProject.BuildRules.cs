@@ -19,9 +19,6 @@ public abstract class LuminaGameModuleRules : LuminaModuleRules
             PublicDependencyModuleNames.Add("Editor");
         }
 
-        // IMPLEMENT_MODULE reads this to export the hook that shares the engine's ImGui context with this module.
-        PrivateDefinitions.Add("LUMINA_GAME_MODULE=1");
-
         // The minimum set a game translation unit needs for the engine's template instantiations.
         PrivateDependencyModuleNames.AddRange(new[]
         {
@@ -53,15 +50,12 @@ public abstract class LuminaGameTargetRules : LuminaTargetRules
             ExtraModuleNames.Add("Lumina");
         }
 
-        // Running this library target means running the editor with the project opened.
-        string EngineBinaries = Path.Combine(Target.EngineDirectory, "Binaries", Target.PlatformName);
+        // Running this library target means running the application that loads it, or the one it was linked into.
+        string ApplicationRoot = bMonolithic ? Target.ProjectDirectory ?? Target.EngineDirectory : Target.EngineDirectory;
+        DebuggerWorkingDirectory = Path.Combine(ApplicationRoot, "Binaries", Target.PlatformName);
 
         // Through OutputSuffix so an editor target launches the editor app rather than the game one.
-        DebuggerCommand = Path.Combine(
-            EngineBinaries,
-            $"Lumina{OutputSuffix}{Target.Platform.GetExecutableExtension()}");
-
-        DebuggerWorkingDirectory = EngineBinaries;
+        DebuggerCommand = Path.Combine(DebuggerWorkingDirectory, $"Lumina{OutputSuffix}{Target.Platform.GetExecutableExtension()}");
     }
 
     /// <summary>Points the IDE's run command at the editor with this project's .lproject opened.</summary>

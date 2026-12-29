@@ -1,7 +1,9 @@
 #include "ImGuiXNumeric.h"
 #include "imgui_internal.h"
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include "Memory/Memcpy.h"
 #include <limits>
 #include <type_traits>
@@ -308,55 +310,172 @@ namespace Lumina::ImGuiX
         }
     }
 
+    FFixedString TrimmedFormat(const char* Format, ImGuiDataType DataType, const void* Data)
+    {
+        const bool bFloat = DataType == ImGuiDataType_Float;
+        const char* Spec = bFloat || DataType == ImGuiDataType_Double ? std::strstr(Format, "%.") : nullptr;
+        char* SpecEnd = nullptr;
+        int Decimals = Spec != nullptr ? static_cast<int>(std::strtol(Spec + 2, &SpecEnd, 10)) : 0;
+        if (Decimals <= 0 || *SpecEnd != 'f')
+        {
+            return FFixedString(Format);
+        }
+
+        char Text[64];
+        const double Value = bFloat ? *static_cast<const float*>(Data) : *static_cast<const double*>(Data);
+        int Length = std::snprintf(Text, sizeof(Text), "%.*f", Decimals, Value);
+        if (!std::isfinite(Value) || Length >= static_cast<int>(sizeof(Text)))
+        {
+            return FFixedString(Format);
+        }
+        for (; Decimals > 0 && Text[Length - 1] == '0'; --Length)
+        {
+            --Decimals;
+        }
+
+        // A small value would read as a plain zero, so it keeps its own digits, and what is only rounding noise really shows as zero.
+        constexpr double SmallestShown = 5e-5;
+        const bool bShowsZero = std::strtod(Text, nullptr) == 0.0;
+        char Number[8] = "0";
+        if (!bShowsZero)
+        {
+            std::snprintf(Number, sizeof(Number), "%%.%df", Decimals);
+        }
+        else if (std::fabs(Value) >= SmallestShown)
+        {
+            std::strcpy(Number, "%.3g");
+        }
+
+        char Result[128];
+        std::snprintf(Result, sizeof(Result), "%.*s%s%s", static_cast<int>(Spec - Format), Format, Number, SpecEnd + 1);
+        return FFixedString(Result);
+    }
+
+    bool DragScalarTrimmed(const char* Label, ImGuiDataType DataType, void* Data, float Speed, const void* Min, const void* Max, const char* Format)
+    {
+        const ImGuiID Id = ImGui::GetID(Label);
+        if (GImGui->ActiveId == Id || IsTypingValue(Id))
+        {
+            return DragScalar(Label, DataType, Data, Speed, Min, Max, Format);
+        }
+        return DragScalar(Label, DataType, Data, Speed, Min, Max, *TrimmedFormat(Format, DataType, Data));
+    }
+
+    void OpenTypedValue(ImGuiID Id, ImGuiDataType DataType, const void* Data)
+    {
+        BeginEdit(Id, DataType, Data, true);
+        ImGui::ClearActiveID();
+    }
+
+    bool IsTypingValue(ImGuiID Id)
+    {
+        return FindEdit(Id) != nullptr;
+    }
+
+    bool DrawTypedValue(const char* Label, ImGuiDataType DataType, void* Data, const void* Min, const void* Max, const char* Format)
+    {
+        return DrawExpressionText(Label, DataType, Data, Format, Min, Max, 0);
+    }
+
+    namespace
+    {
+        enum class EOpenOn : uint8
+        {
+            CtrlClick,
+            CtrlOrDoubleClick,
+        };
+
+        template<typename TWidget>
+        bool DrawTypeable(const char* Label, ImGuiDataType DataType, void* Data, const void* Min, const void* Max,
+            const char* Format, EOpenOn OpenOn, TWidget&& Widget)
+        {
+            const ImGuiID Id = ImGui::GetID(Label);
+            if (IsTypingValue(Id))
+            {
+                return DrawTypedValue(Label, DataType, Data, Min, Max, Format);
+            }
+
+            // Held still for the click that opens the text box, since a slider otherwise jumps to the cursor first.
+            const bool bOpening = (ImGui::GetIO().KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                || (OpenOn == EOpenOn::CtrlOrDoubleClick && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
+            ImGui::PushItemFlag(ImGuiItemFlags_ReadOnly, bOpening || (GImGui->CurrentItemFlags & ImGuiItemFlags_ReadOnly) != 0);
+            const bool bChanged = Widget();
+            ImGui::PopItemFlag();
+            if (bOpening && ImGui::IsItemHovered())
+            {
+                OpenTypedValue(Id, DataType, Data);
+            }
+            return bChanged;
+        }
+
+        // One field per component on a shared row, with the label after the last.
+        template<typename TField>
+        bool DrawComponents(const char* Label, ImGuiDataType DataType, void* Data, int Components, TField&& Field)
+        {
+            bool bChanged = false;
+            ImGui::BeginGroup();
+            ImGui::PushID(Label);
+            ImGui::PushMultiItemsWidths(Components, ImGui::CalcItemWidth());
+            const size_t TypeSize = ImGui::DataTypeGetInfo(DataType)->Size;
+            for (int Index = 0; Index < Components; ++Index)
+            {
+                ImGui::PushID(Index);
+                if (Index > 0)
+                {
+                    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                }
+                bChanged |= Field(static_cast<char*>(Data) + Index * TypeSize);
+                ImGui::PopID();
+                ImGui::PopItemWidth();
+            }
+            ImGui::PopID();
+            const char* LabelEnd = ImGui::FindRenderedTextEnd(Label);
+            if (Label != LabelEnd)
+            {
+                ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+                ImGui::TextEx(Label, LabelEnd);
+            }
+            ImGui::EndGroup();
+            return bChanged;
+        }
+    }
+
     bool DragScalar(const char* Label, ImGuiDataType DataType, void* Data, float Speed,
         const void* Min, const void* Max, const char* Format, ImGuiSliderFlags Flags)
     {
-        const ImGuiID Id = ImGui::GetID(Label);
-        if (FindEdit(Id) != nullptr)
+        return DrawTypeable(Label, DataType, Data, Min, Max, Format, EOpenOn::CtrlOrDoubleClick, [&]
         {
-            return DrawExpressionText(Label, DataType, Data, Format, Min, Max, 0);
-        }
-
-        const bool Changed = ImGui::DragScalar(Label, DataType, Data, Speed, Min, Max, Format,
-            Flags | ImGuiSliderFlags_NoInput);
-        if (ImGui::IsItemHovered() && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)
-            || (ImGui::GetIO().KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left))))
-        {
-            BeginEdit(Id, DataType, Data, true);
-            ImGui::ClearActiveID();
-        }
-        return Changed;
+            return ImGui::DragScalar(Label, DataType, Data, Speed, Min, Max, Format, Flags | ImGuiSliderFlags_NoInput);
+        });
     }
 
     bool DragScalarN(const char* Label, ImGuiDataType DataType, void* Data, int Components, float Speed,
         const void* Min, const void* Max, const char* Format, ImGuiSliderFlags Flags)
     {
-        bool Changed = false;
-        ImGui::BeginGroup();
-        ImGui::PushID(Label);
-        ImGui::PushMultiItemsWidths(Components, ImGui::CalcItemWidth());
-        const size_t TypeSize = ImGui::DataTypeGetInfo(DataType)->Size;
-        for (int Index = 0; Index < Components; ++Index)
+        return DrawComponents(Label, DataType, Data, Components, [&](void* Component)
         {
-            ImGui::PushID(Index);
-            if (Index > 0)
-            {
-                ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-            }
-            Changed |= DragScalar("", DataType, Data, Speed, Min, Max, Format, Flags);
-            ImGui::PopID();
-            ImGui::PopItemWidth();
-            Data = static_cast<char*>(Data) + TypeSize;
-        }
-        ImGui::PopID();
-        const char* LabelEnd = ImGui::FindRenderedTextEnd(Label);
-        if (Label != LabelEnd)
+            return DragScalar("", DataType, Component, Speed, Min, Max, Format, Flags);
+        });
+    }
+
+    bool SliderScalar(const char* Label, ImGuiDataType DataType, void* Data, const void* Min, const void* Max,
+        const char* Format, ImGuiSliderFlags Flags)
+    {
+        // A slider's range is only what the mouse reaches, so a typed value may pass it unless the caller says otherwise.
+        const bool bClamp = (Flags & ImGuiSliderFlags_ClampOnInput) != 0;
+        return DrawTypeable(Label, DataType, Data, bClamp ? Min : nullptr, bClamp ? Max : nullptr, Format, EOpenOn::CtrlClick, [&]
         {
-            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::TextEx(Label, LabelEnd);
-        }
-        ImGui::EndGroup();
-        return Changed;
+            return ImGui::SliderScalar(Label, DataType, Data, Min, Max, Format, Flags | ImGuiSliderFlags_NoInput);
+        });
+    }
+
+    bool SliderScalarN(const char* Label, ImGuiDataType DataType, void* Data, int Components, const void* Min, const void* Max,
+        const char* Format, ImGuiSliderFlags Flags)
+    {
+        return DrawComponents(Label, DataType, Data, Components, [&](void* Component)
+        {
+            return SliderScalar("", DataType, Component, Min, Max, Format, Flags);
+        });
     }
 
     bool InputScalar(const char* Label, ImGuiDataType DataType, void* Data, const void* Step,
@@ -367,60 +486,66 @@ namespace Lumina::ImGuiX
             return DrawExpressionText(Label, DataType, Data, Format, nullptr, nullptr, Flags);
         }
 
-        bool Changed = false;
         ImGui::BeginGroup();
         ImGui::PushID(Label);
         const float ButtonSize = ImGui::GetFrameHeight();
         const float Spacing = ImGui::GetStyle().ItemInnerSpacing.x;
         ImGui::SetNextItemWidth(ImMax(1.0f, ImGui::CalcItemWidth() - (ButtonSize + Spacing) * 2.0f));
-        Changed |= DrawExpressionText("", DataType, Data, Format, nullptr, nullptr, Flags);
-        ImGui::SameLine(0.0f, Spacing);
-        if (ImGui::Button("-", ImVec2(ButtonSize, ButtonSize)))
+        bool bChanged = DrawExpressionText("", DataType, Data, Format, nullptr, nullptr, Flags);
+
+        const void* ChosenStep = StepFast != nullptr && ImGui::GetIO().KeyCtrl ? StepFast : Step;
+        ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+        ImGui::BeginDisabled((Flags & ImGuiInputTextFlags_ReadOnly) != 0);
+        for (const char* Operator : { "-", "+" })
         {
-            ImGui::DataTypeApplyOp(DataType, '-', Data, Data, Step);
-            Changed = true;
+            ImGui::SameLine(0.0f, Spacing);
+            if (ImGui::Button(Operator, ImVec2(ButtonSize, ButtonSize)))
+            {
+                ImGui::DataTypeApplyOp(DataType, *Operator, Data, Data, ChosenStep);
+                bChanged = true;
+            }
         }
-        ImGui::SameLine(0.0f, Spacing);
-        if (ImGui::Button("+", ImVec2(ButtonSize, ButtonSize)))
+        ImGui::EndDisabled();
+        ImGui::PopItemFlag();
+
+        const char* LabelEnd = ImGui::FindRenderedTextEnd(Label);
+        if (Label != LabelEnd)
         {
-            const void* ChosenStep = StepFast != nullptr && ImGui::GetIO().KeyCtrl ? StepFast : Step;
-            ImGui::DataTypeApplyOp(DataType, '+', Data, Data, ChosenStep);
-            Changed = true;
+            ImGui::SameLine(0.0f, Spacing);
+            ImGui::TextEx(Label, LabelEnd);
         }
         ImGui::PopID();
         ImGui::EndGroup();
-        return Changed;
+        return bChanged;
     }
 
     bool InputScalarN(const char* Label, ImGuiDataType DataType, void* Data, int Components,
         const void* Step, const void* StepFast, const char* Format, ImGuiInputTextFlags Flags)
     {
-        bool Changed = false;
-        ImGui::BeginGroup();
-        ImGui::PushID(Label);
-        ImGui::PushMultiItemsWidths(Components, ImGui::CalcItemWidth());
-        const size_t TypeSize = ImGui::DataTypeGetInfo(DataType)->Size;
-        for (int Index = 0; Index < Components; ++Index)
+        return DrawComponents(Label, DataType, Data, Components, [&](void* Component)
         {
-            ImGui::PushID(Index);
-            if (Index > 0)
-            {
-                ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-            }
-            Changed |= InputScalar("", DataType, Data, Step, StepFast, Format, Flags);
-            ImGui::PopID();
-            ImGui::PopItemWidth();
-            Data = static_cast<char*>(Data) + TypeSize;
-        }
-        ImGui::PopID();
-        const char* LabelEnd = ImGui::FindRenderedTextEnd(Label);
-        if (Label != LabelEnd)
-        {
-            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::TextEx(Label, LabelEnd);
-        }
-        ImGui::EndGroup();
-        return Changed;
+            return InputScalar("", DataType, Component, Step, StepFast, Format, Flags);
+        });
+    }
+
+    bool SliderFloat(const char* Label, float* Data, float Min, float Max, const char* Format, ImGuiSliderFlags Flags)
+    {
+        return SliderScalar(Label, ImGuiDataType_Float, Data, &Min, &Max, Format, Flags);
+    }
+
+    bool SliderInt(const char* Label, int* Data, int Min, int Max, const char* Format, ImGuiSliderFlags Flags)
+    {
+        return SliderScalar(Label, ImGuiDataType_S32, Data, &Min, &Max, Format, Flags);
+    }
+
+    bool InputFloat(const char* Label, float* Data, float Step, float StepFast, const char* Format, ImGuiInputTextFlags Flags)
+    {
+        return InputScalar(Label, ImGuiDataType_Float, Data, Step > 0.0f ? &Step : nullptr, StepFast > 0.0f ? &StepFast : nullptr, Format, Flags);
+    }
+
+    bool InputInt(const char* Label, int* Data, int Step, int StepFast, ImGuiInputTextFlags Flags)
+    {
+        return InputScalar(Label, ImGuiDataType_S32, Data, Step > 0 ? &Step : nullptr, StepFast > 0 ? &StepFast : nullptr, "%d", Flags);
     }
 
     bool DragFloat(const char* Label, float* Data, float Speed, float Min, float Max,

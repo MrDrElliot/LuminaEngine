@@ -8,6 +8,7 @@
 #include "Containers/Vector.h"
 #include "Containers/ContainerOps.h"
 #include "Core/Assertions/Assert.h"
+#include "Core/Reflection/Type/Function.h"
 #include "Input/InputAction.h"
 #include "Scripting/DotNet/LayoutRegistry.h"
 #include "UI/RmlUiBridge.h"
@@ -62,6 +63,14 @@ namespace Lumina
     LE_REGISTER_CONSTANT("FString.HeapSize",       FString::GetHeapSizeOffsetForInterop());
     LE_REGISTER_CONSTANT("TVector.Data",           TVector<int32>::GetDataOffsetForInterop());
     LE_REGISTER_CONSTANT("TVector.Count",          TVector<int32>::GetCountOffsetForInterop());
+
+    // TypeLibrary.cs marks a script's RPCs and UI commands with these.
+    LE_REGISTER_CONSTANT("EFunctionFlags.RpcBroadcast",  EFunctionFlags::RpcBroadcast);
+    LE_REGISTER_CONSTANT("EFunctionFlags.RpcHost",       EFunctionFlags::RpcHost);
+    LE_REGISTER_CONSTANT("EFunctionFlags.RpcOwner",      EFunctionFlags::RpcOwner);
+    LE_REGISTER_CONSTANT("EFunctionFlags.NetUnreliable", EFunctionFlags::NetUnreliable);
+    LE_REGISTER_CONSTANT("EFunctionFlags.NetAnyCaller",  EFunctionFlags::NetAnyCaller);
+    LE_REGISTER_CONSTANT("EFunctionFlags.UIBind",        EFunctionFlags::UIBind);
 
     // VectorOps and MapOps in ContainerOps.cs overlay these tables and call through them by field.
     LE_REGISTER_LAYOUT_FIELDS("FVectorOps", FVectorOps, Num, GetData, Add, RemoveAt, Reset, SetNum, Reserve, Swap, ElementSize, ConstructContainer, DestructContainer,

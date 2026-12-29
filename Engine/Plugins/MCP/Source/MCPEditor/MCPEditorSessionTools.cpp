@@ -166,9 +166,8 @@ namespace Lumina::MCP
             FString SessionError;
             if (In.Players > 0 || !In.NetMode.IsEmpty())
             {
-                const FString Mode = In.NetMode.IsEmpty() ? FString("listen") : In.NetMode;
                 const int32 Players = In.Players > 0 ? In.Players : 1;
-                if (!SessionOps::SetPlayNetwork(Players, FStringView(*Mode, Mode.Len()), SessionError))
+                if (!SessionOps::SetPlayNetwork(Players, In.NetMode, SessionError))
                 {
                     return SessionError;
                 }
@@ -208,8 +207,14 @@ namespace Lumina::MCP
                 return {};
             }
 
-            const bool bPause = Action == EEditorPlayAction::Pause;
-            SessionOps::SetPaused(bPause, SessionError);
+            if (Action == EEditorPlayAction::Step)
+            {
+                SessionOps::StepFrame(SessionError);
+            }
+            else
+            {
+                SessionOps::SetPaused(Action == EEditorPlayAction::Pause, SessionError);
+            }
             FillEditorPlayState(Out);
             return {};
         }

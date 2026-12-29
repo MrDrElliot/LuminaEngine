@@ -1,7 +1,7 @@
 # LuminaBuildTool
 
 The build and project generation system for Lumina Engine. It is the sole authority on how the
-engine is configured, generated and compiled; Premake has been removed.
+engine is configured, generated and compiled.
 
 Modules and targets are described in C# rules files (`*.Build.cs`, `*.Target.cs`) that the tool
 compiles and executes. From those it resolves a module dependency graph, derives compile and link
@@ -10,8 +10,8 @@ writes IDE project files.
 
 ## Running it
 
-`LuminaBuild.bat` at the engine root is the front end. It rebuilds the tool if needed and forwards
-everything else:
+`LuminaBuild.bat` at the engine root is the front end, and `LuminaBuild.sh` is the same thing on Linux.
+It rebuilds the tool if needed and forwards everything else:
 
 ```bash
 LuminaBuild.bat Build Lumina -TargetType=Editor -Configuration=Development
@@ -23,26 +23,29 @@ LuminaBuild.bat Build Lumina -TargetType=Editor -Configuration=Development
 | `GenerateProjectFiles.bat` | Refresh the IDE solution |
 | `LuminaBuild.bat` | Everything else, forwarded to the tool |
 
-Modes:
+The modes used most:
 
 | Mode | Purpose |
 | --- | --- |
 | `Setup` | Fetch and verify the external dependency bundle, set git hooks, register file types |
+| `CreateProject <Name>` | Start a game project from the template and write its solution (`-Location=<dir>`, `-Build` to compile it too) |
+| `CreatePlugin <Name>` | Add a plugin to `-Project` (`-Build` to compile it too) |
 | `Build <Target>` | Compile and link a target |
+| `Open <File.lproject>` | Build a project's editor if it is out of date, then open the project in it |
+| `Test [Module]` | Build and run the test suites |
+| `StageGame <Target>` | Copy a built game's binaries into its package, which `PackageGame` does for you |
+| `PackageGame <File.lproject>` | Build a project's standalone game, cook it, and check that it starts, in a windowless process that can run beside an open editor |
+| `Cook <File.lproject>` | Cook a project's assets to pak files without building the game |
+| `Package` | Zip a prebuilt editor that runs without sources or a toolchain |
 | `Clean [Target]` | Delete a target's outputs, or every intermediate |
 | `Query [Target]` | List targets, modules and plugins, or describe one resolved target |
-| `Includes <Target>` | Rank headers by how many translation units include them |
-| `Deps <Target>` | Compare a module's declared dependencies against the ones it reaches |
-| `Tidy [PathFilter]` | Run clang-tidy with the workspace `.clang-tidy` over first-party sources |
-| `GenerateProjectFiles` | Write `.vcxproj`, `.filters`, a solution (`-SolutionFormat=Slnx\|Sln`, default `Slnx`) and `compile_commands.json` |
+| `GenerateProjectFiles` | Write the IDE projects, a solution (`-SolutionFormat=Slnx\|Sln`) and `compile_commands.json` |
 
-Targets: `Lumina` (the editor and game launcher), `Reflector` (the reflection generator),
-and `Tests`. Game projects live outside the engine tree and are passed with `-Project=<path>`.
+`LuminaBuild.bat Help` lists every mode and option. A misspelled option stops the command, so a typo
+never builds something else.
 
-Common options: `-Configuration=Debug|Development|Shipping`, `-TargetType=Editor|Game|Program`,
-`-Platform=Win64`, `-EngineRoot=<path>`, `-Project=<path>`, `-MaxParallel=<n>`, `-DryRun`,
-`-Clean`, `-KeepGoing`, `-RecompileRules`, `-Verbose`, `-Trace`, `-Timeline`,
-`-NoProjectFileUpdate`.
+Targets are `Lumina` (the editor and game launcher), `Reflector` (the reflection generator) and one per
+test suite. Game projects live outside the engine tree and are passed with `-Project=<path>`.
 
 ## Measuring the build
 
@@ -73,7 +76,7 @@ are excluded by default because they dominate the ranking and cannot be changed.
 for deletion, though not confirmed ones: a dependency can exist purely to link. Headers reached from
 an undeclared module compile today only because something else re-exports them, and the report names
 the module they arrive through, since that is the edge whose removal would break the build. Note that
-a per-image source such as `EASTLImpl.cpp` is compiled into every module and its closure is charged
+a per-image source such as `GlobalAllocatorOverrides.cpp` is compiled into every module and its closure is charged
 to whichever module compiled it, which accounts for entries with no re-exporting module named.
 
 ## Module layering
@@ -146,8 +149,6 @@ public class Renderer : LuminaModuleRules
     public Renderer(TargetInfo Target)
         : base(Target)
     {
-        BinaryType = ModuleBinaryType.SharedLibrary;
-
         // Exposed through this module's own public headers, so dependents see them too.
         PublicDependencyModuleNames.Add("Runtime");
 
@@ -197,8 +198,9 @@ private for everything else; that split is what keeps include paths from leaking
 ### Plugins
 
 A plugin is a directory containing a `.lplugin` descriptor. The descriptor is the single source of
-truth for the plugin's identity and its module list, and each listed module needs a matching
-`Build.cs` under the plugin's `Source` tree. Plugin binaries are written to the plugin's own
+truth for the plugin's identity, its module list and each module's `Type`, which that module's
+`HostType` starts from and may not contradict. Each listed module needs a matching `Build.cs` under the
+plugin's `Source` tree. Plugin binaries are written to the plugin's own
 `Binaries/<Platform>` directory so the runtime plugin loader finds them where it expects.
 
 A plugin is built when `EnabledByDefault` is set in its descriptor, or when a target lists it in
@@ -216,14 +218,29 @@ defaults, and an error for a missing `Name`, a field of the wrong type, or a mod
 `LoadingPhase` neither knows. `Engine/Source/Runtime/Tests/PluginDescriptorTests.cpp` holds the
 cases the two must agree on, with the result this tool produces for each.
 
+Both look one folder deep under `Engine/Plugins` and the project's `Plugins`. Two plugins of one name are
+an error here, naming both files, while the engine loads the first and reports the second.
+
+### Drawing with ImGui
+
+A module that lists `ImGui` as a dependency draws with the engine's context. `IMPLEMENT_MODULE` hooks
+the two up, so there is nothing to call by hand.
+
+## Matching binaries
+
+Every build writes a `.modules` file beside the binaries it produced, holding an identifier made from
+the engine's headers and its feature switches. The engine compares it before loading a module and
+refuses one built against another engine by name, offering a rebuild, because loading it would crash
+somewhere unrelated. The engine executable checks itself the same way at startup.
+
 ## How incremental builds decide
 
 Every action declares its inputs and its outputs. An action reruns when:
 
 1. an output is missing,
-2. the command that produced that output differs from the recorded one,
-3. a declared input is newer than the outputs, or
-4. a header the previous compile actually included is newer than the outputs.
+2. the command that produced that output differs from the recorded one, or
+3. the size or timestamp of the output, of a declared input or of a header the previous compile
+   included differs from what was recorded when the action last succeeded.
 
 Outdatedness then propagates to dependents.
 
@@ -233,8 +250,10 @@ adding a public definition to a leaf module rebuilds that module and everything 
 while an edit with no effect on any command line rebuilds nothing. This is more precise than
 invalidating on the rules file's timestamp, which would rebuild the world on any edit.
 
-Rule 4 uses the compiler's own `/sourceDependencies` output, so header tracking reflects what was
-really included rather than what the rules claimed.
+Rule 3 compares for any difference rather than for newer, so a file restored from an archive or an older
+checkout is noticed, and so is an output another build replaced. A source saved while its own compiler
+was running is not recorded as done and compiles again. Header tracking uses the compiler's own `/sourceDependencies` output, so it reflects what was really
+included rather than what the rules claimed.
 
 Caches live under `<OutputRoot>/Intermediates/Obj/<Platform>/<Type>-<Config>/.buildtool/`, where
 `OutputRoot` is the project root for a project build or the engine root otherwise. An engine-owned
@@ -251,21 +270,8 @@ It is on by default. `TargetRules.bUseUnityBuild` sets the default for a target;
 `ModuleRules.bUseUnityBuild` is a nullable override, so a module only has to say something when it
 disagrees.
 
-Vendored libraries are merged too, but individually rather than as a category: most merge, and
-the rest are held back in their own `Build.cs` with the error that made them opt out. Three fail to
-compile when merged, each in a way that is characteristic of the technique:
-
-| module | why |
-| --- | --- |
-| `ImGui` | the Vulkan backend expects to be the TU that includes the Vulkan headers |
-| `Recast` | file-scope names collide, binding an initializer to a function |
-| `RmlUi` | `CommonSource.h` defines non-inline variables at namespace scope |
-
-A fourth, `EA`, is different and worth knowing about: it compiles and then fails to *link*. A
-static library lets the linker take only the objects it needs, and EASTL depends on that, since the
-engine supplies its own `eastl::AssertionFailure` in `EASTLImpl.cpp`. Merging puts EASTL's copy in
-the same object as symbols the engine does reference, so it is always pulled in and collides.
-Merging changes link granularity, not just compilation, and a compile-only sweep will not find it.
+Vendored libraries are merged too. One that cannot take it sets `bUseUnityBuild = false` in its own
+`Build.cs`.
 
 What it costs is isolation. Sources in one unity file share a translation unit, so a file-scope
 static, an anonymous namespace, a `using namespace` or a macro left defined reaches its neighbors,
@@ -299,22 +305,22 @@ projects list real sources and never these files.
 `-NoUnity` compiles everything file by file for one build, which is the first thing to try when a
 compile error appears only in a unity configuration.
 
-Measured on a clean Development Editor build: 590 actions in 77.3s with unity, 1035 actions in
-103.2s with `-NoUnity`.
-
 ## Architecture
 
 ```
-Core/           Logging, command line, interned file handles with cached timestamps, hashing
-Configuration/  The rules API: TargetRules, ModuleRules, PluginDescriptor, directory layout
+Core/           Logging, command line, processes, interned file handles, hashing
+Configuration/  The rules API (TargetRules, ModuleRules), PluginDescriptor, options, directory layout
 Rules/          Discovery of rules files and their Roslyn compilation into a cached assembly
 Graph/          Source discovery, module and target resolution, dependency propagation, actions
-Toolchain/      IToolchain plus the MSVC implementation and its compiler and SDK locators
+Toolchain/      CppToolchain, shared by the MSVC and Clang implementations, and the SDK locators
 Platform/       IBuildPlatform: naming conventions and toolchain selection per platform
-Execution/      Action graph, timestamp and command caches, parallel executor
+Execution/      Action graph, records of what was built, parallel executor
 ProjectFiles/   IProjectFileGenerator plus the Visual Studio implementation
-Modes/          Build, Clean, Query and GenerateProjectFiles entry points
+Modes/          One file per command
+Tests/          xUnit tests for all of the above
 ```
+
+Run the tests with `dotnet test Engine/Tools/LuminaBuildTool/Tests/LuminaBuildTool.Tests.csproj`.
 
 The boundaries that matter:
 
@@ -437,6 +443,11 @@ silently linking against a stale one.
 Project modules derive from `LuminaGameModuleRules` and project targets from
 `LuminaGameTargetRules`, both in `Engine/Build/LuminaGameProject.BuildRules.cs`.
 
+`CreateProject` and `CreatePlugin` fill in `Templates/Blank` and `Templates/Plugin`. The editor's New Project
+and New Plugin dialogs run these same commands, so a project comes out the same from either. Both refuse a
+name that cannot be a C++ class or that a target, module or plugin already uses. A packaged editor ships the
+tool for `CreateProject` alone and runs it on its own .NET runtime.
+
 `GenerateProjectFiles -Project=<path>` writes the project's own solution, and the NMake commands it
 emits carry that `-Project` through, so building from the project's IDE resolves the project's
 targets and not just the engine's.
@@ -460,24 +471,21 @@ A module's source root is part of its public surface: dependents include its hea
 they sit at. Third-party modules declare their include roots explicitly instead.
 
 Binaries land in `Binaries/<Platform>` using the platform's directory name, `Windows64` rather
-than `Win64`. That string is baked into the engine as `LUMINA_PLATFORM_NAME` and is what the
+than a shorter spelling. That string is baked into the engine as `LUMINA_PLATFORM_NAME` and is what the
 runtime uses to resolve plugin and project module DLLs, so it cannot be changed on one side alone.
 
 ### Precompiled headers
 
 A module's PCH is named after the module: `RuntimePCH.h`, `EditorPCH.h`. Because a module's source
 root is on the include path of everything downstream, a generic name there is a name every
-dependent then has to avoid. When both were `pch.h`, `EditorPCH.h`'s `#include "pch.h"` resolved to
-the includer's own directory and Runtime's never arrived, which is why the Editor's had to be
-renamed rather than the other way round.
+dependent then has to avoid.
 
 No translation unit needs to include its PCH: the toolchain force-includes it ahead of everything
 else, which is also what lets `/Yu` find its marker in a generated file nobody wrote by hand. The
 explicit include at the top of each source is convention, and it has to name the module's own PCH.
 
 The same applies to generated code. The reflection generator is told each module's PCH through the
-reflection input document and emits that, or nothing when the module has none. It used to emit a
-literal `pch.h`, which only ever worked because Runtime happened to be on everyone's include path.
+reflection input document and emits that, or nothing when the module has none.
 
 ### Rules that name a file
 
@@ -485,29 +493,3 @@ literal `pch.h`, which only ever worked because Runtime happened to be on everyo
 silently drop whatever was attached to the old one. The scanner fails the build when either names a
 file the module does not have. Silence is the wrong outcome here: a dropped flag shows up later as a
 miscompile or a slowdown rather than a diagnostic.
-
-## Current state
-
-Everything the engine needs is in place: rules discovery and compilation, module and plugin graph
-resolution with public and private propagation, MSVC toolchain detection, C and C++ compilation
-with precompiled headers, reflection code generation, static library archiving, shared library and
-executable linking, monolithic Shipping with whole-archive module registration, .NET project
-builds, runtime dependency staging, header-accurate incremental builds, parallel execution, and
-Visual Studio project and solution generation.
-
-The engine builds through it in every configuration and target type, as do `Reflector` and `Tests`.
-
-Verified: every target builds and then reports zero outdated actions on the next run, across
-`Lumina` in Editor and Game for all three configurations, plus `Reflector` and `Tests`.
-
-Known scope limits:
-
-- Windows and MSVC only. Adding a platform means implementing `IBuildPlatform` and `IToolchain`
-  and registering it; nothing in the core needs to change.
-- Editor targets are never monolithic. `Runtime` and `Editor` each carry their own copy of the
-  stb_image_write implementation, which is correct in separate images and a duplicate symbol in
-  one. A shipping game, which excludes the editor modules, links monolithically as intended.
-- The outdated-action count printed before a build is an upper bound. Actions whose inputs turn
-  out not to have changed are dropped as the build runs, and the summary reports how many.
-- The first build after generated code is created records the input high-water marks that make it
-  current, so a freshly generated target settles on the second run rather than the first.

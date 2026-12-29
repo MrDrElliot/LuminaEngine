@@ -120,6 +120,13 @@ TEST_F(FScriptToolingTest, AnEditorUnitUsesTheCompilerTheEngineLoaded)
     EXPECT_EQ(Probe(), 0);
 }
 
+TEST_F(FScriptToolingTest, AScriptCallsANativeLibraryThatCameWithItsPackage)
+{
+    auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_ScriptNativeLibrary");
+    ASSERT_NE(Probe, nullptr);
+    EXPECT_EQ(Probe(), 0);
+}
+
 TEST_F(FScriptToolingTest, TextPassedAsANameIsSharedWithoutChangingWhatItMeans)
 {
     auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_ScriptNameLiterals");
@@ -153,6 +160,13 @@ TEST_F(FScriptToolingTest, ScriptsDeclareValidatorsAndCustomizationsAndAMistyped
 TEST_F(FScriptToolingTest, AScriptPropertyNamesItsValidatorAndAnUnusableOneFailsTheCompile)
 {
     auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_CompileEditValidate");
+    ASSERT_NE(Probe, nullptr);
+    EXPECT_EQ(Probe(), 0);
+}
+
+TEST_F(FScriptToolingTest, AnRpcTakesOnlyWhatCanBeSent)
+{
+    auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_CompileRpcParameters");
     ASSERT_NE(Probe, nullptr);
     EXPECT_EQ(Probe(), 0);
 }

@@ -27,6 +27,6 @@ namespace Lumina
 
         // Applied in UpdatePropertyValue, after the undo snapshot was taken, so the snapshot holds the old document.
         TFunction<void()> PendingMutation;
-        bool bFinishPending = false;
+        FPropertyEditSession EditSession;
     };
 }

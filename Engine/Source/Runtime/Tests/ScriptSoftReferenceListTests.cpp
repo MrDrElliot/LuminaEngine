@@ -1,20 +1,15 @@
 #include <gtest/gtest.h>
 
+#include "ScriptTestUtil.h"
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectBase.h"
 #include "Core/Object/PropertyFlags.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
-#include "Paths/Paths.h"
-#include "Scripting/DotNet/DotNetHost.h"
-#include "Scripting/ManagedTypeRegistry.h"
-#include "Scripting/ScriptTypeRegistry.h"
 
 namespace LuminaScriptSoftReferenceListTests
 {
     using namespace Lumina;
-
-    using FLoadSourceFn = int32(*)(const char*, int32);
 
     constexpr const char* kSource = R"(
         using Lumina;
@@ -28,57 +23,7 @@ namespace LuminaScriptSoftReferenceListTests
         }
     )";
 
-    class FScriptSoftReferenceListTest : public ::testing::Test
-    {
-    public:
-
-        static void SetUpTestSuite()
-        {
-            Paths::InitializePaths();
-            DotNet::Initialize();
-        }
-
-        static void TearDownTestSuite()
-        {
-            if (DotNet::IsInitialized())
-            {
-                LoadScripts(FString());
-                DotNet::Shutdown();
-            }
-        }
-
-    protected:
-
-        void SetUp() override
-        {
-            if (!DotNet::IsInitialized())
-            {
-                GTEST_SKIP() << "the managed host did not start in this process";
-            }
-            RegisterPendingTypes();
-        }
-
-        static bool LoadScripts(const FString& Source)
-        {
-            auto* Load = (FLoadSourceFn)DotNet::ResolveManagedExport("Test_LoadScriptSource");
-            if (Load == nullptr)
-            {
-                return false;
-            }
-            Scripting::RegisterBuiltInManagedTypeStages();
-            Scripting::FManagedTypeRegistry::Get().PreUnloadAll();
-            if (Load(*Source, Source.Len()) != 0)
-            {
-                Scripting::FManagedTypeRegistry::Get().UnloadAbortedAll();
-                return false;
-            }
-            TVector<Scripting::FManagedTypeDefinition> Definitions;
-            TVector<Scripting::FManagedTypeAlias> Aliases;
-            DotNet::GatherManagedTypeDefinitions(Definitions, Aliases);
-            Scripting::FManagedTypeRegistry::Get().CompileAll(Definitions, Aliases);
-            return true;
-        }
-    };
+    class FScriptSoftReferenceListTest : public ScriptTest::FScriptSourceTest {};
 
     TEST_F(FScriptSoftReferenceListTest, AScriptCanHoldAListOfAssetReferences)
     {

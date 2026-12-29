@@ -13,6 +13,11 @@
     <OutputPath>$(MSBuildThisFileDirectory)..\..\..\Binaries\DotNet\BuildTool\</OutputPath>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- A packaged editor runs the published program on the runtime it ships with, since its machine may have none. -->
+    <PublishDir>$(MSBuildThisFileDirectory)..\..\..\Intermediates\BuildTool\Publish\</PublishDir>
+    <AppHostDotNetSearch>AppRelative;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../../External/DotNet/runtime/win-x64</AppHostRelativeDotNet>
+    <AppHostRelativeDotNet Condition="$([MSBuild]::IsOSPlatform('Linux'))">../../../External/DotNet/runtime/linux-x64</AppHostRelativeDotNet>
   </PropertyGroup>
 
   <ItemGroup>
