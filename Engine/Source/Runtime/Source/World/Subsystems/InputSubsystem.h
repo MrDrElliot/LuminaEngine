@@ -65,6 +65,10 @@ namespace Lumina
         FUNCTION()
         bool ConsumeAction(const FName& Action);
 
+        // Lets go of an action the player toggled on, such as a sprint that ends at a standstill.
+        FUNCTION()
+        void ReleaseToggle(const FName& Action);
+
         FUNCTION(SuppressGCTransition)
         float GetActionAxis(const FName& Action);
 

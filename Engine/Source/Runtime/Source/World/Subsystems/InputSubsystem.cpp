@@ -88,6 +88,11 @@ namespace Lumina
         return Input::ConsumeBufferedPress(GetWorld(), SInputActionHandle{ Action });
     }
 
+    void CInputSubsystem::ReleaseToggle(const FName& Action)
+    {
+        Input::ReleaseToggle(GetWorld(), SInputActionHandle{ Action });
+    }
+
     bool CInputSubsystem::ConsumeAction(const FName& Action)
     {
         return Input::ConsumeAction(GetWorld(), SInputActionHandle{ Action });

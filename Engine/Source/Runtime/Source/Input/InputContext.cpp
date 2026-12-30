@@ -305,6 +305,14 @@ namespace Lumina
         return ConsumeBufferedPress(ActionIndex) || bHadEdge;
     }
 
+    void FInputContext::ReleaseToggle(int32 ActionIndex)
+    {
+        if (TriggerStates.IsValidIndex(ActionIndex))
+        {
+            TriggerStates[ActionIndex].bToggledOn = false;
+        }
+    }
+
     void FInputContext::EndFrame()
     {
         for (Input::EButtonState& State : KeyStates)

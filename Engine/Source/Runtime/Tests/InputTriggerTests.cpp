@@ -449,6 +449,32 @@ TEST_F(InputTriggerTests, ToggleFlipsOnEachPressAndSurvivesASettingsChange)
     EXPECT_TRUE(ActionState("Crouch", Context).IsReleased());
 }
 
+TEST_F(InputTriggerTests, ReleasingAToggleEndsItAndLeavesAHeldActionAlone)
+{
+    Author({ MakeDigital("Sprint", Lumina::EKey::LeftShift), MakeDigital("Aim", Lumina::EKey::F) });
+    SPlayerInputSettings Settings;
+    Settings.ToggleActions.Emplace("Sprint");
+    FInputActionMap& Map = FInputActionMap::Get();
+    Map.SetPlayerSettings(Settings);
+    FInputContext Context;
+
+    Tap(Context, Lumina::EKey::LeftShift);
+    PressKey(Context, Lumina::EKey::F);
+    Tick(Context);
+    ASSERT_TRUE(ActionState("Sprint", Context).IsDown());
+    ASSERT_TRUE(ActionState("Aim", Context).IsDown());
+
+    Context.ReleaseToggle(Map.FindActionIndex(FName("Sprint")));
+    Context.ReleaseToggle(Map.FindActionIndex(FName("Aim")));
+    Context.ReleaseToggle(-1);
+    Tick(Context);
+    EXPECT_FALSE(ActionState("Sprint", Context).IsDown());
+    EXPECT_TRUE(ActionState("Aim", Context).IsDown());
+
+    Tap(Context, Lumina::EKey::LeftShift);
+    EXPECT_TRUE(ActionState("Sprint", Context).IsDown()) << "the next press turns it on again";
+}
+
 TEST_F(InputTriggerTests, BindingOverrideReplacesOnlyItsKeySlot)
 {
     SInputAction Jump = MakeAction("Jump", Lumina::EInputActionType::Digital, {

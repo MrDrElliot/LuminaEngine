@@ -55,6 +55,9 @@ namespace Lumina::Input
     // What a menu calls on the press that closed it, so the game below does not act on the same press later in the frame.
     RUNTIME_API bool ConsumeAction(const CWorld* World, const SInputActionHandle& Action);
 
+    // Lets go of an action the player toggled on, such as a sprint that ends at a standstill, and does nothing to one that is held.
+    RUNTIME_API void ReleaseToggle(const CWorld* World, const SInputActionHandle& Action);
+
     //~ Prompts, which follow whichever device the player touched last.
 
     RUNTIME_API EInputDevice   GetLastUsedDevice(const CWorld* World);

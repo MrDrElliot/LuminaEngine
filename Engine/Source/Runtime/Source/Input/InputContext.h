@@ -129,6 +129,9 @@ namespace Lumina
         // Hides this frame's press, release and tap from whoever reads next, while the action still reads as down.
         RUNTIME_API bool ConsumeAction(int32 ActionIndex);
 
+        // Lets go of an action the player toggled on, and does nothing to one that is held.
+        RUNTIME_API void ReleaseToggle(int32 ActionIndex);
+
         // Pushed mapping layers, innermost last, held by name so re-authoring the settings cannot leave a dangling entry.
         const TVector<FName>& GetInputLayers() const { return InputLayers; }
 

@@ -187,6 +187,14 @@ namespace Lumina::Input
         return Context != nullptr && Context->ConsumeAction(FInputActionMap::Get().FindStateIndex(Action, *Context));
     }
 
+    void ReleaseToggle(const CWorld* World, const SInputActionHandle& Action)
+    {
+        if (FInputContext* Context = FindOwnContext(World))
+        {
+            Context->ReleaseToggle(FInputActionMap::Get().FindStateIndex(Action, *Context));
+        }
+    }
+
     EInputDevice GetLastUsedDevice(const CWorld* World)
     {
         const FInputContext* Context = FindOwnContext(World);
