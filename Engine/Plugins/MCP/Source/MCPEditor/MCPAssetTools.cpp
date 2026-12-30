@@ -92,7 +92,6 @@ namespace Lumina::MCP
             return true;
         }
 
-        // The extension names the asset kind, so a rename carries it over rather than taking it retyped.
         // An asset's path names its file even without the extension, as it does for the other tools.
         FFixedString AssetMoveSource(const FString& Path)
         {
@@ -104,6 +103,7 @@ namespace Lumina::MCP
             return Source;
         }
 
+        // The extension names the asset kind, so a rename carries it over rather than taking it retyped.
         FFixedString AssetMoveDestination(FStringView Source, const SMoveAssetParams& In)
         {
             const FStringView Folder = In.DestinationFolder.IsEmpty()

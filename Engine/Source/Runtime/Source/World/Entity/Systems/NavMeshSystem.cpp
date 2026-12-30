@@ -1893,8 +1893,7 @@ namespace Lumina
 
             QueueVersionedSources(Queries, Sources, Work);
 
-            // A collider written in place raises no signal, so a slice is checked each tick, counted in sources since one foliage entity carries thousands.
-            // Spread by time rather than by frame, so a fast machine does not pay for the same sweep over and over.
+            // A collider written in place raises no signal, so a slice is checked by the time gone by, counted in sources since one foliage entity carries thousands.
             const float Budget = (float)Math::Max(0, NavSettings().SourceVerifyBudget);
             Sources.SweepOwed = Math::Min(Sources.SweepOwed + Budget * Context.GetRealDeltaTime() * kSweepTicksPerSecond, Budget);
             int32 Remaining = (int32)Sources.SweepOwed;
