@@ -17,7 +17,7 @@ namespace Lumina
     };
 
     // Plays a CSequence against the world, started by setting bPlaying.
-    REFLECT(Component, Category = "Cinematics")
+    REFLECT(Component, Replicated, Category = "Cinematics")
     struct RUNTIME_API SSequencePlayerComponent
     {
         GENERATED_BODY()

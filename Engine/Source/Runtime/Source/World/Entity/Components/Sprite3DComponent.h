@@ -31,7 +31,7 @@ namespace Lumina
     };
 
     /** Draws a texture as an unlit quad in the world, optionally sliced into a sprite sheet. */
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SSprite3DComponent
     {
         GENERATED_BODY()

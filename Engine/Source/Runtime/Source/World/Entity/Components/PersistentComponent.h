@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Carries the entity, its children and its running scripts into every level the game travels to.
-    REFLECT(Component, Category = "Gameplay")
+    REFLECT(Component, Replicated, Category = "Gameplay")
     struct RUNTIME_API SPersistentComponent
     {
         GENERATED_BODY()

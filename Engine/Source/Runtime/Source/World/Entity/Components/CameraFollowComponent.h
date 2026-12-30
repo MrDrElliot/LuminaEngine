@@ -8,7 +8,7 @@
 namespace Lumina
 {
     // Eases a camera entity toward Target + Offset after physics with frame-rate independent Lag, and SSpringArmComponent is the wall-aware alternative.
-    REFLECT(Component, Category = "Camera")
+    REFLECT(Component, Replicated, Category = "Camera")
     struct RUNTIME_API SCameraFollowComponent
     {
         GENERATED_BODY()

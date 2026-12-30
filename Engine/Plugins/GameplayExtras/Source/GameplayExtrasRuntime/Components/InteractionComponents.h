@@ -36,7 +36,7 @@ namespace Lumina
     };
 
     // Something a player can walk up to and use, whose colliders may sit on it or on its children.
-    REFLECT(Component, Category = "Gameplay")
+    REFLECT(Component, Replicated, Category = "Gameplay")
     struct GAMEPLAYEXTRASRUNTIME_API SInteractionTargetComponent
     {
         GENERATED_BODY()
@@ -70,7 +70,7 @@ namespace Lumina
     };
 
     // Goes on the player, and names the one target it could use right now for the game's prompt to show.
-    REFLECT(Component, Category = "Gameplay")
+    REFLECT(Component, Replicated, Category = "Gameplay")
     struct GAMEPLAYEXTRASRUNTIME_API SInteractionFocusComponent
     {
         GENERATED_BODY()

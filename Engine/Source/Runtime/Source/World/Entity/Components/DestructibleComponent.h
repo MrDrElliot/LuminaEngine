@@ -14,7 +14,7 @@ namespace Lumina
     class CMaterialInterface;
 
     // Marks an entity breakable so World.Fracture shatters it into physics chunks that inherit its motion.
-    REFLECT(Component, Category = "Destruction")
+    REFLECT(Component, Replicated, Category = "Destruction")
     struct RUNTIME_API SDestructibleComponent
     {
         GENERATED_BODY()
@@ -60,7 +60,7 @@ namespace Lumina
     };
 
     /** Lightweight tag placed on spawned fragments, pointing back at the destructible they broke from. */
-    REFLECT(Component, HideInComponentList, Category = "Destruction")
+    REFLECT(Component, Replicated, HideInComponentList, Category = "Destruction")
     struct RUNTIME_API SFragmentComponent
     {
         GENERATED_BODY()

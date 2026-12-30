@@ -12,7 +12,7 @@ namespace Lumina
 	class FProceduralAudioStream;
 
 	// Streams PCM audio supplied at runtime through a lock-free ring buffer to the audio thread.
-	REFLECT(Component, Category = "Audio")
+	REFLECT(Component, Replicated, Category = "Audio")
 	struct RUNTIME_API SProceduralAudioComponent
 	{
 		GENERATED_BODY()

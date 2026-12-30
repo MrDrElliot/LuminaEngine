@@ -55,7 +55,7 @@ namespace Lumina
     };
 
     // Shapes and paints the terrain along the SSplineComponent on the same entity, and follows the spline as it is edited.
-    REFLECT(Component, Category = "Terrain")
+    REFLECT(Component, Replicated, Category = "Terrain")
     struct RUNTIME_API STerrainSplineComponent
     {
         GENERATED_BODY()

@@ -65,7 +65,7 @@ namespace Lumina
      * Control points live in the entity's local space; the render extract bakes the entity transform in, so
      * everything the GPU sees is world space.
      */
-    REFLECT(Component, Category = "Spline")
+    REFLECT(Component, Replicated, Category = "Spline")
     struct RUNTIME_API SSplineComponent
     {
         GENERATED_BODY()

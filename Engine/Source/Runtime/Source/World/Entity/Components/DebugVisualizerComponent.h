@@ -9,7 +9,7 @@
 namespace Lumina
 {
     // Draws the chosen parts of this entity every frame, in play and in the editor, for watching it without writing debug code.
-    REFLECT(Component, Category = "Debug")
+    REFLECT(Component, Replicated, Category = "Debug")
     struct RUNTIME_API SDebugVisualizerComponent
     {
         GENERATED_BODY()

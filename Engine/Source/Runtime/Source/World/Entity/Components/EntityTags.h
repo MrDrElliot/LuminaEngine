@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Exported so the editor can reach StaticStruct when recording it as a prefab override.
-    REFLECT(Component, HideInComponentList)
+    REFLECT(Component, Replicated, HideInComponentList)
     struct RUNTIME_API SDisabledTag
     {
         GENERATED_BODY()
@@ -26,7 +26,7 @@ namespace Lumina
     };
 
     // Present suppresses this entity's scripts while the entity itself stays active.
-    REFLECT(Component, HideInComponentList)
+    REFLECT(Component, Replicated, HideInComponentList)
     struct RUNTIME_API SScriptDisabledTag
     {
         GENERATED_BODY()

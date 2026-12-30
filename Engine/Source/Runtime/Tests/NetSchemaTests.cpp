@@ -29,6 +29,15 @@ namespace
         EPropertyFlags Declared;
     };
 
+    // Stands in for a build that sends Struct, which this one leaves on the peer that added it.
+    struct FSentComponent
+    {
+        explicit FSentComponent(CStruct* InStruct) : Struct(InStruct) { Struct->Metadata.AddValue("Replicated", ""); }
+        ~FSentComponent() { Struct->Metadata.RemoveValue("Replicated"); }
+
+        CStruct* Struct;
+    };
+
     FProperty* FirstCrossing(const CStruct* Struct)
     {
         for (FProperty* Property : Struct->GetProperties())
@@ -102,8 +111,23 @@ TEST(NetSchema, AStructThatAFieldMayHoldCountsAsItsType)
     }
     ASSERT_NE(Field, nullptr);
 
+    const FSentComponent Sent(SStateTreeComponent::StaticStruct());
     const FNetSchema Mine = FNetSchema::Build(kFormat);
     const FOtherBuild Build(Field, EPropertyFlags::NoSerialize);
+    EXPECT_NE(Mine.Components, FNetSchema::Build(kFormat).Components);
+}
+
+TEST(NetSchema, OnlyWhatIsSentHasToMatch)
+{
+    RegisterPendingTypes();
+    CStruct* const Local = SStateTreeComponent::StaticStruct();
+    ASSERT_FALSE(Local->IsReplicated());
+    const FNetSchema Mine = FNetSchema::Build(kFormat);
+    {
+        const FOtherBuild Build(FirstCrossing(Local), EPropertyFlags::NoSerialize);
+        EXPECT_EQ(Mine, FNetSchema::Build(kFormat));
+    }
+    const FSentComponent Sent(Local);
     EXPECT_NE(Mine.Components, FNetSchema::Build(kFormat).Components);
 }
 

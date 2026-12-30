@@ -173,6 +173,9 @@ namespace Lumina
 
         //~ Per-field net delta helpers. The replicated property set and order match on both peers, so a changed-field bitmask needs no tags.
 
+        // Marked Replicated or holding a Sync field, so it goes with its entity to every client. Any other component stays on the peer that added it.
+        RUNTIME_API bool IsReplicated() const;
+
         /** Count of replicated fields (the bitmask width). */
         RUNTIME_API uint32 GetNetSyncPropertyCount() const;
 

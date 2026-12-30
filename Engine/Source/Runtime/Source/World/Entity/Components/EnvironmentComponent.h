@@ -44,7 +44,7 @@ namespace Lumina
     };
 
     /** Singleton-style environment component; only one enabled instance per frame is read. */
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SEnvironmentComponent
     {
         GENERATED_BODY()

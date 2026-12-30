@@ -23,7 +23,7 @@ namespace Lumina
     };
 
     // Lays a ribbon of mesh along the SSplineComponent on the same entity, such as a road's asphalt or a river's water.
-    REFLECT(Component, Category = "Terrain")
+    REFLECT(Component, Replicated, Category = "Terrain")
     struct RUNTIME_API SSplineSurfaceComponent
     {
         GENERATED_BODY()

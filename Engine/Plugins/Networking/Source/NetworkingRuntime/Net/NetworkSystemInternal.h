@@ -53,14 +53,14 @@ namespace Lumina
         //~ NetPropertySync.cpp
 
         // Seeds DiffState and appends a full PropertyUpdate to OutMsg, each only when given.
-        void CollectBaseline(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid,
+        NETWORKINGRUNTIME_API void CollectBaseline(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid,
             FComponentRepState* DiffState, TVector<uint8>* OutMsg);
 
         // Diffs each dirty entity once for every client, then clears the tag. What each client is told of it is up to its own budget.
         NETWORKINGRUNTIME_API void ReplicateDirtyProperties(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // False when the entity has not spawned here yet or a reference's export has not arrived, so the host should send it again.
-        bool ApplyPropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API bool ApplyPropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         // Client, asks the host again for the states whose references have entities now.
         NETWORKINGRUNTIME_API void SendStateRequests(FNetWorldState& State);

@@ -34,7 +34,7 @@ namespace Lumina
 	};
 
 	// What a surface is made of as far as sound is concerned, read by the acoustics trace when a ray hits this entity.
-	REFLECT(Component, Category = "Audio")
+	REFLECT(Component, Replicated, Category = "Audio")
 	struct RUNTIME_API SAcousticMaterialComponent
 	{
 		GENERATED_BODY()
@@ -58,7 +58,7 @@ namespace Lumina
 	};
 
 	// A space whose reverb is authored by hand, blended over the traced room as the listener walks in.
-	REFLECT(Component, Category = "Audio")
+	REFLECT(Component, Replicated, Category = "Audio")
 	struct RUNTIME_API SAudioReverbVolumeComponent
 	{
 		GENERATED_BODY()

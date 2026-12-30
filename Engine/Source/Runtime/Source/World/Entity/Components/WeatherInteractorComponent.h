@@ -39,7 +39,7 @@ namespace Lumina
     };
 
     // Lets an entity disturb the weather it walks through, and the weather soak it in return.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SWeatherInteractorComponent
     {
         GENERATED_BODY()

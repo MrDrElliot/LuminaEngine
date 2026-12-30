@@ -13,7 +13,7 @@ namespace Lumina
     class CWorld;
 
     // Places another world's entities in this one, under this entity and moving with it, loaded and unloaded through CLevelStreamingSubsystem.
-    REFLECT(Component, Category = "World")
+    REFLECT(Component, Replicated, Category = "World")
     struct RUNTIME_API SLevelInstanceComponent
     {
         GENERATED_BODY()

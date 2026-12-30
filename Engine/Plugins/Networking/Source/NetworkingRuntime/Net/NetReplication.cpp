@@ -32,7 +32,7 @@ namespace Lumina
         ForEachComponentStruct([this](CStruct* St)
         {
             // Event types are bound to the type registry too, without component ops.
-            if (St->GetComponentOps() != nullptr)
+            if (St->GetComponentOps() != nullptr && St->IsReplicated())
             {
                 ByIndex.Emplace(St);
             }
@@ -110,6 +110,56 @@ namespace Lumina::Net
                 const int32 WireIndex = Types.TypeIdToIndex[Id];
                 Func(static_cast<uint32>(WireIndex), Types.ByIndex[WireIndex].Struct, Set->GetRaw(Entity));
             }
+        }
+
+        constexpr uint32 kNewsBits = 2;
+
+        void WriteNews(FNetArchive& Ar, uint32 WireIndex, EComponentNews News)
+        {
+            WriteVarUInt(Ar, (WireIndex << kNewsBits) | static_cast<uint32>(News));
+        }
+
+        // Every value of one component against its default, ending on a whole byte.
+        void WriteWhole(FNetArchive& Ar, FReplTypeTable& Types, uint32 WireIndex, void* Data)
+        {
+            if (Data != nullptr)
+            {
+                Types.ByIndex[WireIndex].Struct->NetWriteAllDelta(Ar, Data, Types.DefaultFor(WireIndex));
+                Ar.AlignToByte();
+            }
+        }
+
+        // Read into a detached copy first, so the component's construct hooks see its real values. False when the bytes were bad.
+        bool ReadWhole(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, CStruct* Type)
+        {
+            const FComponentOps* Ops = Type->GetComponentOps();
+            void* Staged = Ops->New();
+            if (Staged == nullptr)
+            {
+                Ops->EmplaceDefault(Registry, Entity);
+                return true;
+            }
+            Type->NetReadAllDelta(Ar, Staged);
+            Ar.AlignToByte();
+            const bool bRead = !Ar.HasError();
+            void* Live = bRead ? FindComponentPtr(Registry, Entity, Type) : nullptr;
+            if (Live != nullptr)
+            {
+                // One already here keeps what never crosses the network, such as a body it has made.
+                for (const FProperty* Property : Type->GetProperties())
+                {
+                    if (Property->IsNetSerialized())
+                    {
+                        Property->CopyCompleteValue_InContainer(Live, Staged);
+                    }
+                }
+            }
+            else if (bRead)
+            {
+                Ops->EmplaceCopy(Registry, Entity, Staged);
+            }
+            Ops->Delete(Staged);
+            return bRead;
         }
 
         // A parent guid of 0 detaches, and an unspawned parent is retried when it spawns.
@@ -234,6 +284,21 @@ namespace Lumina::Net
             return C;
         };
 
+        // A client builds the entity from its spawn or its map, so only what came after the first diff has to arrive whole.
+        const FComponentRepState* Told = DiffState != nullptr ? DiffState : Registry.TryGet<ECS::Read<FComponentRepState>>(Entity);
+        const bool bMayGain = Told != nullptr && !Told->LastSent.IsEmpty();
+
+        if (DiffState == nullptr && Told != nullptr)
+        {
+            // Its map gave a joiner everything the entity was authored with.
+            for (const FComponentRepState::FRemoved& Lost : Told->Removed)
+            {
+                FComponentRepOut& C = NextOut();
+                C.WireIndex = Lost.WireIndex;
+                C.News = EComponentNews::Removed;
+            }
+        }
+
         // A baseline reaches one client, so a removal waits for the next diff, which every client receives.
         if (DiffState != nullptr && !bBaseline)
         {
@@ -245,7 +310,7 @@ namespace Lumina::Net
                 }
                 FComponentRepOut& C = NextOut();
                 C.WireIndex = Pair.Key;
-                C.bRemoved = true;
+                C.News = EComponentNews::Removed;
                 DiffState->Removed.Emplace(Pair.Key, State.PropertyChange);
                 return true;
             });
@@ -259,6 +324,8 @@ namespace Lumina::Net
 
             FRepFieldSnapshot* Base = nullptr;
             bool bGained = false;
+            const FRepFieldSnapshot* Before = bMayGain ? Told->LastSent.Find(WireIndex) : nullptr;
+            const bool bWhole = bMayGain && (Before == nullptr || (bBaseline && !Before->Whole.IsEmpty()));
             if (DiffState != nullptr)
             {
                 bGained = !DiffState->LastSent.Contains(WireIndex);
@@ -318,7 +385,17 @@ namespace Lumina::Net
 
             FComponentRepOut& C = NextOut();
             C.WireIndex = WireIndex;
-            C.bRemoved = false;
+            C.News = bWhole ? EComponentNews::Whole : EComponentNews::Fields;
+            if (bWhole)
+            {
+                FNetArchive Writer(C.Block);
+                Net::BindWriters(Writer, State);
+                WriteWhole(Writer, State.ReplTypes, WireIndex, Ptr);
+                if (Base != nullptr)
+                {
+                    Base->Whole = C.Block;
+                }
+            }
             C.Block.Append(Mask);
             for (uint32 i = 0; i < N; ++i)
             {
@@ -343,7 +420,7 @@ namespace Lumina::Net
         {
             for (const FComponentRepOut& C : *Components)
             {
-                WriteVarUInt(Ar, (C.WireIndex << 1) | (C.bRemoved ? 1u : 0u));
+                WriteNews(Ar, C.WireIndex, C.News);
                 if (!C.Block.IsEmpty())
                 {
                     Ar.Serialize(const_cast<uint8*>(C.Block.GetData()), static_cast<int64>(C.Block.Num()));
@@ -369,7 +446,8 @@ namespace Lumina::Net
         for (uint16 i = 0; i < Count; ++i)
         {
             const uint32 Encoded = ReadVarUInt(Ar);
-            const uint32 Index = Encoded >> 1;
+            const uint32 Index = Encoded >> kNewsBits;
+            const EComponentNews News = static_cast<EComponentNews>(Encoded & ((1u << kNewsBits) - 1u));
             if (Ar.HasError())
             {
                 return;
@@ -384,10 +462,14 @@ namespace Lumina::Net
             }
 
             CStruct* St = Types.ByIndex[Index].Struct;
-            if (Encoded & 1u)
+            if (News == EComponentNews::Removed)
             {
                 St->GetComponentOps()->Remove(Registry, Entity);
                 continue;
+            }
+            if (News == EComponentNews::Whole && !ReadWhole(Ar, Registry, Entity, St))
+            {
+                return;
             }
 
             // The bitmask width is the struct's replicated-field count, the same on both peers.
@@ -719,16 +801,22 @@ namespace Lumina::Net
         {
             if (Removed.At > Since)
             {
-                WriteVarUInt(Ar, (Removed.WireIndex << 1) | 1u);
+                WriteNews(Ar, Removed.WireIndex, EComponentNews::Removed);
             }
         }
         for (const auto& [WireIndex, Snapshot] : State.LastSent)
         {
-            if (Snapshot.HasNewsSince(Since))
+            if (!Snapshot.HasNewsSince(Since))
             {
-                WriteVarUInt(Ar, WireIndex << 1);
-                WriteFieldsSince(Ar, Snapshot, Since);
+                continue;
             }
+            const bool bWhole = Snapshot.Added > Since && !Snapshot.Whole.IsEmpty();
+            WriteNews(Ar, WireIndex, bWhole ? EComponentNews::Whole : EComponentNews::Fields);
+            if (bWhole)
+            {
+                Ar.Serialize(const_cast<uint8*>(Snapshot.Whole.GetData()), static_cast<int64>(Snapshot.Whole.Num()));
+            }
+            WriteFieldsSince(Ar, Snapshot, bWhole ? Snapshot.Added : Since);
         }
         WriteNetGuid(Ar, State.ParentGuid);
 
@@ -835,13 +923,13 @@ namespace Lumina::Net
     void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity)
     {
         LUMINA_PROFILE_SCOPE();
-        struct FSpawnComponent { uint32 WireIndex; CStruct* Struct; void* Data; };
+        struct FSpawnComponent { uint32 WireIndex; void* Data; };
         TVector<FSpawnComponent> Components;
 
         const CStruct* TransformStruct = STransformComponent::StaticStruct();
         ForEachReplicatedComponent(Registry, State.ReplTypes, Entity, [&](uint32 WireIndex, CStruct* St, void* Data)
         {
-            const FSpawnComponent Entry{ WireIndex, St, Data };
+            const FSpawnComponent Entry{ WireIndex, Data };
             if (St == TransformStruct)
             {
                 Components.Insert(Entry, 0);
@@ -857,17 +945,7 @@ namespace Lumina::Net
         for (const FSpawnComponent& Component : Components)
         {
             WriteVarUInt(Ar, Component.WireIndex);
-            if (Component.Data != nullptr)
-            {
-                if (void* Defaults = State.ReplTypes.DefaultFor(Component.WireIndex))
-                {
-                    Component.Struct->NetWriteAllDelta(Ar, Component.Data, Defaults);
-                }
-                else
-                {
-                    Component.Struct->NetSerializeAll(Ar, Component.Data);
-                }
-            }
+            WriteWhole(Ar, State.ReplTypes, Component.WireIndex, Component.Data);
         }
 
         WriteNetGuid(Ar, GetReplicatedParentGuid(Registry, Entity));
@@ -890,23 +968,10 @@ namespace Lumina::Net
                 return;
             }
             CStruct* St = Types.ByIndex[Index].Struct;
-            const FComponentOps* Ops = St->GetComponentOps();
-
-            // Read into a detached copy first, so the component's construct hooks see its real values.
-            void* Staged = Ops->New();
-            if (Staged == nullptr)
+            if (!ReadWhole(Ar, Registry, Entity, St))
             {
-                Ops->EmplaceDefault(Registry, Entity);
-                continue;
-            }
-            St->NetReadAllDelta(Ar, Staged);
-            if (Ar.HasError())
-            {
-                Ops->Delete(Staged);
                 return;
             }
-            Ops->EmplaceCopy(Registry, Entity, Staged);
-            Ops->Delete(Staged);
             Applied.Add(St);
         }
 

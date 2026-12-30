@@ -12,7 +12,7 @@ namespace Lumina
     class CMaterialInterface;
 
     // Projects a Decal-domain material onto opaque surfaces inside its Size-scaled box, along local -Z.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SDecalComponent
     {
         GENERATED_BODY()

@@ -66,7 +66,7 @@ namespace Lumina
      * A probe whose surroundings changed (geometry moved, sun rotated) shows stale reflections
      * until rebuilt.
      */
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SReflectionProbeComponent
     {
         GENERATED_BODY()

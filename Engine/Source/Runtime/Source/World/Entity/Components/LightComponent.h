@@ -9,7 +9,7 @@
 
 namespace Lumina
 {
-    REFLECT(Component, Category = "Lights")
+    REFLECT(Component, Replicated, Category = "Lights")
     struct RUNTIME_API SPointLightComponent
     {
         GENERATED_BODY()
@@ -70,7 +70,7 @@ namespace Lumina
         TStrongObjectPtr<CMaterialInterface> LightFunctionMaterial;
     };
 
-    REFLECT(Component, Category = "Lights")
+    REFLECT(Component, Replicated, Category = "Lights")
     struct RUNTIME_API SSpotLightComponent
     {
         GENERATED_BODY()
@@ -139,7 +139,7 @@ namespace Lumina
     };
 
 
-    REFLECT(Component, Category = "Lights")
+    REFLECT(Component, Replicated, Category = "Lights")
     struct RUNTIME_API SAreaLightComponent
     {
         GENERATED_BODY()
@@ -192,7 +192,7 @@ namespace Lumina
         float VolumetricIntensity = 0.5f;
     };
 
-    REFLECT(Component, Category = "Lights")
+    REFLECT(Component, Replicated, Category = "Lights")
     struct RUNTIME_API SDirectionalLightComponent
     {
         GENERATED_BODY()

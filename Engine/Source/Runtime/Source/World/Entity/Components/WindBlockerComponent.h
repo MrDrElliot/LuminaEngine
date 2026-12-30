@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // A box the weather's wind does not reach, such as the inside of a building or a sheltered valley floor.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SWindBlockerComponent
     {
         GENERATED_BODY()

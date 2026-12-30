@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // A shallow layer of radiation fog lying on the ground, which characters and moving bodies push aside as they wade through it.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SGroundFogComponent
     {
         GENERATED_BODY()
@@ -70,7 +70,7 @@ namespace Lumina
     };
 
     // Moves the ground fog around it without touching it, for fans, blasts, vents, drains and spells.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SGroundFogForceComponent
     {
         GENERATED_BODY()

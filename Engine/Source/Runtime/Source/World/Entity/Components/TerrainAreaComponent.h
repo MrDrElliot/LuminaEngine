@@ -21,7 +21,7 @@ namespace Lumina
     };
 
     // Levels, ramps or paints a patch of terrain where its entity stands, for building pads, plateaus, airstrips and lake beds.
-    REFLECT(Component, Category = "Terrain")
+    REFLECT(Component, Replicated, Category = "Terrain")
     struct RUNTIME_API STerrainAreaComponent
     {
         GENERATED_BODY()

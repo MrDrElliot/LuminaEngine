@@ -7,7 +7,7 @@
 namespace Lumina
 {
     // Wears the terrain inside a box with simulated rain, which cuts gullies into slopes and lays fans of sediment at their feet.
-    REFLECT(Component, Category = "Terrain")
+    REFLECT(Component, Replicated, Category = "Terrain")
     struct RUNTIME_API STerrainErosionComponent
     {
         GENERATED_BODY()

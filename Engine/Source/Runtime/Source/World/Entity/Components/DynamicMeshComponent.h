@@ -92,7 +92,7 @@ namespace Lumina
     };
 
     // A mesh built entirely from data at runtime (from C# or C++) rather than loaded from an asset.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API CACHE_ALIGN SDynamicMeshComponent : SMeshComponent
     {
         GENERATED_BODY()

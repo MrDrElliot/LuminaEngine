@@ -42,7 +42,7 @@ namespace Lumina
     };
 
     // Raises a mountain, mesa or crater where its entity stands, or along the SSplineComponent on the same entity as a range or a canyon.
-    REFLECT(Component, Category = "Terrain")
+    REFLECT(Component, Replicated, Category = "Terrain")
     struct RUNTIME_API STerrainLandformComponent
     {
         GENERATED_BODY()

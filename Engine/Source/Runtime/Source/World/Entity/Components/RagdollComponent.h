@@ -29,7 +29,7 @@ namespace Lumina
         FollowEntity,   // The root is pulled toward the animated root under the entity, for hit reactions on a moving character.
     };
 
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SRagdollComponent
     {
         GENERATED_BODY()

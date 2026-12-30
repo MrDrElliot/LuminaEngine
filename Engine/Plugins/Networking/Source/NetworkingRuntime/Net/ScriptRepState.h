@@ -18,6 +18,9 @@ namespace Lumina
         // The change the entity gained the component at.
         uint32 Added = 0;
 
+        // Every value as it was then, kept only for a component gained after clients first held the entity.
+        TVector<uint8> Whole;
+
         uint32 Num() const { return Offsets.IsEmpty() ? 0u : (uint32)Offsets.Num() - 1u; }
         uint32 FieldSize(uint32 Index) const { return Offsets[Index + 1] - Offsets[Index]; }
         const uint8* FieldData(uint32 Index) const { return Bytes.GetData() + Offsets[Index]; }

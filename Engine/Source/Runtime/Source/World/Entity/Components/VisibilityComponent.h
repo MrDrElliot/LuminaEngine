@@ -19,7 +19,7 @@ namespace Lumina
     };
 
     // Bevy's Visibility. Hidden hides this entity and every descendant that inherits, Visible shows it whatever its parent does.
-    REFLECT(Component)
+    REFLECT(Component, Replicated)
     struct RUNTIME_API SVisibilityComponent
     {
         GENERATED_BODY()

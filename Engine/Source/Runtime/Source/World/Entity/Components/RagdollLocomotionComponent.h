@@ -7,7 +7,7 @@
 namespace Lumina
 {
     // Keeps a powered ragdoll on its feet and walks it with physics, so pushes, slopes and blows play out for real.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SRagdollLocomotionComponent
     {
         GENERATED_BODY()

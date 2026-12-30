@@ -188,7 +188,7 @@ namespace Lumina
             {
                 Schema.Messages += DigestOfStruct(Struct);
             }
-            else if (Struct->GetComponentOps() != nullptr)
+            else if (Struct->GetComponentOps() != nullptr && Struct->IsReplicated())
             {
                 Schema.Components += DigestOfStruct(Struct);
             }

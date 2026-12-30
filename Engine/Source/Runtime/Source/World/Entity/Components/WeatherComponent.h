@@ -7,7 +7,7 @@
 namespace Lumina
 {
     // Plays a weather preset over the whole world. Singleton per world; with none present no weather work runs.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SWeatherComponent
     {
         GENERATED_BODY()

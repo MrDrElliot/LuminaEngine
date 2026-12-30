@@ -16,7 +16,7 @@ namespace Lumina
 	class CSoundBase;
 	class FAudioGraphInstance;
 
-	REFLECT(Component, Category = "Audio")
+	REFLECT(Component, Replicated, Category = "Audio")
 	struct RUNTIME_API SAudioSourceComponent
 	{
 		GENERATED_BODY()
@@ -157,7 +157,7 @@ namespace Lumina
 		void StopWithMode(EAudioStopMode Mode);
 	};
 
-	REFLECT(Component, Category = "Audio")
+	REFLECT(Component, Replicated, Category = "Audio")
 	struct RUNTIME_API SAudioListenerComponent
 	{
 		GENERATED_BODY()

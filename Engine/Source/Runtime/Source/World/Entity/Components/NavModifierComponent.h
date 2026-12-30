@@ -7,7 +7,7 @@
 namespace Lumina
 {
     // Stamps a nav area onto the walkable surface inside an oriented box that follows the entity transform.
-    REFLECT(Component, Category = "AI")
+    REFLECT(Component, Replicated, Category = "AI")
     struct RUNTIME_API SNavModifierComponent
     {
         GENERATED_BODY()

@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Exponential height fog with one medium, where the froxel volume covers the near range and the profile continues analytically. Singleton.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SExponentialHeightFogComponent
     {
         GENERATED_BODY()

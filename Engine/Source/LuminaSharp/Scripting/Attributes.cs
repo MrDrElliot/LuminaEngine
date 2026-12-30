@@ -57,6 +57,9 @@ public sealed class ReflectAttribute : Attribute
     // Runs only in a networked session, host or client, never in a standalone game. With HostOnly, only on a listen or dedicated server.
     public bool Networked { get; set; }
 
+    // A component every client gets, with all its values, when its entity spawns or gains it. One with a [Property(Sync)] field needs no mark.
+    public bool Replicated { get; set; }
+
     // A component that is deterministic simulation state, saved every tick and restored when a late input rewinds the simulation.
     public bool Rollback { get; set; }
 
@@ -179,6 +182,10 @@ public sealed class ReflectAttribute : Attribute
         if (Networked)
         {
             yield return new(nameof(Networked), "");
+        }
+        if (Replicated)
+        {
+            yield return new(nameof(Replicated), "");
         }
         if (Rollback)
         {

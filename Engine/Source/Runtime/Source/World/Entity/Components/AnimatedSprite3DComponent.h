@@ -10,7 +10,7 @@ namespace Lumina
     class CSpriteSheet;
 
     // Owns only playback; the SSprite3DComponent required beside it does the drawing.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SAnimatedSprite3DComponent
     {
         GENERATED_BODY()

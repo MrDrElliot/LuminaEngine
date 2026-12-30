@@ -8,7 +8,7 @@ namespace Lumina
 {
     class CTexture;
     
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SBillboardComponent
     {
         GENERATED_BODY()

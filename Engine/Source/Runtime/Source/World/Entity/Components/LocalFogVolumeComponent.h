@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Only affects the froxel range; the analytic far field is closed-form and cannot see these.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SLocalFogVolumeComponent
     {
         GENERATED_BODY()

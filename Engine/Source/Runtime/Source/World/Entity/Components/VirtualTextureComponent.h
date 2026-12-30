@@ -46,7 +46,7 @@ namespace Lumina
     };
 
     // Paints a soft round brush into a runtime virtual texture where the entity goes, swept along its path so a fast mover leaves an unbroken trail.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SVirtualTextureWriterComponent
     {
         GENERATED_BODY()

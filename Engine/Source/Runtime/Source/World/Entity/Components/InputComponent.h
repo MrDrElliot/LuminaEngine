@@ -10,7 +10,7 @@
 namespace Lumina
 {
     // Where an entity's scripts hear input, while its viewport has game input focus. Systems read Input:: (Input/InputQuery.h) directly.
-    REFLECT(Component, Category = "Gameplay")
+    REFLECT(Component, Replicated, Category = "Gameplay")
     struct RUNTIME_API SInputComponent
     {
         GENERATED_BODY()

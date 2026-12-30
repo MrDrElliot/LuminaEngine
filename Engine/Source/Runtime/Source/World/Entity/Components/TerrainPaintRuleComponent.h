@@ -20,7 +20,7 @@ namespace Lumina
     };
 
     // Paints one layer across every terrain in the world wherever the finished ground fits, such as rock on steep faces or snow above a line.
-    REFLECT(Component, Category = "Terrain")
+    REFLECT(Component, Replicated, Category = "Terrain")
     struct RUNTIME_API STerrainPaintRuleComponent
     {
         GENERATED_BODY()

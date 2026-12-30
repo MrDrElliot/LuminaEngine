@@ -77,7 +77,7 @@ namespace Lumina
     };
 
     /** Heightmap-driven terrain. */
-    REFLECT(Component, HideInComponentList)
+    REFLECT(Component, Replicated, HideInComponentList)
     struct RUNTIME_API STerrainComponent
     {
         GENERATED_BODY()

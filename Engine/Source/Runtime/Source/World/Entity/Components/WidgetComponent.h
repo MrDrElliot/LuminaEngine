@@ -61,7 +61,7 @@ namespace Lumina
     };
 
     // Renders an RmlUi document onto a world-space quad through Runtime.Target each frame.
-    REFLECT(Component, Category = "UI")
+    REFLECT(Component, Replicated, Category = "UI")
     struct RUNTIME_API SWidgetComponent
     {
         GENERATED_BODY()

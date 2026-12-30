@@ -13,7 +13,7 @@ namespace Lumina
      *
      * Singleton-style: only one enabled instance per frame is read.
      */
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SSkyLightComponent
     {
         GENERATED_BODY()

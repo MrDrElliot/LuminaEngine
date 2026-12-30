@@ -61,7 +61,7 @@ namespace Lumina
     };
 
     // A forest kept as rules and a seed, streamed as tiles of real plants around the camera.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SForestComponent
     {
         GENERATED_BODY()

@@ -10,7 +10,7 @@ namespace Lumina
     class CTexture;
     struct STerrainComponent;
 
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SWaterComponent
     {
         GENERATED_BODY()

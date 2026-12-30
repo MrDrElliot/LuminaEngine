@@ -32,7 +32,7 @@ namespace Lumina
     };
 
     // Lets the profile's bones swing loosely on top of the animation as the character moves, turns and gets hit.
-    REFLECT(Component, Category = "Animation")
+    REFLECT(Component, Replicated, Category = "Animation")
     struct RUNTIME_API SBoneSpringComponent
     {
         GENERATED_BODY()

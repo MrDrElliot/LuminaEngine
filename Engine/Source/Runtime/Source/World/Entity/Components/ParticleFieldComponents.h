@@ -13,7 +13,7 @@ namespace Lumina
     };
 
     // Pulls nearby particles of every emitter with an Attractor Force module, taking the entity's position and rotation.
-    REFLECT(Component, Category = "Effects")
+    REFLECT(Component, Replicated, Category = "Effects")
     struct RUNTIME_API SParticleAttractorComponent
     {
         GENERATED_BODY()
@@ -42,7 +42,7 @@ namespace Lumina
     };
 
     // A solid volume particles bounce off through a Collide With Shapes module, even off-screen.
-    REFLECT(Component, Category = "Effects")
+    REFLECT(Component, Replicated, Category = "Effects")
     struct RUNTIME_API SParticleColliderComponent
     {
         GENERATED_BODY()

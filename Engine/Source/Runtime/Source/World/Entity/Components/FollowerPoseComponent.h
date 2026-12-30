@@ -10,7 +10,7 @@
 namespace Lumina
 {
     // Drives this mesh from another entity's pose, so a modular character costs one evaluation.
-    REFLECT(Component, Category = "Animation")
+    REFLECT(Component, Replicated, Category = "Animation")
     struct RUNTIME_API SFollowerPoseComponent
     {
         GENERATED_BODY()

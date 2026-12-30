@@ -37,7 +37,7 @@ namespace Lumina
     
     struct SCharacterMovementComponent;
 
-    REFLECT(Component, Category = "Character")
+    REFLECT(Component, Replicated, Category = "Character")
     struct RUNTIME_API SCharacterPhysicsComponent
     {
         GENERATED_BODY()
@@ -176,7 +176,7 @@ namespace Lumina
         bool bCrouched = false;
     };
 
-    REFLECT(Component, Category = "Character")
+    REFLECT(Component, Replicated, Category = "Character")
     struct RUNTIME_API SCharacterMovementComponent
     {
         GENERATED_BODY()

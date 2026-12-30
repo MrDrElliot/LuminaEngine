@@ -75,6 +75,7 @@ TEST(NetReplTypeTable, ANewSessionSeesATypeReboundAfterTheLastOne)
     CStruct* Rebound = NewObjectUnowned<CStruct>(nullptr, "SNetReplTypeTableReboundComponent");
     Rebound->AddToRoot();
     Rebound->Size = Original->Size;
+    Rebound->Metadata.AddValue("Replicated", "");
     Rebound->Link();
 
     FNetWorldState First;

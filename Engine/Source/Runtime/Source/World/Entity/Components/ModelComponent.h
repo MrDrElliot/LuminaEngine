@@ -11,7 +11,7 @@
 namespace Lumina
 {
     /** An editable polygon model that CModelSystem meshes onto the SDynamicMeshComponent beside it. */
-    REFLECT(Component, Category = "Modeling")
+    REFLECT(Component, Replicated, Category = "Modeling")
     struct RUNTIME_API SModelComponent
     {
         GENERATED_BODY()

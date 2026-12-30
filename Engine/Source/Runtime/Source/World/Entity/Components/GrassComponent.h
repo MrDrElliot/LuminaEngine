@@ -10,7 +10,7 @@ namespace Lumina
      * species come from the terrain material's GrassOutputs and the blades are generated on the GPU
      * every frame, so nothing here is ever serialized per blade.
      */
-    REFLECT(Component, Category = "Terrain", HideInComponentList)
+    REFLECT(Component, Replicated, Category = "Terrain", HideInComponentList)
     struct RUNTIME_API SGrassComponent
     {
         GENERATED_BODY()

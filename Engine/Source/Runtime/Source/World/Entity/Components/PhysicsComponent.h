@@ -23,7 +23,7 @@ namespace Lumina
         NODISCARD RUNTIME_API bool HasCollider(const ECS::FRegistry& Registry, ECS::FEntity Entity);
     }
 
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API CACHE_ALIGN SRigidBodyComponent
     {
         GENERATED_BODY()
@@ -145,7 +145,7 @@ namespace Lumina
         Body.CollisionProfile.Layer = ECollisionProfiles::Static;
     }
 
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SBoxColliderComponent
     {
         GENERATED_BODY()
@@ -178,7 +178,7 @@ namespace Lumina
         bool bAffectsNavigation = true;
     };
 
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SSphereColliderComponent
     {
         GENERATED_BODY()
@@ -207,7 +207,7 @@ namespace Lumina
     };
 
     // Capsule collider along local Y, with total height 2*(HalfHeight + Radius).
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SCapsuleColliderComponent
     {
         GENERATED_BODY()
@@ -244,7 +244,7 @@ namespace Lumina
     };
 
     // Flat-ended cylinder collider along local Y with total height 2*HalfHeight, and CapRadius rounds the rim.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SCylinderColliderComponent
     {
         GENERATED_BODY()
@@ -285,7 +285,7 @@ namespace Lumina
     };
 
     // Capsule with different top and bottom radii along local Y, convex so it works on dynamic bodies.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API STaperedCapsuleColliderComponent
     {
         GENERATED_BODY()
@@ -326,7 +326,7 @@ namespace Lumina
     };
 
     // Flat-ended cylinder with different top and bottom radii along local Y, with total height 2*HalfHeight.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API STaperedCylinderColliderComponent
     {
         GENERATED_BODY()
@@ -367,7 +367,7 @@ namespace Lumina
     };
 
     // Infinite static plane collider whose local +Y is the normal, with the half-space below it solid.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SPlaneColliderComponent
     {
         GENERATED_BODY()
@@ -404,7 +404,7 @@ namespace Lumina
     };
 
     // Collision from triangles handed over through Commit, cooked off the game thread. Needs no SDynamicMeshComponent.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SDynamicMeshColliderComponent
     {
         GENERATED_BODY()
@@ -455,7 +455,7 @@ namespace Lumina
     };
 
     // Streams static height field patches of the STerrainComponent on the same entity, around cameras, characters and moving bodies.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API STerrainColliderComponent
     {
         GENERATED_BODY()
@@ -519,7 +519,7 @@ namespace Lumina
     };
 
     // Several primitives merged into one body, concave overall yet usable on a dynamic body, and one child falls back to that single offset shape.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SCompoundColliderComponent
     {
         GENERATED_BODY()
@@ -544,7 +544,7 @@ namespace Lumina
     };
 
     // Conveyor surface that drags resting bodies at SurfaceVelocity (m/s) and AngularSurfaceVelocity (rad/s) without moving, and needs an SRigidBodyComponent.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SConveyorComponent
     {
         GENERATED_BODY()
@@ -559,7 +559,7 @@ namespace Lumina
     };
 
     // Joint from this entity (body B) to TargetBody (body A, the anchor), created once both bodies exist.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SPhysicsConstraintComponent
     {
         GENERATED_BODY()
@@ -611,7 +611,7 @@ namespace Lumina
         uint32 ConstraintID = 0;
     };
 
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SMeshColliderComponent
     {
         GENERATED_BODY()

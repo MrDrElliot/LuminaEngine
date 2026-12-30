@@ -45,7 +45,7 @@ namespace Lumina
     };
 
     // Renders a string as MSDF glyph quads, where WorldSize is the world height of one em.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API STextComponent
     {
         GENERATED_BODY()

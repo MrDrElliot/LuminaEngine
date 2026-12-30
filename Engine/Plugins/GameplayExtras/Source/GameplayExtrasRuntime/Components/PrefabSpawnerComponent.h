@@ -11,7 +11,7 @@ namespace Lumina
     class CWorld;
 
 
-    REFLECT(Component, Category = "Gameplay")
+    REFLECT(Component, Replicated, Category = "Gameplay")
     struct GAMEPLAYEXTRASRUNTIME_API SPrefabSpawnerComponent
     {
         GENERATED_BODY()

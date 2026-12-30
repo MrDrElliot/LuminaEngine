@@ -80,7 +80,7 @@ namespace Lumina
     };
 
     // Drives the dynamic rigid body on the same entity through raycast wheels, stepped with the physics.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SVehicleComponent
     {
         GENERATED_BODY()

@@ -33,20 +33,28 @@ namespace Lumina
         // Max bytes for one framed message, since the length prefix is 16-bit and AppendFramedMessage drops anything larger.
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
-        // Reflection-driven entity replication keyed by a compact type hash, carrying only Sync properties.
+        // Reflection-driven entity replication keyed by a compact type hash, where a component arrives whole and then only its Sync properties follow.
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 10;
+        inline constexpr uint32 WireFormat = 11;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
         uint32 ReadNetGuid (FNetArchive& Ar);
 
-        // Block is the changed-field bitmask then each changed field's bytes in order, shared by every recipient, and empty for a removal.
+        // What an update says of one component, in the low bits of its wire index.
+        enum class EComponentNews : uint8
+        {
+            Fields,
+            Removed,
+            Whole,
+        };
+
+        // Block is the changed-field bitmask then each changed field's bytes in order, after every value for Whole, and empty for Removed.
         struct FComponentRepOut
         {
             uint32         WireIndex = 0;
-            bool           bRemoved = false;
+            EComponentNews News = EComponentNews::Fields;
             TVector<uint8> Block;
         };
 
@@ -64,7 +72,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void WriteEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity,
             const TVector<FComponentRepOut>* Components = nullptr);
 
-        // A spawn sends full state, since unreplicated configuration would otherwise arrive as defaults.
+        // A spawn sends every replicated component whole, since what never changes would otherwise arrive as defaults.
         void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
         void ReadSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity);
 

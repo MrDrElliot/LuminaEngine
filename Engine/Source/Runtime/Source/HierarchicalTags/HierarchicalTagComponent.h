@@ -7,7 +7,7 @@
 namespace Lumina
 {
     // The hierarchical tags attached to an entity, where a tag of Status.Burning satisfies a Status query.
-    REFLECT(Component, Category = "Gameplay")
+    REFLECT(Component, Replicated, Category = "Gameplay")
     struct RUNTIME_API SHierarchicalTagComponent
     {
         GENERATED_BODY()

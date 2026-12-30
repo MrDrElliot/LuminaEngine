@@ -156,13 +156,13 @@ TEST_F(NetSyncChanges, GainingOrLosingAComponentWithNothingToSyncIsSent)
     Server.Emplace<SCharacterControllerComponent>(Networked);
     ASSERT_EQ(Send(), 1);
     ASSERT_EQ(LastComponents().Num(), 1) << "the clients already here learn of it, as a later joiner would";
-    EXPECT_FALSE(LastComponents()[0].bRemoved);
+    EXPECT_EQ(LastComponents()[0].News, Net::EComponentNews::Whole);
     EXPECT_EQ(Send(), 0);
 
     Server.Remove<SCharacterControllerComponent>(Networked);
     ASSERT_EQ(Send(), 1);
     ASSERT_EQ(LastComponents().Num(), 1);
-    EXPECT_TRUE(LastComponents()[0].bRemoved);
+    EXPECT_EQ(LastComponents()[0].News, Net::EComponentNews::Removed);
     EXPECT_EQ(Send(), 0);
 }
 
@@ -180,7 +180,7 @@ TEST_F(NetSyncChanges, ARemovalOlderThanTheLogIsStillSent)
     }
     ASSERT_EQ(Send(), 1);
     ASSERT_EQ(LastComponents().Num(), 1);
-    EXPECT_TRUE(LastComponents()[0].bRemoved);
+    EXPECT_EQ(LastComponents()[0].News, Net::EComponentNews::Removed);
     EXPECT_EQ(Send(), 0);
 }
 

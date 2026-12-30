@@ -47,7 +47,7 @@ namespace Lumina
     };
 
     // Renders what the entity sees into a render target, for UI previews, minimaps, monitors, mirrors and portals.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SViewCaptureComponent
     {
         GENERATED_BODY()

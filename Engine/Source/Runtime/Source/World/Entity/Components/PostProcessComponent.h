@@ -9,7 +9,7 @@ namespace Lumina
 {
     class CMaterialInterface;
     // Volumetric post-process override tested against the camera, stacking by Priority (highest wins) and softened by BlendDistance.
-    REFLECT(Component, Category = "Rendering")
+    REFLECT(Component, Replicated, Category = "Rendering")
     struct RUNTIME_API SPostProcessComponent
     {
         GENERATED_BODY()

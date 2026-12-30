@@ -580,6 +580,11 @@ namespace Lumina
         return P->IsNetSerialized() && P->IsSync();
     }
 
+    bool CStruct::IsReplicated() const
+    {
+        return HasMeta("Replicated") || Algo::AnyOf(AllProperties, &IsNetSyncField);
+    }
+
     uint32 CStruct::GetNetSyncPropertyCount() const
     {
         uint32 Count = 0;

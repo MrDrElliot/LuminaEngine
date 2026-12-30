@@ -22,7 +22,7 @@ namespace Lumina
 	RUNTIME_API float AudioVolumeWeight(EAudioVolumeShape Shape, const FVector3& Extent, float Radius, float BlendDistance, const FTransform& World, const FVector3& Listener);
 
 	// A region that plays a sound while the listener is inside it and fades it in and out at the edge.
-	REFLECT(Component, Category = "Audio")
+	REFLECT(Component, Replicated, Category = "Audio")
 	struct RUNTIME_API SAudioVolumeComponent
 	{
 		GENERATED_BODY()

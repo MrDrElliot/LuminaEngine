@@ -7,7 +7,7 @@
 namespace Lumina
 {
     // An off-mesh connection, so a jump across a gap, a ladder, or a teleporter becomes a routable shortcut.
-    REFLECT(Component, Category = "AI")
+    REFLECT(Component, Replicated, Category = "AI")
     struct RUNTIME_API SNavLinkComponent
     {
         GENERATED_BODY()

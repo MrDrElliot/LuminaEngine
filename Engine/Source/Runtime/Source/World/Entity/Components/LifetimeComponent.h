@@ -4,7 +4,7 @@
 
 namespace Lumina
 {
-    REFLECT(Component, HideInComponentList)
+    REFLECT(Component, Replicated, HideInComponentList)
     struct RUNTIME_API SLifetimeComponent
     {
         GENERATED_BODY()

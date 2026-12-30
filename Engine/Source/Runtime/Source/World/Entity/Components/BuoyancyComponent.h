@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Makes a rigid body float on an SWaterComponent with bBuoyancy, from its real collider shape, and needs an SRigidBodyComponent with gravity.
-    REFLECT(Component, Category = "Physics")
+    REFLECT(Component, Replicated, Category = "Physics")
     struct RUNTIME_API SBuoyancyComponent
     {
         GENERATED_BODY()

@@ -10,7 +10,10 @@
 #include "Systems/NetworkSystem.h"
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/EntityTags.h"
+#include "World/Entity/Components/LightComponent.h"
+#include "World/Entity/Components/PerceptionComponent.h"
 #include "World/Entity/Components/ProjectileComponent.h"
+#include "World/Entity/Components/SimpleAnimationComponent.h"
 
 using namespace Lumina;
 
@@ -83,6 +86,9 @@ namespace
                 NetworkSystemInternal::ApplyPropertyPacket(Client, *ClientState, Msg, Size);
             });
         }
+
+        template<typename T>
+        const T* OnClient() const { return Client.TryGet<ECS::Read<T>>(Mirror()); }
 
         float ClientFrequency() const { return Client.Get<ECS::Read<SNetworkComponent>>(Mirror()).NetUpdateFrequency; }
     };
@@ -309,6 +315,90 @@ TEST(NetPropertyDelivery, AFieldlessTagAddedAfterTheSpawnReachesTheClient)
         << "the parent is read after the components, so the tag left the rest of the update readable";
 }
 
+TEST(NetPropertyDelivery, AComponentGainedAfterTheSpawnArrivesWithEveryValue)
+{
+    FPropertyScene Scene;
+    ASSERT_EQ(SPointLightComponent::StaticStruct()->GetNetSyncPropertyCount(), 0u);
+    Scene.Server.Emplace<SPointLightComponent>(Scene.Source).Intensity = 42.0f;
+    Scene.Deliver(Scene.NextPacket());
+
+    ASSERT_NE(Scene.OnClient<SPointLightComponent>(), nullptr);
+    EXPECT_FLOAT_EQ(Scene.OnClient<SPointLightComponent>()->Intensity, 42.0f);
+
+    Scene.Server.Get<SPointLightComponent>(Scene.Source).Intensity = 7.0f;
+    Scene.Diff(Scene.Source);
+    EXPECT_TRUE(Scene.ServerState.ChangedGuids.IsEmpty()) << "only its Sync fields follow, and it has none";
+}
+
+TEST(NetPropertyDelivery, ALostGainIsSentAgainWithWhatSyncedSince)
+{
+    FPropertyScene Scene;
+    SSimpleAnimationComponent& Animation = Scene.Server.Emplace<SSimpleAnimationComponent>(Scene.Source);
+    Animation.CurrentTime = 3.0f;
+    Animation.PlaybackSpeed = 0.5f;
+    Scene.NextPacket();
+
+    NetProperties::Owe(Scene.Delivery, kGuid, Scene.ServerState.PropertyChange - 1, 0.0);
+    Scene.Server.Get<SSimpleAnimationComponent>(Scene.Source).PlaybackSpeed = 2.0f;
+    Scene.Deliver(Scene.NextPacket());
+
+    ASSERT_NE(Scene.OnClient<SSimpleAnimationComponent>(), nullptr);
+    EXPECT_FLOAT_EQ(Scene.OnClient<SSimpleAnimationComponent>()->CurrentTime, 3.0f);
+    EXPECT_FLOAT_EQ(Scene.OnClient<SSimpleAnimationComponent>()->PlaybackSpeed, 2.0f);
+}
+
+TEST(NetPropertyDelivery, AnUnmarkedComponentStaysOnThePeerThatAddedIt)
+{
+    ASSERT_FALSE(SPerceptionComponent::StaticStruct()->IsReplicated());
+
+    FPropertyScene Scene;
+    Scene.Client.Emplace<SPerceptionComponent>(Scene.Mirror()).SightRadius = 5.0f;
+    Scene.Server.Emplace<SPerceptionComponent>(Scene.Source).SightRadius = 9.0f;
+    Scene.Diff(Scene.Source);
+    EXPECT_TRUE(Scene.ServerState.ChangedGuids.IsEmpty());
+    EXPECT_FLOAT_EQ(Scene.OnClient<SPerceptionComponent>()->SightRadius, 5.0f);
+
+    constexpr uint32 kSecond = kGuid + 1;
+    TVector<uint8> Spawn;
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Scene.Source, kSecond, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
+    NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
+    const ECS::FEntity Joined = Scene.ClientState->GuidTable.Find(SNetGUID{ kSecond });
+    ASSERT_NE(Joined, ECS::NullEntity);
+    EXPECT_FALSE(Scene.Client.HasAll<SPerceptionComponent>(Joined));
+    EXPECT_TRUE(Scene.Client.HasAll<SProjectileComponent>(Joined));
+}
+
+TEST(NetPropertyDelivery, AGainTheClientAlreadyMadeTakesTheHostsValues)
+{
+    FPropertyScene Scene;
+    Scene.Client.Emplace<SPointLightComponent>(Scene.Mirror()).Intensity = 1.0f;
+    Scene.Client.Get<SPointLightComponent>(Scene.Mirror()).Attenuation = 99.0f;
+    Scene.Server.Emplace<SPointLightComponent>(Scene.Source).Intensity = 42.0f;
+    Scene.Deliver(Scene.NextPacket());
+
+    EXPECT_FLOAT_EQ(Scene.OnClient<SPointLightComponent>()->Intensity, 42.0f);
+    EXPECT_FLOAT_EQ(Scene.OnClient<SPointLightComponent>()->Attenuation, SPointLightComponent().Attenuation) << "a default is a value too";
+}
+
+TEST(NetPropertyDelivery, AJoinerLearnsWhatAMapEntityGainedAndLostSince)
+{
+    FPropertyScene Scene;
+    Scene.Client.Emplace<SSimpleAnimationComponent>(Scene.Mirror()).CurrentTime = 8.0f;
+    Scene.Server.Emplace<SPointLightComponent>(Scene.Source).Intensity = 42.0f;
+    Scene.Server.Remove<SProjectileComponent>(Scene.Source);
+    Scene.Diff(Scene.Source);
+    Scene.Server.Emplace<SSimpleAnimationComponent>(Scene.Source).CurrentTime = 3.0f;
+
+    TVector<uint8> Baseline;
+    NetworkSystemInternal::CollectBaseline(Scene.Server, Scene.ServerState, Scene.Source, kGuid, nullptr, &Baseline);
+    EXPECT_TRUE(NetworkSystemInternal::ApplyPropertyUpdate(Scene.Client, *Scene.ClientState, Baseline.GetData(), static_cast<SIZE_T>(Baseline.Num())));
+
+    ASSERT_NE(Scene.OnClient<SPointLightComponent>(), nullptr);
+    EXPECT_FLOAT_EQ(Scene.OnClient<SPointLightComponent>()->Intensity, 42.0f);
+    EXPECT_EQ(Scene.OnClient<SProjectileComponent>(), nullptr);
+    EXPECT_FLOAT_EQ(Scene.OnClient<SSimpleAnimationComponent>()->CurrentTime, 3.0f) << "gained since the last diff, so no diff has told of it yet";
+}
+
 TEST(NetPropertyDelivery, ADiffNeverReportsAPresentTagAsRemoved)
 {
     FPropertyScene Scene;
@@ -318,7 +408,7 @@ TEST(NetPropertyDelivery, ADiffNeverReportsAPresentTagAsRemoved)
     Net::CollectComponentFieldsInto(Scene.Server, Scene.Source, Scene.ServerState, false, &Diff, Out);
     Net::CollectComponentFieldsInto(Scene.Server, Scene.Source, Scene.ServerState, false, &Diff, Out);
 
-    EXPECT_TRUE(Algo::NoneOf(Out, [](const Net::FComponentRepOut& Component) { return Component.bRemoved; }));
+    EXPECT_TRUE(Algo::NoneOf(Out, [](const Net::FComponentRepOut& Component) { return Component.News == Net::EComponentNews::Removed; }));
 }
 
 TEST(NetPropertyDelivery, AnUpdateForAnEntityNotYetSpawnedIsLeftUnacknowledged)

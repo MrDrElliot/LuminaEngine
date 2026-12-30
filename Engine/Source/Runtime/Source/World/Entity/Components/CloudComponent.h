@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Raymarched through a shell around the same planet the atmosphere uses. Singleton per frame.
-    REFLECT(Component, Category = "Environment")
+    REFLECT(Component, Replicated, Category = "Environment")
     struct RUNTIME_API SCloudComponent
     {
         GENERATED_BODY()
