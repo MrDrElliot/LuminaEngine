@@ -203,6 +203,9 @@ namespace Lumina::Physics
         bool     bGrounded      = false;
         float    TetherLength   = 0.0f;
         FVector3 TetherAnchor   = FVector3(0.0f);
+        bool     bVaulting      = false;
+        float    VaultTop       = 0.0f;
+        FVector3 VaultTo        = FVector3(0.0f);
     };
 
     // One fixed step of character input. MoveSpeed of zero keeps the component's own speed.

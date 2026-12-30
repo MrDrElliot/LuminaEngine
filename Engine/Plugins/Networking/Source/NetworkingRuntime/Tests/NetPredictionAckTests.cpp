@@ -147,6 +147,23 @@ TEST(NetPredictionAck, ARopeTheHostTiedReachesTheClientWithTheAck)
     EXPECT_EQ(Fixture.Prediction().Corrections, 1u);
 }
 
+TEST(NetPredictionAck, AVaultTheHostStartedReachesTheClientWithTheAck)
+{
+    FAckFixture Fixture;
+    Physics::FCharacterNetState Host = Fixture.Prediction().Pending[AckedSeq - 1].After;
+    Host.bVaulting = true;
+    Host.VaultTop = 1.85f;
+    Host.VaultTo = FVector3(2.0f, 0.85f, 1.5f);
+
+    Fixture.Ack(AckedSeq, Host);
+
+    const Physics::FCharacterNetState& Now = Fixture.Scene.States[Fixture.Entity];
+    EXPECT_TRUE(Now.bVaulting);
+    EXPECT_NEAR(Now.VaultTop, Host.VaultTop, 1.0e-3f);
+    EXPECT_NEAR(Math::Distance(Now.VaultTo, Host.VaultTo), 0.0f, 0.01f);
+    EXPECT_EQ(Fixture.Prediction().Corrections, 1u);
+}
+
 TEST(NetPredictionAck, AStaleAckChangesNothing)
 {
     FAckFixture Fixture;

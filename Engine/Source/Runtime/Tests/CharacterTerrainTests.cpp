@@ -903,3 +903,96 @@ TEST(CharacterTether, SwingsAcrossWithoutGainingHeightOrStretchingTheRope)
     EXPECT_LT(Highest, Start.y + 0.1f);
     EXPECT_LT(Farthest, kRope + 0.1f);
 }
+
+namespace
+{
+    // A character on a box floor who may climb what stands in front of it along +Z.
+    struct FVaultWorld : FTerrainWorld
+    {
+        static constexpr float kMiddle = 0.9f;
+        ECS::FEntity Character = ECS::NullEntity;
+
+        FVaultWorld()
+        {
+            Block(FVector3(0.0f, -0.5f, 0.0f), FVector3(64.0f, 0.5f, 64.0f));
+            Character = SpawnCharacter(FVector3(0.0f, 0.1f, 0.0f));
+            Registry().Patch<SCharacterPhysicsComponent>(Character, [](SCharacterPhysicsComponent& Body) { Body.TranslationOffset = FVector3(0.0f, kMiddle, 0.0f); });
+            Registry().Get<SCharacterMovementComponent>(Character).VaultHeight = 2.0f;
+        }
+
+        void Block(const FVector3& Center, const FVector3& Half)
+        {
+            const ECS::FEntity Entity = Registry().Create();
+            Registry().Emplace<STransformComponent>(Entity).SetLocation(Center);
+            Registry().Emplace<SBoxColliderComponent>(Entity).HalfExtent = Half;
+        }
+
+        // Settles, jumps once at whatever is ahead and waits for it to end, giving how high the feet went.
+        float JumpAhead()
+        {
+            for (int32 Index = 0; Index < 30; ++Index) { Frame(kDt); }
+            Registry().Get<SCharacterControllerComponent>(Character).Jump();
+            float Highest = 0.0f;
+            for (int32 Index = 0; Index < 180; ++Index)
+            {
+                Frame(kDt);
+                Highest = Math::Max(Highest, Location(Character).y);
+            }
+            return Highest;
+        }
+    };
+}
+
+TEST(CharacterVault, GoesOverAFenceAndLandsBehindIt)
+{
+    FVaultWorld W;
+    W.Block(FVector3(0.0f, 0.6f, 0.8f), FVector3(4.0f, 0.6f, 0.05f));
+    const float Highest = W.JumpAhead();
+    const FVector3 At = W.Location(W.Character);
+    EXPECT_GT(At.z, 0.85f + 0.3f);
+    EXPECT_LT(At.z, 2.2f);
+    EXPECT_NEAR(At.y, 0.0f, 0.06f);
+    EXPECT_NEAR(Highest, 1.2f, 0.1f) << "it cleared the fence by more than climbing over takes";
+}
+
+TEST(CharacterVault, ClimbsThroughAWindowUnderALowCeiling)
+{
+    FVaultWorld W;
+    W.Block(FVector3(0.0f, 0.425f, 0.8f), FVector3(4.0f, 0.425f, 0.15f));
+    W.Block(FVector3(0.0f, 3.15f, 0.8f), FVector3(4.0f, 0.9f, 0.15f));
+    W.Block(FVector3(0.0f, 2.7f, 4.0f), FVector3(4.0f, 0.1f, 3.05f));
+    W.JumpAhead();
+    const FVector3 At = W.Location(W.Character);
+    EXPECT_GT(At.z, 0.95f + 0.3f);
+    EXPECT_NEAR(At.y, 0.0f, 0.06f);
+}
+
+TEST(CharacterVault, StandsOnACrateTooThickToCross)
+{
+    FVaultWorld W;
+    W.Block(FVector3(0.0f, 0.6f, 2.1f), FVector3(2.0f, 0.6f, 1.5f));
+    W.JumpAhead();
+    const FVector3 At = W.Location(W.Character);
+    EXPECT_NEAR(At.y, 1.2f, 0.06f);
+    EXPECT_GT(At.z, 0.6f);
+}
+
+TEST(CharacterVault, StillJumpsWhereThereIsNothingToClimb)
+{
+    FVaultWorld Wall;
+    Wall.Block(FVector3(0.0f, 3.0f, 0.8f), FVector3(4.0f, 3.0f, 0.1f));
+    Wall.JumpAhead();
+    EXPECT_LT(Wall.Location(Wall.Character).z, 0.5f);
+
+    FVaultWorld Open;
+    EXPECT_GT(Open.JumpAhead(), 1.0f);
+}
+
+TEST(CharacterVault, StaysWhereTheFarSideIsTooDeepToDrop)
+{
+    FVaultWorld W;
+    W.Registry().Get<SCharacterMovementComponent>(W.Character).VaultDrop = -0.2f;
+    W.Block(FVector3(0.0f, 0.6f, 0.8f), FVector3(4.0f, 0.6f, 0.05f));
+    W.JumpAhead();
+    EXPECT_LT(W.Location(W.Character).z, 0.8f);
+}

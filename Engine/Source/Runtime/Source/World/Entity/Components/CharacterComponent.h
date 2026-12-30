@@ -300,6 +300,32 @@ namespace Lumina
         PROPERTY(Editable, Category = "Tether")
         uint32 TetherReleaseButtons = 0;
 
+        // A jump toward a ledge no higher above the feet than this climbs up on it or over it instead, and 0 always jumps.
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Vault", Units = "m")
+        float VaultHeight = 0.0f;
+
+        // How far in front of the capsule a ledge is reached for.
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Vault", Units = "m")
+        float VaultReach = 0.5f;
+
+        // Anything no thicker than this is crossed, such as a fence or a window, and anything thicker is stood on.
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Vault", Units = "m")
+        float VaultThickness = 0.8f;
+
+        // The deepest fall from the ledge down to the far side that a character still goes over for.
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Vault", Units = "m")
+        float VaultDrop = 4.0f;
+
+        PROPERTY(Editable, ClampMin = 0.1f, Category = "Vault", Units = "m/s")
+        float VaultSpeed = 2.4f;
+
+        PROPERTY(ReadOnly, Category = "Vault")
+        bool bVaulting = false;
+
+        // Height the feet cross the ledge at, and where they come down on the far side of it.
+        float     VaultTop = 0.0f;
+        FVector3  VaultTo  = FVector3(0.0f);
+
         // Systems that hear every character read the SCharacterLandedEvent queue instead.
         PROPERTY(Hidden)
         TScriptDelegate<SCharacterLandedEvent> OnLanded;

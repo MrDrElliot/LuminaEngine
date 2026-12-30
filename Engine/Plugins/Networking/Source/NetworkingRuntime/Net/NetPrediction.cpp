@@ -30,6 +30,8 @@ namespace Lumina::NetPrediction
         constexpr float PositionTolerance = 0.02f;
         constexpr float VelocityTolerance = 0.1f;
         constexpr float TetherUnits = 1000.0f;
+        constexpr uint8 kGroundedFlag = 1 << 0;
+        constexpr uint8 kVaultingFlag = 1 << 1;
 
         // A crowd shoves the two copies slightly differently every step, and snapping to each difference shakes the view.
         constexpr float EasedCorrection = 0.5f;
@@ -102,14 +104,20 @@ namespace Lumina::NetPrediction
             WriteVarUInt(Writer, ZigZag((int32)Math::Round(State.Velocity.x * 100.0f)));
             WriteVarUInt(Writer, ZigZag((int32)Math::Round(State.Velocity.y * 100.0f)));
             WriteVarUInt(Writer, ZigZag((int32)Math::Round(State.Velocity.z * 100.0f)));
-            uint8 Grounded = State.bGrounded ? 1 : 0;
-            Writer << Grounded;
+            uint8 Flags = (State.bGrounded ? kGroundedFlag : 0) | (State.bVaulting ? kVaultingFlag : 0);
+            Writer << Flags;
             WriteVarUInt(Writer, (uint32)Math::Max(State.JumpCount, 0));
             const uint32 Tether = (uint32)Math::Max((int32)Math::Round(State.TetherLength * TetherUnits), 0);
             WriteVarUInt(Writer, Tether);
             if (Tether > 0)
             {
                 NetQuantize::FQuantizedVector::FromVector(State.TetherAnchor).Write(Writer);
+            }
+            if (State.bVaulting)
+            {
+                NetQuantize::FQuantizedVector::FromVector(State.VaultTo).Write(Writer);
+                float Top = State.VaultTop;
+                Writer << Top;
             }
         }
 
@@ -121,9 +129,10 @@ namespace Lumina::NetPrediction
             State.Velocity.x = (float)UnZigZag(ReadVarUInt(Reader)) / 100.0f;
             State.Velocity.y = (float)UnZigZag(ReadVarUInt(Reader)) / 100.0f;
             State.Velocity.z = (float)UnZigZag(ReadVarUInt(Reader)) / 100.0f;
-            uint8 Grounded = 0;
-            Reader << Grounded;
-            State.bGrounded = Grounded != 0;
+            uint8 Flags = 0;
+            Reader << Flags;
+            State.bGrounded = (Flags & kGroundedFlag) != 0;
+            State.bVaulting = (Flags & kVaultingFlag) != 0;
             State.JumpCount = (int32)ReadVarUInt(Reader);
             const uint32 Tether = ReadVarUInt(Reader);
             State.TetherLength = (float)Tether / TetherUnits;
@@ -132,6 +141,13 @@ namespace Lumina::NetPrediction
                 NetQuantize::FQuantizedVector Anchor;
                 Anchor.Read(Reader);
                 State.TetherAnchor = Anchor.ToVector();
+            }
+            if (State.bVaulting)
+            {
+                NetQuantize::FQuantizedVector To;
+                To.Read(Reader);
+                State.VaultTo = To.ToVector();
+                Reader << State.VaultTop;
             }
         }
     }
@@ -577,7 +593,8 @@ namespace Lumina::NetPrediction
             && Math::Length(Predicted.Velocity - Host.Velocity) <= VelocityTolerance
             && Predicted.bGrounded == Host.bGrounded
             && Predicted.JumpCount == Host.JumpCount
-            && Math::Abs(Predicted.TetherLength - Host.TetherLength) <= PositionTolerance;
+            && Math::Abs(Predicted.TetherLength - Host.TetherLength) <= PositionTolerance
+            && Predicted.bVaulting == Host.bVaulting;
 
         if (!bAgrees)
         {
@@ -591,6 +608,9 @@ namespace Lumina::NetPrediction
             Corrected.JumpCount = Host.JumpCount;
             Corrected.TetherLength = Host.TetherLength;
             Corrected.TetherAnchor = Host.TetherAnchor;
+            Corrected.bVaulting = Host.bVaulting;
+            Corrected.VaultTop = Host.VaultTop;
+            Corrected.VaultTo = Host.VaultTo;
             Scene.SetCharacterNetState(Entity, Corrected);
 
             for (int32 Later = Index + 1; Later < Prediction->Pending.Num(); ++Later)

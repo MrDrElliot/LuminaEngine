@@ -560,6 +560,128 @@ namespace Lumina::Physics
             Movement.Velocity += Outward * Math::Min(Allowed - Leaving, 0.0f);
         }
 
+        // Looks for a ledge the way a jump is headed, with room to crawl over it and somewhere to come down beyond.
+        bool FindVault(b3WorldId WorldId, const FPhysicsCharacterHandle& Character, SCharacterMovementComponent& Movement, FMoverPlanes& Query, const b3QueryFilter& Filter, FVector3 Along)
+        {
+            constexpr float kScan = 0.1f;
+            constexpr float kGapDeep = 0.3f;
+            constexpr float kPastEdge = 0.08f;
+            constexpr float kBodyRadius = 0.2f;
+            constexpr float kBodyTall = 0.75f;
+            constexpr float kClear = 0.05f;
+            constexpr float kFacing = 0.5f;
+            constexpr float kSideways[] = { 0.0f, 0.2f, -0.2f, 0.4f, -0.4f };
+
+            const b3Capsule Body = Character.MakeBodyCapsule();
+            const float Foot = Math::Min(Body.center1.y, Body.center2.y) - Body.radius;
+            const float Tall = Math::Max(Body.center1.y, Body.center2.y) + Body.radius - Foot;
+            const FVector3 Feet = Character.Position + FVector3(Body.center1.x, Foot, Body.center1.z);
+            const FVector3 Up(0.0f, 1.0f, 0.0f);
+
+            FVector3 Normal(0.0f);
+            const auto Clear = [&](const FVector3& From, const FVector3& Way)
+            {
+                FFloorHit Hit;
+                Hit.Query = &Query;
+                b3World_CastRay(WorldId, Box3DUtils::ToB3Vec3(From), Box3DUtils::ToB3Vec3(Way), Filter, &ClosestFloorHit, &Hit);
+                Normal = Hit.bHit ? Box3DUtils::FromB3Vec3(Hit.Normal) : FVector3(0.0f);
+                return Hit.bHit ? Math::Distance(Box3DUtils::FromB3Vec3(Hit.Point), From) : Math::Length(Way);
+            };
+
+            const float Reach = Character.Radius + Movement.VaultReach;
+            FVector3 Wall(0.0f);
+            for (float Height = Character.StepHeight + kClear; Height < Movement.VaultHeight && Wall == FVector3(0.0f); Height += kScan * 2.0f)
+            {
+                const bool bBlocked = Clear(Feet + Up * Height, Along * Reach) < Reach - kClear;
+                const FVector3 Flat(Normal.x, 0.0f, Normal.z);
+                Wall = bBlocked && Math::Dot(Flat, Along) < -kFacing ? -Math::Normalize(Flat) : FVector3(0.0f);
+            }
+            if (Wall == FVector3(0.0f))
+            {
+                return false;
+            }
+            Along = Wall;
+
+            float Face = Reach;
+            float Gap = 0.0f;
+            const float Look = Reach + kGapDeep;
+            for (float Height = Character.StepHeight + kClear; Height <= Movement.VaultHeight + kScan && Gap <= 0.0f; Height += kScan)
+            {
+                const float Open = Clear(Feet + Up * Height, Along * Look);
+                Gap = Face < Reach && Open > Face + kGapDeep - kClear ? Height : 0.0f;
+                Face = Math::Min(Face, Open);
+            }
+            if (Gap <= 0.0f)
+            {
+                return false;
+            }
+            const float Top = Gap - Clear(Feet + Along * (Face + kPastEdge) + Up * Gap, Up * (-kScan * 1.5f)) + kClear * 0.4f;
+            if (Top > Movement.VaultHeight)
+            {
+                return false;
+            }
+
+            const b3Capsule Crawler{ b3Vec3{ 0.0f, Top + kClear + kBodyRadius, 0.0f }, b3Vec3{ 0.0f, Top + kClear + kBodyTall - kBodyRadius, 0.0f }, kBodyRadius };
+            const auto Passes = [&](const FVector3& Way)
+            {
+                return b3World_CastMover(WorldId, Box3DUtils::ToB3Vec3(Feet), &Crawler, Box3DUtils::ToB3Vec3(Way), Filter, &MoverCastFilter, &Query) >= 1.0f;
+            };
+            const FVector3 Side(-Along.z, 0.0f, Along.x);
+            const FVector3 Behind = Feet + Along * (Face + Movement.VaultThickness + kClear) + Up * (Top - kClear * 2.0f);
+            const float Back = Clear(Behind, Along * -Movement.VaultThickness);
+            const bool bThin = Back < Movement.VaultThickness - kClear;
+            for (const float Aside : kSideways)
+            {
+                const float Over = bThin ? Face + Movement.VaultThickness + kClear - Back + Character.Radius + kClear : Face + Character.Radius + kClear;
+                const FVector3 Way = Along * Over + Side * Aside;
+                if (!Passes(Way))
+                {
+                    continue;
+                }
+                const FVector3 Landing = Feet + Way;
+                const float Deep = Top + Movement.VaultDrop;
+                const float Fall = Clear(Landing + Up * (Top + kClear), Up * -Deep);
+                const float Head = kBodyTall * 0.5f + Clear(Landing + Up * (Top + kBodyTall * 0.5f), Up * Tall);
+                const float Down = Math::Min(Top, Top + Head - Tall - kClear);
+                if (Fall >= Deep - kClear || Down < Top + kClear - Fall || (!bThin && (Fall > kScan * 2.0f || Down < Top)))
+                {
+                    continue;
+                }
+                Movement.VaultTop = Character.Position.y + Top;
+                Movement.VaultTo = Character.Position + Way + Up * Down;
+                Movement.bVaulting = true;
+                return true;
+            }
+            return false;
+        }
+
+        // Up to the ledge, across it and down behind it, along a way that was found clear when it set off.
+        void StepVault(FPhysicsCharacterHandle& Character, SCharacterMovementComponent& Movement, float FixedDt)
+        {
+            constexpr float kArrived = 0.001f;
+            // The body starts across this far below the ledge, so it rounds the edge instead of turning a corner.
+            constexpr float kRounds = 0.12f;
+            const FVector3 Before = Character.Position;
+            const float Stride = Movement.VaultSpeed * FixedDt;
+            const FVector3 Flat(Movement.VaultTo.x - Before.x, 0.0f, Movement.VaultTo.z - Before.z);
+            const float Across = Math::Length(Flat);
+            if (Across > kArrived)
+            {
+                Character.Position.y = Math::Min(Before.y + Stride, Math::Max(Movement.VaultTop, Before.y));
+                if (Movement.VaultTop - Character.Position.y < kRounds)
+                {
+                    Character.Position += Flat * (Math::Min(Stride, Across) / Across);
+                }
+            }
+            else
+            {
+                Character.Position.y = Math::Max(Before.y - Stride * 2.0f, Movement.VaultTo.y);
+                Movement.bVaulting = Character.Position.y > Movement.VaultTo.y + kArrived;
+            }
+            Movement.Velocity = (Character.Position - Before) / FixedDt;
+            Character.Velocity = Movement.Velocity;
+        }
+
         // A resting character runs none of the world queries below, so everything that could move it wakes it here.
         bool ShouldWakeResting(const FPhysicsCharacterHandle& Character, const SCharacterMovementComponent& Movement)
         {
@@ -1546,6 +1668,9 @@ namespace Lumina::Physics
         Out.bGrounded      = Character.bGrounded;
         Out.TetherLength   = Movement->TetherLength;
         Out.TetherAnchor   = Movement->TetherAnchor;
+        Out.bVaulting      = Movement->bVaulting;
+        Out.VaultTop       = Movement->VaultTop;
+        Out.VaultTo        = Movement->VaultTo;
         return true;
     }
 
@@ -1573,6 +1698,9 @@ namespace Lumina::Physics
         Movement->GroundNormal = State.GroundNormal;
         Movement->TetherLength = State.TetherLength;
         Movement->TetherAnchor = State.TetherAnchor;
+        Movement->bVaulting    = State.bVaulting;
+        Movement->VaultTop     = State.VaultTop;
+        Movement->VaultTo      = State.VaultTo;
         Physics->LastBodyPosition = State.Position;
         Physics->LastBodyRotation = State.Rotation;
         return true;
@@ -1682,6 +1810,27 @@ namespace Lumina::Physics
             const float TargetYaw = Math::Atan2(DesiredDirection.x, DesiredDirection.z);
             const FQuat Yawed = FQuat(FVector3(0.0f, TargetYaw, 0.0f));
             TargetRotation = Math::Slerp(TargetRotation, Yawed, Math::Clamp(Movement.RotationRate * FixedDt, 0.0f, 1.0f));
+        }
+
+        Movement.bVaulting = Movement.bVaulting && !Movement.bPendingLaunch;
+        if (Movement.bPendingJump && !Movement.bVaulting && Movement.VaultHeight > 0.0f && Movement.TetherLength <= 0.0f)
+        {
+            FMoverPlanes Ahead;
+            InitMoverQuery(Ahead, Character, Work.Entity);
+            Ahead.bCollideWithCharacters = false;
+            const float Yaw = Math::Radians(Movement.PendingLookYaw);
+            FindVault(WorldId, Character, Movement, Ahead, Character.WorldFilter, bHasMovementInput ? DesiredDirection : FVector3(Math::Sin(Yaw), 0.0f, Math::Cos(Yaw)));
+        }
+        if (Movement.bVaulting)
+        {
+            Movement.bPendingJump = false;
+            StepVault(Character, Movement, FixedDt);
+            Character.Rotation = TargetRotation;
+            Character.bGrounded = false;
+            LeaveGround(Character);
+            Movement.bGrounded = false;
+            Movement.GroundEntity = ECS::NullEntity;
+            return;
         }
 
         FVector3 HorizontalVelocity(Movement.Velocity.x, 0.0f, Movement.Velocity.z);
