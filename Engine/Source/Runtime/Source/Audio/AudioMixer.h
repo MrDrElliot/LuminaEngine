@@ -83,6 +83,10 @@ namespace Lumina
 		// The voice the device thread has actually started in this slot, zero before any.
 		uint32 GetSlotGeneration(uint32 Slot) const;
 
+		// What a voice is worth to the listener, how loud it would come out, or kIrreplaceable for one nothing would start again if it were cut.
+		static constexpr float kIrreplaceable = 3.402823466e+38f;
+		float GetSlotWorth(uint32 Slot) const;
+
 		// True while the device thread may still read the source of this exact voice.
 		bool IsVoiceLive(uint32 Slot, uint32 Generation) const;
 
@@ -103,6 +107,7 @@ namespace Lumina
 			const uint64 Audible = AudibleOwner.load(Atomic::MemoryOrderRelaxed);
 			return Owner == 0 || Audible == 0 || Owner == Audible;
 		}
+		void SetBusLowPass(EAudioBus Bus, float CutoffHz);
 		void SetBusReverbSend(EAudioBus Bus, float Send);
 		float GetBusReverbSend(EAudioBus Bus) const;
 
@@ -300,6 +305,7 @@ namespace Lumina
 
 		TAtomic<uint8>  SlotState[MaxVoices];
 		TAtomic<uint64> SlotFrame[MaxVoices];
+		TAtomic<float>  SlotWorth[MaxVoices];
 
 		// Stored after SlotState, so a reader that loads it first is guaranteed that voice's state or a later one.
 		TAtomic<uint32> SlotGeneration[MaxVoices];
@@ -308,6 +314,7 @@ namespace Lumina
 		TAtomic<bool>  BusMuted[NumAudioBuses];
 		TAtomic<uint64> AudibleOwner{0};
 		TAtomic<float> BusPitches[NumAudioBuses];
+		TAtomic<float> BusLowPasses[NumAudioBuses];
 		TAtomic<float> BusReverbSends[NumAudioBuses];
 
 		// Seqlock per listener; odd means a write is in flight, so the reader retries.

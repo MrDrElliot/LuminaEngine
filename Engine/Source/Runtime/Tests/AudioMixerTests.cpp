@@ -196,6 +196,38 @@ TEST(AudioMixer, AppliesBusAndMasterVolume)
     EXPECT_FLOAT_EQ(Out[0], 0.0f);
 }
 
+TEST(AudioMixer, ALowPassOnTheMasterBusMufflesEveryVoiceAndOpensAgain)
+{
+    FAudioMixer Mixer;
+    ASSERT_TRUE(Mixer.Initialize(kMixRate, 2));
+    Mixer.SetVolumeSmoothing(0.0f);
+
+    // Eight frames a cycle, far above where the bus is cut.
+    FMixerTestSource Source(kMixRate, 1, 8, -0.35f, 0.1f);
+    FMixerVoiceDesc Desc = MakeDesc(0, &Source);
+    Desc.Params.bLooping = true;
+    ASSERT_TRUE(Mixer.StartVoice(Desc));
+
+    TVector<float> Out(4096, 0.0f);
+    const auto Heard = [&]
+    {
+        // The filter glides to a new cut over many blocks.
+        for (int32 Block = 0; Block < 24; ++Block)
+        {
+            Mixer.RenderAudio(Out.GetData(), 2048);
+        }
+        return MixerPeak(Out);
+    };
+    const float Open = Heard();
+    EXPECT_GT(Open, 0.2f);
+
+    Mixer.SetBusLowPass(EAudioBus::Master, 400.0f);
+    EXPECT_LT(Heard(), Open * 0.05f);
+
+    Mixer.SetBusLowPass(EAudioBus::Master, 20000.0f);
+    EXPECT_NEAR(Heard(), Open, Open * 0.1f);
+}
+
 TEST(AudioMixer, PansAcrossTheStereoField)
 {
     FAudioMixer Mixer;

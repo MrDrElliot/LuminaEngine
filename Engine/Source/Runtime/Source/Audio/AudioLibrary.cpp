@@ -217,6 +217,11 @@ namespace Lumina
         Audio::Context().SetBusPitch(SafeBus(Bus), Pitch);
     }
 
+    void Audio::SetBusLowPass(EAudioBus Bus, float CutoffHz)
+    {
+        Audio::Context().SetBusLowPass(SafeBus(Bus), CutoffHz);
+    }
+
     void Audio::SetBusReverbSend(EAudioBus Bus, float SendLevel)
     {
         Audio::Context().SetBusReverbSend(SafeBus(Bus), SendLevel);

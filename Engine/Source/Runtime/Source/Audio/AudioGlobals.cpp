@@ -67,6 +67,7 @@ namespace Lumina
             void SetAudibleOwner(uint64) override {}
             bool IsOwnerAudible(uint64) const override { return true; }
 
+            void SetBusLowPass(EAudioBus, float) override {}
             void SetBusReverbSend(EAudioBus, float) override {}
             float GetBusReverbSend(EAudioBus) const override { return 0.0f; }
 

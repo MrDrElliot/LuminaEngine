@@ -179,9 +179,10 @@ namespace Lumina
 			return ClaimSlot(FreeSlot, true);
 		}
 
-		// Steal the quietest-priority voice strictly below ours; ties keep the older voice.
+		// The least important voice gives way, and among equals the one missed least. One as important as the new sound only does when it was ending anyway, so a loop is never cut for a footstep.
 		uint32 Victim = MaxVoiceSlots;
 		uint8 VictimPriority = Priority;
+		float VictimWorth = FAudioMixer::kIrreplaceable;
 		for (uint32 i = 0; i < MaxVoiceSlots; ++i)
 		{
 			if (SlotState[i].load(Atomic::MemoryOrderRelaxed) == (uint8)EAudioVoiceState::Free)
@@ -189,9 +190,12 @@ namespace Lumina
 				continue;
 			}
 			const uint8 SlotPri = SlotPriority[i].load(Atomic::MemoryOrderRelaxed);
-			if (SlotPri < VictimPriority)
+			// Until the mixer starts a voice, its slot still tells of the one before.
+			const float Worth = Mixer.GetSlotGeneration(i) == SlotGeneration[i].load(Atomic::MemoryOrderRelaxed) ? Mixer.GetSlotWorth(i) : FAudioMixer::kIrreplaceable;
+			if (SlotPri < VictimPriority || (SlotPri == VictimPriority && Worth < VictimWorth))
 			{
 				VictimPriority = SlotPri;
+				VictimWorth = Worth;
 				Victim = i;
 			}
 		}

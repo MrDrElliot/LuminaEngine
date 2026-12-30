@@ -120,6 +120,9 @@ namespace Lumina
 		virtual void SetAudibleOwner(uint64 Owner) = 0;
 		NODISCARD virtual bool IsOwnerAudible(uint64 Owner) const = 0;
 
+		// Everything on the bus is heard without what lies above this many hertz, and the master bus muffles them all.
+		virtual void SetBusLowPass(EAudioBus Bus, float CutoffHz) = 0;
+
 		// 0 disables the bus's wet branch. The reverb network is built on first use.
 		virtual void SetBusReverbSend(EAudioBus Bus, float SendLevel) = 0;
 		NODISCARD virtual float GetBusReverbSend(EAudioBus Bus) const = 0;

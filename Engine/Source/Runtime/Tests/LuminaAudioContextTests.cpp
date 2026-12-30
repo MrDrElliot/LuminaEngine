@@ -266,6 +266,64 @@ TEST(LuminaAudioContext, StealingPlayingVoicesKeepsSlotAccountingIntact)
         << "stolen slots leaked";
 }
 
+TEST(LuminaAudioContext, AFullPoolGivesUpItsQuietestEqualForANewSoundButNeverALoop)
+{
+    if (!Jobs::IsRuntimeRunning())
+    {
+        GTEST_SKIP() << "the job system is required for the audio pump";
+    }
+
+    FLuminaAudioContext Context;
+    Context.SetBusVolume(EAudioBus::Master, 0.0f);
+
+    if (Context.GetDeviceInfo().PeriodFrames == 0)
+    {
+        GTEST_SKIP() << "no audio endpoint available, so the mixer never runs";
+    }
+
+    constexpr uint32 Cap = 4;
+    Context.SetMaxVoiceCount(Cap);
+    const TSharedPtr<FAudioData> Clip = MakeSineClip(480000);
+
+    SAudioPlayParams Loop;
+    Loop.bLooping = true;
+    Loop.Volume = 0.05f;
+    SAudioPlayParams Loud;
+    Loud.Volume = 0.9f;
+    SAudioPlayParams Quiet;
+    Quiet.Volume = 0.2f;
+    const SAudioHandle Ambience = Context.PlayAudio(Clip, Loop);
+    const SAudioHandle First = Context.PlayAudio(Clip, Loud);
+    const SAudioHandle Faint = Context.PlayAudio(Clip, Quiet);
+    const SAudioHandle Second = Context.PlayAudio(Clip, Loud);
+    ASSERT_TRUE(PumpUntil(Context, [&] { return Context.GetPlaybackFrame(Second) > 0u && Context.GetPlaybackFrame(Ambience) > 0u; }));
+
+    const SAudioHandle Newcomer = Context.PlayAudio(Clip, Loud);
+    EXPECT_TRUE(Newcomer.IsValid()) << "a full pool refused a sound as important as the ones holding it";
+    EXPECT_EQ(Newcomer.Index, Faint.Index) << "the quietest one should have made room";
+    ASSERT_TRUE(PumpUntil(Context, [&] { return Context.GetPlaybackFrame(Newcomer) > 0u; }));
+    EXPECT_NE(Context.GetVoiceState(Ambience), EAudioVoiceState::Free) << "a loop was cut though nothing would start it again";
+    EXPECT_NE(Context.GetVoiceState(First), EAudioVoiceState::Free);
+    EXPECT_NE(Context.GetVoiceState(Second), EAudioVoiceState::Free);
+    EXPECT_EQ(Context.GetActiveVoiceCount(), Cap);
+
+    // With nothing but loops left to give up, an equal is still refused and something more important is not.
+    Context.StopAllSounds(EAudioStopMode::Immediate, 0.0f);
+    ASSERT_TRUE(PumpUntil(Context, [&] { return Context.GetActiveVoiceCount() == 0u; }));
+    for (uint32 Index = 0; Index < Cap; ++Index)
+    {
+        ASSERT_TRUE(Context.PlayAudio(Clip, Loop).IsValid());
+    }
+    ASSERT_TRUE(PumpUntil(Context, [&] { return Context.GetActiveVoiceCount() == Cap; }));
+    Threading::Sleep(40);
+    EXPECT_FALSE(Context.PlayAudio(Clip, Loud).IsValid());
+    Loud.Priority = 200;
+    EXPECT_TRUE(Context.PlayAudio(Clip, Loud).IsValid());
+
+    Context.StopAllSounds(EAudioStopMode::Immediate, 0.0f);
+    ASSERT_TRUE(PumpUntil(Context, [&] { return Context.GetActiveVoiceCount() == 0u; }));
+}
+
 TEST(LuminaAudioContext, StolenSlotIsNotFreedWhenItsOldVoiceFinishesBeforeTheNewOneStarts)
 {
     if (!Jobs::IsRuntimeRunning())

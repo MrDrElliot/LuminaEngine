@@ -27,6 +27,8 @@ namespace Lumina
 		constexpr float kRealGain = 0.002f;
 
 		constexpr float kOpenCutoff = 20000.0f;
+		// Past any device rate, so an open bus leaves its voices out of the filter altogether.
+		constexpr float kNoCutoff = 1.0e6f;
 		constexpr float kAirAbsorptionPerMeter = 0.03f;
 		constexpr float kRearCutoffSpeakers = 7000.0f;
 		constexpr float kRearCutoffHeadphones = 11000.0f;
@@ -260,6 +262,7 @@ namespace Lumina
 			Voices[i] = FVoice();
 			SlotState[i].store((uint8)EAudioVoiceState::Free, Atomic::MemoryOrderRelaxed);
 			SlotFrame[i].store(0, Atomic::MemoryOrderRelaxed);
+			SlotWorth[i].store(kIrreplaceable, Atomic::MemoryOrderRelaxed);
 			SlotGeneration[i].store(0, Atomic::MemoryOrderRelaxed);
 		}
 
@@ -268,6 +271,7 @@ namespace Lumina
 			BusVolumes[i].store(1.0f, Atomic::MemoryOrderRelaxed);
 			BusMuted[i].store(false, Atomic::MemoryOrderRelaxed);
 			BusPitches[i].store(1.0f, Atomic::MemoryOrderRelaxed);
+			BusLowPasses[i].store(kNoCutoff, Atomic::MemoryOrderRelaxed);
 			BusReverbSends[i].store(0.0f, Atomic::MemoryOrderRelaxed);
 		}
 
@@ -365,6 +369,11 @@ namespace Lumina
 		return Slot < MaxVoices ? SlotFrame[Slot].load(Atomic::MemoryOrderRelaxed) : 0;
 	}
 
+	float FAudioMixer::GetSlotWorth(uint32 Slot) const
+	{
+		return Slot < MaxVoices ? SlotWorth[Slot].load(Atomic::MemoryOrderRelaxed) : kIrreplaceable;
+	}
+
 	void FAudioMixer::PublishSlot(uint32 Slot, EAudioVoiceState State, uint64 Frame)
 	{
 		SlotFrame[Slot].store(Frame, Atomic::MemoryOrderRelaxed);
@@ -394,6 +403,11 @@ namespace Lumina
 	void FAudioMixer::SetBusPitch(EAudioBus Bus, float Pitch)
 	{
 		BusPitches[(uint32)Bus].store(Math::Clamp(Pitch, MinRatio, MaxRatio), Atomic::MemoryOrderRelaxed);
+	}
+
+	void FAudioMixer::SetBusLowPass(EAudioBus Bus, float CutoffHz)
+	{
+		BusLowPasses[(uint32)Bus].store(CutoffHz >= kOpenCutoff ? kNoCutoff : Math::Max(CutoffHz, 20.0f), Atomic::MemoryOrderRelaxed);
 	}
 
 	void FAudioMixer::SetBusReverbSend(EAudioBus Bus, float Send)
@@ -604,6 +618,7 @@ namespace Lumina
 				Voice.Source->Seek(Desc.Params.StartFrame);
 			}
 
+			SlotWorth[Desc.Slot].store(kIrreplaceable, Atomic::MemoryOrderRelaxed);
 			PublishSlot(Desc.Slot, Voice.bPaused ? EAudioVoiceState::Paused : EAudioVoiceState::Playing, 0);
 			SlotGeneration[Desc.Slot].store(Desc.Generation, Atomic::MemoryOrderRelease);
 		}
@@ -898,7 +913,8 @@ namespace Lumina
 		Block.Bucket   = FAudioResampler::BucketForRatio(Block.Ratio);
 		Block.DryGain  = Gain;
 		Block.SendGain = Send;
-		Block.LowCut   = Math::Min(LowCut, Nyquist);
+		const float BusCut = Math::Min(BusLowPasses[(uint32)Voice.Bus].load(Atomic::MemoryOrderRelaxed), BusLowPasses[(uint32)EAudioBus::Master].load(Atomic::MemoryOrderRelaxed));
+		Block.LowCut   = Math::Min(Math::Min(LowCut, BusCut), Nyquist);
 		Block.HighCut  = Voice.HighPassCutoff;
 
 		const uint32 BusIndex = (uint32)Voice.Bus;
@@ -1473,6 +1489,7 @@ namespace Lumina
 					continue;
 				}
 
+				SlotWorth[Slot].store(Voice.bGenerated || Voice.Source->IsLooping() ? kIrreplaceable : Voice.Block.Audibility, Atomic::MemoryOrderRelaxed);
 				OrderSlots[Candidates++] = Slot;
 			}
 		}

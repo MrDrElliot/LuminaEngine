@@ -33,6 +33,7 @@ namespace Lumina
 		// Moves past NumFrames without producing them and returns how many there were, so a silent voice keeps its place.
 		virtual uint32 Skip(uint32 NumFrames);
 		virtual void SetLooping(bool bInLooping) { (void)bInLooping; }
+		virtual bool IsLooping() const { return false; }
 
 		// False for generated sources, which have no timeline to scrub and are never auto-collected.
 		virtual bool IsSeekable() const { return false; }
@@ -60,6 +61,7 @@ namespace Lumina
 		void Seek(uint64 Frame) override;
 		uint32 Skip(uint32 NumFrames) override;
 		void SetLooping(bool bInLooping) override { bLooping = bInLooping; }
+		bool IsLooping() const override { return bLooping; }
 		bool IsSeekable() const override { return true; }
 
 	private:

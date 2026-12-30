@@ -126,6 +126,19 @@ namespace Lumina
         PROPERTY()
         int32 ManagedBindings = 0;
 
+        // Sounds holding a voice, those of them loud enough to be mixed, and the starts refused since launch because every voice was taken.
+        PROPERTY()
+        int32 Voices = 0;
+
+        PROPERTY()
+        int32 VoicesHeard = 0;
+
+        PROPERTY()
+        int32 VoiceLimit = 0;
+
+        PROPERTY()
+        int32 VoicesDropped = 0;
+
         PROPERTY()
         TVector<SEngineWorldStats> Worlds;
     };

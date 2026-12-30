@@ -140,6 +140,10 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API void SetBusPitch(EAudioBus Bus, float Pitch);
 
+        /** Takes everything above the cutoff out of what the bus plays, 20000 to open it again. The master bus muffles them all. */
+        FUNCTION()
+        RUNTIME_API void SetBusLowPass(EAudioBus Bus, float CutoffHz);
+
         FUNCTION()
         RUNTIME_API void SetBusReverbSend(EAudioBus Bus, float SendLevel);
 

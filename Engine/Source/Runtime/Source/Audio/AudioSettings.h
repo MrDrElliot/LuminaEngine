@@ -51,7 +51,7 @@ namespace Lumina
 		PROPERTY(Editable, Category = "Output")
 		uint32 PeriodFrames = 0;
 
-		/** Hard cap on simultaneous voices. New voices evict lower-priority ones once this is hit. */
+		/** Hard cap on simultaneous voices. Once this is hit a new voice takes the place of the least important one, and of the quietest among equals. */
 		PROPERTY(Editable, Category = "Output", ClampMin = 8, ClampMax = 256)
 		uint32 MaxVoices = 128;
 
@@ -139,7 +139,7 @@ namespace Lumina
 		PROPERTY(Editable, Category = "Reverb", ClampMin = 0.0f, ClampMax = 1.0f)
 		float AmbientReverbSend = 0.5f;
 
-		float GetBusVolume(EAudioBus Bus) const;
+		RUNTIME_API float GetBusVolume(EAudioBus Bus) const;
 		void SetBusVolume(EAudioBus Bus, float Volume);
 		float GetBusReverbSend(EAudioBus Bus) const;
 

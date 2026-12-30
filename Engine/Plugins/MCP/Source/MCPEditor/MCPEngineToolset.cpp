@@ -2,6 +2,7 @@
 
 #include "Agent/AgentObjectEdit.h"
 #include "Agent/AgentToolMarshal.h"
+#include "Audio/AudioGlobals.h"
 #include "Core/Engine/Engine.h"
 #include "Config/Config.h"
 #include "Core/Delegates/ScriptDelegate.h"
@@ -81,6 +82,12 @@ namespace Lumina::MCP
 
             Out.LiveObjects = Object::Internal::GetNumAliveObjects();
             Out.ManagedBindings = (int32)GetLiveManagedBindingCount();
+
+            const IAudioContext& Audio = Audio::Context();
+            Out.Voices = (int32)Audio.GetActiveVoiceCount();
+            Out.VoicesHeard = (int32)Audio.GetAudibleVoiceCount();
+            Out.VoiceLimit = (int32)Audio.GetMaxVoiceCount();
+            Out.VoicesDropped = (int32)Audio.GetDroppedVoiceCount();
 
             if (Global::GWorldManager != nullptr)
             {

@@ -81,6 +81,7 @@ namespace Lumina
 		void SetVoiceOwner(uint64 Owner) override { VoiceOwner.store(Owner, Atomic::MemoryOrderRelaxed); }
 		void SetAudibleOwner(uint64 Owner) override { Mixer.SetAudibleOwner(Owner); }
 		bool IsOwnerAudible(uint64 Owner) const override { return Mixer.IsOwnerAudible(Owner); }
+		void SetBusLowPass(EAudioBus Bus, float CutoffHz) override { Mixer.SetBusLowPass(Bus, CutoffHz); }
 		void SetBusReverbSend(EAudioBus Bus, float SendLevel) override { Mixer.SetBusReverbSend(Bus, SendLevel); }
 		float GetBusReverbSend(EAudioBus Bus) const override { return Mixer.GetBusReverbSend(Bus); }
 
