@@ -131,6 +131,19 @@ TEST(NavSourceTracking, AnObstacleMovedOntoOpenGroundRebakesBothItsTiles)
     World.Stop();
 }
 
+TEST(NavVolumes, NothingIsKeptOnDiskUnlessTheVolumeAsks)
+{
+    SNavMeshComponent Volume;
+    EXPECT_FALSE(Volume.bKeepTilesOnDisk) << "a world generated or moving at runtime must not fill the player's disk";
+
+    Volume.bKeepTilesOnDisk = true;
+    const SNavMeshComponent Copy(Volume);
+    SNavMeshComponent Assigned;
+    Assigned = Volume;
+    EXPECT_TRUE(Copy.bKeepTilesOnDisk);
+    EXPECT_TRUE(Assigned.bKeepTilesOnDisk);
+}
+
 TEST(NavSourceTracking, AColliderAddedAfterTheBakeCarvesTheMesh)
 {
     NavTest::FNavWorld World;

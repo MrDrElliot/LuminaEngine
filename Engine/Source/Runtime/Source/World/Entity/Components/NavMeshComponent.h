@@ -124,6 +124,7 @@ namespace Lumina
             , bAutoBake(Other.bAutoBake)
             , bDynamicRebuild(Other.bDynamicRebuild)
             , DynamicRebuildInterval(Other.DynamicRebuildInterval)
+            , bKeepTilesOnDisk(Other.bKeepTilesOnDisk)
             , Center(Other.Center)
             , Extents(Other.Extents)
             , Tiles(Other.Tiles)
@@ -144,6 +145,7 @@ namespace Lumina
                 bAutoBake              = Other.bAutoBake;
                 bDynamicRebuild        = Other.bDynamicRebuild;
                 DynamicRebuildInterval = Other.DynamicRebuildInterval;
+                bKeepTilesOnDisk       = Other.bKeepTilesOnDisk;
                 Center                 = Other.Center;
                 Extents                = Other.Extents;
                 Tiles                  = Other.Tiles;
@@ -179,6 +181,10 @@ namespace Lumina
         // Seconds between geometry change scans, where zero scans every tick and walks every collider.
         PROPERTY(Editable, Category = "NavMesh|Dynamic", Units = "s", ClampMin = 0.0f)
         float DynamicRebuildInterval = 0.25f;
+
+        // Writes each finished tile to the player's disk to be read back when the same ground returns, which only pays off in worlds that come back unchanged.
+        PROPERTY(Editable, Category = "NavMesh|Dynamic")
+        bool bKeepTilesOnDisk = false;
 
         /** World-space center of the bake volume. */
         PROPERTY(Editable, Category = "NavMesh|Bounds")

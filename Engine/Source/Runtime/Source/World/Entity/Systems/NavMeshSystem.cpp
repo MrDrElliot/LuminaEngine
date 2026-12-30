@@ -1951,9 +1951,9 @@ namespace Lumina
             }
         }
 
-        FDerivedDataStore* FinishedTiles()
+        FDerivedDataStore* FinishedTiles(const SNavMeshComponent& Comp)
         {
-            return Global::GEngine != nullptr ? &Global::GEngine->GetDerivedData() : nullptr;
+            return Comp.bKeepTilesOnDisk && Global::GEngine != nullptr ? &Global::GEngine->GetDerivedData() : nullptr;
         }
 
         // Kicks an async bake; a no-op if one is already in flight.
@@ -1982,7 +1982,7 @@ namespace Lumina
 
             // The snapshot reads the registry so it stays here, while emitting its triangles moves to the bake worker.
             FNavBuildInput Input;
-            Input.Finished = FinishedTiles();
+            Input.Finished = FinishedTiles(Comp);
             TVector<FNavSourcePrim> Prims;
             SnapshotBuildInput(Queries, Sources, Comp, Input, Prims);
 
@@ -2477,12 +2477,14 @@ namespace Lumina
                     FVector3                GatherMax;
                     SNavBuildSettings       Settings;
                     FNavBuildOutput         Layout;
+                    FDerivedDataStore*      Finished = nullptr;
                 };
                 auto Snap = MakeShared<FInputSnapshot>();
                 Snap->BakeMin  = Comp.Center - Comp.GetWorldExtents();
                 Snap->BakeMax  = Comp.Center + Comp.GetWorldExtents();
                 Snap->Settings = Comp.Settings;
                 Snap->Layout   = Comp.Runtime.LiveLayout;
+                Snap->Finished = FinishedTiles(Comp);
 
                 // Gathering the whole volume for a few dirty tiles costs a full bake, so narrow it to their footprint.
                 {
@@ -2525,7 +2527,7 @@ namespace Lumina
                     Input.BoundsMin = Snap->BakeMin;
                     Input.BoundsMax = Snap->BakeMax;
                     Input.Settings  = Snap->Settings;
-                    Input.Finished  = FinishedTiles();
+                    Input.Finished  = Snap->Finished;
 
                     for (const FNavSourcePrim& Prim : Snap->Prims)
                     {
