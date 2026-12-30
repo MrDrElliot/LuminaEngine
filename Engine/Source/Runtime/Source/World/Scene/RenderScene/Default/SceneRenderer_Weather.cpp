@@ -38,9 +38,11 @@ namespace Lumina
         constexpr float  kFieldTrailDecay          = 0.9995f;
         // Prints in snow outlast a wet footprint by minutes.
         constexpr float  kSnowTrailDecay           = 0.99997f;
-        constexpr uint32 kInteractionSplashVertices = (1u + 10u + 24u) * 6u;
-        // Frames a splash may still be in flight after the last one spawned.
-        constexpr uint32 kSplashDrawFrames         = 180u;
+        // Quads one splash draws at most, as laid out in Includes/RainCommon.slang.
+        constexpr uint32 kRainSplashQuads          = 9u;
+        constexpr uint32 kImpactSplashQuads        = 1u + 10u + 24u;
+        // Longer than any splash lasts.
+        constexpr float  kSplashDrawSeconds        = 1.0f;
 
         // Seconds of fall a flake smears across, short since a slow tumbling flake barely blurs.
         constexpr float  kSnowExposure             = 0.012f;
@@ -116,8 +118,21 @@ namespace Lumina
             float                         SoftFadeDistance;
             uint32                        SceneColor = Constants::kIndexNoneU32;
             uint32                        _Pad0;
+            RHI::TGPUSpan<uint32>         SplashQuads;
         };
-        static_assert(sizeof(FRainDrawPC) == 64, "FRainDrawPC must match FRainDrawArgs in RainCommon.slang.");
+        static_assert(sizeof(FRainDrawPC) == 80, "FRainDrawPC must match FRainDrawArgs in RainCommon.slang.");
+
+        struct FRainSplashCullPC
+        {
+            RHI::TGPUSpan<FRainSplashGPU> Splashes;
+            RHI::TGPUSpan<uint32>         Visible;
+            RHI::TGPUSpan<uint32>         Args;
+            uint32                        bImpact;
+            uint32                        _Pad0;
+            uint32                        _Pad1;
+            uint32                        _Pad2;
+        };
+        static_assert(sizeof(FRainSplashCullPC) == 64, "FRainSplashCullPC must match RainSplashCull.slang.");
 
         struct FRainHazePC
         {
@@ -158,11 +173,10 @@ namespace Lumina
         };
         static_assert(sizeof(FWeatherImpactSpawnPC) == 48, "FWeatherImpactSpawnPC must match WeatherImpactSpawn.slang.");
 
-        // Match kSplashVertices and kDripVertices in Includes/RainCommon.slang.
-        constexpr uint32 kSplashVertices     = 54u;
+        // Matches kDripVertices in Includes/RainCommon.slang.
         constexpr uint32 kDripVertices       = 36u;
-        // Frames a drip site may still be dripping after the last one was found.
-        constexpr uint32 kDripDrawFrames     = 600u;
+        // Seconds a drip site may still be dripping after the last one was found.
+        constexpr float  kDripDrawSeconds    = 10.0f;
     }
 
     void FDefaultSceneRenderer::PublishWeatherGlobals(FSceneGlobalData& Globals)
@@ -389,7 +403,7 @@ namespace Lumina
                 DispatchCompute(CL, SpawnShader, PC, RenderUtils::GetGroupCount(Count, 64u));
 
                 WeatherSplashCursor      = (WeatherSplashCursor + Count) % kWeatherImpactSplashCapacity;
-                WeatherSplashQuietFrames = 0u;
+                WeatherSplashQuietSeconds = 0.0f;
             }
         }
 
@@ -406,6 +420,7 @@ namespace Lumina
         }
 
         // The refraction copy is free again once the water has drawn, and the drops cannot sample the image they blend into.
+        SCENE_GPU_SCOPE(CL, "Rain Refraction Copy");
         Barriers::SceneToTransfer(CL);
         RHI::CmdCopyTexture(CL, HDR.Texture, RHI::FTextureSlice{}, SceneColor.Texture, RHI::FTextureSlice{});
         Barriers::TransferToShaders(CL);
@@ -419,10 +434,10 @@ namespace Lumina
         const FFrameData::FWeather& Weather = Frame.Weather;
         uint32 NumDrops  = Weather.bActive && Weather.bDrops ? Weather.NumDrops : 0u;
         uint32 NumFlakes = Weather.bActive ? Weather.NumFlakes : 0u;
-        const bool bImpactSplashes = WeatherSplashBuffer && WeatherSplashQuietFrames <= kSplashDrawFrames;
+        const bool bImpactSplashes = WeatherSplashBuffer && WeatherSplashQuietSeconds <= kSplashDrawSeconds;
         const bool bRainMap        = Weather.bActive && Weather.OcclusionShadowDataIndex != Constants::kIndexNone && RainOcclusionImage.IsValid();
         uint32 NumDripSpawns = bRainMap ? Weather.NumDripSpawns : 0u;
-        if (NumDrops == 0u && NumFlakes == 0u && !bImpactSplashes && NumDripSpawns == 0u && RainDripQuietFrames > kDripDrawFrames)
+        if (NumDrops == 0u && NumFlakes == 0u && !bImpactSplashes && NumDripSpawns == 0u && RainDripQuietSeconds > kDripDrawSeconds)
         {
             return;
         }
@@ -435,10 +450,11 @@ namespace Lumina
         static const FShaderH ImpactSplashShader = FShaderLibrary::Get("WeatherSplashVertex.slang");
         static const FShaderH PixelShader        = FShaderLibrary::Get("RainPixel.slang");
         static const FShaderH HazeShader         = FShaderLibrary::Get("RainHaze.slang");
+        static const FShaderH SplashCullShader   = FShaderLibrary::Get("RainSplashCull.slang");
         static const FShaderH DripSpawnShader    = FShaderLibrary::Get("RainDripSpawn.slang");
         static const FShaderH DripShader         = FShaderLibrary::Get("RainDripVertex.slang");
         if (!CullShader || !SpawnShader || !StreakShader || !RainSplashShader || !FlakeShader || !ImpactSplashShader || !PixelShader || !HazeShader
-            || !DripSpawnShader || !DripShader)
+            || !DripSpawnShader || !DripShader || !SplashCullShader)
         {
             return;
         }
@@ -460,15 +476,21 @@ namespace Lumina
         }
         if (bImpactSplashes)
         {
-            ++WeatherSplashQuietFrames;
+            WeatherSplashQuietSeconds += Frame.SceneGlobalData.DeltaTime;
         }
         if (NumDripSpawns > 0u)
         {
             ReserveBuffer(CL, RainDripBuffer, (uint64)kWeatherRainDripCapacity * sizeof(FRainDripGPU));
             NumDripSpawns = RainDripBuffer ? NumDripSpawns : 0u;
         }
-        RainDripQuietFrames = NumDripSpawns > 0u ? 0u : Math::Min(RainDripQuietFrames, kDripDrawFrames) + 1u;
-        const bool bDrips = RainDripBuffer && RainDripQuietFrames <= kDripDrawFrames;
+        RainDripQuietSeconds = NumDripSpawns > 0u ? 0.0f : RainDripQuietSeconds + Frame.SceneGlobalData.DeltaTime;
+        const bool bDrips = RainDripBuffer && RainDripQuietSeconds <= kDripDrawSeconds;
+        const bool bSplashes = NumDrops > 0u || bImpactSplashes;
+        if (bSplashes)
+        {
+            ReserveBuffer(CL, SplashQuadBuffer, (uint64)((kWeatherRainSplashCapacity * kRainSplashQuads) + (kWeatherImpactSplashCapacity * kImpactSplashQuads)) * sizeof(uint32));
+            ReserveBuffer(CL, SplashArgsBuffer, 2u * sizeof(RHI::FDrawIndirectArguments));
+        }
 
         const FSceneImage& HDR   = GetNamedImage(ENamedImage::HDR);
         const FSceneImage& Depth = GetNamedImage(ENamedImage::DepthAttachment);
@@ -479,6 +501,7 @@ namespace Lumina
         const bool bHaze = Rain.Intensity * (Rain.HazeDensity + Rain.CurtainDensity) > 0.0f;
         if (NumDrops > 0u && bHaze && HDR.GetMipUAVIndex(0) >= 0)
         {
+            SCENE_GPU_SCOPE(CL, "Rain Haze");
             FRainHazePC PC = {};
             PC.HDRUAV = (uint32)HDR.GetMipUAVIndex(0);
             PC.Width  = HDR.GetSizeX();
@@ -491,12 +514,18 @@ namespace Lumina
 
         const RHI::FGPURange RainArgs{ RainArgsBuffer.Gpu, sizeof(RHI::FDrawIndirectArguments) };
         const RHI::FGPURange SnowArgs{ SnowArgsBuffer.Gpu, sizeof(RHI::FDrawIndirectArguments) };
+        const auto SplashArgs = [&](uint32 bImpact)
+        {
+            return RHI::FGPURange{ SplashArgsBuffer.Gpu + bImpact * sizeof(RHI::FDrawIndirectArguments), sizeof(RHI::FDrawIndirectArguments) };
+        };
         const float RainExposure = CVarWeatherStreakExposure.GetValue() * Math::Max(Rain.StreakLength, 0.0f);
 
         FRainDrawPC RainPC = {};
         FRainDrawPC SnowPC = {};
-        if (NumDrops > 0u || NumFlakes > 0u || NumDripSpawns > 0u)
+        FRainDrawPC ImpactPC = {};
+        if (bSplashes || NumFlakes > 0u || NumDripSpawns > 0u)
         {
+            SCENE_GPU_SCOPE(CL, "Weather Cull");
             if (NumDrops > 0u)
             {
                 RHI::CmdMemset(CL, RainArgs, 0u);
@@ -504,6 +533,10 @@ namespace Lumina
             if (NumFlakes > 0u)
             {
                 RHI::CmdMemset(CL, SnowArgs, 0u);
+            }
+            if (bSplashes)
+            {
+                RHI::CmdMemset(CL, RHI::FGPURange{ SplashArgsBuffer.Gpu, 2u * sizeof(RHI::FDrawIndirectArguments) }, 0u);
             }
             Barriers::TransferToCompute(CL);
 
@@ -554,6 +587,33 @@ namespace Lumina
                 DispatchCompute(CL, DripSpawnShader, PC, RenderUtils::GetGroupCount(NumDripSpawns, 64u));
                 RainDripCursor = (RainDripCursor + NumDripSpawns) % kWeatherRainDripCapacity;
             }
+            // Splashes spawned just now are drawn this frame, so the lists are made once those are in.
+            const auto CullSplashes = [&](FRainDrawPC& Draw, uint32 bImpact)
+            {
+                FRainSplashCullPC PC = {};
+                PC.Splashes = Draw.Splashes;
+                PC.Visible  = bImpact != 0u
+                    ? RHI::TGPUSpan<uint32>::FromAddress(SplashQuadBuffer.Gpu + (kWeatherRainSplashCapacity * kRainSplashQuads) * sizeof(uint32), (kWeatherImpactSplashCapacity * kImpactSplashQuads))
+                    : RHI::TGPUSpan<uint32>::FromAddress(SplashQuadBuffer.Gpu, (kWeatherRainSplashCapacity * kRainSplashQuads));
+                PC.Args     = RHI::TGPUSpan<uint32>::FromAddress(SplashArgs(bImpact).Address, 4u);
+                PC.bImpact  = bImpact;
+                DispatchCompute(CL, SplashCullShader, PC, RenderUtils::GetGroupCount(bImpact != 0u ? kWeatherImpactSplashCapacity : kWeatherRainSplashCapacity, 64u));
+                Draw.SplashQuads = PC.Visible;
+            };
+            if (bSplashes)
+            {
+                Barriers::ComputeToCompute(CL);
+            }
+            if (NumDrops > 0u)
+            {
+                CullSplashes(RainPC, 0u);
+            }
+            if (bImpactSplashes)
+            {
+                ImpactPC.Splashes         = RHI::TGPUSpan<FRainSplashGPU>::FromAddress(WeatherSplashBuffer.Gpu, kWeatherImpactSplashCapacity);
+                ImpactPC.SoftFadeDistance = 0.15f;
+                CullSplashes(ImpactPC, 1u);
+            }
             if (NumFlakes > 0u)
             {
                 SnowPC.Visible          = CullField(SnowVisibleBuffer, SnowArgsBuffer, NumFlakes, kSnowExposure, 1u);
@@ -589,14 +649,17 @@ namespace Lumina
 
         if (NumDrops > 0u && DrawWith(StreakShader))
         {
+            SCENE_GPU_SCOPE(CL, "Rain Streaks");
             RHI::CmdDrawIndirect(CL, MakeArgs(RainPC), RainArgs, 1u, sizeof(RHI::FDrawIndirectArguments));
         }
         if (NumDrops > 0u && DrawWith(RainSplashShader))
         {
-            RHI::CmdDraw(CL, MakeArgs(RainPC), kSplashVertices, kWeatherRainSplashCapacity);
+            SCENE_GPU_SCOPE(CL, "Rain Splashes");
+            RHI::CmdDrawIndirect(CL, MakeArgs(RainPC), SplashArgs(0u), 1u, sizeof(RHI::FDrawIndirectArguments));
         }
         if (bDrips && DrawWith(DripShader))
         {
+            SCENE_GPU_SCOPE(CL, "Rain Drips");
             FRainDrawPC DripPC = {};
             DripPC.Drips            = RHI::TGPUSpan<FRainDripGPU>::FromAddress(RainDripBuffer.Gpu, kWeatherRainDripCapacity);
             DripPC.Exposure         = RainExposure;
@@ -606,14 +669,13 @@ namespace Lumina
         }
         if (NumFlakes > 0u && DrawWith(FlakeShader))
         {
+            SCENE_GPU_SCOPE(CL, "Snowflakes");
             RHI::CmdDrawIndirect(CL, MakeArgs(SnowPC), SnowArgs, 1u, sizeof(RHI::FDrawIndirectArguments));
         }
         if (bImpactSplashes && DrawWith(ImpactSplashShader))
         {
-            FRainDrawPC SplashPC = {};
-            SplashPC.Splashes         = RHI::TGPUSpan<FRainSplashGPU>::FromAddress(WeatherSplashBuffer.Gpu, kWeatherImpactSplashCapacity);
-            SplashPC.SoftFadeDistance = 0.15f;
-            RHI::CmdDraw(CL, MakeArgs(SplashPC), kInteractionSplashVertices, kWeatherImpactSplashCapacity);
+            SCENE_GPU_SCOPE(CL, "Impact Splashes");
+            RHI::CmdDrawIndirect(CL, MakeArgs(ImpactPC), SplashArgs(1u), 1u, sizeof(RHI::FDrawIndirectArguments));
         }
 
         RHI::CmdEndRenderPass(CL);
@@ -623,8 +685,8 @@ namespace Lumina
     void FDefaultSceneRenderer::ReleaseIdleWeatherResources()
     {
         const bool bInteraction = RenderFrame != nullptr && (RenderFrame->WeatherInteraction.bField || !RenderFrame->WeatherInteraction.InteractorRecords.IsEmpty());
-        if ((RenderFrame != nullptr && RenderFrame->Weather.bActive) || bInteraction || WeatherSplashQuietFrames <= kSplashDrawFrames
-            || RainDripQuietFrames <= kDripDrawFrames)
+        if ((RenderFrame != nullptr && RenderFrame->Weather.bActive) || bInteraction || WeatherSplashQuietSeconds <= kSplashDrawSeconds
+            || RainDripQuietSeconds <= kDripDrawSeconds)
         {
             return;
         }
@@ -644,6 +706,8 @@ namespace Lumina
         RainVisibleBuffer.Release();
         RainArgsBuffer.Release();
         RainSplashBuffer.Release();
+        SplashQuadBuffer.Release();
+        SplashArgsBuffer.Release();
         RainDripBuffer.Release();
         WeatherSplashBuffer.Release();
         SnowVisibleBuffer.Release();

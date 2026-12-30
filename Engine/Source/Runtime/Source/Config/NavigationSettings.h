@@ -73,7 +73,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Query", ClampMin = 0)
         int32 QueryPoolSlack = 2;
 
-        // Nav sources rechecked each tick in case gameplay code wrote a collider without raising its update signal.
+        // Nav sources rechecked every 60th of a second in case gameplay code wrote a collider without raising its update signal.
         PROPERTY(Editable, Category = "Bake", ClampMin = 0)
         int32 SourceVerifyBudget = 256;
 

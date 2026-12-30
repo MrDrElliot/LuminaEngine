@@ -128,6 +128,17 @@ namespace Lumina
             return Request;
         }
 
+        FUpscaleRequest LimitToLines(FUpscaleRequest Request, uint32 DisplayLines, int32 MaxLines)
+        {
+            const float Most = (float)MaxLines / (float)Math::Max(DisplayLines, 1u);
+            if (MaxLines > 0 && Most < Request.Scale)
+            {
+                Request.Resolution = ERenderResolution::Custom;
+                Request.Scale      = GetResolutionScale(ERenderResolution::Custom, Most);
+            }
+            return Request;
+        }
+
         float Halton(uint32 Index, uint32 Base)
         {
             float Result   = 0.0f;

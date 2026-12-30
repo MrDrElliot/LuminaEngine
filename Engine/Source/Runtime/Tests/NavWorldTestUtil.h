@@ -150,8 +150,10 @@ namespace Lumina::NavTest
 
         double Tick()
         {
+            SSystemContext Context = FWorldTestAccess::SystemContext(*World);
+            Context.DeltaTime = Context.RealDeltaTime = 1.0 / 60.0;
             PlatformTime::FStopwatch Watch;
-            System->OnUpdate(FWorldTestAccess::SystemContext(*World));
+            System->OnUpdate(Context);
             return Watch.ElapsedMilliseconds();
         }
 

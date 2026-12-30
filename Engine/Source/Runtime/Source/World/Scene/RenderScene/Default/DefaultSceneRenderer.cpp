@@ -1147,9 +1147,14 @@ namespace Lumina
         }
     }
 
+    Upscaling::FUpscaleRequest FDefaultSceneRenderer::GetPrimaryRequest(const FUIntVector2& DisplaySize)
+    {
+        return Upscaling::LimitToLines(Upscaling::GetRequest(), DisplaySize.y, GetDefault<CRendererSettings>()->MaxRenderLines);
+    }
+
     FUIntVector2 FDefaultSceneRenderer::ComputeRenderSize(const FUIntVector2& DisplaySize, const IUpscaler* Upscaler)
     {
-        const Upscaling::FUpscaleRequest Request = Upscaling::GetRequest();
+        const Upscaling::FUpscaleRequest Request = GetPrimaryRequest(DisplaySize);
         const float Scale = Upscaler != nullptr ? Upscaler->GetRenderScale(DisplaySize, Request.Resolution, Request.Scale) : Request.Scale;
         return Upscaling::ScaleExtent(DisplaySize, Scale);
     }

@@ -195,6 +195,26 @@ namespace Lumina::ECS
             return Pool != nullptr && Pool->HasAnyChangeSince(Since);
         }
 
+        // Whether more than Limit of C were stamped since, stopping once that is known.
+        template<typename C>
+        NODISCARD bool HasMoreChangesSince(uint32 Since, uint32 Limit) const
+        {
+            static_assert(GrantOf<C> != 0, "HasMoreChangesSince reaches only the components this query names");
+            const FSparseSet* Pool = BoundRegistry().FindStorage(GetComponentTypeID<C>());
+            return Pool != nullptr && Pool->HasMoreChangesSince(Since, Limit);
+        }
+
+        // Every C stamped since as Func(Entity), whether or not the entity matches the rest of the query.
+        template<typename C, std::invocable<FEntity> TFunc>
+        void ForEachChangedSince(uint32 Since, TFunc&& Func) const
+        {
+            static_assert(GrantOf<C> != 0, "ForEachChangedSince reaches only the components this query names");
+            if (const FSparseSet* Pool = BoundRegistry().FindStorage(GetComponentTypeID<C>()))
+            {
+                Pool->ForEachChangedSince(Since, [&Func](FEntity Entity, uint32) { Func(Entity); });
+            }
+        }
+
         // For a helper that reads only components this query names, such as ECS::Utils::ComputeWorldTransform over the two transform components.
         template<typename... Cs>
         NODISCARD const FRegistry& RegistryFor() const

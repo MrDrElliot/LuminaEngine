@@ -1105,6 +1105,7 @@ namespace Lumina
         void ApplyPendingPrimarySize();
 
         // The primary view's render size for its display size, from the screen percentage and the upscaler.
+        static Upscaling::FUpscaleRequest GetPrimaryRequest(const FUIntVector2& DisplaySize);
         static FUIntVector2 ComputeRenderSize(const FUIntVector2& DisplaySize, const IUpscaler* Upscaler);
         // The registered upscaler the settings name, else this renderer's own TAA when they name that.
         IUpscaler* SelectUpscaler();
@@ -2406,6 +2407,8 @@ namespace Lumina
         bool ShouldCullOnCompute(const FFrameData& Frame) const;
         static bool HasGrassScatter(const FFrameData& Frame);
 
+        static constexpr float kLongQuiet = 1.0e6f;
+
         FSceneImage                                         RainOcclusionImage;
         FSceneBuffer                                        RainVisibleBuffer  { "Weather.RainVisible", 1.25f };
         FSceneBuffer                                        RainArgsBuffer     { "Weather.RainArgs", 1.0f };
@@ -2413,8 +2416,14 @@ namespace Lumina
         uint32                                              RainSplashCursor   = 0;
         FSceneBuffer                                        RainDripBuffer     { "Weather.Drips", 1.0f, EBufferInit::Zeroed };
         uint32                                              RainDripCursor     = 0;
-        // Frames since a drip site was last found, so drips finish falling after the rain map stops finding new ones.
-        uint32                                              RainDripQuietFrames = ~0u;
+        // The splash quads the cull found worth drawing, a raindrop's in the first list and an impact's in the second.
+        FSceneBuffer                                        SplashQuadBuffer   { "Weather.SplashQuads", 1.0f };
+        FSceneBuffer                                        SplashArgsBuffer   { "Weather.SplashArgs", 1.0f };
+        // Seconds since a drip site was last found, so drips finish falling after the rain map stops finding new ones.
+        float                                               RainDripQuietSeconds = kLongQuiet;
+        // Kept by the extract, the fractions of a splash and a drip test still due.
+        float                                               RainSplashesOwed   = 0.0f;
+        float                                               RainDripsOwed      = 0.0f;
         uint32                                              WeatherIdleFrames  = 0;
         FSceneBuffer                                        SnowVisibleBuffer  { "Weather.SnowVisible", 1.25f };
         FSceneBuffer                                        SnowArgsBuffer     { "Weather.SnowArgs", 1.0f };
@@ -2423,8 +2432,8 @@ namespace Lumina
         FSceneImage                                         WeatherFieldImages[2];
         FSceneBuffer                                        WeatherSplashBuffer { "Weather.InteractionSplashes", 1.0f, EBufferInit::Zeroed };
         uint32                                              WeatherSplashCursor        = 0;
-        // Frames since the last splash spawned, so the draw stops once every splash has run its course.
-        uint32                                              WeatherSplashQuietFrames   = ~0u;
+        // Seconds since the last splash spawned, so the draw stops once every splash has run its course.
+        float                                               WeatherSplashQuietSeconds  = kLongQuiet;
         uint32                                              WeatherFieldSimulatedSerial = 0;
 
         // Kept by the extract, which decides each frame's passes, images and window ahead of the render.

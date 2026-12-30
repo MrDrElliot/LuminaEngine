@@ -1150,7 +1150,7 @@ namespace Lumina
         Inputs.ViewKey            = this;
         Inputs.RenderSize         = CurrentView->Size;
         Inputs.DisplaySize        = CurrentView->DisplaySize;
-        Inputs.Resolution         = Upscaling::GetRequest().Resolution;
+        Inputs.Resolution         = GetPrimaryRequest(CurrentView->DisplaySize).Resolution;
         Inputs.JitterPixels       = FVector2(Global.TemporalJitterU * (float)CurrentView->Size.x,
                                              Global.TemporalJitterV * (float)CurrentView->Size.y);
         Inputs.NearPlane          = Global.NearPlane;

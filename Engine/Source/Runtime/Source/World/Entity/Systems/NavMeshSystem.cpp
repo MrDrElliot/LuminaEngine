@@ -1532,6 +1532,8 @@ namespace Lumina
         TVector<NavMeshSystemInternal::FNavSourceEntry> EntryScratch;
         TVector<ECS::FEntity>                   SweepOrder;
         int32                                   SweepCursor = 0;
+        // The fraction of a source still due a check.
+        float                                   SweepOwed = 0.0f;
         bool                                    bSeeded = false;
 
         // Footprints that changed this tick, the old one and the new, which every volume turns into dirty tiles.
@@ -1826,6 +1828,9 @@ namespace Lumina
                 });
         }
 
+        // What SourceVerifyBudget is counted against.
+        constexpr float kSweepTicksPerSecond = 60.0f;
+
         void UpdateSources(const SSystemContext& Context, CNavMeshSystem::FSourceQueries& Queries, FNavSourceTracker& Sources, bool bHasVolumes)
         {
             LUMINA_PROFILE_SCOPE();
@@ -1863,19 +1868,37 @@ namespace Lumina
             }
             if (Queries.Transforms.HasAnyChangeSince<SGlobalTransformComponent>(MovedSince))
             {
-                for (const auto& [Owner, Keys] : Sources.KeysOfEntity)
+                // Whichever is shorter, the moved or the sources, is the list to walk.
+                if (Queries.Transforms.HasMoreChangesSince<SGlobalTransformComponent>(MovedSince, (uint32)Sources.KeysOfEntity.Num()))
                 {
-                    if (Queries.Transforms.HasChangedSince<SGlobalTransformComponent>(Owner, MovedSince))
+                    for (const auto& [Owner, Keys] : Sources.KeysOfEntity)
                     {
-                        Work.Add(Owner);
+                        if (Queries.Transforms.HasChangedSince<SGlobalTransformComponent>(Owner, MovedSince))
+                        {
+                            Work.Add(Owner);
+                        }
                     }
+                }
+                else
+                {
+                    Queries.Transforms.ForEachChangedSince<SGlobalTransformComponent>(MovedSince, [&](ECS::FEntity Moved)
+                    {
+                        if (Sources.KeysOfEntity.Contains(Moved))
+                        {
+                            Work.Add(Moved);
+                        }
+                    });
                 }
             }
 
             QueueVersionedSources(Queries, Sources, Work);
 
             // A collider written in place raises no signal, so a slice is checked each tick, counted in sources since one foliage entity carries thousands.
-            int32 Remaining = Math::Max(0, NavSettings().SourceVerifyBudget);
+            // Spread by time rather than by frame, so a fast machine does not pay for the same sweep over and over.
+            const float Budget = (float)Math::Max(0, NavSettings().SourceVerifyBudget);
+            Sources.SweepOwed = Math::Min(Sources.SweepOwed + Budget * Context.GetRealDeltaTime() * kSweepTicksPerSecond, Budget);
+            int32 Remaining = (int32)Sources.SweepOwed;
+            Sources.SweepOwed -= (float)Remaining;
             while (Remaining > 0 && !Sources.SweepOrder.IsEmpty())
             {
                 if (Sources.SweepCursor >= Sources.SweepOrder.Num())

@@ -332,6 +332,32 @@ TEST(NavSourceTracking, MovesAndSignalsAloneFindEveryChange)
     World.Stop();
 }
 
+TEST(NavSourceTracking, AMoveIsFoundAmongACrowdMovingEveryFrame)
+{
+    FNoSweep NoSweep;
+    NavTest::FNavWorld World;
+    World.Create(64.0f);
+    const ECS::FEntity Crate = NavTest::SpawnBox(World.Registry(), FVector3(-15.0f, 0.7f, 0.0f), FVector3(2.0f, 0.7f, 2.0f));
+    TVector<ECS::FEntity> Crowd;
+    for (int32 Index = 0; Index < 64; ++Index)
+    {
+        Crowd.Add(World.Registry().Create());
+        World.Registry().Emplace<STransformComponent>(Crowd.Last(), FTransform());
+    }
+    World.Start();
+    ASSERT_TRUE(World.WaitReady());
+
+    for (const ECS::FEntity Walker : Crowd)
+    {
+        World.Registry().Get<STransformComponent>(Walker).SetLocation(FVector3(1.0f, 0.0f, 1.0f));
+    }
+    World.Registry().Get<STransformComponent>(Crate).SetLocation(FVector3(15.0f, 0.7f, 0.0f));
+    ASSERT_TRUE(World.WaitSettled());
+    EXPECT_TRUE(World.IsGroundWalkable(-15.0f, 0.0f));
+    EXPECT_FALSE(World.IsGroundWalkable(15.0f, 0.0f));
+    World.Stop();
+}
+
 namespace
 {
     // Holds one navigation setting for a test and puts it back after.

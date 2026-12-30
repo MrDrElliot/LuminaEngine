@@ -37,10 +37,24 @@ static const float kDripSiteLifetime  = 4.0;
 // Each splash draws two rings on the surface, a puff of mist and a few droplets thrown up from it.
 static const uint  kSplashDroplets      = 6u;
 static const uint  kSplashFirstDroplet  = 3u;
-static const uint  kSplashVertices      = (kSplashFirstDroplet + kSplashDroplets) * 6u;
 static const float kSplashLifetime      = 0.3;
 // Spray hangs in the air a while after the drop that threw it has gone.
 static const float kSplashMistLifetime  = 0.9;
+// Share of a splash's life before a second ring follows the first across standing water.
+static const float kSplashSecondRingDelay = 0.25;
+// Meters past which a splash's droplets and its spray are too faint to draw.
+static const float kSplashDropletReach  = 10.0;
+static const float kSplashMistReach     = 15.0;
+
+// A footfall or a body hitting water draws one ring, the segments of a crown, then its droplets.
+static const uint  kImpactCrownSegments = 10u;
+static const uint  kImpactMaxDroplets   = 24u;
+static const uint  kImpactFirstDroplet  = 1u + kImpactCrownSegments;
+
+float ImpactLifetime(float Scale) { return 0.45 + 0.45 * saturate(Scale); }
+uint  ImpactDroplets(float Scale) { return 6u + uint(float(kImpactMaxDroplets - 6u) * saturate(Scale)); }
+
+uint  PackSplashQuad(uint Splash, uint Element) { return Splash | (Element << 16u); }
 
 static const float2 kRainQuadCorners[6] =
 {
@@ -58,9 +72,18 @@ struct FRainDrawArgs
     // The scene as it stood before the weather drew, which drops refract; invalid when refraction is off.
     FTexture2D           SceneColor;
     uint                 _Pad0;
+    // The splash quads worth drawing, each a slot in Splashes and which of its quads.
+    GPUSpan<uint>        SplashQuads;
 };
 
 FRainDrawArgs* RainArgs() { return GetPassArgs<FRainDrawArgs>(); }
+
+FRainSplash SplashOfQuad(uint InstanceIndex, out uint Element)
+{
+    const uint Packed = RainArgs().SplashQuads.Get(InstanceIndex);
+    Element = Packed >> 16u;
+    return RainArgs().Splashes.Get(Packed & 0xFFFFu);
+}
 
 static const uint kRainKindStreak = 0u;
 static const uint kRainKindRing   = 1u;

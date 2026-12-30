@@ -156,3 +156,18 @@ TEST(SceneUpscaler, RequestFollowsTheProjectResolution)
     EXPECT_EQ(Request.Resolution, ERenderResolution::Custom);
     EXPECT_FLOAT_EQ(Request.Scale, 0.8f);
 }
+
+TEST(SceneUpscaler, ALineLimitOnlyEverLowersTheResolution)
+{
+    const Upscaling::FUpscaleRequest Half{ ERenderResolution::Performance, 0.5f };
+
+    // 1080p already renders 540 rows, under the limit.
+    EXPECT_EQ(Upscaling::LimitToLines(Half, 1080u, 720).Resolution, ERenderResolution::Performance);
+    EXPECT_FLOAT_EQ(Upscaling::LimitToLines(Half, 1080u, 720).Scale, 0.5f);
+
+    const Upscaling::FUpscaleRequest At4K = Upscaling::LimitToLines(Half, 2160u, 720);
+    EXPECT_EQ(At4K.Resolution, ERenderResolution::Custom);
+    EXPECT_EQ(Upscaling::ScaleExtent(FUIntVector2(3840u, 2160u), At4K.Scale), FUIntVector2(1280u, 720u));
+
+    EXPECT_FLOAT_EQ(Upscaling::LimitToLines(Half, 2160u, 0).Scale, 0.5f);
+}

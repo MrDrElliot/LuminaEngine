@@ -603,6 +603,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Resolution", ClampMin = 25.0f, ClampMax = 100.0f, EditCondition = "RenderResolution == Custom", EditConditionHides)
         float ScreenPercentage = 100.0f;
 
+        // The most rows ever rendered, however tall the display, so a game drawn coarsely on purpose costs the same at 4K. Zero is no limit.
+        PROPERTY(Editable, Category = "Resolution", ClampMin = 0, ClampMax = 4320)
+        int32 MaxRenderLines = 0;
+
         // Sharpening on the spatial upscale, which softens the image it enlarges.
         PROPERTY(Editable, Category = "Resolution", ClampMin = 0.0f, ClampMax = 1.0f, EditCondition = "AntiAliasing == None || AntiAliasing == SMAA || AntiAliasing == SMAAT2x", EditConditionHides)
         float SpatialUpscaleSharpness = 0.25f;

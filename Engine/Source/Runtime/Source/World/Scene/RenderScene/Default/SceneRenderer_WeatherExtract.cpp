@@ -30,15 +30,15 @@ namespace Lumina
             262144,
             "Upper bound on rain drops simulated around the camera.");
 
-        TConsoleVar<int32> CVarWeatherSplashesPerFrame(
-            "r.Weather.SplashesPerFrame",
-            128,
-            "Splashes spawned per frame at full rain intensity and splash density.");
+        TConsoleVar<float> CVarWeatherSplashesPerSecond(
+            "r.Weather.SplashesPerSecond",
+            7680.0f,
+            "Splashes spawned per second at full rain intensity and splash density.");
 
-        TConsoleVar<int32> CVarWeatherDripSpawnsPerFrame(
-            "r.Weather.DripSpawnsPerFrame",
-            48,
-            "Rain map texels tested per frame for roof edges that drip, at full rain and edge drip strength.");
+        TConsoleVar<float> CVarWeatherDripTestsPerSecond(
+            "r.Weather.DripTestsPerSecond",
+            2880.0f,
+            "Rain map texels tested per second for roof edges that drip, at full rain and edge drip strength.");
 
         TConsoleVar<int32> CVarWeatherMaxWindBlockers(
             "r.Weather.MaxWindBlockers",
@@ -69,6 +69,15 @@ namespace Lumina
         constexpr float  kSnowCoverThreshold       = 0.01f;
         constexpr uint32 kMaxWeatherWaterBodies    = 16u;
         constexpr float  kOcclusionHalfDepth       = 150.0f;
+
+        // How many of something that comes at a steady rate are due now, the fraction left over kept for the next frame.
+        uint32 TakeDue(float& Owed, float PerSecond, float DeltaTime, uint32 Most)
+        {
+            Owed = Math::Min(Owed + Math::Max(PerSecond, 0.0f) * Math::Clamp(DeltaTime, 0.0f, 0.1f), (float)Most);
+            const uint32 Due = (uint32)Owed;
+            Owed -= (float)Due;
+            return Due;
+        }
 
         // Matches InteractorSlot in Includes/WeatherInteraction.slang, which probes the table the same way.
         uint32 InteractorHash(uint32 X)
@@ -120,8 +129,8 @@ namespace Lumina
         if (Rain.Intensity > 0.001f)
         {
             Weather.NumDrops    = ToClampedCount(Rain.DropDensity * Rain.Intensity * Tile * Tile * Tile, MaxDrops);
-            Weather.NumSplashes = ToClampedCount((float)CVarWeatherSplashesPerFrame.GetValue() * Rain.SplashDensity * Rain.Intensity,
-                                               kWeatherRainSplashCapacity / 4u);
+            Weather.NumSplashes = TakeDue(RainSplashesOwed, CVarWeatherSplashesPerSecond.GetValue() * Rain.SplashDensity * Rain.Intensity,
+                                          Frame.SceneGlobalData.DeltaTime, kWeatherRainSplashCapacity / 4u);
         }
         if (Snow.Intensity > 0.001f)
         {
@@ -132,7 +141,7 @@ namespace Lumina
 
         // Roofs go on dripping for a while after the rain stops, for as long as they stay wet.
         const float DripRate = Rain.EdgeDrips * Math::Max(Rain.Intensity, State->Wetness * 0.6f);
-        Weather.NumDripSpawns = ToClampedCount((float)CVarWeatherDripSpawnsPerFrame.GetValue() * DripRate, 1024u);
+        Weather.NumDripSpawns = TakeDue(RainDripsOwed, CVarWeatherDripTestsPerSecond.GetValue() * DripRate, Frame.SceneGlobalData.DeltaTime, kWeatherRainDripCapacity);
 
         const bool bWetSurfaces = State->Wetness > 0.001f || State->PuddleLevel > 0.001f || State->SnowCover > 0.001f;
         if (!Weather.bDrops && Weather.NumFlakes == 0u && !bWetSurfaces)

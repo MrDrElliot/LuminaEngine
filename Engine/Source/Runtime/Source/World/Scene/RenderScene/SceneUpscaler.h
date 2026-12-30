@@ -102,6 +102,9 @@ namespace Lumina
         // What the settings ask for, where r.ScreenPercentage above zero forces a custom percentage.
         RUNTIME_API FUpscaleRequest GetRequest();
 
+        // The same request brought down until it renders at most MaxLines rows of a display, or as it was when that is zero.
+        RUNTIME_API FUpscaleRequest LimitToLines(FUpscaleRequest Request, uint32 DisplayLines, int32 MaxLines);
+
         // The engine's per-axis ratio for a resolution, CustomScale being the one Custom uses.
         RUNTIME_API float GetResolutionScale(ERenderResolution Resolution, float CustomScale);
 
