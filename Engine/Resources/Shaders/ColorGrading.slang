@@ -99,13 +99,15 @@ float3 WhiteBalance(float3 X, float Temperature, float Tint)
     return mul(LMS_2_LIN, lms);
 }
 
-// Contrast pivots on 18% gray; saturation pivots on Rec.709 luma so neutrals don't drift.
+// Contrast pivots on 18% gray, along a power curve below it that meets the line above at the same slope and never clips a dark channel to zero.
 float3 ApplyContrast(float3 X, float Contrast)
 {
     static const float3 MidGrey = float3(0.18);
-    return (X - MidGrey) * Contrast + MidGrey;
+    const float3 Darker = MidGrey * pow(max(X, 0.0) / MidGrey, Contrast);
+    return select(X < MidGrey, Darker, (X - MidGrey) * Contrast + MidGrey);
 }
 
+// Saturation pivots on Rec.709 luma so neutrals don't drift.
 float3 ApplySaturation(float3 X, float Saturation)
 {
     float Luma = Luminance(X);
