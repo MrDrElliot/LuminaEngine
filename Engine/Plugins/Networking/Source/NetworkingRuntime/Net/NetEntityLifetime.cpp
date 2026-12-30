@@ -87,6 +87,7 @@ namespace Lumina
                 return (A).Value < (B).Value;
             });
 
+            State.bHost = bAuthority;
             uint32 StableId = 1; // stable range is [1, NetGUID_DynamicStart)
             for (ECS::FEntity Entity : Networked)
             {
@@ -98,12 +99,6 @@ namespace Lumina
                 Net.NetGUID            = SNetGUID{ StableId++ };
                 Net.OwningConnectionId = 0;
                 State.GuidTable.Register(Net.NetGUID, Entity);
-
-                // The server tracks live stable ids so a runtime destroy can be despawned to clients.
-                if (bAuthority)
-                {
-                    State.KnownStableGuids.Add(Net.NetGUID.Value);
-                }
             }
 
             State.SubLevelStart    = StableId;
@@ -161,11 +156,14 @@ namespace Lumina
             }
             State->PendingAttach.Remove(static_cast<uint32>(Entity.Value));
 
-            // A server's stable GUID is still despawned for clients, since ReplicateStableDespawns treats a missing entry as dead.
             const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
             if (State->GuidTable.Find(Net.NetGUID) == Entity)
             {
                 State->GuidTable.Unregister(Net.NetGUID);
+                if (State->bHost && Net.NetGUID.Value < NetGUID_DynamicStart)
+                {
+                    State->LostMapGuids.Add(Net.NetGUID.Value);
+                }
             }
         }
 
@@ -207,16 +205,14 @@ namespace Lumina
             LUMINA_PROFILE_SCOPE();
             // Gathered first, since naming one adds networking to its children in the same pool.
             TVector<ECS::FEntity> Unnamed;
-            for (auto [Entity, Net] : Registry.View<ECS::Read<SNetworkComponent>>().Each())
-            {
-                if (Net.bNetLoadOnClient && Net.NetGUID.Value == 0)
-                {
-                    Unnamed.Add(Entity);
-                }
-            }
+            State.NamingChanges.Collect(Registry, Unnamed);
             for (const ECS::FEntity Entity : Unnamed)
             {
-                MintDynamicId(Registry, State, Entity);
+                const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
+                if (Net.bNetLoadOnClient && Net.NetGUID.Value == 0)
+                {
+                    MintDynamicId(Registry, State, Entity);
+                }
             }
         }
 
@@ -260,27 +256,16 @@ namespace Lumina
             State.StaleHolders.Append(State.References.TakeHoldersOf(Guid));
         }
 
-        void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State)
+        void ReplicateMapDespawns(FNetWorldState& State)
         {
-            LUMINA_PROFILE_SCOPE();
-            for (int32 i = 0; i < State.KnownStableGuids.Num(); )
+            for (const uint32 Guid : State.LostMapGuids)
             {
-                const uint32 Guid = State.KnownStableGuids[i];
-                const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
-                if (Entity == ECS::NullEntity || !Registry.IsValid(Entity))
-                {
-                    TVector<uint8> Buffer;
-                    WriteDespawnMessage(Guid, Buffer);
-                    SendRemoval(State, Guid, Buffer);
-                    ++State.Stats.DespawnsSent;
-                    State.GuidTable.Unregister(SNetGUID{ Guid });
-                    State.KnownStableGuids.RemoveAt(i);
-                }
-                else
-                {
-                    ++i;
-                }
+                TVector<uint8> Buffer;
+                WriteDespawnMessage(Guid, Buffer);
+                SendRemoval(State, Guid, Buffer);
+                ++State.Stats.DespawnsSent;
             }
+            State.LostMapGuids.Reset();
         }
 
         // On the host's copy of a kept stand-in, so the stand-in goes when the host's copy does.
@@ -473,7 +458,7 @@ namespace Lumina
             const TOptional<EBodyType> Authored = Registry.Get<ECS::Read<SNetworkComponent>>(Entity).AuthoredBodyType;
             NetInterpolation::ThawBody(Registry, World != nullptr ? World->GetPhysicsScene() : nullptr, Entity, Authored);
 
-            Registry.Remove<SNetworkComponent, FRepTransform, FNetInterpolation, FComponentRepState, FNetDirty, FScriptSyncState, FNetPredictionClient,
+            Registry.Remove<SNetworkComponent, FNetUploadedPose, FNetUnfrozenProxy, FNetInterpolation, FComponentRepState, FNetDirty, FScriptSyncState, FNetPredictionClient,
                             FNetPredictionServer, FNetCharacterDrive, SNetProxyTag, SNetDrivenTransformTag>(Entity);
 
             SNetEntityTornOffEvent TornOff;
@@ -519,7 +504,6 @@ namespace Lumina
                     TVector<uint8> Msg;
                     WriteTearOffMessage(Guid, Msg);
                     SendRemoval(State, Guid, Msg);
-                    State.KnownStableGuids.RemoveSingleSwap(Guid);
                     if (State.GuidTable.Find(SNetGUID{ Guid }) == Entity)
                     {
                         State.GuidTable.Unregister(SNetGUID{ Guid });

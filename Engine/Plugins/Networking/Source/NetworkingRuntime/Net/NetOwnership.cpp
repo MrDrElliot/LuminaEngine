@@ -2,6 +2,7 @@
 #include "Net/NetworkSystemInternal.h"
 
 #include "Components/NetworkComponent.h"
+#include "Components/RepTransformComponent.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
@@ -48,28 +49,36 @@ namespace Lumina
             }
         }
 
-        void RefreshNetRoles(ECS::FRegistry& Registry, const FNetWorldState& State, bool bServer)
+        void RefreshNetRoles(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer)
         {
             LUMINA_PROFILE_SCOPE();
-            Registry.View<ECS::Write<SNetworkComponent>>().ForEach([&](ECS::FEntity Entity, ECS::TMut<SNetworkComponent> NetMut)
+            const uint32 Self = bServer ? ServerPeerId : State.LocalPeerId;
+            if (State.RolesFor != Self)
             {
-                const SNetworkComponent& Net = NetMut.Get();
-                if (bServer)
+                State.RolesFor    = Self;
+                State.RoleChanges = FNetChangeReader{};
+            }
+            TVector<ECS::FEntity>& Changed = State.ChangedNetworking;
+            State.RoleChanges.Collect(Registry, Changed);
+            for (const ECS::FEntity Entity : Changed)
+            {
+                const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
+                const ENetRole Owned  = Net.OwningConnectionId != 0 && (bServer || Net.OwningConnectionId == Self) ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy;
+                const ENetRole Local  = bServer ? ENetRole::Authority : Owned;
+                const ENetRole Remote = bServer ? Owned : ENetRole::Authority;
+                if (Net.LocalRole != Local || Net.RemoteRole != Remote)
                 {
-                    NetMut.SetIfChanged(&SNetworkComponent::LocalRole, ENetRole::Authority);
-                    NetMut.SetIfChanged(&SNetworkComponent::RemoteRole, (Net.OwningConnectionId != 0) ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy);
-                }
-                else
-                {
-                    const bool bOwnedHere = (Net.OwningConnectionId != 0) && (Net.OwningConnectionId == State.LocalPeerId);
-                    NetMut.SetIfChanged(&SNetworkComponent::LocalRole, bOwnedHere ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy);
-                    NetMut.SetIfChanged(&SNetworkComponent::RemoteRole, ENetRole::Authority);
+                    SNetworkComponent& Written = Registry.Get<ECS::Write<SNetworkComponent>>(Entity);
+                    Written.LocalRole  = Local;
+                    Written.RemoteRole = Remote;
                 }
 
-                const bool bMirrored = !bServer && Net.LocalRole == ENetRole::SimulatedProxy;
-                SyncTag<SNetProxyTag>(Registry, Entity, bMirrored);
-                SyncTag<SNetDrivenTransformTag>(Registry, Entity, bMirrored && StreamsMovement(Registry, Entity, Net));
-            });
+                const bool bStreams = StreamsMovement(Registry, Entity, Net);
+                SyncTag<SNetProxyTag>(Registry, Entity, Local == ENetRole::SimulatedProxy);
+                SyncTag<SNetDrivenTransformTag>(Registry, Entity, Local == ENetRole::SimulatedProxy && bStreams);
+                SyncTag<FNetUploadedPose>(Registry, Entity, Local == ENetRole::AutonomousProxy && bStreams && Net.bReplicates && Net.bNetLoadOnClient);
+                SyncTag<FNetUnfrozenProxy>(Registry, Entity, !bServer && !Net.bProxyPhysicsConfigured);
+            }
         }
 
         // One message per client, since each only learns owners of entities it holds plus the ones it owns.
@@ -139,25 +148,24 @@ namespace Lumina
                 return;
             }
 
-            Registry.View<ECS::Write<SNetworkComponent>>().ForEach([&](ECS::FEntity Entity, ECS::TMut<SNetworkComponent> NetMut)
+            // A body is made a step after its components, so one that is not there yet is tried again next time.
+            TVector<ECS::FEntity> Frozen;
+            for (const ECS::FEntity Entity : Registry.View<ECS::Read<FNetUnfrozenProxy>, ECS::Read<SNetworkComponent>>())
             {
-                const SNetworkComponent& Current = NetMut.Get();
-                const bool bIsProxy = Current.LocalRole == ENetRole::SimulatedProxy || Current.LocalRole == ENetRole::AutonomousProxy;
-                if (Current.bProxyPhysicsConfigured || !bIsProxy)
-                {
-                    return;
-                }
-
-                SNetworkComponent& Net = NetMut.GetMut();
                 // A character has no solver body to freeze, since the network drives its capsule directly.
-                if (Registry.HasAny<SCharacterPhysicsComponent>(Entity))
+                TOptional<EBodyType> Authored = Registry.Get<ECS::Read<SNetworkComponent>>(Entity).AuthoredBodyType;
+                if (Registry.HasAny<SCharacterPhysicsComponent>(Entity) || NetInterpolation::FreezeBody(Registry, *PhysScene, Entity, Authored))
                 {
+                    SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity);
+                    Net.AuthoredBodyType        = Authored;
                     Net.bProxyPhysicsConfigured = true;
-                    return;
+                    Frozen.Add(Entity);
                 }
-
-                Net.bProxyPhysicsConfigured = NetInterpolation::FreezeBody(Registry, *PhysScene, Entity, Net.AuthoredBodyType);
-            });
+            }
+            for (const ECS::FEntity Entity : Frozen)
+            {
+                Registry.Remove<FNetUnfrozenProxy>(Entity);
+            }
         }
     }
 }

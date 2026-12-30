@@ -125,8 +125,8 @@ TEST(NetPropertyDelivery, AcksReportTheNewestAndTheGapsBeforeIt)
     EXPECT_EQ(Acks.Latest, 5u);
     EXPECT_EQ(Acks.Bits, 0b1101u) << "4 and 2 and 1 arrived, 3 did not";
 
-    NetProperties::NoteReceived(Acks, 40);
-    EXPECT_EQ(Acks.Bits, 0u) << "35 back is past the window";
+    NetProperties::NoteReceived(Acks, 70);
+    EXPECT_EQ(Acks.Bits, 0u) << "65 back is past the window";
 }
 
 TEST(NetPropertyDelivery, PacketsStayUnderADatagramAndRememberWhatTheyCarried)
@@ -230,7 +230,7 @@ TEST(NetPropertyDelivery, ChangesMadeWhileWaitingGoAsOne)
 TEST(NetPropertyDelivery, APacketNoLaterOneRevealsIsGivenUpOnAfterTheTimeout)
 {
     FNetPropertyDelivery Delivery;
-    FNetPropertyPacket& Packet = Delivery.InFlight.EmplaceGetRef();
+    FNetSentPacket& Packet = Delivery.InFlight.EmplaceGetRef();
     Packet.Seq = 1;
     Packet.SentAt = 10.0;
     Packet.States.Emplace(42u, 7u);
@@ -397,6 +397,20 @@ TEST(NetPropertyDelivery, AJoinerLearnsWhatAMapEntityGainedAndLostSince)
     EXPECT_FLOAT_EQ(Scene.OnClient<SPointLightComponent>()->Intensity, 42.0f);
     EXPECT_EQ(Scene.OnClient<SProjectileComponent>(), nullptr);
     EXPECT_FLOAT_EQ(Scene.OnClient<SSimpleAnimationComponent>()->CurrentTime, 3.0f) << "gained since the last diff, so no diff has told of it yet";
+}
+
+TEST(NetPropertyDelivery, PlayingTheSameClipAgainReachesTheClient)
+{
+    FPropertyScene Scene;
+    Scene.Server.Emplace<SSimpleAnimationComponent>(Scene.Source);
+    Scene.Diff(Scene.Source);
+    Scene.Deliver(Scene.NextPacket());
+    ASSERT_NE(Scene.OnClient<SSimpleAnimationComponent>(), nullptr);
+
+    Scene.Server.Get<ECS::Write<SSimpleAnimationComponent>>(Scene.Source).PlayAnimation(nullptr);
+    Scene.Diff(Scene.Source);
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_EQ(Scene.OnClient<SSimpleAnimationComponent>()->PlaySerial, 1) << "it is not kept in files, but every peer counts the plays";
 }
 
 TEST(NetPropertyDelivery, ADiffNeverReportsAPresentTagAsRemoved)

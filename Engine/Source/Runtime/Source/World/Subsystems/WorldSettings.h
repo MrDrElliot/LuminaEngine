@@ -133,11 +133,6 @@ namespace Lumina
 
         //~ Networking, server-authoritative replication tuning for this world.
 
-        /** Seconds between full transform keyframes (server re-sends every replicated pose so a dropped delta
-         *  self-heals). <= 0 disables keyframes. */
-        PROPERTY(Editable, Category = "Networking", ClampMin = 0.0f)
-        float TransformKeyframeInterval = 0.5f;
-
         /** Default movement send rate (Hz) for newly replicated entities. */
         PROPERTY(Editable, Category = "Networking", ClampMin = 0.0f)
         float DefaultNetUpdateFrequency = 30.0f;

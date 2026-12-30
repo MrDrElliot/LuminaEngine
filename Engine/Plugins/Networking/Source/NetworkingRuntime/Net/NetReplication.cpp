@@ -258,7 +258,7 @@ namespace Lumina::Net
     }
 
     void CollectComponentFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
-                                    bool bBaseline, FComponentRepState* DiffState, TVector<FComponentRepOut>& Out)
+                                    bool bBaseline, FComponentRepState* DiffState, TVector<FComponentRepOut>& Out, const FNetDirty* Changed)
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -299,42 +299,29 @@ namespace Lumina::Net
             }
         }
 
-        // A baseline reaches one client, so a removal waits for the next diff, which every client receives.
-        if (DiffState != nullptr && !bBaseline)
+        const auto TellLost = [&](uint32 WireIndex)
         {
-            DiffState->LastSent.RemoveAll([&](const auto& Pair)
-            {
-                if (State.ReplTypes.ByIndex[Pair.Key].Struct->GetComponentOps()->Has(Registry, Entity))
-                {
-                    return false;
-                }
-                FComponentRepOut& C = NextOut();
-                C.WireIndex = Pair.Key;
-                C.News = EComponentNews::Removed;
-                DiffState->Removed.Emplace(Pair.Key, State.PropertyChange);
-                return true;
-            });
-        }
+            FComponentRepOut& C = NextOut();
+            C.WireIndex = WireIndex;
+            C.News = EComponentNews::Removed;
+            DiffState->Removed.Emplace(WireIndex, State.PropertyChange);
+        };
 
-        ForEachReplicatedComponent(Registry, State.ReplTypes, Entity, [&](uint32 WireIndex, CStruct* St, void* Ptr)
+        const auto Compare = [&](uint32 WireIndex, CStruct* St, void* Ptr)
         {
             // Current field bytes, flat; compare to the last-sent baseline to build the changed-field mask.
             St->NetSerializeSyncFlat(HookSrc, Ptr, CurBytes, CurOffsets);
             const uint32 N = CurOffsets.IsEmpty() ? 0u : (uint32)CurOffsets.Num() - 1u;
 
-            FRepFieldSnapshot* Base = nullptr;
-            bool bGained = false;
-            const FRepFieldSnapshot* Before = bMayGain ? Told->LastSent.Find(WireIndex) : nullptr;
-            const bool bWhole = bMayGain && (Before == nullptr || (bBaseline && !Before->Whole.IsEmpty()));
-            if (DiffState != nullptr)
+            const FRepFieldSnapshot* Before = Told != nullptr ? Told->LastSent.Find(WireIndex) : nullptr;
+            const bool bWhole  = bMayGain && (Before == nullptr || (bBaseline && !Before->Whole.IsEmpty()));
+            const bool bGained = DiffState != nullptr && Before == nullptr;
+
+            FRepFieldSnapshot* Base = DiffState != nullptr ? &DiffState->LastSent[WireIndex] : nullptr;
+            if (bGained)
             {
-                bGained = !DiffState->LastSent.Contains(WireIndex);
-                Base = &DiffState->LastSent[WireIndex];
-                if (bGained)
-                {
-                    Base->Added = State.PropertyChange;
-                    DiffState->Removed.RemoveAll([WireIndex](const FComponentRepState::FRemoved& R) { return R.WireIndex == WireIndex; });
-                }
+                Base->Added = State.PropertyChange;
+                DiffState->Removed.RemoveAll([WireIndex](const FComponentRepState::FRemoved& R) { return R.WireIndex == WireIndex; });
             }
 
             // A layout change makes the old snapshot meaningless, so every field counts as changed.
@@ -369,7 +356,7 @@ namespace Lumina::Net
                 }
             }
 
-            if (Base != nullptr)
+            if (Base != nullptr && (bAny || !bBaseUsable))
             {
                 Base->Bytes.Reset();
                 Base->Bytes.Append(CurBytes.begin(), CurBytes.end());
@@ -405,7 +392,42 @@ namespace Lumina::Net
                     C.Block.Append(Field, Field + (CurOffsets[i + 1] - CurOffsets[i]));
                 }
             }
-        });
+        };
+
+        if (Changed != nullptr && !Changed->bEverything && DiffState != nullptr && !bBaseline && !DiffState->LastSent.IsEmpty())
+        {
+            for (uint32 Word = 0; Word < std::size(Changed->Components); ++Word)
+            {
+                for (uint64 Left = Changed->Components[Word]; Left != 0; Left &= Left - 1)
+                {
+                    const uint32 WireIndex = Word * 64 + static_cast<uint32>(std::countr_zero(Left));
+                    CStruct* Type = State.ReplTypes.ByIndex[WireIndex].Struct;
+                    ECS::FSparseSet* Set = Registry.FindStorage(static_cast<ECS::FComponentTypeID>(Type->GetComponentOps()->TypeId));
+                    if (Set != nullptr && Set->Contains(Entity))
+                    {
+                        Compare(WireIndex, Type, Set->GetRaw(Entity));
+                    }
+                    else if (DiffState->LastSent.Remove(WireIndex))
+                    {
+                        TellLost(WireIndex);
+                    }
+                }
+            }
+        }
+        else
+        {
+            // A baseline reaches one client, so a removal waits for the next diff, which every client receives.
+            if (DiffState != nullptr && !bBaseline)
+            {
+                DiffState->LastSent.RemoveAll([&](const auto& Pair)
+                {
+                    const bool bHeld = State.ReplTypes.ByIndex[Pair.Key].Struct->GetComponentOps()->Has(Registry, Entity);
+                    if (!bHeld) { TellLost(Pair.Key); }
+                    return !bHeld;
+                });
+            }
+            ForEachReplicatedComponent(Registry, State.ReplTypes, Entity, Compare);
+        }
 
         Out.SetNum(Emitted);
     }

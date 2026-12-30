@@ -157,3 +157,21 @@ TEST(NetInterpState, MoveStatePacksCrouchAndClampsTheJumpCount)
 
     EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(FNetCharacterMoveState::Pack(true, 5)), 5);
 }
+
+TEST(NetInterpState, MovingOffAfterARestStartsThenRatherThanWhenItLastMoved)
+{
+    FNetInterpState Ring = MakeRing({ 0.0f, 1.0f, 2.0f, 2.0f });
+    const double Moves = 60.0;
+    Ring.Push(Moves, FVector3(3.0f, 0.0f, 0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f));
+    EXPECT_NEAR(Ring.AverageInterval(), Interval, 1e-6) << "the minute it stood there is not how often it is sent";
+    EXPECT_FLOAT_EQ(EvaluateX(Ring, Moves - 2.0 * Interval), 2.0f);
+    EXPECT_NEAR(EvaluateX(Ring, Moves - 0.5 * Interval), 2.5f, 1e-3f);
+}
+
+TEST(NetInterpState, ALostPacketIsNotARest)
+{
+    FNetInterpState Ring = MakeRing({ 0.0f, 1.0f, 2.0f });
+    Ring.Push(6.0 * Interval, FVector3(6.0f, 0.0f, 0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f));
+    EXPECT_EQ(Ring.Count, 4);
+    EXPECT_NEAR(EvaluateX(Ring, 4.0 * Interval, 0.0f), 4.0f, 1e-3f);
+}

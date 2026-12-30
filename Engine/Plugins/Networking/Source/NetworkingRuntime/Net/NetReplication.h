@@ -25,8 +25,23 @@ namespace Lumina
     enum class ESendMode : uint8;
     enum class ENetMessage : uint8;
 
-    // Tag, this networked entity has replicated property changes pending, which the host sends on its next tick.
-    struct FNetDirty {};
+    // This networked entity has replicated property changes pending, which the host sends on its next tick.
+    struct FNetDirty
+    {
+        static constexpr uint32 kNameable = 256;
+
+        // By wire index, the components written, gained or lost since the last diff.
+        uint64 Components[kNameable / 64] = {};
+
+        // Set unless every change was named, and then all of its components are compared.
+        bool bEverything = true;
+
+        void Name(uint32 WireIndex)
+        {
+            if (WireIndex < kNameable) { Components[WireIndex / 64] |= uint64(1) << (WireIndex % 64); }
+            else                       { bEverything = true; }
+        }
+    };
 
     namespace Net
     {
@@ -36,7 +51,7 @@ namespace Lumina
         // Reflection-driven entity replication keyed by a compact type hash, where a component arrives whole and then only its Sync properties follow.
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 11;
+        inline constexpr uint32 WireFormat = 12;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
@@ -61,9 +76,9 @@ namespace Lumina
         // The parent an update names, 0 when the entity has none that replicates.
         uint32 GetReplicatedParentGuid(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-        // A baseline emits every component and field, otherwise only changed fields and removed components; a given DiffState is updated and Out's storage reused.
+        // A baseline emits every component and field, otherwise only changed fields and removed components, looking no further than Changed names; a given DiffState is updated and Out's storage reused.
         NETWORKINGRUNTIME_API void CollectComponentFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
-            bool bBaseline, FComponentRepState* DiffState, TVector<FComponentRepOut>& Out);
+            bool bBaseline, FComponentRepState* DiffState, TVector<FComponentRepOut>& Out, const FNetDirty* Changed = nullptr);
 
         // True when Parent replicates to clients, so a child sends its local transform, otherwise world since the client has no parent to compose against.
         bool ParentReplicates(ECS::FRegistry& Registry, ECS::FEntity Parent);

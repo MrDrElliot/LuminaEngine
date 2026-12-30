@@ -81,11 +81,7 @@ namespace Lumina
                     Net->NetGUID            = SNetGUID{ Base + Index };
                     Net->OwningConnectionId = 0;
                     State.GuidTable.Register(Net->NetGUID, Entity);
-                    if (bAuthority)
-                    {
-                        State.KnownStableGuids.Add(Net->NetGUID.Value);
-                    }
-                    else
+                    if (!bAuthority)
                     {
                         NoteArrival(State, Net->NetGUID.Value);
                     }
@@ -430,7 +426,6 @@ namespace Lumina
             const uint32 Count = Level->Count;
             if (World->GetNetMode() != ENetMode::Client)
             {
-                State->KnownStableGuids.RemoveAllSwap([&](uint32 Guid) { return Guid - Base < Count; });
                 for (ECS::FEntity Entity : Entities)
                 {
                     const SNetworkComponent* Net = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;

@@ -8,6 +8,7 @@
 #include "Containers/Vector.h"
 #include "Components/RepTransformComponent.h"
 #include "Net/NetPropertyDelivery.h"
+#include "World/Net/NetGUID.h"
 
 namespace Lumina
 {
@@ -22,13 +23,13 @@ namespace Lumina
         Cull = 3, // not relevant
     };
 
-    // Per-record flags in FNetExtract.
+    // Per-record flags in FNetRecord.
     enum ENetRecordFlags : uint8
     {
         NETREC_None           = 0,
         NETREC_AlwaysRelevant = 1 << 0,
         NETREC_Dynamic        = 1 << 1, // dynamic (runtime-spawned) NetGUID -> needs per-client spawn/despawn
-        NETREC_Movement       = 1 << 4, // replicates a streamed transform (has FRepTransform); else spawn/relevancy only
+        NETREC_Movement       = 1 << 4, // replicates a streamed transform; else spawn/relevancy only
         NETREC_Character      = 1 << 5, // a character whose view pitch and movement state ride with its pose
     };
 
@@ -49,67 +50,51 @@ namespace Lumina
         return static_cast<float>(Quantized) * (90.0f / 127.0f);
     }
 
-    // Per-thread scratch for the parallel extract (append-local, merged serially). Reused across ticks.
-    struct FNetExtractThread
+    // One replicating entity as the send pass reads it.
+    struct FNetRecord
     {
-        TVector<uint32>                      Guid;
-        TVector<FVector3>                    Pos;      // LOCAL pose -> the wire
-        TVector<FVector3>                    WorldPos; // WORLD pose -> grid + relevancy (correct for attached)
-        TVector<NetQuantize::FQuantizedQuat> Rot;
-        TVector<NetQuantize::FQuantizedVector> Scale;
-        TVector<uint32>                      OwnerConn;
-        TVector<uint8>                       Flags;
-        TVector<int8>                        Pitch;
-        TVector<uint8>                       MoveState;
-        TVector<FNetChangeSeq>               Seq;
+        ECS::FEntity                  Entity    = ECS::NullEntity; // null while the slot is free
+        uint32                        Guid      = 0;
+        uint32                        OwnerConn = 0;               // 0 = server/unowned
+        uint8                         Flags     = NETREC_None;     // ENetRecordFlags
+        int8                          Pitch     = 0;               // QuantizeViewPitch, meaningful with NETREC_Character
+        uint8                         MoveState = 0;               // FNetCharacterMoveState, meaningful with NETREC_Character
+        FVector3                      Pos;                         // what the wire carries, relative to a parent that replicates
+        FVector3                      WorldPos;                    // places it in the grid and measures relevancy
+        NetQuantize::FQuantizedQuat   Rot;
+        NetQuantize::FQuantizedVector Scale;
+        FNetChangeSeq                 Seq;                         // meaningful with NETREC_Movement
 
-        void Reset()
-        {
-            Guid.Reset(); Pos.Reset(); WorldPos.Reset(); Rot.Reset(); Scale.Reset(); OwnerConn.Reset(); Flags.Reset(); Pitch.Reset(); MoveState.Reset(); Seq.Reset();
-        }
+        //~ Where FNetRecords has it filed.
+        int32                         Cell            = -1;
+        int32                         Row             = 0;
+        bool                          bListedOwned    = false;
+        bool                          bListedRelevant = false;
+        bool                          bTouched        = false;     // waiting to be read again
     };
 
-    // Per-tick flat SoA snapshot of movement-replicating entities, built once and reused for every client's relevancy gather.
-    struct FNetExtract
-    {
-        TVector<uint32>                        Guid;
-        TVector<FVector3>                      Pos;      // LOCAL pose -> the wire (relative for attached children)
-        TVector<FVector3>                      WorldPos; // WORLD pose -> grid cell + relevancy distance/viewpoint
-        TVector<NetQuantize::FQuantizedQuat>   Rot;
-        TVector<NetQuantize::FQuantizedVector> Scale;
-        TVector<uint32>                        OwnerConn; // 0 = server/unowned
-        TVector<uint8>                         Flags;     // ENetRecordFlags
-        TVector<int8>                          Pitch;     // QuantizeViewPitch, meaningful with NETREC_Character
-        TVector<uint8>                         MoveState; // FNetCharacterMoveState, meaningful with NETREC_Character
-        TVector<FNetChangeSeq>                 Seq;       // meaningful with NETREC_Movement
-
-        TVector<FNetExtractThread>             Threads;   // reused per-thread scratch
-
-        void Reset()
-        {
-            Guid.Reset(); Pos.Reset(); WorldPos.Reset(); Rot.Reset(); Scale.Reset(); OwnerConn.Reset(); Flags.Reset(); Pitch.Reset(); MoveState.Reset(); Seq.Reset();
-        }
-        uint32 Num() const { return static_cast<uint32>(Guid.Num()); }
-    };
-
-    // Uniform 2D grid over the XZ plane in CSR layout, reused across ticks.
+    // Uniform 2D grid over the XZ plane, with each record filed in the cell it stands in.
     struct FNetGrid
     {
         static constexpr int32 MaxDim = 512;
 
-        FVector3        Origin;            // world min corner; X and Z used
-        float           CellSize = 64.0f;
-        int32           DimX     = 0;
-        int32           DimZ     = 0;
-        TVector<int32>    CellStart;       // size NumCells()+1
-        TVector<uint32>   SortedRecords;   // size = record count (extract record index, in cell order)
-        // Parallel to SortedRecords in cell order so the per-client cull check reads contiguously instead of gathering.
-        TVector<FVector3> SortedWorldPos;
-        TVector<uint8>    SortedFlags;
-        TVector<uint32>   SortedGuid;
-        TVector<int32>    Cursor;          // scatter scratch, size NumCells()
+        // What the per-client cull check needs of a record, so a cell reads contiguously instead of gathering.
+        struct FEntry
+        {
+            FVector3 WorldPos;
+            uint32   Record = 0;
+            uint32   Guid   = 0;
+            uint8    Flags  = NETREC_None;
+        };
 
-        int32 NumCells() const { return DimX * DimZ; }
+        FVector3                 Origin;   // world min corner; X and Z used
+        float                    CellSize = 0.0f;
+        int32                    DimX     = 0;
+        int32                    DimZ     = 0;
+        TVector<TVector<FEntry>> Cells;
+
+        // Fits the grid to the settings, emptying it and returning true when that changed its shape.
+        NETWORKINGRUNTIME_API bool Fit(const SDefaultWorldSettings& Settings);
 
         // Clamped cell coords for a world position.
         void CellCoords(const FVector3& P, int32& OutX, int32& OutZ) const
@@ -120,12 +105,65 @@ namespace Lumina
             OutZ = cz < 0 ? 0 : (cz >= DimZ ? DimZ - 1 : cz);
         }
         int32 CellIndex(int32 cx, int32 cz) const { return cz * DimX + cx; }
+        int32 CellAt(const FVector3& P) const
+        {
+            int32 cx, cz;
+            CellCoords(P, cx, cz);
+            return CellIndex(cx, cz);
+        }
 
         // World min corner of a cell (for cell-relative position encoding, Stage 2).
         FVector3 CellOrigin(int32 cx, int32 cz) const
         {
             return FVector3(Origin.x + cx * CellSize, Origin.y, Origin.z + cz * CellSize);
         }
+    };
+
+    // Every replicating entity, each kept in a slot of its own from tick to tick, so a send reads again only what changed since the last.
+    struct FNetRecords
+    {
+        static constexpr uint32 None = Constants::kIndexNoneU32;
+
+        TVector<FNetRecord>      Slots;
+        FNetGrid                 Grid;
+
+        // The slots every client receives regardless of distance.
+        TVector<uint32>          AlwaysRelevant;
+
+        // connId -> slot of the entity that connection owns (its pawn), for O(1) viewpoint lookup.
+        THashMap<uint32, uint32> OwnerToRecord;
+
+        // Counts the updates, so a pose change is stamped with a number the entity never had before, even after it stopped streaming for a while.
+        uint32                   Tick = 0;
+
+        //~ Kept by NetGraph::UpdateRecords.
+        ECS::FChangeCursor       Changes;
+        ECS::FChangeCursor       Removals;
+        TVector<uint32>          SlotByEntity;  // by entity index
+        TVector<uint32>          Free;
+        TVector<uint32>          Owned;
+        TVector<uint32>          Touched;
+        TVector<TVector<uint32>> Refile;        // per worker
+
+        uint32 Num() const { return static_cast<uint32>(Slots.Num() - Free.Num()); }
+
+        const FNetRecord& operator[](uint32 Slot) const { return Slots[static_cast<int32>(Slot)]; }
+
+        uint32 SlotOf(ECS::FEntity Entity) const
+        {
+            const uint32 Index = Entity.GetIndex();
+            const uint32 Slot  = Index < static_cast<uint32>(SlotByEntity.Num()) ? SlotByEntity[static_cast<int32>(Index)] : None;
+            return Slot != None && Slots[static_cast<int32>(Slot)].Entity == Entity ? Slot : None;
+        }
+    };
+
+    // Reads which entities had their networking, or the socket they hang from, change since it last looked.
+    struct FNetChangeReader
+    {
+        ECS::FChangeCursor Cursor;
+
+        // Reports every networked entity when it has not looked for so long that removals were forgotten.
+        void Collect(ECS::FRegistry& Registry, TVector<ECS::FEntity>& Out);
     };
 
     // Per-(client, entity) relevancy + send-schedule state.
@@ -139,8 +177,10 @@ namespace Lumina
         bool        bDynamic         = false;  // runtime-spawned -> per-client spawn/despawn applies
         bool        bBaselinePending = false;  // dynamic entity spawned this tick; hold its transform one tick (spawn carried the pose)
         bool        bNeedsBaseline   = false;  // stable entity newly relevant -> send its current pose once even if unchanged
+        ENetLODTier SentTier         = ENetLODTier::Near; // the precision the client holds the pose at, which a spawn gives in full
+        bool        bToldAtRest      = false;  // the last pose sent repeated the one before, so the client knows it has stopped
         FNetChangeSeq SentSeq;                 // the entity's change sequence as of the last transform sent to this client
-        uint32      Record           = 0;      // this tick's extract record while RelevantTick is current
+        uint32      Record           = 0;      // its slot in FNetRecords while RelevantTick is current
         double      StateSentAt      = -1.0e9; // when the client was last told of a property change
     };
 
@@ -158,6 +198,9 @@ namespace Lumina
         double LastServiceTime = -1.0;
         uint64 LastServiceTick = 0;
 
+        // When the client last got a movement packet, on the clock those carry.
+        double LastSnapshotTime = -1.0;
+
         // The first dynamic id given out since this client was last serviced, so it knows of no entity from there on.
         uint32 UnseenGuid = NetGUID_DynamicStart;
 
@@ -172,8 +215,11 @@ namespace Lumina
 
     namespace NetGraph
     {
-        // Builds the SoA extract in parallel, with server-owned entities using their local pose and client-owned ones relaying the newest ring sample. A connection owning several entities anchors on the NETREC_Character one, else the lowest NetGUID, never extract order.
-        NETWORKINGRUNTIME_API void BuildExtract(ECS::FRegistry& Registry, FNetExtract& OutExtract, THashMap<uint32, uint32>& OutOwnerToRecord);
+        // Drops what stopped being networked. Cheap enough for every tick, which it needs, since a pool only remembers its recent removals.
+        NETWORKINGRUNTIME_API void ForgetRemoved(ECS::FRegistry& Registry, FNetRecords& Records);
+
+        // Brings the records up to date with everything that changed since the last call. A connection owning several entities anchors on the NETREC_Character one, else the lowest NetGUID.
+        NETWORKINGRUNTIME_API void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records);
 
         // Whether a serviced client is owed a transform record for Entry, and whether scale must ride along.
         NETWORKINGRUNTIME_API bool IsTransformDue(const FRelevantEntry& Entry, const FNetChangeSeq& Current, bool bForceBaseline,
@@ -184,9 +230,6 @@ namespace Lumina
 
         // How much waiting counts for something this far from the client, so a full budget goes to what is near and rotates through the rest.
         inline float Nearness(float Distance) { return 1.0f / (1.0f + Distance / 15.0f); }
-
-        // Build the CSR grid from the extract (counting sort) using the settings' world extent + cell size.
-        NETWORKINGRUNTIME_API void BuildGrid(const FNetExtract& Extract, const SDefaultWorldSettings& Settings, FNetGrid& OutGrid);
 
         // Assign a tier from XZ distance to the viewpoint, using the settings' tier distances + leave radius.
         NETWORKINGRUNTIME_API ENetLODTier TierForDistanceSq(float DistSq, const SDefaultWorldSettings& Settings);

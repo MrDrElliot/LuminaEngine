@@ -9,266 +9,386 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
+#include "World/Entity/Components/SocketAttachmentComponent.h"
 #include "World/Net/NetGUID.h"
 #include "World/Net/NetInterpolation.h"
 #include "Net/NetReplication.h"
+#include "Net/NetworkSystemInternal.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/Entity/TransformUtils.h"
 
-namespace Lumina::NetGraph
+namespace Lumina
 {
-    // Deterministic viewpoint anchor pick for a connection owning more than one record, independent of extract order.
-    static bool IsBetterViewpointAnchor(const FNetExtract& Out, uint32 CandidateRec, uint32 CurrentRec)
+    namespace
     {
-        const bool bCandidateCharacter = (Out.Flags[CandidateRec] & NETREC_Character) != 0;
-        const bool bCurrentCharacter   = (Out.Flags[CurrentRec]   & NETREC_Character) != 0;
-        if (bCandidateCharacter != bCurrentCharacter)
+        template<typename T>
+        const ECS::FSparseSet& TrackedPool(ECS::FRegistry& Registry)
         {
-            return bCandidateCharacter;
+            Registry.TrackChanges<T>();
+            return *Registry.GetStorage<T>().GetSet();
         }
-        return Out.Guid[CandidateRec] < Out.Guid[CurrentRec];
     }
 
-    void BuildExtract(ECS::FRegistry& Registry, FNetExtract& Out, THashMap<uint32, uint32>& OutOwnerToRecord)
+    bool FNetGrid::Fit(const SDefaultWorldSettings& Settings)
     {
-        LUMINA_PROFILE_SCOPE();
-        Out.Reset();
-        OutOwnerToRecord.Reset();
-
-        // Every replicating entity needs a record whether or not it streams a transform.
-        auto View   = Registry.View<ECS::Read<SNetworkComponent>>();
-        const TSpan<const ECS::FEntity> DenseSlots = View.GetDenseEntities();
-        const uint32 N = static_cast<uint32>(DenseSlots.Num());
-
-        const uint32 NumThreads = Jobs::IsRuntimeRunning() ? Jobs::GetNumThreadSlots() : 1u;
-        if (static_cast<uint32>(Out.Threads.Num()) < NumThreads)
-        {
-            Out.Threads.SetNum(NumThreads);
-        }
-        for (FNetExtractThread& T : Out.Threads)
-        {
-            T.Reset();
-        }
-
-        auto NetStorage   = Registry.GetStorage<SNetworkComponent>();
-        auto RepStorage   = Registry.GetStorage<FRepTransform>();
-        // Every entity has a transform, so joining the universal pool would be a regression.
-        auto TformStorage = Registry.GetStorage<STransformComponent>();
-        auto ControllerStorage = Registry.GetStorage<SCharacterControllerComponent>();
-        auto MovementStorage   = Registry.GetStorage<SCharacterMovementComponent>();
-
-        if (N > 0)
-        {
-            LUMINA_PROFILE_SECTION("Extract::Parallel");
-            Jobs::ParallelFor(N, [&](const Jobs::FRange& Range)
-            {
-                FNetExtractThread& L = Out.Threads[Range.Thread];
-                for (uint32 i = Range.Start; i < Range.End; ++i)
-                {
-                    const ECS::FEntity E = DenseSlots.GetData()[i];
-                    const SNetworkComponent& Net = NetStorage.Read(E);
-
-                    // A static-but-stateful or purely logical entity must still spawn and replicate.
-                    if (!Net.bReplicates || !Net.bNetLoadOnClient)
-                    {
-                        continue;
-                    }
-
-                    const bool bMovement = Net.bReplicatesMovement && RepStorage.Contains(E);
-
-                    uint8 Flags = NETREC_None;
-                    if (Net.bAlwaysRelevant)                       { Flags |= NETREC_AlwaysRelevant; }
-                    if (Net.NetGUID.Value >= NetGUID_DynamicStart) { Flags |= NETREC_Dynamic; }
-
-                    // With no transform it cannot be placed in the AOI grid, so it must be always relevant.
-                    if (!TformStorage.Contains(E))
-                    {
-                        if (!Net.bAlwaysRelevant)
-                        {
-                            continue;
-                        }
-                        L.Guid.Add(Net.NetGUID.Value);
-                        L.Pos.Emplace(0.0f);
-                        L.WorldPos.Emplace(0.0f);
-                        L.Rot.Add(NetQuantize::FQuantizedQuat::FromQuat(FQuat::Identity()));
-                        L.Scale.Add(NetQuantize::FQuantizedVector::FromVector(FVector3(1.0f), NetQuantize::ScaleQuantum));
-                        L.OwnerConn.Add(Net.OwningConnectionId);
-                        L.Flags.Add(Flags);
-                        L.Pitch.Add(0);
-                        L.MoveState.Add(0);
-                        L.Seq.Emplace();
-                        continue;
-                    }
-
-                    const STransformComponent& T = TformStorage.Read(E);
-
-                    // Must match the parent-NetGUID gate in WriteEntityComponents.
-                    const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(E);
-                    const bool bNetParent = Parent != ECS::NullEntity && Net::ParentReplicates(Registry, Parent);
-                    FVector3 Pos;
-                    FQuat    Rot;
-                    FVector3 Scale;
-                    if (bNetParent)
-                    {
-                        Pos   = T.GetLocation();
-                        Rot   = T.GetRotation();
-                        Scale = T.GetScale();
-                    }
-                    else
-                    {
-                        const FTransform World = ECS::Utils::ComputeWorldTransform(Registry, E);
-                        Pos   = World.GetLocation();
-                        Rot   = World.GetRotation();
-                        Scale = World.GetScale();
-                    }
-
-                    const NetQuantize::FQuantizedVector QPos   = NetQuantize::FQuantizedVector::FromVector(Pos);
-                    const NetQuantize::FQuantizedQuat   QRot   = NetQuantize::FQuantizedQuat::FromQuat(Rot);
-                    const NetQuantize::FQuantizedVector QScale = NetQuantize::FQuantizedVector::FromVector(Scale, NetQuantize::ScaleQuantum);
-
-                    // Other players see where a character looks and whether it crouches or jumps, so those move the record like its pose does.
-                    int8 Pitch = 0;
-                    uint8 MoveState = 0;
-                    if (ControllerStorage.Contains(E))
-                    {
-                        Pitch = QuantizeViewPitch(ControllerStorage.Get(E).LookInput.y);
-                        if (const SCharacterMovementComponent* Movement = MovementStorage.TryGet(E))
-                        {
-                            MoveState = FNetCharacterMoveState::Pack(Movement->bIsCrouched, Movement->JumpCount);
-                        }
-                        Flags |= NETREC_Character;
-                    }
-
-                    // A non-movement entity's pose only ever rides the spawn baseline, so it skips this gate.
-                    FNetChangeSeq Seq;
-                    if (bMovement)
-                    {
-                        FRepTransform& Rep = RepStorage.Get(E);
-                        const bool bCharacterChanged = (Flags & NETREC_Character) && (Pitch != Rep.LastSentPitch || MoveState != Rep.LastSentMoveState);
-                        if (!Rep.bSendCacheValid || QPos != Rep.LastSentPos || QRot != Rep.LastSentRot || bCharacterChanged) { ++Rep.ChangeSeq.Pose; }
-                        if (!Rep.bSendCacheValid || QScale != Rep.LastSentScale)                                         { ++Rep.ChangeSeq.Scale; }
-                        Seq = Rep.ChangeSeq;
-                        Rep.LastSentPitch   = Pitch;
-                        Rep.LastSentMoveState = MoveState;
-                        Rep.LastSentPos     = QPos;
-                        Rep.LastSentRot     = QRot;
-                        Rep.LastSentScale   = QScale;
-                        Rep.bSendCacheValid = true;
-                        Flags |= NETREC_Movement;
-                    }
-
-                    L.Guid.Add(Net.NetGUID.Value);
-                    L.Pos.Add(Pos);                       // LOCAL -> wire
-                    L.WorldPos.Add(bNetParent ? ECS::Utils::ComputeWorldTransform(Registry, E).GetLocation() : Pos);
-                    L.Rot.Add(QRot);
-                    L.Scale.Add(QScale);
-                    L.OwnerConn.Add(Net.OwningConnectionId);
-                    L.Flags.Add(Flags);
-                    L.Pitch.Add(Pitch);
-                    L.MoveState.Add(MoveState);
-                    L.Seq.Add(Seq);
-                }
-            }, 256);
-        }
-
-        // The cost is the BuildExtract zone minus its parallel child.
-        uint32 Total = 0;
-        for (uint32 t = 0; t < NumThreads; ++t) { Total += static_cast<uint32>(Out.Threads[t].Guid.Num()); }
-        Out.Guid.Reserve(Total); 
-        Out.Pos.Reserve(Total); 
-        Out.WorldPos.Reserve(Total); 
-        Out.Rot.Reserve(Total);
-        Out.Scale.Reserve(Total);
-        Out.OwnerConn.Reserve(Total);
-        Out.Flags.Reserve(Total);
-        Out.Pitch.Reserve(Total);
-        Out.MoveState.Reserve(Total);
-        Out.Seq.Reserve(Total);
-
-        for (uint32 t = 0; t < NumThreads; ++t)
-        {
-            FNetExtractThread& L = Out.Threads[t];
-            const uint32 LN = static_cast<uint32>(L.Guid.Num());
-            for (uint32 i = 0; i < LN; ++i)
-            {
-                const uint32 Rec = static_cast<uint32>(Out.Guid.Num());
-                Out.Guid.Add(L.Guid[i]);
-                Out.Pos.Add(L.Pos[i]);
-                Out.WorldPos.Add(L.WorldPos[i]);
-                Out.Rot.Add(L.Rot[i]);
-                Out.Scale.Add(L.Scale[i]);
-                Out.OwnerConn.Add(L.OwnerConn[i]);
-                Out.Flags.Add(L.Flags[i]);
-                Out.Pitch.Add(L.Pitch[i]);
-                Out.MoveState.Add(L.MoveState[i]);
-                Out.Seq.Add(L.Seq[i]);
-                if (L.OwnerConn[i] != 0)
-                {
-                    uint32* Existing = OutOwnerToRecord.Find(L.OwnerConn[i]);
-                    if (!Existing || IsBetterViewpointAnchor(Out, Rec, *Existing))
-                    {
-                        OutOwnerToRecord[L.OwnerConn[i]] = Rec;
-                    }
-                }
-            }
-        }
-
-        // The total replicating-entity count, the dominant driver of every per-tick replication cost.
-        LUMINA_PROFILE_VALUE("Net/ExtractRecords", Out.Num());
-    }
-
-    void BuildGrid(const FNetExtract& Extract, const SDefaultWorldSettings& Settings, FNetGrid& Grid)
-    {
-        LUMINA_PROFILE_SCOPE();
         const float Half = Settings.WorldHalfExtent;
         float Cell = Math::Max(Settings.GridCellSize, 1.0f);
         const float Dim = Math::Ceil((2.0f * Half) / Cell);
-        if (Dim > static_cast<float>(FNetGrid::MaxDim))
+        if (Dim > static_cast<float>(MaxDim))
         {
-            Cell = (2.0f * Half) / static_cast<float>(FNetGrid::MaxDim);
-            LOG_WARN_ONCE("Net relevancy grid would need {} cells per axis, widening cells to {} to stay at {}", Dim, Cell, FNetGrid::MaxDim);
+            Cell = (2.0f * Half) / static_cast<float>(MaxDim);
+            LOG_WARN_ONCE("Net relevancy grid would need {} cells per axis, widening cells to {} to stay at {}", Dim, Cell, MaxDim);
         }
-        Grid.Origin   = FVector3(-Half, 0.0f, -Half);
-        Grid.CellSize = Cell;
-        Grid.DimX     = Math::Max(static_cast<int32>(Math::Min(Dim, static_cast<float>(FNetGrid::MaxDim))), 1);
-        Grid.DimZ     = Grid.DimX;
-
-        const int32  NumCells = Grid.NumCells();
-        const uint32 N        = Extract.Num();
-
-        // A counting sort, so count, prefix-sum, then scatter.
-        Grid.CellStart.Init(0, NumCells + 1);
-        Grid.SortedRecords.SetNum(N);
-        Grid.SortedWorldPos.SetNum(N);
-        Grid.SortedFlags.SetNum(N);
-        Grid.SortedGuid.SetNum(N);
-
-        for (uint32 i = 0; i < N; ++i)
+        const int32 NewDim = Math::Max(static_cast<int32>(Math::Min(Dim, static_cast<float>(MaxDim))), 1);
+        if (NewDim == DimX && Cell == CellSize && Origin.x == -Half)
         {
-            int32 cx, cz;
-            Grid.CellCoords(Extract.WorldPos[i], cx, cz);
-            ++Grid.CellStart[Grid.CellIndex(cx, cz) + 1];
+            return false;
         }
-        for (int32 c = 0; c < NumCells; ++c)
+        Origin   = FVector3(-Half, 0.0f, -Half);
+        CellSize = Cell;
+        DimX     = NewDim;
+        DimZ     = NewDim;
+        Cells.Reset();
+        Cells.SetNum(DimX * DimZ);
+        return true;
+    }
+
+    void FNetChangeReader::Collect(ECS::FRegistry& Registry, TVector<ECS::FEntity>& Out)
+    {
+        const ECS::FSparseSet& Nets    = TrackedPool<SNetworkComponent>(Registry);
+        const ECS::FSparseSet& Sockets = TrackedPool<SSocketAttachmentComponent>(Registry);
+        const uint32 Since = Cursor.Advance();
+        if (Sockets.HasDroppedRemovalsSince(Since))
         {
-            Grid.CellStart[c + 1] += Grid.CellStart[c];
+            Nets.CollectChangedSince(0, Out);
+            return;
+        }
+        Nets.CollectChangedSince(Since, Out);
+        const auto AddNetworked = [&](ECS::FEntity Entity, uint32 = 0)
+        {
+            if (Nets.Contains(Entity) && !Nets.HasChangedSince(Entity, Since)) { Out.Add(Entity); }
+        };
+        Sockets.ForEachChangedSince(Since, AddNetworked);
+        Sockets.ForEachRemovedSince(Since, AddNetworked);
+    }
+}
+
+namespace Lumina::NetGraph
+{
+    namespace
+    {
+        constexpr uint32 kReadsPerJob = 64;
+
+        // Deterministic for a connection owning more than one record, whatever order they are filed in.
+        bool IsBetterViewpointAnchor(const FNetRecord& Candidate, const FNetRecord& Current)
+        {
+            const bool bCandidateCharacter = (Candidate.Flags & NETREC_Character) != 0;
+            const bool bCurrentCharacter   = (Current.Flags & NETREC_Character) != 0;
+            return bCandidateCharacter != bCurrentCharacter ? bCandidateCharacter : Candidate.Guid < Current.Guid;
         }
 
-        // Scatter with a per-cell cursor.
-        TVector<int32>& Cursor = Grid.Cursor;
-        Cursor.SetNum(NumCells);
-        for (int32 c = 0; c < NumCells; ++c) { Cursor[c] = Grid.CellStart[c]; }
-        for (uint32 i = 0; i < N; ++i)
+        void Touch(FNetRecords& Records, uint32 Slot)
         {
-            int32 cx, cz;
-            Grid.CellCoords(Extract.WorldPos[i], cx, cz);
-            const int32 c   = Grid.CellIndex(cx, cz);
-            const int32 Dst = Cursor[c]++;
-            Grid.SortedRecords[Dst]  = i;
-            Grid.SortedWorldPos[Dst] = Extract.WorldPos[i]; // duplicate in cell order for the hot AOI scan
-            Grid.SortedFlags[Dst]    = Extract.Flags[i];
-            Grid.SortedGuid[Dst]     = Extract.Guid[i];
+            if (Slot != FNetRecords::None && !Records.Slots[Slot].bTouched)
+            {
+                Records.Slots[Slot].bTouched = true;
+                Records.Touched.Add(Slot);
+            }
         }
+
+        void Unfile(FNetRecords& Records, FNetRecord& Record)
+        {
+            if (Record.Cell < 0)
+            {
+                return;
+            }
+            TVector<FNetGrid::FEntry>& Cell = Records.Grid.Cells[Record.Cell];
+            Cell.RemoveAtSwap(Record.Row);
+            if (Record.Row < Cell.Num())
+            {
+                Records.Slots[Cell[Record.Row].Record].Row = Record.Row;
+            }
+            Record.Cell = -1;
+        }
+
+        void SetListed(TVector<uint32>& List, bool& bListed, uint32 Slot, bool bWanted)
+        {
+            if (bListed != bWanted)
+            {
+                bListed = bWanted;
+                if (bWanted) { List.Add(Slot); }
+                else         { List.RemoveSingleSwap(Slot); }
+            }
+        }
+
+        uint32 Claim(FNetRecords& Records, ECS::FEntity Entity)
+        {
+            uint32 Slot = static_cast<uint32>(Records.Slots.Num());
+            if (Records.Free.IsEmpty())
+            {
+                Records.Slots.Emplace();
+            }
+            else
+            {
+                Slot = Records.Free.Last();
+                Records.Free.RemoveAt(Records.Free.Num() - 1);
+            }
+            const int32 Index = static_cast<int32>(Entity.GetIndex());
+            if (Index >= Records.SlotByEntity.Num())
+            {
+                Records.SlotByEntity.SetNum(Math::Max(Index + 1, Records.SlotByEntity.Num() * 2), FNetRecords::None);
+            }
+            Records.SlotByEntity[Index] = Slot;
+            Records.Slots[Slot].Entity  = Entity;
+            return Slot;
+        }
+
+        void Release(FNetRecords& Records, uint32 Slot)
+        {
+            FNetRecord& Record = Records.Slots[Slot];
+            Unfile(Records, Record);
+            SetListed(Records.AlwaysRelevant, Record.bListedRelevant, Slot, false);
+            SetListed(Records.Owned, Record.bListedOwned, Slot, false);
+            if (const uint32* Anchor = Records.OwnerToRecord.Find(Record.OwnerConn); Anchor != nullptr && *Anchor == Slot)
+            {
+                Records.OwnerToRecord.Remove(Record.OwnerConn);
+            }
+            Records.SlotByEntity[static_cast<int32>(Record.Entity.GetIndex())] = FNetRecords::None;
+
+            const bool bTouched = Record.bTouched;
+            Record          = FNetRecord{};
+            Record.bTouched = bTouched;
+            Records.Free.Add(Slot);
+        }
+    }
+
+    void ForgetRemoved(ECS::FRegistry& Registry, FNetRecords& Records)
+    {
+        const ECS::FSparseSet& Nets = TrackedPool<SNetworkComponent>(Registry);
+        const ECS::FSparseSet* const Read[] = { &TrackedPool<STransformComponent>(Registry), &TrackedPool<SSocketAttachmentComponent>(Registry),
+            &TrackedPool<SCharacterControllerComponent>(Registry), &TrackedPool<SCharacterMovementComponent>(Registry) };
+        const uint32 Since = Records.Removals.Advance();
+
+        const auto Forget = [&](uint32 Slot)
+        {
+            // A child poses itself in the world once its parent no longer replicates.
+            Registry.GetHierarchy().ForEachChild(Records.Slots[Slot].Entity, [&](ECS::FEntity Child) { Touch(Records, Records.SlotOf(Child)); });
+            Release(Records, Slot);
+        };
+        if (Nets.HasDroppedRemovalsSince(Since) || Algo::AnyOf(Read, [&](const ECS::FSparseSet* Pool) { return Pool->HasDroppedRemovalsSince(Since); }))
+        {
+            for (uint32 Slot = 0; Slot < static_cast<uint32>(Records.Slots.Num()); ++Slot)
+            {
+                const ECS::FEntity Entity = Records.Slots[Slot].Entity;
+                if (Entity == ECS::NullEntity)
+                {
+                    continue;
+                }
+                if (Nets.Contains(Entity)) { Touch(Records, Slot); }
+                else                       { Forget(Slot); }
+            }
+            return;
+        }
+
+        Nets.ForEachRemovedSince(Since, [&](ECS::FEntity Entity)
+        {
+            if (const uint32 Slot = Records.SlotOf(Entity); Slot != FNetRecords::None)
+            {
+                Forget(Slot);
+            }
+        });
+        for (const ECS::FSparseSet* Pool : Read)
+        {
+            Pool->ForEachRemovedSince(Since, [&](ECS::FEntity Entity) { Touch(Records, Records.SlotOf(Entity)); });
+        }
+    }
+
+    void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records)
+    {
+        LUMINA_PROFILE_SCOPE();
+        ForgetRemoved(Registry, Records);
+        ++Records.Tick;
+
+        if (Records.Grid.Fit(Settings))
+        {
+            for (uint32 Slot = 0; Slot < static_cast<uint32>(Records.Slots.Num()); ++Slot)
+            {
+                Records.Slots[Slot].Cell = -1;
+                Touch(Records, Slot);
+            }
+        }
+
+        const ECS::FSparseSet& Nets        = TrackedPool<SNetworkComponent>(Registry);
+        const ECS::FSparseSet& Transforms  = TrackedPool<STransformComponent>(Registry);
+        const ECS::FSparseSet& Controllers = TrackedPool<SCharacterControllerComponent>(Registry);
+        const ECS::FSparseSet& Movements   = TrackedPool<SCharacterMovementComponent>(Registry);
+        const ECS::FSparseSet& Sockets     = TrackedPool<SSocketAttachmentComponent>(Registry);
+        const ECS::FHierarchy& Hierarchy   = Registry.GetHierarchy();
+        const uint32 Since = Records.Changes.Advance();
+
+        auto NetStorage        = Registry.GetStorage<SNetworkComponent>();
+        auto TransformStorage  = Registry.GetStorage<STransformComponent>();
+        auto ControllerStorage = Registry.GetStorage<SCharacterControllerComponent>();
+        auto MovementStorage   = Registry.GetStorage<SCharacterMovementComponent>();
+
+        const auto TouchEntity = [&](ECS::FEntity Entity, uint32 = 0) { Touch(Records, Records.SlotOf(Entity)); };
+        Nets.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32)
+        {
+            const SNetworkComponent& Net = NetStorage.Read(Entity);
+            uint32 Slot = Records.SlotOf(Entity);
+            if (!Net.bReplicates || !Net.bNetLoadOnClient)
+            {
+                if (Slot != FNetRecords::None) { Release(Records, Slot); }
+            }
+            else
+            {
+                Touch(Records, Slot != FNetRecords::None ? Slot : Claim(Records, Entity));
+            }
+            // What a child sends is relative to this one only while this one replicates.
+            Hierarchy.ForEachChild(Entity, TouchEntity);
+        });
+        Transforms.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32)
+        {
+            TouchEntity(Entity);
+            Hierarchy.ForEachDescendant(Entity, TouchEntity);
+        });
+        Controllers.ForEachChangedSince(Since, TouchEntity);
+        Movements.ForEachChangedSince(Since, TouchEntity);
+        Sockets.ForEachChangedSince(Since, TouchEntity);
+
+        const uint32 NumThreads = Jobs::IsRuntimeRunning() ? Jobs::GetNumThreadSlots() : 1u;
+        if (static_cast<uint32>(Records.Refile.Num()) < NumThreads)
+        {
+            Records.Refile.SetNum(NumThreads);
+        }
+
+        // Each worker writes its own slots and their rows in the grid, and leaves whatever has to change place to the pass after.
+        const auto Read = [&](uint32 Slot, uint32 Thread)
+        {
+            FNetRecord& Record = Records.Slots[Slot];
+            Record.bTouched = false;
+            const ECS::FEntity Entity = Record.Entity;
+            if (Entity == ECS::NullEntity)
+            {
+                return;
+            }
+
+            const SNetworkComponent& Net = NetStorage.Read(Entity);
+            Record.Guid      = Net.NetGUID.Value;
+            Record.OwnerConn = Net.OwningConnectionId;
+
+            uint8 Flags = NETREC_None;
+            if (Net.bAlwaysRelevant)                       { Flags |= NETREC_AlwaysRelevant; }
+            if (Net.NetGUID.Value >= NetGUID_DynamicStart) { Flags |= NETREC_Dynamic; }
+
+            FTransform World;
+            FVector3 Pos(0.0f);
+            FQuat    Rot   = FQuat::Identity();
+            FVector3 Scale = FVector3(1.0f);
+            if (!TransformStorage.Contains(Entity))
+            {
+                // With no place in the world nobody is far from it, so everyone gets it.
+                Flags |= NETREC_AlwaysRelevant;
+            }
+            else
+            {
+                World = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+                // Must match the parent-NetGUID gate in WriteEntityComponents.
+                const ECS::FEntity Parent  = Hierarchy.GetParent(Entity);
+                const bool bNetParent      = Parent != ECS::NullEntity && Net::ParentReplicates(Registry, Parent);
+                const FTransform& Sent     = bNetParent ? TransformStorage.Read(Entity).Transform : World;
+                Pos   = Sent.GetLocation();
+                Rot   = Sent.GetRotation();
+                Scale = Sent.GetScale();
+                if (NetworkSystemInternal::StreamsMovement(Registry, Entity, Net)) { Flags |= NETREC_Movement; }
+            }
+
+            // Other players see where a character looks and whether it crouches or jumps, so those move the record like its pose does.
+            int8  Pitch     = 0;
+            uint8 MoveState = 0;
+            if (ControllerStorage.Contains(Entity))
+            {
+                Pitch = QuantizeViewPitch(ControllerStorage.Read(Entity).LookInput.y);
+                if (const SCharacterMovementComponent* Movement = MovementStorage.TryRead(Entity))
+                {
+                    MoveState = FNetCharacterMoveState::Pack(Movement->bIsCrouched, Movement->JumpCount);
+                }
+                Flags |= NETREC_Character;
+            }
+
+            const NetQuantize::FQuantizedQuat   QRot   = NetQuantize::FQuantizedQuat::FromQuat(Rot);
+            const NetQuantize::FQuantizedVector QScale = NetQuantize::FQuantizedVector::FromVector(Scale, NetQuantize::ScaleQuantum);
+
+            // Anything else has its pose told only when it spawns.
+            if (Flags & NETREC_Movement)
+            {
+                const bool bFirst = !(Record.Flags & NETREC_Movement);
+                if (bFirst || NetQuantize::FQuantizedVector::FromVector(Pos) != NetQuantize::FQuantizedVector::FromVector(Record.Pos) || QRot != Record.Rot
+                    || Pitch != Record.Pitch || MoveState != Record.MoveState)
+                {
+                    Record.Seq.Pose = Records.Tick;
+                }
+                if (bFirst || QScale != Record.Scale)
+                {
+                    Record.Seq.Scale = Records.Tick;
+                }
+            }
+            Record.Flags     = Flags;
+            Record.Pitch     = Pitch;
+            Record.MoveState = MoveState;
+            Record.Pos       = Pos;
+            Record.WorldPos  = World.GetLocation();
+            Record.Rot       = QRot;
+            Record.Scale     = QScale;
+
+            const bool bSameCell = Records.Grid.CellAt(Record.WorldPos) == Record.Cell;
+            if (bSameCell)
+            {
+                Records.Grid.Cells[Record.Cell][Record.Row] = { Record.WorldPos, Slot, Record.Guid, Flags };
+            }
+            if (!bSameCell || Record.bListedOwned != (Record.OwnerConn != 0) || Record.bListedRelevant != ((Flags & NETREC_AlwaysRelevant) != 0))
+            {
+                Records.Refile[Thread].Add(Slot);
+            }
+        };
+        const TVector<uint32>& Touched = Records.Touched;
+        Jobs::ParallelForOrSerial(static_cast<uint32>(Touched.Num()), 2 * kReadsPerJob, [&](const Jobs::FRange& Range)
+        {
+            for (uint32 Index = Range.Start; Index < Range.End; ++Index)
+            {
+                Read(Touched[static_cast<int32>(Index)], Range.Thread);
+            }
+        }, kReadsPerJob);
+        LUMINA_PROFILE_VALUE("Net/RecordsRead", Touched.Num());
+        Records.Touched.Reset();
+
+        for (TVector<uint32>& Moved : Records.Refile)
+        {
+            for (const uint32 Slot : Moved)
+            {
+                FNetRecord& Record = Records.Slots[Slot];
+                Unfile(Records, Record);
+                Record.Cell = Records.Grid.CellAt(Record.WorldPos);
+                TVector<FNetGrid::FEntry>& Cell = Records.Grid.Cells[Record.Cell];
+                Record.Row = Cell.Num();
+                Cell.Add({ Record.WorldPos, Slot, Record.Guid, Record.Flags });
+                SetListed(Records.Owned, Record.bListedOwned, Slot, Record.OwnerConn != 0);
+                SetListed(Records.AlwaysRelevant, Record.bListedRelevant, Slot, (Record.Flags & NETREC_AlwaysRelevant) != 0);
+            }
+            Moved.Reset();
+        }
+
+        Records.OwnerToRecord.Reset();
+        for (const uint32 Slot : Records.Owned)
+        {
+            const FNetRecord& Record = Records.Slots[Slot];
+            const uint32* Existing = Records.OwnerToRecord.Find(Record.OwnerConn);
+            if (Existing == nullptr || IsBetterViewpointAnchor(Record, Records[*Existing]))
+            {
+                Records.OwnerToRecord[Record.OwnerConn] = Slot;
+            }
+        }
+        LUMINA_PROFILE_VALUE("Net/ExtractRecords", Records.Num());
     }
 
     float TierPeriod(ENetLODTier Tier, const SDefaultWorldSettings& Settings)
@@ -280,19 +400,23 @@ namespace Lumina::NetGraph
     bool IsTransformDue(const FRelevantEntry& Entry, const FNetChangeSeq& Current, bool bForceBaseline,
         const SDefaultWorldSettings& Settings, bool& bOutScale)
     {
-        const bool bScaleChanged = Current.Scale != Entry.SentSeq.Scale;
-        const bool bChanged      = bScaleChanged || Current.Pose != Entry.SentSeq.Pose;
-        const bool bBaseline     = bForceBaseline || Entry.bNeedsBaseline;
+        constexpr float kRestSeconds = 0.1f;
 
-        // A pose not sent for a whole keyframe interval goes again, which heals a lost final update.
-        const bool bRefresh = Settings.TransformKeyframeInterval > 0.0f && Entry.TimeSinceSent >= Settings.TransformKeyframeInterval;
+        const bool bScaleChanged = Current.Scale != Entry.SentSeq.Scale;
+        // A closer tier is sent more precisely, so what the client holds from further out is no longer good enough.
+        const bool bSharper      = Entry.Tier < Entry.SentTier;
+        const bool bChanged      = bScaleChanged || bSharper || Current.Pose != Entry.SentSeq.Pose;
+        const bool bBaseline     = bForceBaseline || Entry.bNeedsBaseline;
 
         // Near sends every changed tick, Mid and Far throttle to tier rate, and a baseline bypasses.
         const float Period  = TierPeriod(Entry.Tier, Settings);
         const bool bCadence = (Period <= 0.0f) || (Entry.TimeSinceSent >= Period);
 
-        bOutScale = bScaleChanged || bBaseline || bRefresh;
-        return bBaseline || bRefresh || (bChanged && bCadence);
+        // One repeat once it stops, or a client that carries movement on past the newest pose would leave it there.
+        const bool bStopped = !bChanged && !Entry.bToldAtRest && Entry.TimeSinceSent >= Math::Max(Period, kRestSeconds);
+
+        bOutScale = bScaleChanged || bBaseline;
+        return bBaseline || bStopped || (bChanged && bCadence);
     }
 
     ENetLODTier TierForDistanceSq(float DistSq, const SDefaultWorldSettings& Settings)

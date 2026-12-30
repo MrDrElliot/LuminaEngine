@@ -25,6 +25,7 @@ namespace
         FNetWorldState& State = Registry.Ctx().Emplace<FNetWorldState>();
         const ECS::FEntity Entity = Registry.Create();
         Registry.Emplace<STransformComponent>(Entity);
+        Registry.Emplace<SNetworkComponent>(Entity);
         State.GuidTable.Register(SNetGUID{ Guid }, Entity);
 
         TVector<uint8> Buffer;
@@ -32,7 +33,7 @@ namespace
         WriteTransformRecord(Writer, Record, FVector3(0.0f));
 
         FNetArchive Reader(Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()));
-        EXPECT_TRUE(ReadTransformIntoRing(Registry, State, Reader, 1.0, false, 0, FVector3(0.0f)));
+        EXPECT_TRUE(ReadTransformIntoRing(Registry, State, Reader, 1.0, 0, FVector3(0.0f)));
         const FNetInterpolation* Remote = Registry.TryGet<ECS::Read<FNetInterpolation>>(Entity);
         return Remote != nullptr && Remote->Ring.Count == 1 ? Remote->Ring.Newest() : FNetInterpSample();
     }
@@ -104,13 +105,11 @@ TEST(NetTransformRecord, TakingAnEntityOverDropsThePosesItWasFollowing)
     Net.LocalRole = ENetRole::SimulatedProxy;
     Registry.Emplace<FNetInterpolation>(Entity);
 
-    EnsureRepTransforms(Registry);
-    EXPECT_TRUE(Registry.HasAll<FRepTransform>(Entity));
+    DropFollowedPoses(Registry);
     EXPECT_TRUE(Registry.HasAll<FNetInterpolation>(Entity)) << "a remote entity keeps following the host";
 
     Registry.Get<SNetworkComponent>(Entity).LocalRole = ENetRole::AutonomousProxy;
-    EnsureRepTransforms(Registry);
-    EXPECT_TRUE(Registry.HasAll<FRepTransform>(Entity)) << "its own moves still go up";
+    DropFollowedPoses(Registry);
     EXPECT_FALSE(Registry.HasAll<FNetInterpolation>(Entity));
 }
 
@@ -127,12 +126,12 @@ TEST(NetTransformRecord, ThePlayerStandingUpAgainDropsTheSeatItStreamed)
     Registry.Emplace<SCharacterControllerComponent>(Rider);
     Registry.Emplace<FNetInterpolation>(Rider);
 
-    EnsureRepTransforms(Registry);
+    DropFollowedPoses(Registry);
     EXPECT_TRUE(Registry.HasAll<FNetInterpolation>(Rider)) << "without a body its owner says where it is";
 
     Registry.Emplace<SCharacterPhysicsComponent>(Rider);
     Registry.Emplace<SCharacterMovementComponent>(Rider);
-    EnsureRepTransforms(Registry);
+    DropFollowedPoses(Registry);
     EXPECT_FALSE(Registry.HasAll<FNetInterpolation>(Rider)) << "the host simulates it again";
 }
 
@@ -147,10 +146,10 @@ TEST(NetTransformRecord, TheHostTakingAnEntityBackDropsItsOldOwnersPoses)
     Net.OwningConnectionId = 2;
     Registry.Emplace<FNetInterpolation>(Crate);
 
-    EnsureRepTransforms(Registry);
+    DropFollowedPoses(Registry);
     EXPECT_TRUE(Registry.HasAll<FNetInterpolation>(Crate));
 
     Registry.Get<SNetworkComponent>(Crate).OwningConnectionId = 0;
-    EnsureRepTransforms(Registry);
+    DropFollowedPoses(Registry);
     EXPECT_FALSE(Registry.HasAll<FNetInterpolation>(Crate));
 }

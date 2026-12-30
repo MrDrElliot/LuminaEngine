@@ -40,25 +40,10 @@ namespace Lumina
                 PhaseStart = Now;
             };
             ++State.RelevancyTick; // relevancy generation stamp for this tick
-            NetGraph::BuildExtract(Registry, State.Extract, State.OwnerToRecord);
-            NetGraph::BuildGrid(State.Extract, Settings, State.Grid);
-
-            State.AlwaysRelevantRecords.Reset();
-            for (uint32 Rec = 0; Rec < State.Extract.Num(); ++Rec)
-            {
-                if (State.Extract.Flags[Rec] & NETREC_AlwaysRelevant)
-                {
-                    State.AlwaysRelevantRecords.Add(Rec);
-                }
-            }
-
-            PhaseMark(ENetPhase::Extract);
-            const FNetExtract& Ex   = State.Extract;
-            const FNetGrid&    Grid = State.Grid;
+            const FNetRecords& Records = State.Records;
+            const FNetGrid&    Grid    = Records.Grid;
             const float Grace      = Settings.RelevancyGraceSeconds;
             const float EnterR2    = Settings.AOIEnterRadius * Settings.AOIEnterRadius;
-            const int32 CellRadius = static_cast<int32>(Settings.AOILeaveRadius / Grid.CellSize) + 1;
-
             const uint32 NumClients = static_cast<uint32>(State.ReadyClientIds.Num());
             TVector<TVector<uint8>>                ClientReliable; ClientReliable.SetNum(NumClients);
             TVector<TVector<FTransformSendRecord>> ClientRecords;  ClientRecords.SetNum(NumClients);
@@ -119,12 +104,19 @@ namespace Lumina
                 View.NextServiceTime = Math::Max(View.NextServiceTime + SendInterval, ServerTime);
             }
 
-            // Once for every client serviced now, since each reads what changed from the same diff.
+            // Once for every client serviced now, since each reads where things are and what changed from the same pass.
             State.ChangedGuids.Reset();
             if (Algo::Contains(Serviced, uint8(1)))
             {
+                NetGraph::UpdateRecords(Registry, Settings, State.Records);
+                PhaseMark(ENetPhase::Extract);
                 ReplicateDirtyProperties(Registry, State);
             }
+            else
+            {
+                NetGraph::ForgetRemoved(Registry, State.Records);
+            }
+            const int32 CellRadius = static_cast<int32>(Settings.AOILeaveRadius / Math::Max(Grid.CellSize, 1.0f)) + 1;
 
             PhaseMark(ENetPhase::Schedule);
             // One scratch slot per worker, sized before the parallel pass so no two clients ever share a buffer.
@@ -147,12 +139,18 @@ namespace Lumina
 
                 FNetPropertyDelivery& Properties = CV.Properties;
                 ClientLost[ci] = NetProperties::Expire(Properties, PropertyNow, PropertyTimeout);
-                for (uint32 Guid : State.ChangedGuids)
+                // Anything out of its view is told to it whole when that comes into view. Whichever list is shorter is walked.
+                const auto OweIfIn = [&](const auto& Other, uint32 Guid)
                 {
-                    if (State.HoldsEntity(ConnId, Guid))
-                    {
-                        NetProperties::Owe(Properties, Guid, State.PropertyChange - 1, PropertyNow);
-                    }
+                    if (Other.Contains(Guid)) { NetProperties::Owe(Properties, Guid, State.PropertyChange - 1, PropertyNow); }
+                };
+                if (State.ChangedGuids.Num() <= CV.Relevant.Num())
+                {
+                    for (uint32 Guid : State.ChangedGuids) { OweIfIn(CV.Relevant, Guid); }
+                }
+                else
+                {
+                    for (const auto& [Guid, Entry] : CV.Relevant) { OweIfIn(State.ChangedGuids, Guid); }
                 }
                 if (!Serviced[ci])
                 {
@@ -163,9 +161,9 @@ namespace Lumina
                 TVector<FNetGatheredRecord>& Gathered = State.GatheredScratch[Thread];
 
                 // A client without a pawn yet still receives everything that is relevant everywhere.
-                const auto VpIt = State.OwnerToRecord.Find(ConnId);
+                const auto VpIt = Records.OwnerToRecord.Find(ConnId);
                 const bool bHasViewpoint = VpIt != nullptr;
-                const FVector3 VP = bHasViewpoint ? Ex.WorldPos[(*VpIt)] : FVector3(0.0f);
+                const FVector3 VP = bHasViewpoint ? Records[*VpIt].WorldPos : FVector3(0.0f);
                 ClientAnchor[ci] = VP;
 
                 Gathered.Reset();
@@ -180,47 +178,45 @@ namespace Lumina
                         {
                             if (cx < 0 || cx >= Grid.DimX) { continue; }
                             const int32 Cell = Grid.CellIndex(cx, cz);
-                            for (int32 s = Grid.CellStart[Cell]; s < Grid.CellStart[Cell + 1]; ++s)
+                            for (const FNetGrid::FEntry& Entry : Grid.Cells[Cell])
                             {
-                                const FVector3& P = Grid.SortedWorldPos[s];
-                                const float DX = P.x - VP.x;
-                                const float DZ = P.z - VP.z;
-                                ENetLODTier Tier  = NetGraph::TierForDistanceSq(DX * DX + DZ * DZ, Settings);
-                                const uint8 Flags = Grid.SortedFlags[s];
+                                const float DX = Entry.WorldPos.x - VP.x;
+                                const float DZ = Entry.WorldPos.z - VP.z;
+                                ENetLODTier Tier = NetGraph::TierForDistanceSq(DX * DX + DZ * DZ, Settings);
                                 if (Tier == ENetLODTier::Cull)
                                 {
-                                    if (!(Flags & NETREC_AlwaysRelevant)) { continue; }
+                                    if (!(Entry.Flags & NETREC_AlwaysRelevant)) { continue; }
                                     Tier = ENetLODTier::Far;
                                 }
-                                Gathered.Emplace(Grid.SortedRecords[s], Grid.SortedGuid[s], Flags, Tier);
+                                Gathered.Emplace(Entry.Record, Entry.Guid, Entry.Flags, Tier);
                             }
                         }
                     }
                 }
 
                 // The cell window above only reaches nearby cells, so distant always-relevant records join here.
-                for (uint32 Rec : State.AlwaysRelevantRecords)
+                for (uint32 Rec : Records.AlwaysRelevant)
                 {
                     ENetLODTier Tier = ENetLODTier::Near;
                     if (bHasViewpoint)
                     {
                         int32 Rcx, Rcz;
-                        Grid.CellCoords(Ex.WorldPos[Rec], Rcx, Rcz);
+                        Grid.CellCoords(Records[Rec].WorldPos, Rcx, Rcz);
                         const int32 OffX = Rcx > Vcx ? Rcx - Vcx : Vcx - Rcx;
                         const int32 OffZ = Rcz > Vcz ? Rcz - Vcz : Vcz - Rcz;
                         if (OffX <= CellRadius && OffZ <= CellRadius)
                         {
                             continue;
                         }
-                        const float DX = Ex.WorldPos[Rec].x - VP.x;
-                        const float DZ = Ex.WorldPos[Rec].z - VP.z;
+                        const float DX = Records[Rec].WorldPos.x - VP.x;
+                        const float DZ = Records[Rec].WorldPos.z - VP.z;
                         Tier = NetGraph::TierForDistanceSq(DX * DX + DZ * DZ, Settings);
                         if (Tier == ENetLODTier::Cull)
                         {
                             Tier = ENetLODTier::Far;
                         }
                     }
-                    Gathered.Emplace(Rec, Ex.Guid[Rec], Ex.Flags[Rec], Tier);
+                    Gathered.Emplace(Rec, Records[Rec].Guid, Records[Rec].Flags, Tier);
                 }
 
                 // A streamed level's entities reach a client only once it has that level loaded too.
@@ -239,7 +235,7 @@ namespace Lumina
                         {
                             return -1.0f;
                         }
-                        const FVector3& P = Ex.WorldPos[G.Rec];
+                        const FVector3& P = Records[G.Rec].WorldPos;
                         const float DistanceSq = (P.x - VP.x) * (P.x - VP.x) + (P.z - VP.z) * (P.z - VP.z);
                         // A held entity leaves only once it is well past a newcomer, and never in its first seconds, so a crowd does not churn spawns.
                         const auto Held = CV.Relevant.Find(G.Guid);
@@ -258,8 +254,19 @@ namespace Lumina
                     Gathered.SetNum(MaxRelevant);
                 }
 
+                // A pose that never arrived reads as unsent again, unless a newer one has gone out since.
+                for (const FNetSentPose& Lost : Properties.LostPoses)
+                {
+                    if (FRelevantEntry* Entry = CV.Relevant.Find(Lost.Guid))
+                    {
+                        if (Entry->SentSeq.Pose == Lost.Seq.Pose)                 { --Entry->SentSeq.Pose; }
+                        if (Lost.bScale && Entry->SentSeq.Scale == Lost.Seq.Scale) { --Entry->SentSeq.Scale; }
+                    }
+                }
+                Properties.LostPoses.Reset();
+
                 // An entry is "relevant this tick" iff its RelevantTick == State.RelevancyTick.
-                TVector<FTransformSendRecord>& Records  = ClientRecords[ci];
+                TVector<FTransformSendRecord>& Poses    = ClientRecords[ci];
 
                 TVector<FNetDueRecord>& Due = State.DueScratch[Thread];
                 Due.Reset();
@@ -279,7 +286,7 @@ namespace Lumina
                         // A new entity enters at the enter radius, an existing one stays to the leave radius.
                         if (!(Flags & NETREC_AlwaysRelevant))
                         {
-                            const FVector3& P = Ex.WorldPos[Rec];
+                            const FVector3& P = Records[Rec].WorldPos;
                             const float DDX = P.x - VP.x;
                             const float DDZ = P.z - VP.z;
                             if (DDX * DDX + DDZ * DDZ > EnterR2) { continue; }
@@ -295,7 +302,7 @@ namespace Lumina
                             {
                                 Ops.Emplace(EClientOp::Spawn, Guid, Rec);
                                 E.bBaselinePending = true; // spawn carried the pose; hold the transform one tick
-                                E.SentSeq          = Ex.Seq[Rec];
+                                E.SentSeq          = Records[Rec].Seq;
                             }
                         }
                         else
@@ -328,26 +335,28 @@ namespace Lumina
                         }
                         else
                         {
+                            const FNetRecord& From = Records[Rec];
                             bool bScale = false;
-                            if (NetGraph::IsTransformDue(E, Ex.Seq[Rec], CV.bForceBaseline, Settings, bScale))
+                            if (NetGraph::IsTransformDue(E, From.Seq, CV.bForceBaseline, Settings, bScale))
                             {
                                 const bool bBaseline = CV.bForceBaseline || E.bNeedsBaseline;
                                 FTransformSendRecord R;
                                 R.Guid   = Guid;
                                 R.Tier   = E.Tier;
-                                R.Pos    = Ex.Pos[Rec];
-                                R.Rot    = Ex.Rot[Rec].ToQuat();
+                                R.Pos    = From.Pos;
+                                R.Rot    = From.Rot.ToQuat();
                                 R.bScale = bScale;
-                                R.Scale  = Ex.Scale[Rec].ToVector(NetQuantize::ScaleQuantum);
-                                R.bCharacter = (Ex.Flags[Rec] & NETREC_Character) != 0;
-                                R.Pitch      = Ex.Pitch[Rec];
-                                R.MoveState  = Ex.MoveState[Rec];
+                                R.Scale  = From.Scale.ToVector(NetQuantize::ScaleQuantum);
+                                R.bCharacter = (From.Flags & NETREC_Character) != 0;
+                                R.Seq        = From.Seq;
+                                R.Pitch      = From.Pitch;
+                                R.MoveState  = From.MoveState;
 
                                 // Staleness weighted by nearness, so a capped stream rotates through far entities instead of starving them.
-                                const FVector3& P = Ex.WorldPos[Rec];
+                                const FVector3& P = From.WorldPos;
                                 const float Distance = std::sqrt((P.x - VP.x) * (P.x - VP.x) + (P.z - VP.z) * (P.z - VP.z));
                                 const float Priority = bBaseline ? 1.0e9f : E.TimeSinceSent * NetGraph::Nearness(Distance);
-                                Due.Emplace(R, Priority, Ex.Seq[Rec]);
+                                Due.Emplace(R, Priority);
                             }
                         }
                     }
@@ -366,17 +375,17 @@ namespace Lumina
                 {
                     const uint32 Guid = It->Key;
                     const FRelevantEntry* Entry = CV.Relevant.Find(Guid);
-                    if (Entry == nullptr && !State.HoldsEntity(ConnId, Guid))
+                    if (Entry == nullptr)
                     {
                         It = Properties.Owed.Remove(It);
                         continue;
                     }
 
                     // Changes to something far off wait for its turn, so those made meanwhile go as one.
-                    const bool bInView = Entry != nullptr && Entry->RelevantTick == State.RelevancyTick;
+                    const bool bInView = Entry->RelevantTick == State.RelevancyTick;
                     if (!bInView || PropertyNow - Entry->StateSentAt >= NetGraph::TierPeriod(Entry->Tier, Settings))
                     {
-                        const float Distance = bInView && bHasViewpoint ? Math::Distance(Ex.WorldPos[Entry->Record], VP) : Settings.AOILeaveRadius;
+                        const float Distance = bInView && bHasViewpoint ? Math::Distance(Records[Entry->Record].WorldPos, VP) : Settings.AOILeaveRadius;
                         const float Waited   = static_cast<float>(PropertyNow - It->Value.At) + SinceServiced;
                         Picks.Emplace(Guid, Waited * NetGraph::Nearness(Distance));
                     }
@@ -411,11 +420,13 @@ namespace Lumina
                     const auto It = CV.Relevant.Find(D.Record.Guid);
                     if (It != nullptr)
                     {
+                        It->bToldAtRest    = It->SentSeq == D.Record.Seq && It->SentTier == D.Record.Tier;
+                        It->SentTier       = D.Record.Tier;
                         It->bNeedsBaseline = false;
                         It->TimeSinceSent  = 0.0f;
-                        It->SentSeq        = D.Seq;
+                        It->SentSeq        = D.Record.Seq;
                     }
-                    Records.Add(D.Record);
+                    Poses.Add(D.Record);
                 }
 
                 // Expire entries not seen relevant this tick (left the AOI / destroyed) -> grace then despawn.
@@ -457,6 +468,7 @@ namespace Lumina
                 const uint32 ConnId = State.ReadyClientIds[ci];
                 State.Stats.PropertyPacketsLost += ClientLost[ci];
 
+                bool bFence = false;
                 THashSet<uint32> Spawned;
                 for (const FClientOp& Op : ClientOps[ci])
                 {
@@ -482,12 +494,13 @@ namespace Lumina
                         TVector<uint8>& Cached = bNew ? SpawnCache.Add(Op.Guid) : *CachedPtr;
                         if (bNew)
                         {
-                            WriteSpawnMessage(Registry, State, Ent, Op.Guid, Ex.OwnerConn[Op.Rec], Ex.Pos[Op.Rec], Ex.Rot[Op.Rec].ToQuat(),
-                                Ex.Scale[Op.Rec].ToVector(NetQuantize::ScaleQuantum), Cached);
+                            const FNetRecord& From = Records[Op.Rec];
+                            WriteSpawnMessage(Registry, State, Ent, Op.Guid, From.OwnerConn, From.Pos, From.Rot.ToQuat(), From.Scale.ToVector(NetQuantize::ScaleQuantum), Cached);
                         }
                         Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
                         ++SpawnsSum;
                         Spawned.Add(Op.Guid);
+                        bFence = true;
                         continue;
                     }
 
@@ -504,10 +517,11 @@ namespace Lumina
                         CollectBaseline(Registry, State, Ent, Op.Guid, nullptr, &Cached);
                     }
                     Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
+                    bFence = true;
                 }
 
-                // An older property packet still in flight could land after these spawns and undo them, so the client ignores it and gets it again.
-                if (!Spawned.IsEmpty())
+                // An older property packet still in flight could land after these and undo them, so the client ignores it and gets it again.
+                if (bFence)
                 {
                     TVector<uint8> Fence;
                     FNetArchive Writer(Fence);
@@ -604,19 +618,40 @@ namespace Lumina
                     return;
                 }
 
-                const TVector<FTransformSendRecord>& Records = ClientRecords[ci];
+                const TVector<FTransformSendRecord>& Poses = ClientRecords[ci];
                 TVector<uint8>& Unreliable = ClientUnreliable[ci];
                 const NetQuantize::FQuantizedVector QAnchor = NetQuantize::FQuantizedVector::FromVector(ClientAnchor[ci], SnapshotAnchorQuantum);
                 TVector<uint8> Scratch;
-                ClientLargest[ci] = AppendTransformFrames(Unreliable, Scratch, Records, QAnchor.ToVector(SnapshotAnchorQuantum), RecordsPerDatagram, [&](FNetArchive& Writer, uint16 Count)
+                int32 First = 0;
+                const auto WriteHeader = [&](FNetArchive& Writer, uint16 Count)
                 {
-                    uint8 Type = static_cast<uint8>(ENetMessage::TransformSnapshot);
+                    FNetSentPacket& Packet = NetProperties::BeginPacket(Views[ci]->Properties, PropertyNow);
+                    Packet.Poses.Reserve(Count);
+                    for (const int32 End = First + Count; First < End; ++First)
+                    {
+                        Packet.Poses.Emplace(Poses[First].Guid, Poses[First].Seq, Poses[First].bScale);
+                    }
+                    uint8  Type = static_cast<uint8>(ENetMessage::TransformSnapshot);
+                    uint32 Seq  = Packet.Seq;
                     Writer << Type;
+                    Writer << Seq;
                     Writer << ServerTime;
                     Writer << Count;
                     QAnchor.Write(Writer);
-                });
-                ClientChunks[ci] = static_cast<uint32>((Records.Num() + RecordsPerDatagram - 1) / RecordsPerDatagram);
+                };
+                ClientLargest[ci] = AppendTransformFrames(Unreliable, Scratch, Poses, QAnchor.ToVector(SnapshotAnchorQuantum), RecordsPerDatagram, WriteHeader);
+
+                // With nothing moving the client still needs the time, and a later number to notice a lost packet by.
+                if (!Poses.IsEmpty())
+                {
+                    Views[ci]->LastSnapshotTime = ServerTime;
+                }
+                else if (ServerTime - Views[ci]->LastSnapshotTime >= kQuietSnapshotSeconds)
+                {
+                    Views[ci]->LastSnapshotTime = ServerTime;
+                    AppendTransformFrame(Unreliable, Scratch, Poses, 0, 0, FVector3(0.0f), WriteHeader);
+                }
+                ClientChunks[ci] = static_cast<uint32>((Poses.Num() + RecordsPerDatagram - 1) / RecordsPerDatagram);
                 ClientBytes[ci]  = static_cast<uint32>(Unreliable.Num()) - ClientChunks[ci] * sizeof(uint16);
             });
 
@@ -660,7 +695,7 @@ namespace Lumina
             PhaseMark(ENetPhase::Send);
             State.OwnershipJoiners.Reset();
             State.Stats.ReliableBatchBytes     = ReliableBytes;
-            State.Stats.MovementEntityCount    = Ex.Num();
+            State.Stats.MovementEntityCount    = Records.Num();
             State.Stats.MovementFrameBytes     = LargestFrame;
             State.Stats.MovementTotalBytes     = TotalBytes;
             State.Stats.UnreliableBatchBytes   = TotalBytes;

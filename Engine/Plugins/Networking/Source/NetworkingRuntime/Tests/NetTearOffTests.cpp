@@ -114,7 +114,7 @@ TEST(NetTearOff, ATornOffProxyBodySimulatesAgain)
     Registry.Emplace<SBoxColliderComponent>(Crate);
     Registry.Emplace<SNetworkComponent>(Crate);
     NetworkSystemInternal::MaintainDynamicLifetime(Registry, State);
-    Registry.Get<SNetworkComponent>(Crate).LocalRole = ENetRole::SimulatedProxy;
+    NetworkSystemInternal::RefreshNetRoles(Registry, State, false);
 
     const auto Step = [&] { World->GetPhysicsScene()->Update(1.0 / 60.0); };
     Step();
@@ -164,7 +164,7 @@ TEST(NetTearOff, TearingOffBeforeTheFreezeAppliesStillLeavesTheBodyFree)
     Registry.Emplace<SBoxColliderComponent>(Crate);
     Registry.Emplace<SNetworkComponent>(Crate);
     NetworkSystemInternal::MaintainDynamicLifetime(Registry, State);
-    Registry.Get<SNetworkComponent>(Crate).LocalRole = ENetRole::SimulatedProxy;
+    NetworkSystemInternal::RefreshNetRoles(Registry, State, false);
     World->GetPhysicsScene()->Update(1.0 / 60.0);
 
     NetworkSystemInternal::ConfigureProxyPhysics(Registry, World.Get());

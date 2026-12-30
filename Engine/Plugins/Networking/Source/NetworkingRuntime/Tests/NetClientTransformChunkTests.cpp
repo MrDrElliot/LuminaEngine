@@ -42,7 +42,7 @@ TEST(NetClientTransformChunk, ALargeOwnedUploadSplitsAndTheServerAppliesEveryRec
     for (uint32 Index = 0; Index < NumOwned; ++Index)
     {
         const ECS::FEntity Entity = CreateOwned(Client, Index, ENetRole::AutonomousProxy);
-        Client.Emplace<FRepTransform>(Entity).NetGUID = FirstGuid + Index;
+        Client.Emplace<FNetUploadedPose>(Entity);
     }
 
     TVector<uint8> Batch;
@@ -83,4 +83,28 @@ TEST(NetClientTransformChunk, ALargeOwnedUploadSplitsAndTheServerAppliesEveryRec
         EXPECT_NEAR(Remote->Ring.Newest().Pos.x, PoseOf(Index).x, 0.01f);
         EXPECT_NEAR(Remote->Ring.Newest().Pos.z, PoseOf(Index).z, 0.01f);
     }
+}
+
+TEST(NetClientTransformChunk, AnUploadRepeatsWhereItCameToRestAndThenFallsSilent)
+{
+    ECS::FRegistry Client;
+    const ECS::FEntity Entity = CreateOwned(Client, 0, ENetRole::AutonomousProxy);
+    Client.Emplace<FNetUploadedPose>(Entity);
+
+    const auto SentOver = [&](int32 Ticks)
+    {
+        int32 Sent = 0;
+        for (int32 Tick = 0; Tick < Ticks; ++Tick)
+        {
+            TVector<uint8> Batch;
+            WriteOwnedTransforms(Client, 1.0f / 60.0f, Batch);
+            Sent += Batch.IsEmpty() ? 0 : 1;
+        }
+        return Sent;
+    };
+    EXPECT_EQ(SentOver(120), 4) << "once, and three times more in case that was lost";
+    EXPECT_EQ(SentOver(600), 0);
+
+    Client.Get<ECS::Write<STransformComponent>>(Entity).SetLocation(FVector3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(SentOver(120), 4);
 }

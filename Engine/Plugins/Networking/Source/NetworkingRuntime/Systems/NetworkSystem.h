@@ -27,11 +27,28 @@ namespace Lumina
             bool        bCharacter = false;
             int8        Pitch      = 0;
             uint8       MoveState  = 0;
+            FNetChangeSeq Seq;
+        };
+
+        // A pose as it came off the wire.
+        struct FNetReceivedPose
+        {
+            FNetInterpSample    Sample;
+            TOptional<FVector3> Scale;
+
+            // A character's view pitch, in the steps the wire carries.
+            TOptional<int8>     Pitch;
+
+            // The packet it came in.
+            uint32              Seq = 0;
         };
 
         NETWORKINGRUNTIME_API void WriteTransformRecord(FNetArchive& Writer, const FTransformSendRecord& R, const FVector3& Anchor);
-        NETWORKINGRUNTIME_API bool ReadTransformIntoRing(ECS::FRegistry& Registry, FNetWorldState& State, FNetArchive& Reader, double SampleTime, bool bSkipAutonomous,
-            uint32 OwnerGate, const FVector3& Anchor);
+        NETWORKINGRUNTIME_API bool ReadTransformIntoRing(ECS::FRegistry& Registry, FNetWorldState& State, FNetArchive& Reader, double SampleTime,
+            uint32 OwnerGate, const FVector3& Anchor, uint32 Seq = 0);
+
+        // Client, hands over the poses whose entity can take them now, and forgets those sent before the last spawns.
+        NETWORKINGRUNTIME_API void ReleaseHeldPoses(ECS::FRegistry& Registry, FNetWorldState& State);
         NETWORKINGRUNTIME_API void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, uint32 Owner,
             const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, TVector<uint8>& OutMsg);
         NETWORKINGRUNTIME_API void WriteDespawnMessage(uint32 Guid, TVector<uint8>& OutMsg);
@@ -56,8 +73,8 @@ namespace Lumina
         // Client, gives up on stand-ins whose host copy never came, destroying them.
         NETWORKINGRUNTIME_API void ExpirePredictedSpawns(ECS::FRegistry& Registry, FNetWorldState& State, double Now);
 
-        // A client is AutonomousProxy for what it owns and SimulatedProxy for the rest, every tick, and tags what it only mirrors.
-        NETWORKINGRUNTIME_API void RefreshNetRoles(ECS::FRegistry& Registry, const FNetWorldState& State, bool bServer);
+        // A client is AutonomousProxy for what it owns and SimulatedProxy for the rest, and tags what it only mirrors, uploads or has yet to freeze.
+        NETWORKINGRUNTIME_API void RefreshNetRoles(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer);
         NETWORKINGRUNTIME_API void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
         NETWORKINGRUNTIME_API void ApplyDespawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
@@ -73,7 +90,7 @@ namespace Lumina
 
         // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
         NETWORKINGRUNTIME_API void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority);
-        NETWORKINGRUNTIME_API void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State);
+        NETWORKINGRUNTIME_API void ReplicateMapDespawns(FNetWorldState& State);
 
         // Host, numbers a streamed level's networked entities and tells joined clients to load it. Client, does the same under the host's numbers and reports it ready.
         NETWORKINGRUNTIME_API void OnLevelInstantiated(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities);

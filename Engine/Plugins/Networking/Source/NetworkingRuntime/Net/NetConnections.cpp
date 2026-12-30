@@ -381,6 +381,7 @@ namespace Lumina
             {
                 State.LocalPeerId  = PeerId;
                 State.PropertyAcks = FNetPropertyAcks{};
+                State.HeldPoses.Reset();
                 LOG_DISPLAY("[Net][Client] Assigned Peer ID: {}", PeerId);
             }
         }

@@ -102,8 +102,8 @@ namespace Lumina
             TVector<uint32> Reached = State.ReadyClientIds;
             Reached.RemoveAll([&](uint32 Client)
             {
-                const uint32* Record = State.OwnerToRecord.Find(Client);
-                return Record != nullptr && *Record < State.Extract.Num() && !Route.Reaches(State.Extract.WorldPos[*Record]);
+                const uint32* Record = State.Records.OwnerToRecord.Find(Client);
+                return Record != nullptr && !Route.Reaches(State.Records[*Record].WorldPos);
             });
             return Reached;
         }

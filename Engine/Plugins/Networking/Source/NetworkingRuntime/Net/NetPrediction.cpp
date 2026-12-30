@@ -173,7 +173,7 @@ namespace Lumina::NetPrediction
         ForgetLostCharacters(Registry);
 
         TVector<ECS::FEntity> Characters;
-        for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>>())
+        for (ECS::FEntity Entity : Registry.View<ECS::Read<SCharacterPhysicsComponent>, ECS::Read<SNetworkComponent>>())
         {
             if (IsCharacter(Registry, Entity))
             {

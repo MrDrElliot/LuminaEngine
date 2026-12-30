@@ -107,6 +107,7 @@ namespace
 
             State = &Registry().Ctx().Emplace<FNetWorldState>();
             State->Registry = &Registry();
+            Registry().GetSignals<SNetworkComponent>().OnDestroy.Connect<&NetworkSystemInternal::OnNetworkComponentDestroyed>();
             NetworkSystemInternal::AdoptStableNetworkEntities(Registry(), *State, Mode != ENetMode::Client);
             State->bStableEntitiesAdopted = true;
         }
@@ -247,7 +248,7 @@ TEST(NetSubLevel, AnUnloadRetiresTheIdsWithoutADespawnForEach)
     EXPECT_EQ(Session.Host.State->GuidTable.Find(SNetGUID{ CrateGuid }), ECS::NullEntity);
     EXPECT_FALSE(Session.Host.State->HoldsEntity(kClient, CrateGuid));
 
-    NetworkSystemInternal::ReplicateStableDespawns(Session.Host.Registry(), *Session.Host.State);
+    NetworkSystemInternal::ReplicateMapDespawns(*Session.Host.State);
     EXPECT_TRUE(Session.Host.State->ClientViews[kClient].PendingRemovals.IsEmpty());
     EXPECT_TRUE(Session.Host.State->MapRemovals.IsEmpty());
 
@@ -269,7 +270,7 @@ TEST(NetSubLevel, AnEntityDestroyedBeforeAClientHasTheLevelIsDespawnedThereOnceI
     const uint32 CrateGuid = Session.Host.GuidAt(Session.Host.Instance, Crate);
     Session.Host.World->DestroyEntity(Session.Host.At(Session.Host.Instance, Crate));
 
-    NetworkSystemInternal::ReplicateStableDespawns(Session.Host.Registry(), *Session.Host.State);
+    NetworkSystemInternal::ReplicateMapDespawns(*Session.Host.State);
     EXPECT_TRUE(Session.Host.State->MapRemovals.IsEmpty()) << "a joiner loading the map has no copy of it";
     ASSERT_FALSE(Session.Host.State->SubLevels[0].Removals.IsEmpty());
 
@@ -441,7 +442,7 @@ TEST(NetSubLevel, UnloadingAnOuterLevelTakesItsNestedLevelsOnBothPeersWithoutADe
         EXPECT_EQ(Host.State->GuidTable.Find(SNetGUID{ DeepCrate }), ECS::NullEntity);
         EXPECT_FALSE(Host.State->HoldsEntity(kClient, DeepCrate));
 
-        NetworkSystemInternal::ReplicateStableDespawns(Host.Registry(), *Host.State);
+        NetworkSystemInternal::ReplicateMapDespawns(*Host.State);
         EXPECT_TRUE(Host.State->ClientViews[kClient].PendingRemovals.IsEmpty()) << "a nested level taken along is unloaded, not despawned one entity at a time";
         EXPECT_TRUE(Host.State->MapRemovals.IsEmpty());
         Host.Streaming->OnUpdate(0.0f);

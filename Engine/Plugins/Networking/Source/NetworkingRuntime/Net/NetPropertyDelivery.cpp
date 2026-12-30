@@ -20,12 +20,13 @@ namespace Lumina::NetProperties
             Delivery.Loss += ((bLost ? 1.0f : 0.0f) - Delivery.Loss) * kLossSmoothing;
         }
 
-        void GiveUp(FNetPropertyDelivery& Delivery, const FNetPropertyPacket& Packet)
+        void GiveUp(FNetPropertyDelivery& Delivery, const FNetSentPacket& Packet)
         {
             for (const FNetSentState& State : Packet.States)
             {
                 Owe(Delivery, State.Guid, State.Since, Packet.SentAt);
             }
+            Delivery.LostPoses.Append(Packet.Poses);
             NoteOutcome(Delivery, true);
         }
     }
@@ -39,14 +40,15 @@ namespace Lumina::NetProperties
         }
         else if (Seq > Acks.Latest)
         {
-            // The old newest becomes bit Shift - 1, and anything pushed past bit 31 is forgotten.
+            // The old newest becomes bit Shift - 1, and anything pushed past the last bit is forgotten.
+            constexpr uint32 Window = FNetPropertyAcks::Window;
             const uint32 Shift = Seq - Acks.Latest;
-            Acks.Bits   = Shift > 32 ? 0u : (Shift == 32 ? 0u : Acks.Bits << Shift) | (1u << (Shift - 1));
+            Acks.Bits   = Shift > Window ? 0ull : (Shift == Window ? 0ull : Acks.Bits << Shift) | (1ull << (Shift - 1));
             Acks.Latest = Seq;
         }
-        else if (Seq < Acks.Latest && Acks.Latest - Seq <= 32)
+        else if (Seq < Acks.Latest && Acks.Latest - Seq <= FNetPropertyAcks::Window)
         {
-            Acks.Bits |= 1u << (Acks.Latest - Seq - 1);
+            Acks.Bits |= 1ull << (Acks.Latest - Seq - 1);
         }
         Acks.Repeats = 2;
     }
@@ -69,7 +71,7 @@ namespace Lumina::NetProperties
         return true;
     }
 
-    bool ReadAck(const uint8* Msg, SIZE_T Size, uint32& OutLatest, uint32& OutBits)
+    bool ReadAck(const uint8* Msg, SIZE_T Size, uint32& OutLatest, uint64& OutBits)
     {
         FNetArchive Reader(Msg, Size);
         uint8 Type = 0;
@@ -88,6 +90,14 @@ namespace Lumina::NetProperties
             return;
         }
         Delivery.Owed.Add(Guid, FNetOwedState{ Since, Now });
+    }
+
+    FNetSentPacket& BeginPacket(FNetPropertyDelivery& Delivery, double Now)
+    {
+        FNetSentPacket& Packet = Delivery.InFlight.EmplaceGetRef();
+        Packet.Seq    = Delivery.NextSeq++;
+        Packet.SentAt = Now;
+        return Packet;
     }
 
     int32 Pack(FNetPropertyDelivery& Delivery, double Now, const TVector<FNetOwedPick>& Picks, int32 BudgetBytes, FWriteState Write,
@@ -149,13 +159,12 @@ namespace Lumina::NetProperties
             }
             if (Body.IsEmpty())
             {
-                FNetPropertyPacket& Packet = Delivery.InFlight.EmplaceGetRef();
-                Packet.Seq    = Delivery.NextSeq++;
-                Packet.SentAt = Now;
+                const FNetSentPacket& Packet = BeginPacket(Delivery, Now);
                 FNetArchive Writer(Body);
                 uint8 Type = static_cast<uint8>(ENetMessage::PropertyPacket);
                 Writer << Type;
-                Writer << Packet.Seq;
+                uint32 Seq = Packet.Seq;
+                Writer << Seq;
             }
             Body.Append(Framed);
             Delivery.InFlight.Last().States.Emplace(Pick.Guid, Since);
@@ -173,7 +182,7 @@ namespace Lumina::NetProperties
         return Reader.HasError() ? 0 : static_cast<SIZE_T>(kHeaderBytes);
     }
 
-    uint32 ApplyAck(FNetPropertyDelivery& Delivery, uint32 Latest, uint32 Bits)
+    uint32 ApplyAck(FNetPropertyDelivery& Delivery, uint32 Latest, uint64 Bits)
     {
         // Naming a packet never sent would write off everything in flight and have it all sent again.
         if (Latest >= Delivery.NextSeq)
@@ -181,14 +190,14 @@ namespace Lumina::NetProperties
             return 0;
         }
         uint32 Lost = 0;
-        Delivery.InFlight.RemoveAll([&](const FNetPropertyPacket& Packet)
+        Delivery.InFlight.RemoveAll([&](const FNetSentPacket& Packet)
         {
             if (Packet.Seq > Latest)
             {
                 return false;
             }
             const uint32 Behind = Latest - Packet.Seq;
-            const bool bArrived = Behind == 0 || (Behind <= 32 && (Bits & (1u << (Behind - 1))) != 0);
+            const bool bArrived = Behind == 0 || (Behind <= FNetPropertyAcks::Window && (Bits & (1ull << (Behind - 1))) != 0);
             if (!bArrived)
             {
                 GiveUp(Delivery, Packet);
@@ -206,7 +215,7 @@ namespace Lumina::NetProperties
     uint32 Expire(FNetPropertyDelivery& Delivery, double Now, double Timeout)
     {
         uint32 Lost = 0;
-        Delivery.InFlight.RemoveAll([&](const FNetPropertyPacket& Packet)
+        Delivery.InFlight.RemoveAll([&](const FNetSentPacket& Packet)
         {
             if (Now - Packet.SentAt < Timeout)
             {

@@ -417,9 +417,8 @@ namespace Lumina
             ImGui::BulletText("Datagrams: unreliable %s, reliable %s",
                 *FormatBytesNice((double)RepStats.UnreliableBatchBytes),
                 *FormatBytesNice((double)RepStats.ReliableBatchBytes));
-            ImGui::BulletText("Last tick: %u spawns, %u despawns, %u property updates%s",
-                RepStats.SpawnsSent, RepStats.DespawnsSent, RepStats.PropertyUpdatesSent,
-                RepStats.bKeyframeThisTick ? "  (keyframe)" : "");
+            ImGui::BulletText("Last tick: %u spawns, %u despawns, %u property updates",
+                RepStats.SpawnsSent, RepStats.DespawnsSent, RepStats.PropertyUpdatesSent);
             ImGui::BulletText("Roles: Authority %d, Simulated %d, Autonomous %d, None %d",
                 RoleAuth, RoleSim, RoleAuto, RoleNone);
 

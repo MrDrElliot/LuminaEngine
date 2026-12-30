@@ -158,7 +158,6 @@ namespace Lumina
         uint16 SpawnsSent              = 0; // last tick (summed across clients)
         uint16 DespawnsSent            = 0; // last tick (summed across clients)
         uint16 PropertyUpdatesSent     = 0; // last tick
-        bool   bKeyframeThisTick       = false;
         uint32 RelevantAvg             = 0; // avg relevant entities per client (interest management)
         uint32 RelevantMax             = 0; // max relevant entities on any one client
         uint32 PropertyPacketsLost     = 0; // cumulative, property packets a client missed and whose entities went again
@@ -193,6 +192,12 @@ namespace Lumina
         uint32 Owner = 0;
     };
 
+    struct FNetWrittenComponent
+    {
+        ECS::FEntity Entity;
+        uint32       WireIndex = 0;
+    };
+
     // One grid-gathered candidate for a client's relevancy pass, copied out of the grid's cell-ordered arrays.
     struct FNetGatheredRecord
     {
@@ -208,7 +213,6 @@ namespace Lumina
     {
         NetworkSystemInternal::FTransformSendRecord Record;
         float                                       Priority = 0.0f;
-        FNetChangeSeq                               Seq;
     };
 
     // Reused by the serial replication and prediction paths, which never overlap in a tick.
@@ -318,9 +322,6 @@ namespace Lumina
         uint64                        StatsLastSent = 0;
         uint64                        StatsLastReceived = 0;
 
-        // Server scratch, the extract records every client receives regardless of distance.
-        TVector<uint32>               AlwaysRelevantRecords;
-
         // This peer's unique id. ServerPeerId on the server, the assigned handle on a client.
         uint32                        LocalPeerId = ServerPeerId;
 
@@ -346,22 +347,29 @@ namespace Lumina
         uint32                        PropertyChange = 1;
 
         // Host, the entities the last property diff found news about.
-        TVector<uint32>               ChangedGuids;
+        THashSet<uint32>              ChangedGuids;
         TVector<ECS::FEntity>         DirtyScratch;
 
         // Client side, set once the link to the server is established.
         bool                          bClientConnected = false;
-
-        // Server side, seconds since the last full keyframe, which periodically re-arms bForceBaseline so a dropped delta self-heals.
-        float                         TimeSinceKeyframe = 0.0f;
 
         // NetGUID to entity map for this world. Stable ids are adopted once at init.
         FNetGUIDTable                 GuidTable;
 
         // Dynamic-entity destruction is event-driven, so MaintainDynamicLifetime only assigns GUIDs.
 
-        // Server side, adopted stable NetGUIDs still live, diffed each tick so a destroyed level entity despawns for clients.
-        TVector<uint32>               KnownStableGuids;
+        // Host, the map's own entities destroyed since the last send, whose copies every client still has.
+        TVector<uint32>               LostMapGuids;
+
+        // Whether this peer named the map's entities, and so tells the others when one is gone.
+        bool                          bHost = false;
+
+        FNetChangeReader              NamingChanges;
+        FNetChangeReader              RoleChanges;
+        TVector<ECS::FEntity>         ChangedNetworking;
+
+        // The peer the roles were last worked out for, since being given another id changes all of them.
+        uint32                        RolesFor = 0;
 
         // Server, entities torn off since the last send, whose networking ends before anything replicates this tick.
         TVector<ECS::FEntity>         PendingTearOffs;
@@ -390,6 +398,9 @@ namespace Lumina
         // Newest server time received, mirrored into FNetInterpClock for the render clock.
         double                        LatestServerTime   = 0.0;
 
+        // Client, the newest pose of each entity that could not take it yet, because it has not spawned here, is attached, or is this client's to move.
+        THashMap<uint32 /*guid*/, NetworkSystemInternal::FNetReceivedPose> HeldPoses;
+
         // Net-index caches. Only a host exports, so a client keeps the one set its host sent.
         FNetObjectMap                    OutObjects;
         FNetAssetMap                     OutAssets;
@@ -408,23 +419,15 @@ namespace Lumina
         // Replication-layer instrumentation surfaced by the network debug tool.
         FNetReplicationStats             Stats;
 
-        //~ Interest management (server). Built once per tick, reused across clients.
+        //~ Interest management (server), shared by every client.
+        FNetRecords                      Records;
 
-        // Flat SoA snapshot of all movement-replicating entities this tick.
-        FNetExtract                      Extract;
-        
-        // CSR spatial grid over the extract (XZ counting sort).
-        FNetGrid                         Grid;
-        
-        // connId -> record index of the entity that connection owns (its pawn), for O(1) viewpoint lookup.
-        THashMap<uint32, uint32>         OwnerToRecord;
-        
         // Per-connection relevancy and send schedule, created on connect and erased on disconnect without touching GuidTable.
         THashMap<uint32, FNetClientView> ClientViews;
 
         // Host, the change tick of the last scan for writes to replicated component fields.
         uint32                           SyncChangeTick = 0;
-        TVector<ECS::FEntity>            SyncChangeScratch;
+        TVector<FNetWrittenComponent>    SyncChangeScratch;
 
         // Host and client, the streamed levels this world holds, sorted by Base.
         TVector<FNetSubLevel> SubLevels;

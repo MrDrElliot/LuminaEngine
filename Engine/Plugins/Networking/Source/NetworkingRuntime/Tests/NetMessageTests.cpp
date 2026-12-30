@@ -15,6 +15,7 @@
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/NetLookSystem.h"
+#include "World/Subsystems/WorldSettings.h"
 
 using namespace Lumina;
 
@@ -119,9 +120,8 @@ TEST_F(NetSyncChanges, GatheringWhereEverythingIsMarksNothingChanged)
     NetworkSystemInternal::MarkSyncChanges(Server, State);
     Server.Remove<FNetDirty>(Networked);
 
-    FNetExtract Extract;
-    THashMap<uint32, uint32> OwnerToRecord;
-    NetGraph::BuildExtract(Server, Extract, OwnerToRecord);
+    FNetRecords Records;
+    NetGraph::UpdateRecords(Server, SDefaultWorldSettings{}, Records);
     NetworkSystemInternal::MarkSyncChanges(Server, State);
     EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked));
 }
@@ -282,10 +282,11 @@ namespace
                 State.ClientViews[Client].bJoined = true;
                 State.ClientViews[Client].NextServiceTime = 1000.0;
             }
-            State.Extract.WorldPos = { FVector3(20.0f, 0.0f, 0.0f), FVector3(200.0f, 0.0f, 0.0f) };
-            State.Extract.Guid     = { 1u, 2u };
-            State.OwnerToRecord[kClientConnection] = 0;
-            State.OwnerToRecord[kFarConnection]    = 1;
+            State.Records.Slots.SetNum(2);
+            State.Records.Slots[0].WorldPos = FVector3(20.0f, 0.0f, 0.0f);
+            State.Records.Slots[1].WorldPos = FVector3(200.0f, 0.0f, 0.0f);
+            State.Records.OwnerToRecord[kClientConnection] = 0;
+            State.Records.OwnerToRecord[kFarConnection]    = 1;
         }
 
         bool Queue(ECS::FEntity Named, bool bReliable = true)

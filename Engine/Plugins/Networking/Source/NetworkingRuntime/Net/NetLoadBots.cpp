@@ -284,11 +284,7 @@ namespace Lumina
                     }
                     Bot.LastSnapshot = Now;
                     ++Bot.Snapshots;
-                    break;
-
-                case ENetMessage::ScriptRpc:
-                    ++Bot.RpcsIn;
-                    break;
+                    [[fallthrough]];
 
                 // A bot keeps no entities, so it takes every packet and acknowledges it, as a client would.
                 case ENetMessage::PropertyPacket:
@@ -300,6 +296,10 @@ namespace Lumina
                     }
                     break;
                 }
+
+                case ENetMessage::ScriptRpc:
+                    ++Bot.RpcsIn;
+                    break;
 
                 default:
                     break;

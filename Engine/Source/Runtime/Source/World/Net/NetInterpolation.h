@@ -94,15 +94,44 @@ namespace Lumina
 
         void Push(double Time, const FVector3& Pos, const FQuat& Rot, uint8 MoveState = 0)
         {
+            Push({ Time, Pos, Rot, MoveState });
+        }
+
+        void Push(const FNetInterpSample& Sample)
+        {
+            RestartAfterSilence(Sample.Time);
             if (Count < Capacity)
             {
-                Samples[(Head + Count) % Capacity] = { Time, Pos, Rot, MoveState };
+                Samples[(Head + Count) % Capacity] = Sample;
                 ++Count;
             }
             else
             {
-                Samples[Head] = { Time, Pos, Rot, MoveState }; // overwrite oldest
+                Samples[Head] = Sample; // overwrite oldest
                 Head = (Head + 1) % Capacity;
+            }
+        }
+
+        // An entity that rests is not sent, so a long silence says nothing about how often it is sent while it moves.
+        void RestartAfterSilence(double Now)
+        {
+            constexpr double kUsualInterval = 1.0 / 30.0;
+            constexpr double kLongSilence   = 2.0;
+
+            if (Count == 0)
+            {
+                return;
+            }
+            FNetInterpSample Last = Newest();
+            const double Interval = Count > 1 ? AverageInterval() : kUsualInterval;
+            const bool bAtRest    = Count > 1 && Last.Pos == Logical(Count - 2).Pos && Last.Rot == Logical(Count - 2).Rot;
+            if (Now - Last.Time > (bAtRest ? 2.0 * Interval : kLongSilence))
+            {
+                // It stood there until about one interval ago, so it moves off from there now rather than having drifted all along.
+                Last.Time = Now - Interval;
+                Samples[0] = Last;
+                Head  = 0;
+                Count = 1;
             }
         }
 

@@ -571,9 +571,9 @@ namespace Lumina
             return;
         }
         ECS::FRegistry& Registry = RegistryOf(World);
-        if (Registry.IsValid(Entity) && Registry.HasAll<SNetworkComponent>(Entity) && !Registry.HasAll<FNetDirty>(Entity))
+        if (Registry.IsValid(Entity) && Registry.HasAll<SNetworkComponent>(Entity))
         {
-            Registry.Emplace<FNetDirty>(Entity);
+            Registry.EmplaceOrReplace<FNetDirty>(Entity);
         }
     }
 

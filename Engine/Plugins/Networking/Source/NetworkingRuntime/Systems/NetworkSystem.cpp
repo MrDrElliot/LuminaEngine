@@ -140,28 +140,13 @@ namespace Lumina
                 if (!State.ReadyClientIds.IsEmpty())
                 {
                     State.Stats.PropertyUpdatesSent = 0;
-                    State.Stats.bKeyframeThisTick   = false;
-
-                    // A periodic keyframe re-arms every client's baseline so a dropped delta heals.
-                    const SDefaultWorldSettings& WorldSettings = World->GetDefaultWorldSettings();
-                    const float KeyframeInterval = WorldSettings.TransformKeyframeInterval;
-                    if (KeyframeInterval > 0.0f)
-                    {
-                        State.TimeSinceKeyframe += Context.GetDeltaTime();
-                        if (State.TimeSinceKeyframe >= KeyframeInterval)
-                        {
-                            State.TimeSinceKeyframe       = 0.0f;
-                            State.Stats.bKeyframeThisTick = true;
-                        }
-                    }
-
                     {
                         LUMINA_PROFILE_SECTION("Net/DynamicLifetime");
                         MaintainDynamicLifetime(Registry, State);
                     }
                     SendEarlyCalls(Registry, State);
-                    ReplicateStableDespawns(Registry, State);
-                    ServerReplicateRelevant(Registry, State, WorldSettings, Context.GetDeltaTime(), Context.GetTime());
+                    ReplicateMapDespawns(State);
+                    ServerReplicateRelevant(Registry, State, World->GetDefaultWorldSettings(), Context.GetDeltaTime(), Context.GetTime());
                     LUMINA_PROFILE_SECTION("Net/Acks");
                     NetPrediction::SendAcks(Registry, State, Context.GetDeltaTime());
                 }
@@ -226,7 +211,7 @@ namespace Lumina
         void ApplyPropertyAck(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size)
         {
             uint32 Latest = 0;
-            uint32 Bits   = 0;
+            uint64 Bits   = 0;
             FNetClientView* View = State.ClientViews.Find(Sender);
             if (View != nullptr && NetProperties::ReadAck(Data, Size, Latest, Bits))
             {
@@ -450,17 +435,17 @@ namespace Lumina
         Clock->Smoothing        = GetDefault<CNetworkSettings>()->GetSmoothing();
         State->StatsReceiveMsSum += (PlatformTime::Seconds() - State->StatsTickStart) * 1000.0;
 
-        // Roles fall out of net mode + ownership; recompute every tick (cheap, few networked entities).
         RefreshNetRoles(Registry, *State, bServer);
         NetPrediction::RefreshDrives(World, Registry, bServer);
 
         // Smoothing back onto the transform is done by CNetInterpolationSystem, not here.
-        EnsureRepTransforms(Registry);
+        DropFollowedPoses(Registry);
 
         if (!bServer)
         {
             // Keep proxy physics from fighting replication; each proxy is configured once.
             ConfigureProxyPhysics(Registry, World);
+            ReleaseHeldPoses(Registry, *State);
 
             if (!State->PredictedSpawns.IsEmpty())
             {

@@ -100,33 +100,24 @@ namespace Lumina
 
         // Only occupied cells, so a large grid costs what its entities do.
         constexpr float kGroundY = 0.05f;
-        const FNetGrid& Grid = Net->Grid;
-        if (Grid.CellStart.Num() == Grid.NumCells() + 1)
+        const FNetGrid& Grid = Net->Records.Grid;
+        for (int32 Cell = 0; Cell < Grid.Cells.Num(); ++Cell)
         {
-            for (int32 CellZ = 0; CellZ < Grid.DimZ; ++CellZ)
+            if (Grid.Cells[Cell].IsEmpty())
             {
-                for (int32 CellX = 0; CellX < Grid.DimX; ++CellX)
-                {
-                    const int32 Cell = Grid.CellIndex(CellX, CellZ);
-                    if (Grid.CellStart[Cell + 1] <= Grid.CellStart[Cell])
-                    {
-                        continue;
-                    }
-                    const FVector3 Corner = Grid.CellOrigin(CellX, CellZ);
-                    const FVector3 Center(Corner.x + Grid.CellSize * 0.5f, kGroundY, Corner.z + Grid.CellSize * 0.5f);
-                    Draw->DrawBox(Center, FVector3(Grid.CellSize * 0.5f, 0.0f, Grid.CellSize * 0.5f), FQuat::Identity(), kCellColor, 1.0f, false, -1.0f);
-                }
+                continue;
             }
+            const FVector3 Corner = Grid.CellOrigin(Cell % Grid.DimX, Cell / Grid.DimX);
+            const FVector3 Center(Corner.x + Grid.CellSize * 0.5f, kGroundY, Corner.z + Grid.CellSize * 0.5f);
+            Draw->DrawBox(Center, FVector3(Grid.CellSize * 0.5f, 0.0f, Grid.CellSize * 0.5f), FQuat::Identity(), kCellColor, 1.0f, false, -1.0f);
         }
 
         const SDefaultWorldSettings& Settings = World->GetDefaultWorldSettings();
-        for (const auto& [Owner, Record] : Net->OwnerToRecord)
+        for (const auto& [Owner, Record] : Net->Records.OwnerToRecord)
         {
-            if (Record < Net->Extract.Num())
-            {
-                Draw->DrawCircle(Net->Extract.Pos[Record], FVector3(0.0f, 1.0f, 0.0f), Settings.AOIEnterRadius, kEnterColor, 1.5f, false, -1.0f);
-                Draw->DrawCircle(Net->Extract.Pos[Record], FVector3(0.0f, 1.0f, 0.0f), Settings.AOILeaveRadius, kLeaveColor, 1.5f, false, -1.0f);
-            }
+            const FVector3& At = Net->Records[Record].WorldPos;
+            Draw->DrawCircle(At, FVector3(0.0f, 1.0f, 0.0f), Settings.AOIEnterRadius, kEnterColor, 1.5f, false, -1.0f);
+            Draw->DrawCircle(At, FVector3(0.0f, 1.0f, 0.0f), Settings.AOILeaveRadius, kLeaveColor, 1.5f, false, -1.0f);
         }
 
         uint32 Held = 0;

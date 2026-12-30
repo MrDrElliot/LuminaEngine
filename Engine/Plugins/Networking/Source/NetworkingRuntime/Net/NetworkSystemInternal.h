@@ -71,12 +71,17 @@ namespace Lumina
         // CScriptSyncSystem compares Sync fields only where this marks the entity networked, so a standalone script costs it nothing.
         void TrackScriptSync(ECS::FRegistry& Registry, bool bServer);
 
+        //~ NetworkSystem.cpp
+
+        // Client, the first numbered packet that may touch entities whose spawns came before it.
+        NETWORKINGRUNTIME_API void ApplyPropertyFence(FNetWorldState& State, const uint8* Data, SIZE_T Size);
+
         //~ NetTransformStream.cpp
 
         // Quantum is coarser the farther away and both peers derive it from the wire tier; the anchor rides once per snapshot, so 1 cm stays cheap.
         constexpr double SnapshotAnchorQuantum = 0.01;
 
-        constexpr SIZE_T TransformHeaderBytes = 11 + 30;
+        constexpr SIZE_T TransformHeaderBytes = 15 + 30;
         constexpr SIZE_T MaxRecordBytes       = 5 + 30 + 6 + 2 + 30;
         constexpr int32  MaxRecordsPerFrame   = (Net::MaxFramedMessageSize - TransformHeaderBytes) / MaxRecordBytes;
         static_assert(MaxRecordsPerFrame >= 1 && MaxRecordsPerFrame <= 0xFFFF, "frame chunk size invalid");
@@ -84,16 +89,23 @@ namespace Lumina
         // About a datagram of records, so a lost packet costs only the entities in it rather than a whole snapshot's.
         constexpr int32  RecordsPerDatagram   = 80;
 
+        // A client nothing moves for hears the host's time this often.
+        constexpr double kQuietSnapshotSeconds = 0.1;
+
+        // Frames Records from Begin to End as one message led by WriteHeader, and returns its size.
+        uint32 AppendTransformFrame(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, int32 Begin, int32 End,
+                                    const FVector3& Anchor, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
+
         // Frames Records as messages of at most RecordsPerFrame, each led by WriteHeader, and returns the largest message size.
         uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
                                      int32 RecordsPerFrame, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
 
-        // Runs on the exclusive network system, so structural changes are safe here.
-        NETWORKINGRUNTIME_API void EnsureRepTransforms(ECS::FRegistry& Registry);
+        // Drops the poses of what this peer now moves itself, or what stopped streaming, which would pull it back to where another peer last had it.
+        NETWORKINGRUNTIME_API void DropFollowedPoses(ECS::FRegistry& Registry);
         void SendOwnedTransforms(ECS::FRegistry& Registry, FNetWorldState& State, float DeltaTime);
 
         // Client, buffer each received pose into the entity's ring; the interp system writes the smoothed pose.
-        void ApplyTransformSnapshot(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ApplyTransformSnapshot(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         //~ NetServerReplication.cpp
 

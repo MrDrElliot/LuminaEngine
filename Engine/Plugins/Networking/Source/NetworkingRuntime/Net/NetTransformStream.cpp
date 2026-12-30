@@ -109,7 +109,17 @@ namespace Lumina
             }
         }
 
-        // Frames Records as messages of at most RecordsPerFrame, each led by WriteHeader, and returns the largest message size.
+        uint32 AppendTransformFrame(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, int32 Begin, int32 End,
+                                    const FVector3& Anchor, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader)
+        {
+            Scratch.Reset();
+            FNetArchive Writer(Scratch);
+            WriteHeader(Writer, static_cast<uint16>(End - Begin));
+            for (int32 i = Begin; i < End; ++i) { WriteTransformRecord(Writer, Records[i], Anchor); }
+            Net::AppendFramedMessage(Batch, Scratch.GetData(), static_cast<SIZE_T>(Scratch.Num()));
+            return static_cast<uint32>(Scratch.Num());
+        }
+
         uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
                                      int32 RecordsPerFrame, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader)
         {
@@ -117,19 +127,17 @@ namespace Lumina
             for (int32 Begin = 0; Begin < Records.Num(); Begin += RecordsPerFrame)
             {
                 const int32 End = Math::Min(Records.Num(), Begin + RecordsPerFrame);
-                Scratch.Reset();
-                FNetArchive Writer(Scratch);
-                WriteHeader(Writer, static_cast<uint16>(End - Begin));
-                for (int32 i = Begin; i < End; ++i) { WriteTransformRecord(Writer, Records[i], Anchor); }
-                LargestFrame = Math::Max(LargestFrame, static_cast<uint32>(Scratch.Num()));
-                Net::AppendFramedMessage(Batch, Scratch.GetData(), static_cast<SIZE_T>(Scratch.Num()));
+                LargestFrame = Math::Max(LargestFrame, AppendTransformFrame(Batch, Scratch, Records, Begin, End, Anchor, WriteHeader));
             }
             return LargestFrame;
         }
 
         // Returns true to send, and bOutScale says whether scale must ride along on the wire.
-        bool PrepareTransformSend(SNetworkComponent& Net, FRepTransform& Rep, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, float DeltaTime, bool bForceResend, bool& bOutScale)
+        bool PrepareTransformSend(const SNetworkComponent& Net, FNetUploadedPose& Rep, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, float DeltaTime, bool& bOutScale)
         {
+            constexpr uint8 kRestRepeats       = 3;
+            constexpr float kRestRepeatSeconds = 0.1f;
+
             Rep.TimeSinceLastSend += DeltaTime;
 
             const NetQuantize::FQuantizedVector QPos   = NetQuantize::FQuantizedVector::FromVector(Pos);
@@ -138,24 +146,16 @@ namespace Lumina
 
             const bool bPoseChanged  = !Rep.bSendCacheValid || QPos != Rep.LastSentPos || QRot != Rep.LastSentRot;
             const bool bScaleChanged = !Rep.bSendCacheValid || QScale != Rep.LastSentScale;
+            const bool bChanged      = bPoseChanged || bScaleChanged;
 
-            bOutScale = false;
-            if (!bForceResend)
+            const float Interval = bChanged ? (Net.NetUpdateFrequency > 0.0f ? 1.0f / Net.NetUpdateFrequency : 0.0f) : kRestRepeatSeconds;
+            if ((!bChanged && Rep.RestRepeats == kRestRepeats) || Rep.TimeSinceLastSend < Interval)
             {
-                if (Rep.bSendCacheValid && !bPoseChanged && !bScaleChanged)
-                {
-                    return false; // unchanged since last send
-                }
-                const float Interval = (Net.NetUpdateFrequency > 0.0f) ? (1.0f / Net.NetUpdateFrequency) : 0.0f;
-                if (Rep.TimeSinceLastSend < Interval)
-                {
-                    return false; // throttled
-                }
+                return false;
             }
 
-            // Send scale only when it actually changed, or on a baseline/keyframe (first send included).
-            bOutScale = bScaleChanged || bForceResend || !Rep.bSendCacheValid;
-
+            bOutScale             = true;
+            Rep.RestRepeats       = bChanged ? 0 : Rep.RestRepeats + 1;
             Rep.LastSentPos       = QPos;
             Rep.LastSentRot       = QRot;
             Rep.LastSentScale     = QScale;
@@ -164,37 +164,23 @@ namespace Lumina
             return true;
         }
 
-        // Runs on the exclusive network system, so structural changes are safe here.
-        void EnsureRepTransforms(ECS::FRegistry& Registry)
+        void DropFollowedPoses(ECS::FRegistry& Registry)
         {
-            LUMINA_PROFILE_SCOPE();
-            Registry.View<ECS::Read<SNetworkComponent>>().ForEach([&](ECS::FEntity Entity, const SNetworkComponent& Net)
+            TVector<ECS::FEntity> Dropped;
+            for (auto [Entity, Remote, Net] : Registry.View<ECS::Read<FNetInterpolation>, ECS::Read<SNetworkComponent>>().Each())
             {
-                const bool bQualifies = Net.bReplicates && StreamsMovement(Registry, Entity, Net) && Net.bNetLoadOnClient
-                    && Registry.HasAll<STransformComponent>(Entity);
-                const bool bHas = Registry.HasAll<FRepTransform>(Entity);
-
-                // An entity this peer now moves would otherwise be pulled back to where another peer last had it.
+                const bool bFollows    = Net.bReplicates && Net.bNetLoadOnClient && StreamsMovement(Registry, Entity, Net) && Registry.HasAll<STransformComponent>(Entity);
                 const bool bMovedByHost = Net.LocalRole == ENetRole::Authority
                     && (Net.OwningConnectionId == 0 || NetPrediction::IsPredictedCharacter(Registry, Entity));
-                if ((!bQualifies || bMovedByHost || Net.LocalRole == ENetRole::AutonomousProxy) && Registry.HasAll<FNetInterpolation>(Entity))
+                if (!bFollows || bMovedByHost || Net.LocalRole == ENetRole::AutonomousProxy)
                 {
-                    Registry.Remove<FNetInterpolation>(Entity);
+                    Dropped.Add(Entity);
                 }
-
-                if (bQualifies && !bHas)
-                {
-                    Registry.Emplace<FRepTransform>(Entity).NetGUID = Net.NetGUID.Value;
-                }
-                else if (!bQualifies && bHas)
-                {
-                    Registry.Remove<FRepTransform>(Entity);
-                }
-                else if (bQualifies)
-                {
-                    Registry.Get<ECS::Write<FRepTransform>>(Entity).NetGUID = Net.NetGUID.Value;
-                }
-            });
+            }
+            for (const ECS::FEntity Entity : Dropped)
+            {
+                Registry.Remove<FNetInterpolation>(Entity);
+            }
         }
 
         // Client -> server. Frames the pose of entities this client owns (AutonomousProxy) for the upstream send.
@@ -203,19 +189,16 @@ namespace Lumina
             auto TransformStorage = Registry.GetStorage<STransformComponent>();
 
             TVector<FTransformSendRecord> Records;
-            Registry.View<ECS::Write<SNetworkComponent>, ECS::Write<FRepTransform>>().ForEach([&](ECS::FEntity Entity, ECS::TMut<SNetworkComponent> NetMut, ECS::TMut<FRepTransform> RepMut)
+            Registry.View<ECS::Read<SNetworkComponent>, ECS::Write<FNetUploadedPose>>().ForEach([&](ECS::FEntity Entity, const SNetworkComponent& Net, ECS::TMut<FNetUploadedPose> Uploaded)
             {
-                if (NetMut.Get().LocalRole != ENetRole::AutonomousProxy || !NetMut.Get().bReplicatesMovement
-                    || NetPrediction::IsPredictedCharacter(Registry, Entity) || !TransformStorage.Contains(Entity))
+                if (NetPrediction::IsPredictedCharacter(Registry, Entity) || !TransformStorage.Contains(Entity))
                 {
                     return;
                 }
-                FRepTransform& Rep = RepMut.GetMut();
-                SNetworkComponent& Net = NetMut.GetMut();
                 const STransformComponent& T = TransformStorage.Read(Entity);
 
                 bool bScale = false;
-                if (!PrepareTransformSend(Net, Rep, T.GetLocation(), T.GetRotation(), T.GetScale(), DeltaTime, false, bScale))
+                if (!PrepareTransformSend(Net, Uploaded.GetMut(), T.GetLocation(), T.GetRotation(), T.GetScale(), DeltaTime, bScale))
                 {
                     return;
                 }
@@ -248,9 +231,52 @@ namespace Lumina
             }
         }
 
-        // Returns false on a decode error so the caller breaks the batch.
-        bool ReadTransformIntoRing(ECS::FRegistry& Registry, FNetWorldState& State, FNetArchive& Reader, double SampleTime, bool bSkipAutonomous,
-                                   uint32 OwnerGate, const FVector3& Anchor)
+        void TakePose(ECS::FRegistry& Registry, ECS::FEntity Entity, const FNetReceivedPose& Pose)
+        {
+            if (Pose.Pitch.IsSet())
+            {
+                if (SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Write<SCharacterControllerComponent>>(Entity))
+                {
+                    Controller->LookInput.y = ViewPitchDegrees(*Pose.Pitch);
+                }
+            }
+
+            FNetInterpolation& Remote = Registry.GetOrEmplace<FNetInterpolation>(Entity);
+            Remote.Ring.Push(Pose.Sample);
+            if (Pose.Scale.IsSet())
+            {
+                Remote.Scale = Pose.Scale;
+            }
+        }
+
+        // An attached entity rides what it hangs from, and one this client moves itself has no use for the host's older pose.
+        bool TakesPoses(ECS::FRegistry& Registry, ECS::FEntity Entity)
+        {
+            const SNetworkComponent* Net = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
+            return Net != nullptr && StreamsMovement(Registry, Entity, *Net) && Net->LocalRole != ENetRole::AutonomousProxy && Registry.HasAll<STransformComponent>(Entity);
+        }
+
+        void ReleaseHeldPoses(ECS::FRegistry& Registry, FNetWorldState& State)
+        {
+            State.HeldPoses.RemoveAll([&](const auto& Held)
+            {
+                const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Held.Key });
+                if (Entity == ECS::NullEntity)
+                {
+                    return Held.Value.Seq < State.PropertyAcks.Floor;
+                }
+                if (!TakesPoses(Registry, Entity))
+                {
+                    return false;
+                }
+                TakePose(Registry, Entity, Held.Value);
+                return true;
+            });
+        }
+
+        // Returns false on a decode error so the caller breaks the batch. A client's own upload names it as the OwnerGate, zero is the host's stream.
+        bool ReadTransformIntoRing(ECS::FRegistry& Registry, FNetWorldState& State, FNetArchive& Reader, double SampleTime, uint32 OwnerGate,
+                                   const FVector3& Anchor, uint32 Seq)
         {
             // Decode mirrors WriteTransformRecord, where the tier byte selects quantum and precision.
             uint8 TierByte = 0;
@@ -306,43 +332,37 @@ namespace Lumina
                 return false;
             }
 
-            const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
-            if (Entity == ECS::NullEntity || !Registry.IsValid(Entity) || !Registry.HasAll<STransformComponent>(Entity))
-            {
-                return true; // unknown/late entity; skip but keep parsing the batch
-            }
-
-            const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity);
-            // A pose sent before the sender saw the attachment would otherwise recreate the ring it just dropped.
-            if (Net != nullptr && !StreamsMovement(Registry, Entity, *Net))
-            {
-                return true;
-            }
-            // The client skips entities it controls, since the server pose would be stale.
-            if (bSkipAutonomous && Net != nullptr && Net->LocalRole == ENetRole::AutonomousProxy)
-            {
-                return true;
-            }
-            // The server only accepts poses for entities the sender actually owns, and simulates its characters itself.
-            if (OwnerGate != 0 && (Net == nullptr || Net->OwningConnectionId != OwnerGate || NetPrediction::IsPredictedCharacter(Registry, Entity)))
-            {
-                return true;
-            }
-
-            // Only another player's character takes the pitch, since the owner's own view is its input.
-            if (bCharacter && OwnerGate == 0)
-            {
-                if (SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Write<SCharacterControllerComponent>>(Entity))
-                {
-                    Controller->LookInput.y = ViewPitchDegrees(static_cast<int8>(PackedPitch));
-                }
-            }
-
-            FNetInterpolation& Remote = Registry.GetOrEmplace<FNetInterpolation>(Entity);
-            Remote.Ring.Push(SampleTime, Pos, Rot, MoveState);
+            FNetReceivedPose Pose{ { SampleTime, Pos, Rot, MoveState } };
+            Pose.Seq = Seq;
             if (bScale)
             {
-                Remote.Scale = QScale.ToVector(NetQuantize::ScaleQuantum);
+                Pose.Scale = QScale.ToVector(NetQuantize::ScaleQuantum);
+            }
+
+            const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
+            if (OwnerGate == 0)
+            {
+                // Only another player's character takes the pitch, since the owner's own view is its input.
+                if (bCharacter)
+                {
+                    Pose.Pitch = static_cast<int8>(PackedPitch);
+                }
+                // The host counts this one as delivered, so it is kept until the entity can use it.
+                if (!TakesPoses(Registry, Entity))
+                {
+                    State.HeldPoses.FindOrAdd(Guid) = Pose;
+                    return true;
+                }
+                TakePose(Registry, Entity, Pose);
+                return true;
+            }
+
+            // The server only accepts poses for entities the sender actually owns, and simulates its characters itself.
+            const SNetworkComponent* Net = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
+            if (Net != nullptr && Net->OwningConnectionId == OwnerGate && StreamsMovement(Registry, Entity, *Net)
+                && !NetPrediction::IsPredictedCharacter(Registry, Entity) && Registry.HasAll<STransformComponent>(Entity))
+            {
+                TakePose(Registry, Entity, Pose);
             }
             return true;
         }
@@ -354,6 +374,13 @@ namespace Lumina
             FNetArchive Reader(Data, Size);
             uint8 Type = 0;
             Reader << Type; // ENetMessage::TransformSnapshot (already routed by the caller)
+            uint32 Seq = 0;
+            Reader << Seq;
+            if (Reader.HasError() || Seq < State.PropertyAcks.Floor)
+            {
+                return; // sent before a spawn this client already holds, so it could undo it
+            }
+            NetProperties::NoteReceived(State.PropertyAcks, Seq);
             double SampleTime = 0.0;
             Reader << SampleTime;
             uint16 Count = 0;
@@ -366,7 +393,7 @@ namespace Lumina
 
             for (uint16 Index = 0; Index < Count; ++Index)
             {
-                if (!ReadTransformIntoRing(Registry, State, Reader, SampleTime, /*bSkipAutonomous*/ true, /*OwnerGate*/ 0, Anchor))
+                if (!ReadTransformIntoRing(Registry, State, Reader, SampleTime, /*OwnerGate*/ 0, Anchor, Seq))
                 {
                     break;
                 }
@@ -386,7 +413,7 @@ namespace Lumina
 
             for (uint16 i = 0; i < Count; ++i)
             {
-                if (!ReadTransformIntoRing(Registry, State, Reader, ServerNow, /*bSkipAutonomous*/ false, /*OwnerGate*/ SenderConn, FVector3(0.0f)))
+                if (!ReadTransformIntoRing(Registry, State, Reader, ServerNow, SenderConn, FVector3(0.0f), 0))
                 {
                     break;
                 }

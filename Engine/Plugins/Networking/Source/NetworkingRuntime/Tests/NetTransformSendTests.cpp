@@ -15,20 +15,16 @@ namespace
 
     struct FSendHarness
     {
-        ECS::FRegistry           Registry;
-        FNetExtract              Extract;
-        THashMap<uint32, uint32> OwnerToRecord;
-        SDefaultWorldSettings    Settings;
-        ECS::FEntity             Entity;
+        ECS::FRegistry        Registry;
+        FNetRecords           Records;
+        SDefaultWorldSettings Settings;
+        ECS::FEntity          Entity;
 
         FSendHarness()
         {
-            // No keyframe refresh, so only a real change can make a record due.
-            Settings.TransformKeyframeInterval = 0.0f;
             Entity = Registry.Create();
             Registry.Emplace<SNetworkComponent>(Entity).NetGUID = SNetGUID{ NetGUID_DynamicStart + 1 };
             Registry.Emplace<STransformComponent>(Entity);
-            Registry.Emplace<FRepTransform>(Entity);
         }
 
         void Tick(const FVector3& Pos, const FVector3& Scale = FVector3(1.0f))
@@ -36,8 +32,8 @@ namespace
             STransformComponent& Transform = Registry.Get<ECS::Write<STransformComponent>>(Entity);
             Transform.Transform.SetLocation(Pos);
             Transform.Transform.SetScale(Scale);
-            NetGraph::BuildExtract(Registry, Extract, OwnerToRecord);
-            ASSERT_EQ(Extract.Num(), 1u);
+            NetGraph::UpdateRecords(Registry, Settings, Records);
+            ASSERT_EQ(Records.Num(), 1u);
         }
 
         // Services Client as the relevancy pass does, returning whether it got a record.
@@ -45,12 +41,13 @@ namespace
         {
             Client.TimeSinceSent += SinceServiced;
             bool bScale = false;
-            if (!NetGraph::IsTransformDue(Client, Extract.Seq[0], false, Settings, bScale))
+            if (!NetGraph::IsTransformDue(Client, Records[0].Seq, false, Settings, bScale))
             {
                 return false;
             }
+            Client.bToldAtRest   = Client.SentSeq == Records[0].Seq;
             Client.TimeSinceSent = 0.0f;
-            Client.SentSeq       = Extract.Seq[0];
+            Client.SentSeq       = Records[0].Seq;
             if (bOutScale != nullptr)
             {
                 *bOutScale = bScale;
@@ -74,14 +71,17 @@ TEST(NetTransformSend, AClientServicedAfterTheEntityStopsStillGetsTheFinalPose)
     H.Tick(FVector3(4.0f, 0.0f, 0.0f));
     H.Tick(FVector3(4.0f, 0.0f, 0.0f));
     EXPECT_TRUE(H.Service(NearClient, 2.0f * TickSeconds));
-    EXPECT_EQ(H.Extract.Pos[0], FVector3(4.0f, 0.0f, 0.0f));
+    EXPECT_EQ(H.Records[0].Pos, FVector3(4.0f, 0.0f, 0.0f));
     EXPECT_FALSE(H.Service(MidClient, 2.0f * TickSeconds)) << "a Mid client waits for its cadence";
 
     const float MidPeriod = 1.0f / H.Settings.TierMidRate;
     H.Tick(FVector3(4.0f, 0.0f, 0.0f));
     EXPECT_TRUE(H.Service(MidClient, MidPeriod)) << "the Mid client gets the final pose once its cadence opens";
-    EXPECT_FALSE(H.Service(NearClient, MidPeriod)) << "an unchanged entity produces no record";
-    EXPECT_FALSE(H.Service(MidClient, MidPeriod));
+    for (FRelevantEntry* Client : { &NearClient, &MidClient })
+    {
+        EXPECT_TRUE(H.Service(*Client, MidPeriod)) << "it is told once that the entity rests there";
+        EXPECT_FALSE(H.Service(*Client, MidPeriod)) << "and then nothing more";
+    }
 }
 
 TEST(NetTransformSend, AScaleChangeReachesAClientServicedOnALaterTick)
