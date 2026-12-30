@@ -124,6 +124,7 @@ namespace Lumina
         TVector<TSharedPtr<FPendingBuild>>    PrewarmQueue;
         uint32                                InFlight = 0;
         std::atomic<uint32>                   BuiltSinceSave{ 0 };
+        std::atomic<double>                   NextSaveSeconds{ 0.0 };
 
         struct FPrewarmEntry
         {

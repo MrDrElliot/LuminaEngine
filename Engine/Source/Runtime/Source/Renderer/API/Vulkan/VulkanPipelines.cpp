@@ -131,6 +131,7 @@ namespace Lumina::RHI
             LOG_WARN("RHI: could not create a pipeline cache; pipelines will not persist between runs.");
             return;
         }
+        GetDevice()->PipelineCacheFileBytes = Info.initialDataSize;
         LOG_INFO("RHI: pipeline cache {} ({} KiB).", Data.IsEmpty() ? "started empty" : "loaded", (uint32)(Data.Num() / 1024));
     }
 
@@ -751,6 +752,10 @@ namespace Lumina::RHI
         {
             return;
         }
+        if (Size == GetDevice()->PipelineCacheFileBytes)
+        {
+            return;
+        }
         Data.SetNum(IntCastChecked<int32>(Size));
 
         const FString& Path = GetDevice()->PipelineCachePath;
@@ -762,7 +767,9 @@ namespace Lumina::RHI
         if (!FileHelper::SaveArrayToFile(Data, FStringView(*Path, Path.Len())))
         {
             LOG_WARN("RHI: could not write the pipeline cache to {}.", Path);
+            return;
         }
+        GetDevice()->PipelineCacheFileBytes = Size;
     }
 
     FPipelineH CreateComputePipeline(const FShaderSource& Compute, TSpan<const FSpecializationConstant> Constants)

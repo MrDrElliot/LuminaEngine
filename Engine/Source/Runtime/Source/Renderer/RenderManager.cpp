@@ -126,6 +126,7 @@ namespace Lumina
 
         // Saved after a burst rather than per pipeline, since the whole cache is rewritten each time.
         constexpr uint32 kBuildsPerCacheSave = 16;
+        constexpr double kSecondsBetweenCacheSaves = 120.0;
 
         // Prewarm builds never take more than this share of the workers, so a pipeline a frame is waiting on still finds one.
         uint32 MaxConcurrentPrewarmBuilds(uint32 MaxInFlight)
@@ -311,9 +312,11 @@ namespace Lumina
             bDrained = InFlight == 0 && Queue.IsEmpty() && PrewarmQueue.IsEmpty();
         }
 
-        if (bDrained && BuiltSinceSave.load(std::memory_order_relaxed) >= kBuildsPerCacheSave)
+        const double Now = PlatformTime::Seconds();
+        if (bDrained && BuiltSinceSave.load(std::memory_order_relaxed) >= kBuildsPerCacheSave && Now >= NextSaveSeconds.load(std::memory_order_relaxed))
         {
             BuiltSinceSave.store(0, std::memory_order_relaxed);
+            NextSaveSeconds.store(Now + kSecondsBetweenCacheSaves, std::memory_order_relaxed);
             RHI::SavePipelineCache();
             SavePrewarm();
         }

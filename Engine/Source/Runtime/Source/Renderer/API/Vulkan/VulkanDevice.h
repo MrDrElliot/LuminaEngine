@@ -309,6 +309,8 @@ namespace Lumina::RHI
         VkPipelineCache                 PipelineCache = VK_NULL_HANDLE;
         FString                         PipelineCachePath;
         FMutex                          PipelineCacheSaveMutex;
+        // How large the cache was when its file was last read or written, and it only ever grows.
+        size_t                          PipelineCacheFileBytes = 0;
 
         // Image-init transitions record into a bump ring per queue and frame slot, reset whole by RetireSlot.
         struct FTransientRing
