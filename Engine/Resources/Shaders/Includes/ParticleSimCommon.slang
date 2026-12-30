@@ -3,6 +3,7 @@
 #include "TerrainCommon.slang"
 #include "Noise.slang"
 #include "WaveAtomics.slang"
+#include "WrapIndex.slang"
 
 // Structs must stay byte-identical to CParticleSystem and FParticleSimArgs in DefaultSceneRenderer.cpp.
 

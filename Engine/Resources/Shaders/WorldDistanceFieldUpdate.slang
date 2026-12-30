@@ -4,6 +4,7 @@
 #include "Includes/DistanceFieldGrid.slang"
 #include "Includes/WorldDistanceField.slang"
 #include "Includes/TerrainHeightfield.slang"
+#include "Includes/WrapIndex.slang"
 
 // Writes bricks of the world distance field, either merged from the casters binned over the brick's column and the terrains under it, or cleared to empty space.
 
@@ -117,6 +118,6 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID, u
         }
     }
 
-    const uint3 Texel = uint3(((VoxelIndex % int(kWorldDFResolution)) + int(kWorldDFResolution)) % int(kWorldDFResolution));
+    const uint3 Texel = uint3(WrapIndex(VoxelIndex, int3(int(kWorldDFResolution))));
     Pass().Levels[Level][Texel] = float4(clamp(Distance, -Band, Band), 0.0, 0.0, 0.0);
 }

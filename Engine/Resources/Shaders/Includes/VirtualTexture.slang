@@ -1,5 +1,6 @@
 #pragma once
 #include "SceneGlobals.slang"
+#include "WrapIndex.slang"
 
 // Runtime virtual textures lay a wrapped image over the world's XZ plane, so a world texel lives at itself modulo the resolution.
 
@@ -20,8 +21,7 @@ struct FVirtualTextureSample
 
 uint2 VirtualTextureImageTexel(int2 WorldTexel, uint Resolution)
 {
-    const int R = int(Resolution);
-    return uint2(((WorldTexel % R) + R) % R);
+    return uint2(WrapIndex(WorldTexel, int2(int(Resolution))));
 }
 
 float4 VirtualTextureCaptureValue(uint Layout, float3 BaseColor, float Roughness, float3 NormalWS, float Height01)

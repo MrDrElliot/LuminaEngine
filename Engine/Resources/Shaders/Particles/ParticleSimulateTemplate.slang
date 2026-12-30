@@ -48,7 +48,7 @@ bool   GridWraps()     { return (SimParams().GridInfo.w & GRID_FLAG_WRAP) != 0u;
 uint GridSlot(int2 Coord, uint Channel)
 {
     const int2 Size = int2(GridSize());
-    Coord = GridWraps() ? ((Coord % Size) + Size) % Size : clamp(Coord, int2(0, 0), Size - 1);
+    Coord = GridWraps() ? WrapIndex(Coord, Size) : clamp(Coord, int2(0, 0), Size - 1);
     return ((uint)Coord.y * (uint)Size.x + (uint)Coord.x) * PARTICLE_GRID_CHANNELS + Channel;
 }
 
