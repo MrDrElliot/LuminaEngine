@@ -16,6 +16,7 @@ namespace Lumina
             float DampingRatio  = 0.5f;
             float GravityScale  = 1.0f;
             float MaxAngle      = Math::Radians(25.0f);
+            float MaxTwist      = 0.0f;
             float Weight        = 1.0f;
         };
 
@@ -70,6 +71,15 @@ namespace Lumina
             FVector3 Tip       = FVector3(0.0f);
             FVector3 Velocity  = FVector3(0.0f);
             FVector3 TargetTip = FVector3(0.0f);
+
+            // Where the animation alone has the tip, before any swinging parent carries it.
+            FVector3 RestTip   = FVector3(0.0f);
+
+            // Turned about its own length, in radians.
+            float    Twist = 0.0f;
+            float    TwistVelocity = 0.0f;
+
+            RUNTIME_API bool IsAtRest() const;
         };
 
         // A bone's swing as a rigid motion of the mesh's own space.
@@ -94,6 +104,9 @@ namespace Lumina
             FVector3 EntityMotion = FVector3(0.0f);
             FVector3 Gravity = FVector3(0.0f, -9.81f, 0.0f);
 
+            // The bones ride along with the animation and the entity, so only a push or a swinging parent moves them.
+            bool     bRideAnimation = false;
+
             // Starts every tip on its animated target at rest, for a first step or a teleport.
             bool     bReset = false;
         };
@@ -101,6 +114,10 @@ namespace Lumina
         // Lays the springs over SkinningMatrices and returns whether any bone moved off its animated pose.
         RUNTIME_API bool SolveBoneSprings(const FBoneSpringRig& Rig, TSpan<FBoneSpringState> States, TSpan<FBoneSpringDelta> Scratch,
                                                 TSpan<FMatrix4> SkinningMatrices, const FBoneSpringStep& Step);
+
+        // A push at a point swings the simulated bone there, turns it by how far off its middle it lands, and is passed up the body by Carry at each bone.
+        RUNTIME_API void PushBoneSprings(const FBoneSpringRig& Rig, const FSkeletonResource& Skeleton, TSpan<FBoneSpringState> States, TSpan<const FMatrix4> SkinningMatrices,
+                                            const FQuat& EntityRotation, float EntityScale, int32 Bone, const FVector3& Velocity, const FVector3& FromEntity, float Carry);
 
         template<typename TFunc>
         void FBoneSpringRig::ForEachImpulseTarget(const FSkeletonResource& InSkeleton, int32 Bone, TFunc&& Func) const

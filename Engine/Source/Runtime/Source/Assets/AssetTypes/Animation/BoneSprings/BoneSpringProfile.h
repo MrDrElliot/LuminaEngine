@@ -38,6 +38,9 @@ namespace Lumina
         PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 90.0f, Units = "deg", ToolTip = "Furthest the bone may swing away from its animation.")
         float MaxAngle = 25.0f;
 
+        PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 90.0f, Units = "deg", ToolTip = "Furthest a hit off to one side may turn the bone about its own length.")
+        float MaxTwist = 0.0f;
+
         PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 1.0f, ToolTip = "How much of the swing shows on this bone.")
         float Weight = 1.0f;
     };
@@ -58,6 +61,9 @@ namespace Lumina
 
         PROPERTY(Editable, Category = "Bones")
         TVector<SBoneSpringSettings> Bones;
+
+        PROPERTY(Editable, Category = "Bones", ClampMin = 0.0f, ClampMax = 1.0f, ToolTip = "How much of a hit each bone passes on to the simulated bone above it.")
+        float HitCarry = 0.5f;
 
         // Built on first use for each skeleton and shared, so thousands of characters cost one rig.
         TSharedPtr<const Anim::FBoneSpringRig> ResolveRig(const FSkeletonResource& InSkeleton);

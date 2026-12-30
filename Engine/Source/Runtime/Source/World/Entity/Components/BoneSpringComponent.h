@@ -2,6 +2,7 @@
 
 #include "Animation/BoneSprings.h"
 #include "Containers/Name.h"
+#include "Containers/Optional.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"
 #include "Core/Math/Transform.h"
@@ -19,6 +20,9 @@ namespace Lumina
     {
         FName    Bone;
         FVector3 Velocity = FVector3(0.0f);
+
+        // The point in the world it lands on, or none to push whole bones.
+        TOptional<FVector3> Location;
     };
 
     // What the animation pass knows about the frame a pose is being laid over.
@@ -41,6 +45,10 @@ namespace Lumina
         FUNCTION()
         void AddImpulse(const FName& Bone, const FVector3& Velocity);
 
+        // A hit at a point in the world, which swings and turns the bone there and is passed on up the body by the profile's Hit Carry.
+        FUNCTION()
+        void AddImpulseAt(const FName& Bone, const FVector3& Velocity, const FVector3& Location);
+
         // Starts every bone again from its animation at rest, as after a teleport.
         FUNCTION()
         void ResetSimulation() { bNeedsReset = true; }
@@ -57,6 +65,9 @@ namespace Lumina
 
         PROPERTY(Editable, Category = "Bone Springs", ToolTip = "Turning it off blends the bones back onto the animation over Blend Time.")
         bool bEnabled = true;
+
+        PROPERTY(Editable, Category = "Bone Springs", ToolTip = "Whether moving, turning and gravity swing the bones. Off leaves them on the animation until something pushes them, which costs nothing in between.")
+        bool bReactToMotion = true;
 
         PROPERTY(Editable, Category = "Bone Springs", ClampMin = 0.0f, ClampMax = 1.0f, ToolTip = "How much of the swing shows, on top of each bone's own weight.")
         float Weight = 1.0f;
@@ -78,5 +89,8 @@ namespace Lumina
         // World time of the last pose laid over, so a mesh animating at a reduced rate steps the whole gap at once.
         double   LastTime = -1.0;
         bool     bNeedsReset = true;
+
+        // Still swinging from a push, for springs that do not react to motion.
+        bool     bSwinging = false;
     };
 }

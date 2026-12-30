@@ -434,3 +434,78 @@ TEST(BoneSprings, PausingHoldsTheSwing)
     FWorldTestAccess::TickStage(*Test.World, EUpdateStage::Paused, kStep);
     EXPECT_NEAR(Test.TipOffset(), Swing, 1e-5f) << "a paused world neither steps the springs nor snaps them back";
 }
+
+TEST(BoneSprings, SpringsThatIgnoreMotionSleepUntilPushedAndSettleAgain)
+{
+    FSpringWorld Test;
+    Test.Springs().bReactToMotion = false;
+    Test.Tick();
+    Test.MoveTo(FVector3(0.1f, 0.0f, 0.0f));
+    Test.Tick();
+    EXPECT_LT(Test.TipOffset(), 1e-5f) << "walking swings nothing";
+    EXPECT_FALSE(Test.Springs().IsActive());
+
+    Test.Springs().AddImpulseAt(FName("SpringBone3"), FVector3(0.0f, 0.0f, 3.0f), FVector3(0.1f, kBoneLength * 3.5f, 0.0f));
+    EXPECT_TRUE(Test.Springs().IsActive());
+    for (int32 Frame = 0; Frame < 3; ++Frame)
+    {
+        Test.Tick();
+    }
+    EXPECT_GT(Test.Tip().z, 1e-3f);
+
+    const float Pushed = Test.TipOffset();
+    Test.MoveTo(FVector3(5.0f, 0.0f, 0.0f));
+    Test.Tick();
+    EXPECT_NEAR(Test.Tip().x, 0.0f, Pushed) << "running on does not fling a body that is swaying";
+
+    for (int32 Frame = 0; Frame < 600 && Test.Springs().IsActive(); ++Frame)
+    {
+        Test.Tick();
+    }
+    EXPECT_FALSE(Test.Springs().IsActive());
+    EXPECT_LT(Test.TipOffset(), 0.01f);
+}
+
+TEST(BoneSprings, APushIsPassedUpTheBodyAndFadesAsItGoes)
+{
+    FChain Chain;
+    const Anim::FBoneSpringRig Rig = BuildRig(Chain.Skeleton, 1, true);
+    FSim Sim(Chain, Rig);
+    Sim.Seed();
+
+    Anim::PushBoneSprings(Rig, Chain.Skeleton, Sim.States, Chain.Matrices, FQuat::Identity(), 1.0f, 3, FVector3(0.0f, 0.0f, 4.0f), FVector3(0.0f, kBoneLength * 3.5f, 0.0f), 0.5f);
+    ASSERT_EQ(Rig.SimBones[2].Bone, 3);
+    EXPECT_NEAR(Sim.States[2].Velocity.z, 4.0f, 1e-4f);
+    EXPECT_NEAR(Sim.States[1].Velocity.z, 2.0f, 1e-4f);
+    EXPECT_NEAR(Sim.States[0].Velocity.z, 1.0f, 1e-4f);
+    EXPECT_NEAR(Sim.States[3].Velocity.z, 0.0f, 1e-4f) << "what hangs below lags behind instead of being pushed";
+}
+
+TEST(BoneSprings, AHitOffCenterTurnsTheBoneAndADeadCenterOneDoesNot)
+{
+    FChain Chain;
+    Anim::FBoneSpring Spring;
+    Spring.MaxTwist = Math::Radians(30.0f);
+    const Anim::FBoneSpringRig Rig = BuildRig(Chain.Skeleton, 2, false, Spring);
+
+    const auto TurnOf = [&](float OffCenter)
+    {
+        FSim Sim(Chain, Rig);
+        Sim.Seed();
+        Anim::PushBoneSprings(Rig, Chain.Skeleton, Sim.States, Chain.Matrices, FQuat::Identity(), 1.0f, 2, FVector3(0.0f, 0.0f, 3.0f), FVector3(OffCenter, kBoneLength * 2.5f, 0.0f), 0.5f);
+        Anim::FBoneSpringStep Params;
+        Params.DeltaTime = kStep;
+        Params.Gravity = FVector3(0.0f);
+        float Most = 0.0f;
+        for (int32 Frame = 0; Frame < 60; ++Frame)
+        {
+            Sim.Step(Params);
+            Most = Math::Abs(Sim.States[0].Twist) > Math::Abs(Most) ? Sim.States[0].Twist : Most;
+        }
+        return Most;
+    };
+    EXPECT_NEAR(TurnOf(0.0f), 0.0f, 1e-5f);
+    EXPECT_LT(TurnOf(0.2f), -0.1f);
+    EXPECT_GT(TurnOf(-0.2f), 0.1f);
+    EXPECT_LE(Math::Abs(TurnOf(0.2f)), Spring.MaxTwist + 1e-5f);
+}

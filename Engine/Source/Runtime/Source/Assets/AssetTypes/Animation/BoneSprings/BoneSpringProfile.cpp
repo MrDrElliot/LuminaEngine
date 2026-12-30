@@ -54,6 +54,7 @@ namespace Lumina
             Request.Spring.DampingRatio = Settings.Damping;
             Request.Spring.GravityScale = Settings.GravityScale;
             Request.Spring.MaxAngle     = Math::Radians(Settings.MaxAngle);
+            Request.Spring.MaxTwist     = Math::Radians(Settings.MaxTwist);
             Request.Spring.Weight       = Settings.Weight;
         }
 

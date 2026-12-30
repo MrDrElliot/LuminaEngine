@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "BoneSpringComponent.h"
 #include "Assets/AssetTypes/Animation/BoneSprings/BoneSpringProfile.h"
+#include "Containers/Algorithm.h"
 
 namespace Lumina
 {
@@ -18,8 +19,17 @@ namespace Lumina
         PendingImpulses.Add(FBoneSpringImpulse{ Bone, Velocity });
     }
 
+    void SBoneSpringComponent::AddImpulseAt(const FName& Bone, const FVector3& Velocity, const FVector3& Location)
+    {
+        PendingImpulses.Add(FBoneSpringImpulse{ Bone, Velocity, Location });
+    }
+
     bool SBoneSpringComponent::IsActive() const
     {
+        if (!bReactToMotion && !bSwinging && PendingImpulses.IsEmpty())
+        {
+            return false;
+        }
         return (bEnabled && Profile.IsValid()) || BlendAlpha > 0.0f;
     }
 
@@ -31,7 +41,7 @@ namespace Lumina
 
         const bool bWanted = bEnabled && Profile.IsValid();
         CBoneSpringProfile* Source = Profile.Get();
-        if (Source == nullptr || (!bWanted && BlendAlpha <= 0.0f))
+        if (Source == nullptr || !IsActive())
         {
             BlendAlpha  = 0.0f;
             bNeedsReset = true;
@@ -52,7 +62,8 @@ namespace Lumina
         }
 
         const float BlendRate = BlendTime > 0.0f ? Math::Min(Elapsed, kMaxStep) / BlendTime : 1.0f;
-        BlendAlpha = Math::Clamp(BlendAlpha + (bWanted ? BlendRate : -BlendRate), 0.0f, 1.0f);
+        // Springs woken by a push start from rest, so there is nothing to blend in.
+        BlendAlpha = bWanted && !bReactToMotion ? 1.0f : Math::Clamp(BlendAlpha + (bWanted ? BlendRate : -BlendRate), 0.0f, 1.0f);
 
         const FTransform EntityWorld = World != nullptr ? *World : FTransform();
         const FVector3 Location = EntityWorld.GetLocation();
@@ -67,7 +78,8 @@ namespace Lumina
         Step.EntityRotation = EntityWorld.GetRotation();
         Step.EntityScale    = EntityWorld.GetScale().x;
         Step.EntityMotion   = Motion;
-        Step.Gravity        = Frame.Gravity;
+        Step.Gravity        = bReactToMotion ? Frame.Gravity : FVector3(0.0f);
+        Step.bRideAnimation = !bReactToMotion;
         Step.bReset         = bNeedsReset || Math::LengthSquared(Motion) > MaxTravel * MaxTravel || Elapsed > kMaxStep;
         bNeedsReset = false;
 
@@ -84,7 +96,11 @@ namespace Lumina
                     continue;
                 }
                 const int32 Bone = Skeleton.FindBoneIndex(Impulse.Bone);
-                if (Bone != Constants::kIndexNone)
+                if (Bone != Constants::kIndexNone && Impulse.Location.IsSet())
+                {
+                    Anim::PushBoneSprings(*Rig, Skeleton, BoneStates, SkinningMatrices, Step.EntityRotation, Step.EntityScale, Bone, Impulse.Velocity, *Impulse.Location - Location, Source->HitCarry);
+                }
+                else if (Bone != Constants::kIndexNone)
                 {
                     Rig->ForEachImpulseTarget(Skeleton, Bone, [&](int32 Sim) { BoneStates[Sim].Velocity += Impulse.Velocity; });
                 }
@@ -97,5 +113,6 @@ namespace Lumina
             Scratch.SetNum(Rig->SimBones.Num());
         }
         Anim::SolveBoneSprings(*Rig, BoneStates, Scratch, SkinningMatrices, Step);
+        bSwinging = !bReactToMotion && (!PendingImpulses.IsEmpty() || Algo::AnyOf(BoneStates, [](const Anim::FBoneSpringState& State) { return !State.IsAtRest(); }));
     }
 }

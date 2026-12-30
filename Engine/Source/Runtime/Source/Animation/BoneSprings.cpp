@@ -1,6 +1,8 @@
 #include "RuntimePCH.h"
 #include "BoneSprings.h"
 
+#include "Containers/Algorithm.h"
+
 namespace Lumina::Anim
 {
     namespace
@@ -14,6 +16,14 @@ namespace Lumina::Anim
         // Steps longer than this are split, so a reduced update rate keeps the springs as stiff as authored.
         constexpr float kMaxSubstep = 1.0f / 30.0f;
         constexpr int32 kMaxSubsteps = 4;
+
+        constexpr float kMinTwist = 1e-4f;
+
+        // A push lands with at least this much leverage, or one near a bone's middle would spin it.
+        constexpr float kMinLever = 0.08f;
+
+        constexpr float kRestOffset = 1e-3f;
+        constexpr float kRestSpeed  = 2e-2f;
 
         FVector3 BindPosition(const FSkeletonResource& Skeleton, int32 Bone)
         {
@@ -199,6 +209,54 @@ namespace Lumina::Anim
             State.Tip = Head + Dir * Length;
             State.Velocity = (State.Tip - Previous) / Dt;
         }
+
+        void StepTwist(FBoneSpringState& State, const FBoneSpring& Spring, float StiffnessScale, float Dt)
+        {
+            const float Omega = Math::TwoPi<float>() * Spring.Frequency * StiffnessScale;
+            State.TwistVelocity = (State.TwistVelocity - State.Twist * Omega * Omega * Dt) / (1.0f + Dt * 2.0f * Spring.DampingRatio * Omega + Dt * Dt * Omega * Omega);
+            const float Turned = State.Twist + State.TwistVelocity * Dt;
+            State.Twist = Math::Clamp(Turned, -Spring.MaxTwist, Spring.MaxTwist);
+            State.TwistVelocity = Turned == State.Twist ? State.TwistVelocity : 0.0f;
+        }
+    }
+
+    bool FBoneSpringState::IsAtRest() const
+    {
+        return Math::LengthSquared(Tip - TargetTip) < kRestOffset * kRestOffset && Math::LengthSquared(Velocity) < kRestSpeed * kRestSpeed
+            && Math::Abs(Twist) < kRestOffset && Math::Abs(TwistVelocity) < kRestSpeed;
+    }
+
+    void PushBoneSprings(const FBoneSpringRig& Rig, const FSkeletonResource& Skeleton, TSpan<FBoneSpringState> States, TSpan<const FMatrix4> SkinningMatrices,
+                         const FQuat& EntityRotation, float EntityScale, int32 Bone, const FVector3& Velocity, const FVector3& FromEntity, float Carry)
+    {
+        int32 Struck = -1;
+        for (int32 Walk = Bone; Walk >= 0 && Struck < 0; Walk = Skeleton.Bones[Walk].ParentIndex)
+        {
+            Struck = Algo::IndexOfIf(Rig.SimBones, [Walk](const FBoneSpringRig::FSimBone& Sim) { return Sim.Bone == Walk; });
+        }
+        // Hips are seldom simulated themselves, so what they carry is pushed instead.
+        if (Struck < 0)
+        {
+            Struck = Algo::IndexOfIf(Rig.SimBones, [&Skeleton, Bone](const FBoneSpringRig::FSimBone& Sim) { return IsAtOrBelow(Skeleton, Sim.Bone, Bone); });
+        }
+
+        FVector3 Push = Velocity;
+        for (int32 Index = Struck; Index >= 0; Index = Rig.SimBones[Index].ParentSim)
+        {
+            const FBoneSpringRig::FSimBone& Sim = Rig.SimBones[Index];
+            const FVector3 Head = EntityRotation * (Math::TransformPoint(SkinningMatrices[Sim.Bone], Sim.BindHead) * EntityScale);
+            const FVector3 Tip  = EntityRotation * (Math::TransformPoint(SkinningMatrices[Sim.Bone], Sim.BindTip) * EntityScale);
+            const float Length  = Math::Length(Tip - Head);
+            if (Length >= kMinBoneLength)
+            {
+                const FVector3 Axis = (Tip - Head) / Length;
+                const FVector3 Reach = FromEntity - Head;
+                const FVector3 Lever = Reach - Axis * Math::Dot(Reach, Axis);
+                States[Index].Velocity += Push;
+                States[Index].TwistVelocity += Math::Dot(Math::Cross(Lever, Push), Axis) / Math::Max(Math::LengthSquared(Lever), kMinLever * kMinLever);
+            }
+            Push *= Carry;
+        }
     }
 
     bool SolveBoneSprings(const FBoneSpringRig& Rig, TSpan<FBoneSpringState> States, TSpan<FBoneSpringDelta> Scratch,
@@ -229,6 +287,7 @@ namespace Lumina::Anim
             const FMatrix4& Skin = SkinningMatrices[Sim.Bone];
             FVector3 Head = Math::TransformPoint(Skin, Sim.BindHead);
             FVector3 Tip  = Math::TransformPoint(Skin, Sim.BindTip);
+            const FVector3 RestTip = ToWorld * (Tip * Step.EntityScale);
 
             // A swinging parent carries this bone along before it swings on its own.
             const FBoneSpringDelta* Parent = Sim.ParentSim >= 0 && Scratch[Sim.ParentSim].bMoves ? &Scratch[Sim.ParentSim] : nullptr;
@@ -250,15 +309,19 @@ namespace Lumina::Anim
             {
                 State.Tip       = TargetWorld;
                 State.TargetTip = TargetWorld;
+                State.RestTip   = RestTip;
                 State.Velocity  = FVector3(0.0f);
+                State.Twist     = State.TwistVelocity = 0.0f;
                 continue;
             }
 
             const FVector3 RestDir = (TargetWorld - HeadWorld) / Length;
             if (bIntegrate)
             {
-                State.Tip       -= Step.EntityMotion;
-                State.TargetTip -= Step.EntityMotion;
+                const FVector3 Carried = Step.bRideAnimation ? RestTip - State.RestTip : -Step.EntityMotion;
+                State.Tip       += Carried;
+                State.TargetTip += Carried;
+                State.RestTip    = RestTip;
 
                 // The target is swept linearly across the substeps, so a long step still feels the motion it covered.
                 const FVector3 TargetVelocity = (TargetWorld - State.TargetTip) / Step.DeltaTime;
@@ -268,6 +331,7 @@ namespace Lumina::Anim
                     const FVector3 SweptTarget = State.TargetTip + (TargetWorld - State.TargetTip) * Alpha;
                     const FVector3 SweptHead   = SweptTarget - (TargetWorld - HeadWorld);
                     StepSpring(State, SweptHead, SweptTarget, Length, Sim.Spring, Step, Dt, TargetVelocity);
+                    StepTwist(State, Sim.Spring, Step.StiffnessScale, Dt);
                 }
                 State.TargetTip = TargetWorld;
             }
@@ -277,13 +341,14 @@ namespace Lumina::Anim
             const FVector3 SimDir = HeldLength > 1e-6f ? ClampToCone(Held / HeldLength, RestDir, Sim.Spring.MaxAngle) : RestDir;
             const float BoneWeight = Weight * Math::Clamp(Sim.Spring.Weight, 0.0f, 1.0f);
             const FVector3 Shown = BoneWeight >= 1.0f ? SimDir : Math::Normalize(RestDir + (SimDir - RestDir) * BoneWeight);
-            if (Math::LengthSquared(Math::Cross(RestDir, Shown)) < kMinSwingSquared)
+            const float Turned = State.Twist * BoneWeight;
+            if (Math::LengthSquared(Math::Cross(RestDir, Shown)) < kMinSwingSquared && Math::Abs(Turned) < kMinTwist)
             {
                 continue;
             }
 
             // Swung about its head in world orientation, then carried back into the mesh's own space.
-            const FQuat Swing = ToMesh * Math::RotationBetween(RestDir, Shown) * ToWorld;
+            const FQuat Swing = ToMesh * Math::RotationBetween(RestDir, Shown) * Math::AngleAxis(Turned, RestDir) * ToWorld;
             const FQuat ParentRotation = Delta.Rotation;
             const FVector3 ParentTranslation = Delta.Translation;
             Delta.Rotation    = Math::Normalize(Swing * ParentRotation);
