@@ -32,6 +32,13 @@ namespace Lumina::Physics
         // Below this the character is treated as at rest, so slope drift is cut instead of decayed toward zero.
         constexpr float kRestSpeedSq = 0.01f * 0.01f;
 
+        // A rope tied or shortened past taut takes up the rest at this many meters per second, never in one yank.
+        constexpr float kTetherTakesUp = 3.0f;
+
+        // Shares of the ground friction felt in the air, less on a rope so a swing carries across.
+        constexpr float kFallingDrag = 0.1f;
+        constexpr float kHangingDrag = 0.02f;
+
         // Below this a floor normal is too close to horizontal for the ramp solve to stay finite.
         constexpr float kMinRampNormalY = 0.1f;
 
@@ -518,10 +525,45 @@ namespace Lumina::Physics
             }
         }
 
+        // Bends the step's velocity so it ends no further from the anchor than the rope reaches.
+        void HoldByTether(SCharacterMovementComponent& Movement, const FVector3& Middle, float FixedDt)
+        {
+            if (Movement.TetherLength <= 0.0f)
+            {
+                return;
+            }
+            const uint32 Buttons = Movement.PendingButtons;
+            if ((Buttons & Movement.TetherReleaseButtons) != 0)
+            {
+                Movement.TetherLength = 0.0f;
+                return;
+            }
+            const FVector3 Offset = Middle - Movement.TetherAnchor;
+            const float Distance = Math::Length(Offset);
+            const float Reel = Movement.TetherReelSpeed * FixedDt;
+            if ((Buttons & Movement.TetherInButtons) != 0)
+            {
+                Movement.TetherLength = Math::Max(Math::Min(Movement.TetherLength, Distance) - Reel, Movement.TetherShortest);
+            }
+            else if ((Buttons & Movement.TetherOutButtons) != 0)
+            {
+                Movement.TetherLength = Math::Min(Movement.TetherLength + Reel, Movement.TetherLongest);
+            }
+
+            if (Distance <= Math::kSmallNumber)
+            {
+                return;
+            }
+            const FVector3 Outward = Offset / Distance;
+            const float Leaving = Math::Dot(Movement.Velocity, Outward);
+            const float Allowed = Math::Max((Movement.TetherLength - Distance) / FixedDt, -Math::Max(kTetherTakesUp, Movement.TetherReelSpeed));
+            Movement.Velocity += Outward * Math::Min(Allowed - Leaving, 0.0f);
+        }
+
         // A resting character runs none of the world queries below, so everything that could move it wakes it here.
         bool ShouldWakeResting(const FPhysicsCharacterHandle& Character, const SCharacterMovementComponent& Movement)
         {
-            if (Movement.bHasPendingMoveInput || Movement.bPendingJump || Movement.bPendingLaunch || Movement.bPendingTeleport)
+            if (Movement.bHasPendingMoveInput || Movement.bPendingJump || Movement.bPendingLaunch || Movement.bPendingTeleport || Movement.TetherLength > 0.0f)
             {
                 return true;
             }
@@ -1502,6 +1544,8 @@ namespace Lumina::Physics
         Out.GroundVelocity = Character.GroundVelocity;
         Out.JumpCount      = Movement->JumpCount;
         Out.bGrounded      = Character.bGrounded;
+        Out.TetherLength   = Movement->TetherLength;
+        Out.TetherAnchor   = Movement->TetherAnchor;
         return true;
     }
 
@@ -1527,6 +1571,8 @@ namespace Lumina::Physics
         Movement->JumpCount    = State.JumpCount;
         Movement->bGrounded    = State.bGrounded;
         Movement->GroundNormal = State.GroundNormal;
+        Movement->TetherLength = State.TetherLength;
+        Movement->TetherAnchor = State.TetherAnchor;
         Physics->LastBodyPosition = State.Position;
         Physics->LastBodyRotation = State.Rotation;
         return true;
@@ -1665,7 +1711,8 @@ namespace Lumina::Physics
         }
         else
         {
-            HorizontalVelocity *= Math::Max(0.0f, 1.0f - (Movement.GroundFriction * 0.1f) * FixedDt);
+            const float Drag = Movement.GroundFriction * (Movement.TetherLength > 0.0f ? kHangingDrag : kFallingDrag);
+            HorizontalVelocity *= Math::Max(0.0f, 1.0f - Drag * FixedDt);
         }
 
         Movement.Velocity.x = HorizontalVelocity.x + Character.GroundVelocity.x;
@@ -1721,11 +1768,13 @@ namespace Lumina::Physics
             bJumpedThisStep |= Movement.Velocity.y > 0.0f;
         }
 
+        const b3Capsule Mover = Character.MakeMoverCapsule();
+        HoldByTether(Movement, Character.Position + Box3DUtils::FromB3Vec3(b3Lerp(Mover.center1, Mover.center2, 0.5f)), FixedDt);
+        bJumpedThisStep |= Movement.TetherLength > 0.0f && Movement.Velocity.y > 0.0f;
+
         Character.Rotation = TargetRotation;
         Character.Velocity = Movement.Velocity;
         const float FallSpeed = Math::Max(-Character.Velocity.y, 0.0f);
-
-        const b3Capsule Mover = Character.MakeMoverCapsule();
 
         b3Pos Position = Box3DUtils::ToB3Vec3(Character.Position);
         const b3Pos StartPosition = Position;

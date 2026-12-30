@@ -791,3 +791,115 @@ TEST(CharacterGroundReuse, StillStopsForAnotherCharacterAndIsFoundByQueries)
     ASSERT_TRUE(Hit.IsSet());
     EXPECT_EQ(Hit->Entity, Standing.Value) << "a query for the character's layer no longer finds it";
 }
+
+namespace
+{
+    constexpr uint32 kReelIn  = 1;
+    constexpr uint32 kReelOut = 2;
+    constexpr uint32 kLetGo   = 4;
+
+    // A character over open ground, tied to a point overhead.
+    struct FTetheredWorld : FTerrainWorld
+    {
+        ECS::FEntity Character = ECS::NullEntity;
+
+        FTetheredWorld(const FVector3& Start, const FVector3& Anchor, float Length)
+        {
+            SpawnTerrain(17, 64.0f, 16.0f, FVector3(0.0f), &Flat);
+            Character = SpawnCharacter(Start);
+            SCharacterMovementComponent& Movement = Registry().Get<SCharacterMovementComponent>(Character);
+            Movement.TetherAnchor         = Anchor;
+            Movement.TetherLength         = Length;
+            Movement.TetherInButtons      = kReelIn;
+            Movement.TetherOutButtons     = kReelOut;
+            Movement.TetherReleaseButtons = kLetGo;
+        }
+
+        void Hold(uint32 Buttons, int32 Frames)
+        {
+            for (int32 Index = 0; Index < Frames; ++Index)
+            {
+                Registry().Get<SCharacterControllerComponent>(Character).Buttons = Buttons;
+                Frame(kDt);
+            }
+        }
+
+        float Rope() const { return Registry().Get<SCharacterMovementComponent>(Character).TetherLength; }
+    };
+}
+
+TEST(CharacterTether, HangsAtTheEndOfTheRopeAndFallsOnceLetGo)
+{
+    FTetheredWorld W(FVector3(0.0f, 15.0f, 0.0f), FVector3(0.0f, 20.0f, 0.0f), 6.0f);
+    W.Hold(0, 240);
+    EXPECT_NEAR(W.Location(W.Character).y, 14.0f, 0.1f);
+
+    W.Hold(kLetGo, 1);
+    W.Hold(0, 180);
+    EXPECT_LT(W.Location(W.Character).y, 4.0f);
+    EXPECT_EQ(W.Rope(), 0.0f);
+}
+
+TEST(CharacterTether, HoldsABodyWithItsOriginAtTheFeetByItsMiddleAndNeverFlingsIt)
+{
+    constexpr float kMiddle = 0.9f;
+    const FVector3 Anchor(6.0f, 12.0f, 0.0f);
+    FTetheredWorld W(FVector3(0.0f, 1.0f, 0.0f), Anchor, 0.0f);
+    W.Registry().Patch<SCharacterPhysicsComponent>(W.Character, [](SCharacterPhysicsComponent& Body) { Body.TranslationOffset = FVector3(0.0f, kMiddle, 0.0f); });
+    W.Hold(0, 60);
+    const FVector3 Stood = W.Location(W.Character);
+    SCharacterMovementComponent& Movement = W.Registry().Get<SCharacterMovementComponent>(W.Character);
+
+    Movement.TetherLength = Math::Distance(Stood + FVector3(0.0f, kMiddle, 0.0f), Anchor) + 0.05f;
+    W.Hold(0, 60);
+    EXPECT_NEAR(Math::Distance(W.Location(W.Character), Stood), 0.0f, 0.05f) << "a slack rope moved whoever it was tied to";
+
+    W.Registry().Get<SCharacterMovementComponent>(W.Character).TetherLength -= 2.0f;
+    float Fastest = 0.0f;
+    for (int32 Index = 0; Index < 30; ++Index)
+    {
+        W.Hold(0, 1);
+        Fastest = Math::Max(Fastest, Math::Length(W.Registry().Get<SCharacterMovementComponent>(W.Character).Velocity));
+    }
+    EXPECT_LT(Fastest, 6.0f) << "a rope tied too short yanked its climber off the ground";
+}
+
+TEST(CharacterTether, ClimbsOffTheGroundAndLowersAgain)
+{
+    const FVector3 Anchor(0.0f, 14.0f, 0.0f);
+    FTetheredWorld W(FVector3(0.0f, 4.0f, 0.0f), Anchor, 12.0f);
+    W.Hold(0, 60);
+    const float Standing = W.Location(W.Character).y;
+
+    W.Hold(kReelIn, 180);
+    const float Climbed = W.Location(W.Character).y;
+    EXPECT_GT(Climbed, Standing + 5.0f);
+
+    W.Hold(kReelOut, 60);
+    W.Hold(0, 30);
+    const FVector3 Hung = W.Location(W.Character);
+    EXPECT_LT(Hung.y, Climbed - 1.5f);
+    EXPECT_NEAR(Math::Distance(Hung, Anchor), W.Rope(), 0.05f);
+}
+
+TEST(CharacterTether, SwingsAcrossWithoutGainingHeightOrStretchingTheRope)
+{
+    const FVector3 Anchor(0.0f, 24.0f, 0.0f);
+    constexpr float kRope = 8.0f;
+    const FVector3 Start = Anchor + Math::Normalize(FVector3(1.0f, -1.0f, 0.0f)) * kRope;
+    FTetheredWorld W(Start, Anchor, kRope);
+    float Highest = 0.0f;
+    float Farthest = 0.0f;
+    float Across = 0.0f;
+    for (int32 Index = 0; Index < 300; ++Index)
+    {
+        W.Hold(0, 1);
+        const FVector3 At = W.Location(W.Character);
+        Highest  = Math::Max(Highest, At.y);
+        Farthest = Math::Max(Farthest, Math::Distance(At, Anchor));
+        Across   = Math::Min(Across, At.x);
+    }
+    EXPECT_LT(Across, -4.0f) << "it never swung through to the other side";
+    EXPECT_LT(Highest, Start.y + 0.1f);
+    EXPECT_LT(Farthest, kRope + 0.1f);
+}

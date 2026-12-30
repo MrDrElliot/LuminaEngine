@@ -201,6 +201,8 @@ namespace Lumina::Physics
         FVector3 GroundVelocity = FVector3(0.0f);
         int32    JumpCount      = 0;
         bool     bGrounded      = false;
+        float    TetherLength   = 0.0f;
+        FVector3 TetherAnchor   = FVector3(0.0f);
     };
 
     // One fixed step of character input. MoveSpeed of zero keeps the component's own speed.

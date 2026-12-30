@@ -273,6 +273,33 @@ namespace Lumina
         PROPERTY(Hidden)
         bool bWantsToCrouch = false;
 
+        // Rope the capsule's middle hangs from, 0 for none; a host ties it and a predicting client learns of it with its moves.
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Tether", Units = "m")
+        float TetherLength = 0.0f;
+
+        PROPERTY(Editable, Category = "Tether", Units = "m")
+        FVector3 TetherAnchor = FVector3(0.0f);
+
+        // How fast TetherInButtons shorten the rope and TetherOutButtons let it out.
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Tether", Units = "m/s")
+        float TetherReelSpeed = 2.0f;
+
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Tether", Units = "m")
+        float TetherShortest = 0.5f;
+
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Tether", Units = "m")
+        float TetherLongest = 30.0f;
+
+        PROPERTY(Editable, Category = "Tether")
+        uint32 TetherInButtons = 0;
+
+        PROPERTY(Editable, Category = "Tether")
+        uint32 TetherOutButtons = 0;
+
+        // Controller button bits that let go of the rope.
+        PROPERTY(Editable, Category = "Tether")
+        uint32 TetherReleaseButtons = 0;
+
         // Systems that hear every character read the SCharacterLandedEvent queue instead.
         PROPERTY(Hidden)
         TScriptDelegate<SCharacterLandedEvent> OnLanded;

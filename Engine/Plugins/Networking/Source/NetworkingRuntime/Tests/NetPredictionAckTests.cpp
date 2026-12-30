@@ -132,6 +132,21 @@ TEST(NetPredictionAck, AnAgreeingAckOnlyTrimsConfirmedMoves)
     EXPECT_EQ(Prediction.Corrections, 0u);
 }
 
+TEST(NetPredictionAck, ARopeTheHostTiedReachesTheClientWithTheAck)
+{
+    FAckFixture Fixture;
+    Physics::FCharacterNetState Host = Fixture.Prediction().Pending[AckedSeq - 1].After;
+    Host.TetherLength = 7.25f;
+    Host.TetherAnchor = FVector3(3.0f, 12.0f, -4.5f);
+
+    Fixture.Ack(AckedSeq, Host);
+
+    const Physics::FCharacterNetState& Now = Fixture.Scene.States[Fixture.Entity];
+    EXPECT_NEAR(Now.TetherLength, Host.TetherLength, 1.0e-3f);
+    EXPECT_NEAR(Math::Distance(Now.TetherAnchor, Host.TetherAnchor), 0.0f, 0.01f);
+    EXPECT_EQ(Fixture.Prediction().Corrections, 1u);
+}
+
 TEST(NetPredictionAck, AStaleAckChangesNothing)
 {
     FAckFixture Fixture;

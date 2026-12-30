@@ -29,6 +29,7 @@ namespace Lumina::NetPrediction
         // Below these the client agrees with the host, since the wire carries millimeters and centimeters per second.
         constexpr float PositionTolerance = 0.02f;
         constexpr float VelocityTolerance = 0.1f;
+        constexpr float TetherUnits = 1000.0f;
 
         // A crowd shoves the two copies slightly differently every step, and snapping to each difference shakes the view.
         constexpr float EasedCorrection = 0.5f;
@@ -104,6 +105,12 @@ namespace Lumina::NetPrediction
             uint8 Grounded = State.bGrounded ? 1 : 0;
             Writer << Grounded;
             WriteVarUInt(Writer, (uint32)Math::Max(State.JumpCount, 0));
+            const uint32 Tether = (uint32)Math::Max((int32)Math::Round(State.TetherLength * TetherUnits), 0);
+            WriteVarUInt(Writer, Tether);
+            if (Tether > 0)
+            {
+                NetQuantize::FQuantizedVector::FromVector(State.TetherAnchor).Write(Writer);
+            }
         }
 
         void ReadState(FNetArchive& Reader, Physics::FCharacterNetState& State)
@@ -118,6 +125,14 @@ namespace Lumina::NetPrediction
             Reader << Grounded;
             State.bGrounded = Grounded != 0;
             State.JumpCount = (int32)ReadVarUInt(Reader);
+            const uint32 Tether = ReadVarUInt(Reader);
+            State.TetherLength = (float)Tether / TetherUnits;
+            if (Tether > 0)
+            {
+                NetQuantize::FQuantizedVector Anchor;
+                Anchor.Read(Reader);
+                State.TetherAnchor = Anchor.ToVector();
+            }
         }
     }
 
@@ -561,7 +576,8 @@ namespace Lumina::NetPrediction
         const bool bAgrees = Math::Length(Predicted.Position - Host.Position) <= PositionTolerance
             && Math::Length(Predicted.Velocity - Host.Velocity) <= VelocityTolerance
             && Predicted.bGrounded == Host.bGrounded
-            && Predicted.JumpCount == Host.JumpCount;
+            && Predicted.JumpCount == Host.JumpCount
+            && Math::Abs(Predicted.TetherLength - Host.TetherLength) <= PositionTolerance;
 
         if (!bAgrees)
         {
@@ -573,6 +589,8 @@ namespace Lumina::NetPrediction
             Corrected.Velocity  = Host.Velocity;
             Corrected.bGrounded = Host.bGrounded;
             Corrected.JumpCount = Host.JumpCount;
+            Corrected.TetherLength = Host.TetherLength;
+            Corrected.TetherAnchor = Host.TetherAnchor;
             Scene.SetCharacterNetState(Entity, Corrected);
 
             for (int32 Later = Index + 1; Later < Prediction->Pending.Num(); ++Later)
