@@ -92,7 +92,7 @@ namespace Lumina
         bool operator!=(const SKey& Other) const { return !(*this == Other); }
     };
 
-    // Stable names for settings files and UI, such as "LeftBracket" or "F5", and empty for a key without one.
+    // Names to show a player, such as "Left Bracket" or "F5", and empty for a key without one.
     RUNTIME_API FString GetKeyDisplayName(EKey Key);
     RUNTIME_API FString GetMouseButtonDisplayName(EMouseKey Button);
 }
