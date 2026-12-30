@@ -162,6 +162,70 @@ namespace Lumina::NetGraph
         }
     }
 
+    ECS::FEntity DeciderOf(const ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity);
+        while (Net != nullptr && Net->bInherited)
+        {
+            const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity);
+            Net = Parent != ECS::NullEntity ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Parent) : nullptr;
+            Entity = Net != nullptr ? Parent : Entity;
+        }
+        return Entity;
+    }
+
+    bool CanSee(const ECS::FRegistry& Registry, const FNetRecord& Record, uint32 Connection, uint32 Layers)
+    {
+        if (Record.OwnerConn != Connection && (Record.Layers & Layers) == 0)
+        {
+            return false;
+        }
+        if (!(Record.Flags & NETREC_Restricted))
+        {
+            return true;
+        }
+        if (Record.OwnerConn != Connection && Registry.Get<ECS::Read<SNetworkComponent>>(Record.Decider).bOnlyForOwner)
+        {
+            return false;
+        }
+        const FNetHiddenFrom* Hidden = Registry.TryGet<ECS::Read<FNetHiddenFrom>>(Record.Decider);
+        return Hidden == nullptr || !Hidden->Connections.Contains(Connection);
+    }
+
+    void SetVisibleTo(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Connection, bool bVisible)
+    {
+        Entity = DeciderOf(Registry, Entity);
+        const FNetHiddenFrom* Known = Registry.TryGet<ECS::Read<FNetHiddenFrom>>(Entity);
+        if (bVisible == (Known == nullptr || !Known->Connections.Contains(Connection)))
+        {
+            return;
+        }
+        FNetHiddenFrom& Hidden = Registry.GetOrEmplace<FNetHiddenFrom>(Entity);
+        if (!bVisible)
+        {
+            Hidden.Connections.Add(Connection);
+        }
+        else if (Hidden.Connections.RemoveSingleSwap(Connection); Hidden.Connections.IsEmpty())
+        {
+            Registry.Remove<FNetHiddenFrom>(Entity);
+        }
+        // A record is read again once its networking changes.
+        (void)Registry.TryGet<ECS::Write<SNetworkComponent>>(Entity);
+    }
+
+    void ForgetClient(ECS::FRegistry& Registry, uint32 Connection)
+    {
+        TVector<ECS::FEntity> Holders;
+        for (auto [Entity, Hidden] : Registry.View<ECS::Read<FNetHiddenFrom>>().Each())
+        {
+            if (Hidden.Connections.Contains(Connection)) { Holders.Add(Entity); }
+        }
+        for (const ECS::FEntity Entity : Holders)
+        {
+            SetVisibleTo(Registry, Entity, Connection, true);
+        }
+    }
+
     void ForgetRemoved(ECS::FRegistry& Registry, FNetRecords& Records)
     {
         const ECS::FSparseSet& Nets = TrackedPool<SNetworkComponent>(Registry);
@@ -223,6 +287,7 @@ namespace Lumina::NetGraph
         const ECS::FSparseSet& Controllers = TrackedPool<SCharacterControllerComponent>(Registry);
         const ECS::FSparseSet& Movements   = TrackedPool<SCharacterMovementComponent>(Registry);
         const ECS::FSparseSet& Sockets     = TrackedPool<SSocketAttachmentComponent>(Registry);
+        const ECS::FSparseSet& Hiding      = *Registry.GetStorage<FNetHiddenFrom>().GetSet();
         const ECS::FHierarchy& Hierarchy   = Registry.GetHierarchy();
         const uint32 Since = Records.Changes.Advance();
 
@@ -244,8 +309,8 @@ namespace Lumina::NetGraph
             {
                 Touch(Records, Slot != FNetRecords::None ? Slot : Claim(Records, Entity));
             }
-            // What a child sends is relative to this one only while this one replicates.
-            Hierarchy.ForEachChild(Entity, TouchEntity);
+            // A child's pose is relative to this one only while this one replicates, and what inherited its networking is seen by whoever sees it.
+            Hierarchy.ForEachDescendant(Entity, TouchEntity);
         });
         Transforms.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32)
         {
@@ -277,8 +342,14 @@ namespace Lumina::NetGraph
             Record.Guid      = Net.NetGUID.Value;
             Record.OwnerConn = Net.OwningConnectionId;
 
+            Record.Decider   = Net.bInherited ? DeciderOf(Registry, Entity) : Entity;
+
+            const SNetworkComponent& Decides = Net.bInherited ? NetStorage.Read(Record.Decider) : Net;
+            Record.Layers = Decides.VisibilityLayers;
+
             uint8 Flags = NETREC_None;
-            if (Net.bAlwaysRelevant)                       { Flags |= NETREC_AlwaysRelevant; }
+            if (Decides.bAlwaysRelevant)                   { Flags |= NETREC_AlwaysRelevant; }
+            if (Decides.bOnlyForOwner || Record.Layers == 0 || Hiding.Contains(Record.Decider)) { Flags |= NETREC_Restricted; }
             if (Net.NetGUID.Value >= NetGUID_DynamicStart) { Flags |= NETREC_Dynamic; }
 
             FTransform World;
@@ -293,7 +364,7 @@ namespace Lumina::NetGraph
             else
             {
                 World = ECS::Utils::ComputeWorldTransform(Registry, Entity);
-                // Must match the parent-NetGUID gate in WriteEntityComponents.
+                // The client places it under the same parent, so both have to agree on whether it has one.
                 const ECS::FEntity Parent  = Hierarchy.GetParent(Entity);
                 const bool bNetParent      = Parent != ECS::NullEntity && Net::ParentReplicates(Registry, Parent);
                 const FTransform& Sent     = bNetParent ? TransformStorage.Read(Entity).Transform : World;

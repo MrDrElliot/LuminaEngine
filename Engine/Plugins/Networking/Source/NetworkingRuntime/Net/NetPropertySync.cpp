@@ -8,45 +8,26 @@
 #include "Net/NetReplication.h"
 #include "Net/NetSimulation.h"
 #include "Net/NetWorldState.h"
+#include "TaskSystem/TaskSystem.h"
 #include "Net/ScriptRepState.h"
 #include "Networking/NetworkEvents.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Scripting/EntityScript.h"
 #include "Scripting/ScriptNet.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/Component.h"
 #include "World/Entity/Systems/ScriptSyncSystem.h"
 
 namespace Lumina
 {
     namespace NetworkSystemInternal
     {
-        // Writes the components and script fields the last collect left in the replication scratch.
-        void WritePropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, TVector<uint8>& OutMsg)
+        ENetRecipient RecipientOf(const SNetworkComponent& Net, uint32 Connection)
         {
-            FNetArchive Writer(OutMsg);
-            Net::BindWriters(Writer, State);
-            uint8 Type = static_cast<uint8>(ENetMessage::PropertyUpdate);
-            Writer << Type;
-            Net::WriteNetGuid(Writer, Guid);
-            Net::WriteEntityComponents(Writer, Registry, Entity, &State.ReplicationScratch.Comps);
-            Net::WriteEntityScripts(Writer, State.ReplicationScratch.Scripts);
+            return Net.OwningConnectionId != 0 && Net.OwningConnectionId == Connection ? ENetRecipient::Owner : ENetRecipient::Other;
         }
 
-        // Seeds DiffState and appends a full PropertyUpdate to OutMsg, each only when given.
-        void CollectBaseline(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid,
-            FComponentRepState* DiffState, TVector<uint8>* OutMsg)
-        {
-            TVector<Net::FComponentRepOut>& Comps   = State.ReplicationScratch.Comps;
-            TVector<Net::FScriptRepOut>&    Scripts = State.ReplicationScratch.Scripts;
-            Net::CollectComponentFieldsInto(Registry, Entity, State, /*bBaseline*/true, DiffState, Comps);
-            Net::CollectScriptFieldsInto(Registry, Entity, State, /*bBaseline*/true, DiffState, Scripts);
-            if (OutMsg != nullptr)
-            {
-                WritePropertyUpdate(Registry, State, Entity, Guid, *OutMsg);
-            }
-        }
-
-        void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
+        void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, uint32 Connection, TVector<uint8>& OutMsg)
         {
             const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
             const FComponentRepState* Sent = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<FComponentRepState>>(Entity) : nullptr;
@@ -58,7 +39,110 @@ namespace Lumina
             uint8 Type = static_cast<uint8>(ENetMessage::PropertyUpdate);
             Writer << Type;
             Net::WriteNetGuid(Writer, Guid);
-            Net::WriteEntitySince(Writer, Registry, Entity, *Sent, Since);
+            if (!Net::WriteEntitySince(Writer, Registry, State, Entity, *Sent, Since, RecipientOf(Registry.Get<ECS::Read<SNetworkComponent>>(Entity), Connection)))
+            {
+                OutMsg.Reset();
+            }
+        }
+
+        FNetDirty& MarkDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
+        {
+            FNetDirty* Dirty = Registry.TryGet<ECS::Write<FNetDirty>>(Entity);
+            return Dirty != nullptr ? *Dirty : Registry.Emplace<FNetDirty>(Entity);
+        }
+
+        void NoteOwnerChange(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity)
+        {
+            State.OwnershipChanged.Add(Entity);
+            if (Net::HasAudiences(Registry, State, Entity))
+            {
+                MarkDirty(Registry, Entity).bOwnerChanged = true;
+            }
+        }
+
+        namespace
+        {
+            // What a client has of a map's entity is what the map holds, and of any other only what a spawn told it, so one never told has nothing to update.
+            FComponentRepState* SentStateOf(ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, uint32 Guid)
+            {
+                FComponentRepState* Sent = Registry.TryGet<ECS::Write<FComponentRepState>>(Entity);
+                if (Sent == nullptr && Guid != 0 && Guid < NetGUID_DynamicStart)
+                {
+                    const FNetSubLevel* Level = State.FindSubLevelOf(Guid);
+                    Sent = &Registry.Emplace<FComponentRepState>(Entity);
+                    Sent->ToldTick = Level != nullptr ? Level->AuthoredTick : State.AuthoredTick;
+                }
+                return Sent;
+            }
+
+            template<typename TFunc>
+            void ForEachHeldType(ECS::FRegistry& Registry, const FReplTypeTable& Types, ECS::FEntity Entity, TFunc&& Func)
+            {
+                for (uint32 WireIndex = 0; WireIndex < static_cast<uint32>(Types.ByIndex.Num()); ++WireIndex)
+                {
+                    if (Types.ByIndex[WireIndex].Struct->GetComponentOps()->Has(Registry, Entity))
+                    {
+                        Func(WireIndex);
+                    }
+                }
+            }
+
+            // What only the owner or everyone else may have goes to another client now, so every client is told its share of it again.
+            void ResendAudiences(ECS::FRegistry& Registry, const FNetWorldState& State, FNetDirtyEntity& Item)
+            {
+                const auto Resend = [&](FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields)
+                {
+                    for (uint32 Field = 0; Field < Snapshot.Num(); ++Field)
+                    {
+                        if (Fields[Field].Audience != ENetAudience::Everyone)
+                        {
+                            Snapshot.Changed[Field] = State.PropertyChange;
+                            Item.bNews = true;
+                        }
+                    }
+                };
+                for (const uint32 WireIndex : State.ReplTypes.WithAudiences)
+                {
+                    const CStruct* Type = State.ReplTypes.ByIndex[WireIndex].Struct;
+                    if (FRepFieldSnapshot* Snapshot = Item.Sent->LastSent.Find(WireIndex))
+                    {
+                        Resend(*Snapshot, Type->GetNetFields());
+                    }
+                    else if (Type->GetComponentOps()->Has(Registry, Item.Entity))
+                    {
+                        Item.Dirty->Name(WireIndex);
+                        Item.Dirty->bAsked = true;
+                    }
+                }
+                if (const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Item.Entity))
+                {
+                    for (const TStrongObjectPtr<CEntityScript>& Script : Scripts->Scripts)
+                    {
+                        if (FRepFieldSnapshot* Snapshot = Item.Sent->ScriptLastSent.Find(FObjectHandle(Script.Get())))
+                        {
+                            Resend(*Snapshot, Script->GetClass()->GetNetFields());
+                        }
+                    }
+                }
+            }
+
+            // Leaves named only what needs an index minted.
+            void DiffNamed(Net::FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, FNetDirtyEntity& Item)
+            {
+                for (uint32 Word = 0; Word < std::size(Item.Dirty->Components); ++Word)
+                {
+                    for (uint64 Left = Item.Dirty->Components[Word]; Left != 0; Left &= Left - 1)
+                    {
+                        const uint32 Bit = static_cast<uint32>(std::countr_zero(Left));
+                        Item.bNews |= Net::DiffComponent(Differ, Registry, State, Item.Entity, *Item.Sent, Word * 64 + Bit, Item.Dirty->bAsked);
+                        if (!Differ.bNeedsMint)
+                        {
+                            Item.Dirty->Components[Word] &= ~(uint64(1) << Bit);
+                        }
+                        Differ.bNeedsMint = false;
+                    }
+                }
+            }
         }
 
         // Diffs each dirty entity once for every client, then clears the tag. What each client is told of it is up to its own budget.
@@ -68,39 +152,75 @@ namespace Lumina
             State.ChangedGuids.Reset();
             ++State.PropertyChange;
 
-            TVector<ECS::FEntity>& Dirty = State.DirtyScratch;
+            TVector<FNetDirtyEntity>& Dirty = State.DirtyScratch;
             Dirty.Reset();
-            for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>, ECS::Read<FNetDirty>>())
+            for (ECS::FEntity Entity : Registry.View<ECS::Read<FNetDirty>>())
             {
-                Dirty.Add(Entity);
+                Dirty.EmplaceGetRef().Entity = Entity;
+            }
+            Dirty.RemoveAll([&](FNetDirtyEntity& Item)
+            {
+                const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Item.Entity);
+                Item.Guid = Net != nullptr && Net->bReplicates ? Net->NetGUID.Value : 0;
+                const bool bTold = Item.Guid != 0 && SentStateOf(Registry, State, Item.Entity, Item.Guid) != nullptr;
+                if (!bTold) { Registry.Remove<FNetDirty>(Item.Entity); }
+                return !bTold;
+            });
+            // Only now, since making one state may have moved the others.
+            for (FNetDirtyEntity& Item : Dirty)
+            {
+                Item.Dirty = Registry.TryGet<ECS::Write<FNetDirty>>(Item.Entity);
+                Item.Sent  = Registry.TryGet<ECS::Write<FComponentRepState>>(Item.Entity);
+                if (Item.Dirty->bOwnerChanged)
+                {
+                    ResendAudiences(Registry, State, Item);
+                }
             }
 
-            // Parked across entities so a tick's worth of updates reuses one set of buffers.
-            TVector<Net::FComponentRepOut>& Comps   = State.ReplicationScratch.Comps;
-            TVector<Net::FScriptRepOut>&    Scripts = State.ReplicationScratch.Scripts;
-            for (ECS::FEntity Entity : Dirty)
+            if (State.Minter == nullptr)
             {
-                const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
-                if (!Net.bReplicates || Net.NetGUID.Value == 0)
-                {
-                    Registry.Remove<FNetDirty>(Entity);
-                    continue;
-                }
+                State.Minter = MakeUnique<Net::FNetDiffer>();
+                Net::BindMinting(*State.Minter, State);
+            }
+            for (int32 Thread = State.Differs.Num(), Threads = Jobs::IsRuntimeRunning() ? static_cast<int32>(Jobs::GetNumThreadSlots()) : 1; Thread < Threads; ++Thread)
+            {
+                State.Differs.Add(MakeUnique<Net::FNetDiffer>());
+                Net::BindLooking(*State.Differs[Thread], State);
+            }
 
-                FComponentRepState& Sent = Registry.GetOrEmplace<FComponentRepState>(Entity);
-                Net::CollectComponentFieldsInto(Registry, Entity, State, /*bBaseline*/false, &Sent, Comps, Registry.TryGet<ECS::Read<FNetDirty>>(Entity));
-                const bool bHeldBack = Net::CollectScriptFieldsInto(Registry, Entity, State, /*bBaseline*/false, &Sent, Scripts);
-                const uint32 ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
-                if (!Comps.IsEmpty() || !Scripts.IsEmpty() || ParentGuid != Sent.ParentGuid)
+            constexpr uint32 kEntitiesPerJob = 16;
+            Jobs::ParallelForOrSerial(static_cast<uint32>(Dirty.Num()), 2 * kEntitiesPerJob, [&](const Jobs::FRange& Range)
+            {
+                for (uint32 Index = Range.Start; Index < Range.End; ++Index)
                 {
-                    Sent.ParentGuid = ParentGuid;
-                    State.ChangedGuids.Add(Net.NetGUID.Value);
+                    DiffNamed(*State.Differs[Range.Thread], Registry, State, Dirty[static_cast<int32>(Index)]);
+                }
+            }, kEntitiesPerJob);
+
+            for (FNetDirtyEntity& Item : Dirty)
+            {
+                DiffNamed(*State.Minter, Registry, State, Item);
+                bool bHeldBack = false;
+                Item.bNews |= Net::DiffScripts(*State.Minter, Registry, State, Item.Entity, *Item.Sent, bHeldBack);
+                const uint32 ParentGuid = Net::GetReplicatedParentGuid(Registry, Item.Entity);
+                const bool   bWasKnown  = Item.Sent->ParentGuid != FComponentRepState::UnknownParent;
+                if (ParentGuid != Item.Sent->ParentGuid && (bWasKnown || Item.Dirty->bReparented))
+                {
+                    Item.Sent->ParentAt = State.PropertyChange;
+                    Item.bNews = true;
+                }
+                Item.Sent->ParentGuid = ParentGuid;
+                if (Item.bNews)
+                {
+                    State.ChangedGuids.Add(Item.Guid);
                     ++State.Stats.PropertyUpdatesSent;
                 }
-
-                // Still waiting on a script's rate-limited field when held back.
-                if (bHeldBack) { Registry.EmplaceOrReplace<FNetDirty>(Entity, FNetDirty{ .bEverything = false }); }
-                else           { Registry.Remove<FNetDirty>(Entity); }
+                Item.Dirty->bOwnerChanged = Item.Dirty->bReparented = Item.Dirty->bAsked = false;
+                Item.bNews = bHeldBack;
+            }
+            for (const FNetDirtyEntity& Item : Dirty)
+            {
+                if (!Item.bNews) { Registry.Remove<FNetDirty>(Item.Entity); }
             }
 
             LUMINA_PROFILE_VALUE("Net/DirtyEntities", Dirty.Num());
@@ -187,7 +307,7 @@ namespace Lumina
             Holders.Reset();
         }
 
-        void ApplyStateRequest(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size)
+        void ApplyStateRequest(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size)
         {
             FNetClientView* View = State.ClientViews.Find(Sender);
             FNetArchive Reader(Data, Size);
@@ -202,10 +322,21 @@ namespace Lumina
                 {
                     return;
                 }
-                if (State.HoldsEntity(Sender, Guid))
+                const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
+                if (!State.HoldsEntity(Sender, Guid) || !Registry.IsValid(Entity))
                 {
-                    NetProperties::Owe(View->Properties, Guid, 0, PlatformTime::Seconds());
+                    continue;
                 }
+
+                // It names no component, and only those that changed since have a snapshot to send again.
+                const FComponentRepState* Sent = Registry.TryGet<ECS::Read<FComponentRepState>>(Entity);
+                FNetDirty& Dirty = MarkDirty(Registry, Entity);
+                ForEachHeldType(Registry, State.ReplTypes, Entity, [&](uint32 WireIndex)
+                {
+                    if (Sent == nullptr || !Sent->LastSent.Contains(WireIndex)) { Dirty.Name(WireIndex); }
+                });
+                Dirty.bAsked = true;
+                NetProperties::Owe(View->Properties, Guid, 0, PlatformTime::Seconds());
             }
         }
 
@@ -237,24 +368,13 @@ namespace Lumina
                         Changed.Emplace(Entity, static_cast<uint32>(WireIndex));
                     }
                 };
-                // Tracking stamps the whole pool at once, so the first scan of a pool sends everything it holds.
+                // A pool made since the map loaded, all of which is new to the clients, and tracking stamps it so.
                 if (!Pool->IsTrackingChanges())
                 {
                     Pool->TrackChanges();
                 }
 
-                // The log keeps a removal for two frames, so a host that sends less often looks at what each entity last sent.
-                if (Pool->HasDroppedRemovalsSince(Since))
-                {
-                    Registry.View<ECS::Read<FComponentRepState>>().ForEach([&](ECS::FEntity Entity, const FComponentRepState& Sent)
-                    {
-                        if (Sent.LastSent.Contains(static_cast<uint32>(WireIndex)) && !Pool->Contains(Entity))
-                        {
-                            Mark(Entity);
-                        }
-                    });
-                }
-                else if (Pool->HasRemovalsSince(Since))
+                if (Pool->HasRemovalsSince(Since))
                 {
                     Pool->ForEachRemovedSince(Since, Mark);
                 }
@@ -264,8 +384,8 @@ namespace Lumina
                     continue;
                 }
 
-                // Without Sync fields only having the component is news, and moving a character writes several of those every frame.
-                const bool          bSyncsFields = State.ReplTypes.ByIndex[WireIndex].Struct->GetNetSyncPropertyCount() > 0;
+                // When none of its fields follow, only having the component is news.
+                const bool          bSyncsFields = !State.ReplTypes.ByIndex[WireIndex].Struct->GetNetFields().IsEmpty();
                 const ECS::FEntity* Dense = Pool->GetDenseData();
                 const uint32*       Ticks = bSyncsFields ? Pool->GetChangeTickData() : Pool->GetAddedTickData();
                 const uint32        TickSince = Pool->ClampSince(Since);
@@ -281,40 +401,29 @@ namespace Lumina
             // Only now, since the pools first tracked above were stamped with this tick.
             State.SyncChangeTick = ECS::FSparseSet::AdvanceChangeTick();
 
+            // Nobody is told of a change to what nobody was told of, and until clients come that is every entity but the map's.
             for (const FNetWrittenComponent& Written : Changed)
             {
-                FNetDirty* Dirty = Registry.TryGet<ECS::Write<FNetDirty>>(Written.Entity);
-                if (Dirty == nullptr)
+                const uint32 Guid = Registry.Get<ECS::Read<SNetworkComponent>>(Written.Entity).NetGUID.Value;
+                if (Guid != 0 && (Guid < NetGUID_DynamicStart || Registry.HasAll<FComponentRepState>(Written.Entity)))
                 {
-                    Dirty = &Registry.Emplace<FNetDirty>(Written.Entity, FNetDirty{ .bEverything = false });
+                    MarkDirty(Registry, Written.Entity).Name(Written.WireIndex);
                 }
-                Dirty->Name(Written.WireIndex);
             }
         }
 
-        void SeedDirtyBaselines(ECS::FRegistry& Registry, FNetWorldState& State)
+        uint32 TrackReplicatedChanges(ECS::FRegistry& Registry, FNetWorldState& State)
         {
-            TVector<ECS::FEntity> Dirty;
-            for (ECS::FEntity Entity : Registry.View<ECS::Read<FNetDirty>>())
+            for (const FReplTypeTable::FEntry& Entry : State.ReplTypes.ByIndex)
             {
-                Dirty.Add(Entity);
-            }
-            TVector<Net::FComponentRepOut>& Comps   = State.ReplicationScratch.Comps;
-            TVector<Net::FScriptRepOut>&    Scripts = State.ReplicationScratch.Scripts;
-            for (ECS::FEntity Entity : Dirty)
-            {
-                if (Registry.HasAll<SNetworkComponent>(Entity))
+                if (ECS::FSparseSet* Pool = Registry.FindStorage(static_cast<uint32>(Entry.Struct->GetComponentOps()->TypeId)))
                 {
-                    FComponentRepState& Diff = Registry.GetOrEmplace<FComponentRepState>(Entity);
-                    Diff.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
-                    Net::CollectComponentFieldsInto(Registry, Entity, State, /*bBaseline*/false, &Diff, Comps, Registry.TryGet<ECS::Read<FNetDirty>>(Entity));
-                    if (Net::CollectScriptFieldsInto(Registry, Entity, State, /*bBaseline*/false, &Diff, Scripts))
-                    {
-                        continue;
-                    }
+                    Pool->TrackChanges();
                 }
-                Registry.Remove<FNetDirty>(Entity);
             }
+            State.SyncChangeTick = ECS::FSparseSet::AdvanceChangeTick();
+            State.AuthoredTick   = State.SyncChangeTick;
+            return State.AuthoredTick;
         }
 
         // CScriptSyncSystem compares Sync fields only where this marks the entity networked, so a standalone script costs it nothing.
@@ -327,7 +436,7 @@ namespace Lumina
                 // What a script wrote before this is in the values taken here, so the host sends them once.
                 if (ScriptNet::TrackSync(Registry, Entity) && bServer)
                 {
-                    Registry.EmplaceOrReplace<FNetDirty>(Entity);
+                    MarkDirty(Registry, Entity);
                 }
             }
         }

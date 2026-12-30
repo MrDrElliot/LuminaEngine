@@ -409,6 +409,9 @@ namespace Lumina::ECS
         NODISCARD FORCEINLINE bool HasChangedSince(FEntity Entity, uint32 Since) const { return HasTickSince(ChangeTicks, Entity, Since); }
         NODISCARD FORCEINLINE bool HasAddedSince(FEntity Entity, uint32 Since) const { return HasTickSince(AddedTicks, Entity, Since); }
 
+        // The tick the entity gained the component at, 0 while nothing tracks changes.
+        NODISCARD FORCEINLINE uint32 GetAddedTick(FEntity Entity) const { return bTrackChanges ? AddedTicks[static_cast<int32>(FindLiveDense(Entity))] : 0u; }
+
         // The live dense index of Entity, or InvalidDenseIndex for a null, absent or stale handle.
         NODISCARD FORCEINLINE uint32 FindLiveDense(FEntity Entity) const
         {

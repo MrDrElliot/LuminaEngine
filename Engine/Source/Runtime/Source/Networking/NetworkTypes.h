@@ -52,12 +52,15 @@ namespace Lumina
         Everyone = 3,
     };
 
-    // Who may write a Sync field, spelled the same in PROPERTY(Sync = ...).
+    // Who may write a Sync field, who is sent it and how often, spelled the same in PROPERTY(Sync = ...).
     REFLECT(BitMask)
     enum class ESyncFlags : uint8
     {
         None      = 0,
         FromOwner = 1 << 0, // the owning client writes it too, and the host may refuse the write through Validate
+        OwnerOnly = 1 << 1, // only the owning client is sent it, such as what a player carries
+        SkipOwner = 1 << 2, // every client but the owner, who works the value out itself
+        Once      = 1 << 3, // it arrives with its component, and from then on each peer works it out itself
     };
 
     ENUM_CLASS_FLAGS(ESyncFlags);

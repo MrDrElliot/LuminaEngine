@@ -167,6 +167,11 @@ namespace Lumina
                 ClientAnchor[ci] = VP;
 
                 Gathered.Reset();
+                const bool bSeesEveryLayer = CV.Layers == FNetClientView::kEveryLayer;
+                const auto MaySee = [&](uint32 Record, uint8 Flags)
+                {
+                    return (bSeesEveryLayer && !(Flags & NETREC_Restricted)) || NetGraph::CanSee(Registry, Records[Record], ConnId, CV.Layers);
+                };
                 int32 Vcx = 0, Vcz = 0;
                 if (bHasViewpoint)
                 {
@@ -188,7 +193,10 @@ namespace Lumina
                                     if (!(Entry.Flags & NETREC_AlwaysRelevant)) { continue; }
                                     Tier = ENetLODTier::Far;
                                 }
-                                Gathered.Emplace(Entry.Record, Entry.Guid, Entry.Flags, Tier);
+                                if (MaySee(Entry.Record, Entry.Flags))
+                                {
+                                    Gathered.Emplace(Entry.Record, Entry.Guid, Entry.Flags, Tier);
+                                }
                             }
                         }
                     }
@@ -216,7 +224,10 @@ namespace Lumina
                             Tier = ENetLODTier::Far;
                         }
                     }
-                    Gathered.Emplace(Rec, Records[Rec].Guid, Records[Rec].Flags, Tier);
+                    if (MaySee(Rec, Records[Rec].Flags))
+                    {
+                        Gathered.Emplace(Rec, Records[Rec].Guid, Records[Rec].Flags, Tier);
+                    }
                 }
 
                 // A streamed level's entities reach a client only once it has that level loaded too.
@@ -362,6 +373,30 @@ namespace Lumina
                     }
                 }
 
+                // Whatever left its view goes after a grace period, and whatever it may no longer know of goes at once, before any news of it is packed.
+                for (auto It = CV.Relevant.begin(); It != CV.Relevant.end(); )
+                {
+                    FRelevantEntry& E = It->Value;
+                    if (E.RelevantTick != State.RelevancyTick)
+                    {
+                        const uint32 Guid = It->Key;
+                        const bool bDestroyed = (State.GuidTable.Find(SNetGUID{ Guid }) == ECS::NullEntity);
+                        const FNetRecord& Record = Records[E.Record];
+                        const bool bTakenAway = Record.Guid == Guid && !NetGraph::CanSee(Registry, Record, ConnId, CV.Layers);
+                        E.TimeOutOfAOI += SinceServiced;
+                        if (bDestroyed || bTakenAway || E.TimeOutOfAOI >= Grace)
+                        {
+                            if (E.bDynamic)
+                            {
+                                Ops.Emplace(EClientOp::Despawn, Guid, 0);
+                            }
+                            It = CV.Relevant.Remove(It);
+                            continue;
+                        }
+                    }
+                    ++It;
+                }
+
                 // What changed about the entities goes first, but movement keeps half the budget whenever it needs that much.
                 NetProperties::AdaptRate(Properties, SinceServiced);
                 const int32 Allowance = BytesPerSecond > 0
@@ -400,7 +435,7 @@ namespace Lumina
                 const int32 StateBytes = NetProperties::Pack(Properties, PropertyNow, Picks, Math::Max(Allowance / 2, Allowance - MovementWants),
                     [&](uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
                     {
-                        WriteStateSince(Registry, State, Guid, Since, OutMsg);
+                        WriteStateSince(Registry, State, Guid, Since, ConnId, OutMsg);
                         if (FRelevantEntry* Entry = CV.Relevant.Find(Guid))
                         {
                             Entry->StateSentAt = PropertyNow;
@@ -429,36 +464,13 @@ namespace Lumina
                     Poses.Add(D.Record);
                 }
 
-                // Expire entries not seen relevant this tick (left the AOI / destroyed) -> grace then despawn.
-                for (auto It = CV.Relevant.begin(); It != CV.Relevant.end(); )
-                {
-                    FRelevantEntry& E = It->Value;
-                    if (E.RelevantTick != State.RelevancyTick)
-                    {
-                        const uint32 Guid = It->Key;
-                        const bool bDestroyed = (State.GuidTable.Find(SNetGUID{ Guid }) == ECS::NullEntity);
-                        E.TimeOutOfAOI += SinceServiced;
-                        if (bDestroyed || E.TimeOutOfAOI >= Grace)
-                        {
-                            if (E.bDynamic)
-                            {
-                                Ops.Emplace(EClientOp::Despawn, Guid, 0);
-                            }
-                            It = CV.Relevant.Remove(It);
-                            continue;
-                        }
-                    }
-                    ++It;
-                }
-
                 CV.bForceBaseline = false;
                 ClientRelevant[ci] = static_cast<uint32>(CV.Relevant.Num());
             });
 
             PhaseMark(ENetPhase::Relevancy);
-            // Serial, since writing a message mints shared export indices. Each one is identical for every recipient.
-            THashMap<uint32, TVector<uint8>> SpawnCache;
-            THashMap<uint32, TVector<uint8>> BaselineCache;
+            // Serial, since writing a spawn mints shared export indices. Each is written once for every client that may have the same of it.
+            THashMap<uint64, TVector<uint8>> SpawnCache;
             for (uint32 ci = 0; ci < NumClients; ++ci)
             {
                 LUMINA_PROFILE_SECTION("Net/ClientOps");
@@ -489,13 +501,15 @@ namespace Lumina
 
                     if (Op.Op == EClientOp::Spawn)
                     {
-                        TVector<uint8>* CachedPtr = SpawnCache.Find(Op.Guid);
+                        const ENetRecipient To = Net::HasAudiences(Registry, State, Ent) ? RecipientOf(Registry.Get<ECS::Read<SNetworkComponent>>(Ent), ConnId) : ENetRecipient::Anyone;
+                        const uint64 Key = static_cast<uint64>(Op.Guid) << 8 | static_cast<uint64>(To);
+                        TVector<uint8>* CachedPtr = SpawnCache.Find(Key);
                         const bool bNew = CachedPtr == nullptr;
-                        TVector<uint8>& Cached = bNew ? SpawnCache.Add(Op.Guid) : *CachedPtr;
+                        TVector<uint8>& Cached = bNew ? SpawnCache.Add(Key) : *CachedPtr;
                         if (bNew)
                         {
                             const FNetRecord& From = Records[Op.Rec];
-                            WriteSpawnMessage(Registry, State, Ent, Op.Guid, From.OwnerConn, From.Pos, From.Rot.ToQuat(), From.Scale.ToVector(NetQuantize::ScaleQuantum), Cached);
+                            WriteSpawnMessage(Registry, State, Ent, Op.Guid, From.OwnerConn, From.Pos, From.Rot.ToQuat(), From.Scale.ToVector(NetQuantize::ScaleQuantum), To, Cached);
                         }
                         Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
                         ++SpawnsSum;
@@ -504,19 +518,14 @@ namespace Lumina
                         continue;
                     }
 
-                    // Refs minted here are flushed by the export step before this reliable batch.
-                    if (!Registry.HasAny<FComponentRepState>(Ent))
+                    // It loaded the map as authored, so it hears of everything that changed since.
+                    TVector<uint8> Message;
+                    WriteStateSince(Registry, State, Op.Guid, 0, ConnId, Message);
+                    if (Message.IsEmpty())
                     {
                         continue;
                     }
-                    TVector<uint8>* CachedPtr = BaselineCache.Find(Op.Guid);
-                    const bool bNew = CachedPtr == nullptr;
-                    TVector<uint8>& Cached = bNew ? BaselineCache.Add(Op.Guid) : *CachedPtr;
-                    if (bNew)
-                    {
-                        CollectBaseline(Registry, State, Ent, Op.Guid, nullptr, &Cached);
-                    }
-                    Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
+                    Net::AppendFramedMessage(Reliable, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
                     bFence = true;
                 }
 

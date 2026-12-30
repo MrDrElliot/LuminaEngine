@@ -45,7 +45,7 @@ namespace Lumina
         float SpeedScale = 1.0f;
 
         /** Index into the clip's frame list, not the sheet grid. */
-        PROPERTY(Editable, Category = "Animation", ClampMin = 0)
+        PROPERTY(Editable, Category = "Animation", ClampMin = 0, Sync = Once)
         int32 Frame = 0;
 
         /** Fraction of the current frame already elapsed. */

@@ -136,10 +136,21 @@ namespace Lumina
             }
         };
 
+        // Which fields follow and whom they reach decide what the bytes of an update mean.
+        void AddFollowers(FWalker& Walker, const CStruct* Struct)
+        {
+            for (const FNetField& Field : Struct->GetNetFields())
+            {
+                Walker.AddField(*Field.Property);
+                Hash::HashCombine(Walker.Digest, static_cast<size_t>(Field.Audience));
+            }
+        }
+
         uint32 DigestOfStruct(const CStruct* Struct)
         {
             FWalker Walker;
             Walker.AddFields(Struct);
+            AddFollowers(Walker, Struct);
             return static_cast<uint32>(Walker.Digest);
         }
 
@@ -147,12 +158,7 @@ namespace Lumina
         uint32 DigestOfScript(const CClass* Class)
         {
             FWalker Walker;
-            TVector<FProperty*> Fields;
-            Class->GetNetSyncProperties(Fields);
-            for (const FProperty* Field : Fields)
-            {
-                Walker.AddField(*Field);
-            }
+            AddFollowers(Walker, Class);
             for (const FFunction* Function : Class->GetFunctions())
             {
                 if (!Function->IsRpc())

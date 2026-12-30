@@ -50,13 +50,13 @@ namespace Lumina
         // Client, hands over the poses whose entity can take them now, and forgets those sent before the last spawns.
         NETWORKINGRUNTIME_API void ReleaseHeldPoses(ECS::FRegistry& Registry, FNetWorldState& State);
         NETWORKINGRUNTIME_API void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, uint32 Owner,
-            const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, TVector<uint8>& OutMsg);
+            const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, ENetRecipient To, TVector<uint8>& OutMsg);
         NETWORKINGRUNTIME_API void WriteDespawnMessage(uint32 Guid, TVector<uint8>& OutMsg);
         // Host, gives new networked entities their ids, and the children that inherit their networking theirs in the same tick.
         NETWORKINGRUNTIME_API void MaintainDynamicLifetime(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // A PropertyUpdate with everything about the entity that changed after Since, or nothing when no diff has seen it.
-        NETWORKINGRUNTIME_API void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, TVector<uint8>& OutMsg);
+        NETWORKINGRUNTIME_API void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, uint32 Connection, TVector<uint8>& OutMsg);
 
         // Client, applies a numbered property packet and acknowledges it only when every update in it landed.
         NETWORKINGRUNTIME_API void ApplyPropertyPacket(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
@@ -90,6 +90,9 @@ namespace Lumina
 
         // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
         NETWORKINGRUNTIME_API void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority);
+
+        // Makes the world's net state and numbers its map, once, before anything in play can change it. Every peer does it as the map loads.
+        NETWORKINGRUNTIME_API FNetWorldState& AdoptWorld(CWorld* World);
         NETWORKINGRUNTIME_API void ReplicateMapDespawns(FNetWorldState& State);
 
         // Host, numbers a streamed level's networked entities and tells joined clients to load it. Client, does the same under the host's numbers and reports it ready.
@@ -102,7 +105,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void ApplyUnloadSubLevel(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         // Host, a client has the level, so its entities start replicating there, led by what changed since the level loaded.
-        NETWORKINGRUNTIME_API void ApplySubLevelReady(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Connection, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ApplySubLevelReady(FNetWorldState& State, uint32 Connection, const uint8* Data, SIZE_T Size);
     }
 
     // Per-world networking driver.
@@ -117,6 +120,9 @@ namespace Lumina
         void OnExclusiveUpdate(const SExclusiveContext& Context) override;
 
     private:
+
+        // Takes what the other peers sent since the last frame.
+        void ReceiveFrame(const SExclusiveContext& Context, FNetWorldState& State, bool bServer);
 
         TResMut<FNetInterpClock> Clock;
     };

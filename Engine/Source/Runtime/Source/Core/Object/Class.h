@@ -82,6 +82,33 @@ namespace Lumina
     };
     
 
+    // Which clients a change of a replicated field goes to.
+    enum class ENetAudience : uint8
+    {
+        Everyone,
+        OwnerOnly,
+        SkipOwner,
+    };
+
+    // Who a state is written for, where Anyone gets only the fields every client may have.
+    enum class ENetRecipient : uint8
+    {
+        Anyone,
+        Owner,
+        Other,
+    };
+
+    struct FNetField
+    {
+        FProperty*   Property = nullptr;
+        ENetAudience Audience = ENetAudience::Everyone;
+
+        NODISCARD bool Reaches(ENetRecipient To) const
+        {
+            return Audience == ENetAudience::Everyone || To == (Audience == ENetAudience::OwnerOnly ? ENetRecipient::Owner : ENetRecipient::Other);
+        }
+    };
+
     /** Reflected type with properties; supports single inheritance via SuperStruct. */
     class LUMINA_VISIBLE_TYPE CStruct : public CField
     {
@@ -174,13 +201,19 @@ namespace Lumina
         //~ Per-field net delta helpers. The replicated property set and order match on both peers, so a changed-field bitmask needs no tags.
 
         // Marked Replicated or holding a Sync field, so it goes with its entity to every client. Any other component stays on the peer that added it.
-        RUNTIME_API bool IsReplicated() const;
+        NODISCARD bool IsReplicated() const { return bNetReplicated; }
 
-        /** Count of replicated fields (the bitmask width). */
-        RUNTIME_API uint32 GetNetSyncPropertyCount() const;
+        // The fields whose later changes follow, in the order their changed-field mask bits run. A Replicated component without Sync fields follows whole.
+        NODISCARD TSpan<const FNetField> GetNetFields() const { return NetFields; }
 
-        // The replicated properties in the order their changed-field mask bits run.
-        RUNTIME_API void GetNetSyncProperties(TVector<FProperty*>& Out) const;
+        // Every field that crosses with the whole struct, whether or not its later changes follow.
+        NODISCARD TSpan<const FNetField> GetNetWholeFields() const { return NetWholeFields; }
+
+        // True when every field that crosses with the whole also follows, so sending it whole is one way to send a change.
+        NODISCARD bool FollowsWhole() const { return NetFields.Num() == NetWholeFields.Num(); }
+
+        // True when some field reaches only the owner or everyone else, so what a client is sent depends on who it is.
+        NODISCARD bool HasNetAudiences() const { return bNetAudiences; }
 
         /** Writer-side diff support: serialize every replicated field into one flat buffer, byte-aligned
          *  between fields, with OutOffsets naming the boundaries so field i is [Offsets[i], Offsets[i+1]).
@@ -193,11 +226,14 @@ namespace Lumina
          *  whole-byte field buffers the writer emitted). Fields whose bit is clear keep their current value. */
         RUNTIME_API void NetReadSyncMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const;
 
-        // Every serializable field that differs from Defaults, behind a mask, so a spawn skips what the receiver constructs anyway.
-        RUNTIME_API void NetWriteAllDelta(FNetArchive& Ar, void* Data, void* Defaults) const;
+        // Every field To may have that differs from Defaults, behind a mask, so a spawn skips what the receiver constructs anyway.
+        RUNTIME_API void NetWriteAllDelta(FNetArchive& Ar, void* Data, void* Defaults, ENetRecipient To = ENetRecipient::Anyone) const;
 
         // Reads what NetWriteAllDelta wrote into a default-constructed instance.
         RUNTIME_API void NetReadAllDelta(FNetArchive& Ar, void* Data) const;
+
+        // Every field with no defaults to compare against, where one To may not have keeps the value its reader holds.
+        RUNTIME_API void NetSerializeWhole(FNetArchive& Ar, void* Data, ENetRecipient To = ENetRecipient::Anyone) const;
 
         /** Structured (named-field) variant; drives each property's SerializeItem. Used by the
          *  JSON backend so reflected data round-trips through human-readable named fields. */
@@ -272,6 +308,8 @@ namespace Lumina
 
     private:
 
+        void LinkNetFields();
+
         // Walks SuperStruct. Kept as the fallback and as the Debug cross-check for the chain.
         RUNTIME_API bool IsChildOfByWalk(const CStruct* Base) const;
 
@@ -301,6 +339,12 @@ namespace Lumina
         // AllProperties split for CopyProperties, trivial ones merged only where they touch so no unreflected member is overwritten.
         TVector<FCopyRun>   TrivialCopyRuns;
         TVector<FProperty*> NonTrivialProperties;
+
+        // What crosses the network, worked out by Link.
+        TVector<FNetField>  NetFields;
+        TVector<FNetField>  NetWholeFields;
+        bool                bNetReplicated = false;
+        bool                bNetAudiences  = false;
 
         FPropertyArena PropertyArena;
 

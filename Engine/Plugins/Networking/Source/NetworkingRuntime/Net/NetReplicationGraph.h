@@ -29,6 +29,7 @@ namespace Lumina
         NETREC_None           = 0,
         NETREC_AlwaysRelevant = 1 << 0,
         NETREC_Dynamic        = 1 << 1, // dynamic (runtime-spawned) NetGUID -> needs per-client spawn/despawn
+        NETREC_Restricted     = 1 << 2, // not every client may know of it, which NetGraph::CanSee answers
         NETREC_Movement       = 1 << 4, // replicates a streamed transform; else spawn/relevancy only
         NETREC_Character      = 1 << 5, // a character whose view pitch and movement state ride with its pose
     };
@@ -50,12 +51,20 @@ namespace Lumina
         return static_cast<float>(Quantized) * (90.0f / 127.0f);
     }
 
+    // Host, the clients that an entity, and what inherited its networking, is hidden from.
+    struct FNetHiddenFrom
+    {
+        TVector<uint32> Connections;
+    };
+
     // One replicating entity as the send pass reads it.
     struct FNetRecord
     {
         ECS::FEntity                  Entity    = ECS::NullEntity; // null while the slot is free
         uint32                        Guid      = 0;
         uint32                        OwnerConn = 0;               // 0 = server/unowned
+        uint32                        Layers    = 1;               // SNetworkComponent::VisibilityLayers
+        ECS::FEntity                  Decider   = ECS::NullEntity; // whose settings say who sees it, itself or the one it inherited them from
         uint8                         Flags     = NETREC_None;     // ENetRecordFlags
         int8                          Pitch     = 0;               // QuantizeViewPitch, meaningful with NETREC_Character
         uint8                         MoveState = 0;               // FNetCharacterMoveState, meaningful with NETREC_Character
@@ -112,7 +121,7 @@ namespace Lumina
             return CellIndex(cx, cz);
         }
 
-        // World min corner of a cell (for cell-relative position encoding, Stage 2).
+        // World min corner of a cell.
         FVector3 CellOrigin(int32 cx, int32 cz) const
         {
             return FVector3(Origin.x + cx * CellSize, Origin.y, Origin.z + cz * CellSize);
@@ -170,7 +179,7 @@ namespace Lumina
     struct FRelevantEntry
     {
         ENetLODTier Tier             = ENetLODTier::Near;
-        float       TimeSinceSent    = 1.0e9f; // large -> first eligible send (Stage 2 rate LOD)
+        float       TimeSinceSent    = 1.0e9f; // large, so a fresh entry is due at once
         float       TimeOutOfAOI     = 0.0f;   // grace accumulator once outside the leave radius
         float       TimeHeld         = 0.0f;   // how long the client has held it, so a crowd cap never drops a fresh arrival
         uint64      RelevantTick     = 0;      // == FNetWorldState::RelevancyTick when seen relevant this tick
@@ -211,6 +220,10 @@ namespace Lumina
         TVector<uint8> PendingRemovals;
 
         FNetPropertyDelivery Properties;
+
+        // CNetSubsystem::SetVisibleLayers.
+        static constexpr uint32 kEveryLayer = ~0u;
+        uint32 Layers = kEveryLayer;
     };
 
     namespace NetGraph
@@ -220,6 +233,17 @@ namespace Lumina
 
         // Brings the records up to date with everything that changed since the last call. A connection owning several entities anchors on the NETREC_Character one, else the lowest NetGUID.
         NETWORKINGRUNTIME_API void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records);
+
+        // The entity whose networking settings hold for Entity, the topmost of those it inherited them through.
+        NETWORKINGRUNTIME_API ECS::FEntity DeciderOf(const ECS::FRegistry& Registry, ECS::FEntity Entity);
+
+        // Whether the client may know of the entity at all, wherever it is.
+        NETWORKINGRUNTIME_API bool CanSee(const ECS::FRegistry& Registry, const FNetRecord& Record, uint32 Connection, uint32 Layers);
+
+        NETWORKINGRUNTIME_API void SetVisibleTo(ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Connection, bool bVisible);
+
+        // The client left, and its id may name another later.
+        NETWORKINGRUNTIME_API void ForgetClient(ECS::FRegistry& Registry, uint32 Connection);
 
         // Whether a serviced client is owed a transform record for Entry, and whether scale must ride along.
         NETWORKINGRUNTIME_API bool IsTransformDue(const FRelevantEntry& Entry, const FNetChangeSeq& Current, bool bForceBaseline,

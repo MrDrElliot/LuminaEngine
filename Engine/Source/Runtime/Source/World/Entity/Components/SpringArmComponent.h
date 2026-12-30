@@ -19,7 +19,7 @@ namespace Lumina
      * rotation) - e.g. a mouse-look script writing yaw/pitch. The arm keeps the
      * camera behind the pivot along that rotation. Pair with SCameraComponent.
      */
-    REFLECT(Component, Replicated, Category = "Camera")
+    REFLECT(Component, Replicated = Once, Category = "Camera")
     struct RUNTIME_API SSpringArmComponent
     {
         GENERATED_BODY()

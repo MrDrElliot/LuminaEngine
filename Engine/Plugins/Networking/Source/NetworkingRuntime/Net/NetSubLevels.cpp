@@ -81,6 +81,7 @@ namespace Lumina
                     Net->NetGUID            = SNetGUID{ Base + Index };
                     Net->OwningConnectionId = 0;
                     State.GuidTable.Register(Net->NetGUID, Entity);
+                    Registry.Remove<FNetDirty>(Entity);
                     if (!bAuthority)
                     {
                         NoteArrival(State, Net->NetGUID.Value);
@@ -407,6 +408,7 @@ namespace Lumina
             State->NextSubLevelBase += Count;
 
             AssignLevelIds(Registry, *State, Entities, Level.Base, true);
+            Level.AuthoredTick = ECS::FSparseSet::AdvanceChangeTick();
             QueueForJoinedClients(*State, Level.LoadMessage);
             InsertSubLevel(*State, Move(Level));
         }
@@ -482,7 +484,7 @@ namespace Lumina
             }
         }
 
-        void ApplySubLevelReady(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Connection, const uint8* Data, SIZE_T Size)
+        void ApplySubLevelReady(FNetWorldState& State, uint32 Connection, const uint8* Data, SIZE_T Size)
         {
             uint32 Base = 0;
             FNetSubLevel* Level = ReadLevelMessage(Data, Size, Base) ? FindSubLevelByBase(State, Base) : nullptr;
@@ -493,20 +495,8 @@ namespace Lumina
             }
             Level->ReadyClients.Add(Connection);
 
-            // The client copied the level as authored, so it learns what changed since, the way a joiner learns the map.
-            TVector<uint8> Message;
+            // It copied the level as authored, so it hears what is gone from it here, and what changed as each entity becomes relevant.
             View->PendingReliable.Append(Level->Removals);
-            for (uint32 Index = 0; Index < Level->Count; ++Index)
-            {
-                const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Level->Base + Index });
-                if (!Registry.IsValid(Entity) || !Registry.HasAll<FComponentRepState>(Entity) || !Registry.Get<ECS::Read<SNetworkComponent>>(Entity).bReplicates)
-                {
-                    continue;
-                }
-                Message.Reset();
-                CollectBaseline(Registry, State, Entity, Level->Base + Index, nullptr, &Message);
-                Net::AppendFramedMessage(View->PendingReliable, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
-            }
 
             // Owners of the level's entities reach this client only now that it holds them.
             State.OwnershipJoiners.AddUnique(Connection);

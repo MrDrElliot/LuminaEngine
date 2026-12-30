@@ -71,7 +71,7 @@ namespace LuminaNetSyncFieldTests
 
         ASSERT_FALSE(Offsets.IsEmpty());
         EXPECT_EQ(Offsets[0], 0u);
-        EXPECT_EQ(Offsets.Num() - 1, Struct->GetNetSyncPropertyCount());
+        EXPECT_EQ(Offsets.Num() - 1, static_cast<uint32>(Struct->GetNetFields().Num()));
 
         for (int32 i = 1; i < Offsets.Num(); ++i)
         {

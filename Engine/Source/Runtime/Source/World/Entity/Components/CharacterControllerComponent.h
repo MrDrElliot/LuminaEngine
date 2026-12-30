@@ -6,7 +6,7 @@
 
 namespace Lumina
 {
-    REFLECT(Component, Replicated, Category = "Character")
+    REFLECT(Component, Replicated = Once, Category = "Character")
     struct RUNTIME_API SCharacterControllerComponent
     {
         GENERATED_BODY()

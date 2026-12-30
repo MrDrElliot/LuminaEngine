@@ -12,10 +12,10 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        PROPERTY(Editable, Category = "Input", ToolTip = "World direction to walk, its length the throttle from zero to one.")
+        PROPERTY(Editable, Category = "Input", ToolTip = "World direction to walk, its length the throttle from zero to one.", Sync = SkipOwner)
         FVector3 MoveInput = FVector3(0.0f);
 
-        PROPERTY(Editable, Category = "Input", ToolTip = "World direction to face. Zero faces where it walks.")
+        PROPERTY(Editable, Category = "Input", ToolTip = "World direction to face. Zero faces where it walks.", Sync = SkipOwner)
         FVector3 FacingDirection = FVector3(0.0f);
 
         PROPERTY(Editable, Category = "Locomotion", ClampMin = 0.0f, ClampMax = 10.0f, Units = "m/s")

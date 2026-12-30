@@ -124,6 +124,14 @@ namespace Lumina
         FUNCTION()
         bool SetOwner(ECS::FEntity Entity, uint32 ConnectionId);
 
+        // Host only. Takes Entity and what inherited its networking away from one client, or gives it back. A map entity stays where the level put it and only stops updating.
+        FUNCTION()
+        bool SetVisibleTo(ECS::FEntity Entity, uint32 ConnectionId, bool bVisible);
+
+        // Host only. The SNetworkComponent layers a client that joined is sent, as a mask, which is all of them until this narrows it.
+        FUNCTION()
+        bool SetVisibleLayers(uint32 ConnectionId, uint32 Layers);
+
         // Resends the entity's replicated component fields.
         FUNCTION()
         void MarkEntityDirty(ECS::FEntity Entity);

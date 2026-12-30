@@ -169,37 +169,9 @@ namespace Lumina
 
     void FLuminaNetworkRuntime::OnWorldEntitiesLoaded(CWorld* World)
     {
-        if (World == nullptr || World->GetNetMode() != ENetMode::Client)
+        if (World != nullptr && World->GetNetMode() != ENetMode::Standalone)
         {
-            return;
-        }
-
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-
-        // A server-only parent's children inherit that, and go with it.
-        TVector<ECS::FEntity> Networked;
-        for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>>())
-        {
-            Networked.Add(Entity);
-        }
-        for (ECS::FEntity Entity : Networked)
-        {
-            NetworkSystemInternal::InheritNetworking(Registry, Entity);
-        }
-
-        // Collected first, since destroying while iterating the view it came from is the hazard.
-        TVector<ECS::FEntity> ServerOnly;
-        for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>>())
-        {
-            if (!Registry.Get<ECS::Read<SNetworkComponent>>(Entity).bNetLoadOnClient)
-            {
-                ServerOnly.Add(Entity);
-            }
-        }
-
-        for (ECS::FEntity Entity : ServerOnly)
-        {
-            Registry.Destroy(Entity);
+            NetworkSystemInternal::AdoptWorld(World);
         }
     }
 
@@ -230,7 +202,7 @@ namespace Lumina
         }
         if (Registry.HasAll<SNetworkComponent>(Entity))
         {
-            Registry.EmplaceOrReplace<FNetDirty>(Entity);
+            NetworkSystemInternal::MarkDirty(Registry, Entity).bReparented = true;
         }
     }
 
@@ -492,7 +464,7 @@ namespace Lumina
 
             Net.OwningConnectionId = ConnectionId;
             Net.RemoteRole = ConnectionId != 0 ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy;
-            State->OwnershipChanged.Add(Entity);
+            NetworkSystemInternal::NoteOwnerChange(Registry, *State, Entity);
             ECS::SendEventIfRead(State->Events, Changed);
         }
 
@@ -506,6 +478,27 @@ namespace Lumina
             }
         });
         return true;
+    }
+
+    bool FLuminaNetworkRuntime::SetEntityVisibleTo(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId, bool bVisible)
+    {
+        if (StateOf(World) == nullptr || !World->IsNetServer() || !RegistryOf(World).IsValid(Entity))
+        {
+            return false;
+        }
+        NetGraph::SetVisibleTo(RegistryOf(World), Entity, ConnectionId, bVisible);
+        return true;
+    }
+
+    bool FLuminaNetworkRuntime::SetConnectionLayers(CWorld* World, uint32 ConnectionId, uint32 Layers)
+    {
+        FNetWorldState* State = StateOf(World);
+        FNetClientView* View  = State != nullptr && World->IsNetServer() ? State->ClientViews.Find(ConnectionId) : nullptr;
+        if (View != nullptr)
+        {
+            View->Layers = Layers;
+        }
+        return View != nullptr;
     }
 
     bool FLuminaNetworkRuntime::StartSimulationSession(CWorld* World, const CStruct* InputStruct, uint64 Seed)
@@ -573,7 +566,7 @@ namespace Lumina
         ECS::FRegistry& Registry = RegistryOf(World);
         if (Registry.IsValid(Entity) && Registry.HasAll<SNetworkComponent>(Entity))
         {
-            Registry.EmplaceOrReplace<FNetDirty>(Entity);
+            NetworkSystemInternal::MarkDirty(Registry, Entity);
         }
     }
 

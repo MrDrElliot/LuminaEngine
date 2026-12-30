@@ -83,6 +83,12 @@ namespace Lumina
         // Server only, so a client asking is refused rather than silently diverging.
         virtual bool SetEntityOwner(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId) { return false; }
 
+        // Server only. Takes Entity away from one client, or gives it back. False when this netcode sends every client everything.
+        virtual bool SetEntityVisibleTo(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId, bool bVisible) { return false; }
+
+        // Server only. The SNetworkComponent layers a client is sent, as a mask.
+        virtual bool SetConnectionLayers(CWorld* World, uint32 ConnectionId, uint32 Layers) { return false; }
+
         // A replicated field on Entity changed, so the server diffs it on the next send.
         virtual void MarkEntityDirty(CWorld* World, ECS::FEntity Entity) {}
 

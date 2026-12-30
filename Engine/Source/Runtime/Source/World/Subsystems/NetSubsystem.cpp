@@ -144,6 +144,28 @@ namespace Lumina
         return GetNetworkRuntime().SetEntityOwner(World, Entity, ConnectionId);
     }
 
+    bool CNetSubsystem::SetVisibleTo(ECS::FEntity Entity, uint32 ConnectionId, bool bVisible)
+    {
+        CWorld* World = GetWorld();
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            World->GetCommandBus().Enqueue([World, Entity, ConnectionId, bVisible] { GetNetworkRuntime().SetEntityVisibleTo(World, Entity, ConnectionId, bVisible); });
+            return IsHost();
+        }
+        return GetNetworkRuntime().SetEntityVisibleTo(World, Entity, ConnectionId, bVisible);
+    }
+
+    bool CNetSubsystem::SetVisibleLayers(uint32 ConnectionId, uint32 Layers)
+    {
+        CWorld* World = GetWorld();
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            World->GetCommandBus().Enqueue([World, ConnectionId, Layers] { GetNetworkRuntime().SetConnectionLayers(World, ConnectionId, Layers); });
+            return IsHost();
+        }
+        return GetNetworkRuntime().SetConnectionLayers(World, ConnectionId, Layers);
+    }
+
     bool CNetSubsystem::SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message, ENetFlags Flags, FVector3 Center, float Range)
     {
         const FNetMessageRoute Route{ .Target = static_cast<ENetMessageTarget>(Target), .Connection = Connection, .Flags = Flags, .Center = Center, .Range = Range };

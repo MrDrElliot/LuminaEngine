@@ -13,7 +13,7 @@ namespace Lumina
     {
         None,            // not yet resolved
         SimulatedProxy,  // remote-owned; state arrives from the authority (interpolated)
-        AutonomousProxy, // locally-controlled proxy of an authority entity (prediction later)
+        AutonomousProxy, // locally-controlled proxy of an authority entity
         Authority,       // this peer owns the truth (the server)
     };
 
@@ -27,9 +27,17 @@ namespace Lumina
         PROPERTY(Editable, Category = "Networking")
         bool bReplicates = true;
 
-        /** Relevant to every connection (skips relevancy culling once that exists). */
+        /** Sent to every client however far away it is. */
         PROPERTY(Editable, Category = "Networking")
         bool bAlwaysRelevant = false;
+
+        /** Only its owning client knows it is there, such as what a player carries. */
+        PROPERTY(Editable, Category = "Networking")
+        bool bOnlyForOwner = false;
+
+        /** The layers it is on, one per bit. A client sees it when CNetSubsystem::SetVisibleLayers left it one of them, and its owner always does. */
+        PROPERTY(Editable, Category = "Networking")
+        uint32 VisibilityLayers = 1;
 
         /** When false the entity exists only on the server; clients strip it at world load. */
         PROPERTY(Editable, Category = "Networking")

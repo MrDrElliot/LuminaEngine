@@ -13,8 +13,10 @@
 #include "TaskSystem/TaskSystem.h"
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/ProjectileComponent.h"
+#include "World/Entity/Components/RagdollLocomotionComponent.h"
 #include "World/Entity/Components/SocketAttachmentComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 #include "World/Net/NetInterpolation.h"
 #include "World/Subsystems/WorldSettings.h"
 
@@ -65,6 +67,7 @@ namespace
             Wire                = new FRecordingTransport();
             HostState->Transport.reset(Wire);
             HostState->bHost    = true;
+            TrackReplicatedChanges(Host, *HostState);
             Host.GetSignals<SNetworkComponent>().OnDestroy.Connect<&OnNetworkComponentDestroyed>();
             ClientState              = &Client.Ctx().Emplace<FNetWorldState>();
             ClientState->Registry    = &Client;
@@ -362,4 +365,92 @@ TEST(NetHostToClient, AMapEntityDestroyedOnTheHostGoesFromTheClientToo)
     EXPECT_EQ(Scene.ClientState->GuidTable.Find(SNetGUID{ 1 }), ECS::NullEntity);
     EXPECT_EQ(Scene.ClientState->GuidTable.Find(SNetGUID{ 2 }), ECS::NullEntity) << "its map gave it a copy, however far off";
     EXPECT_FALSE(Scene.HostState->MapRemovals.IsEmpty()) << "whoever joins later loads the map with both of them";
+}
+
+TEST(NetHostToClient, WhatOnlyItsOwnerMayKnowOfReachesNobodyElse)
+{
+    FHostAndClient Pair;
+    const ECS::FEntity Pouch = Pair.Add(FVector3(2.0f, 0.0f, 0.0f));
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Pouch).bOnlyForOwner = true;
+    Pair.Tick(3);
+    EXPECT_EQ(Pair.OnClient(Pouch), ECS::NullEntity);
+
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Pouch).OwningConnectionId = kPlayer;
+    Pair.Tick(3);
+    EXPECT_NE(Pair.OnClient(Pouch), ECS::NullEntity);
+
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Pouch).OwningConnectionId = 0;
+    Pair.Tick(3);
+    EXPECT_EQ(Pair.OnClient(Pouch), ECS::NullEntity);
+}
+
+TEST(NetHostToClient, AHiddenEntityGoesAtOnceWithItsChildrenAndComesBackWhole)
+{
+    FHostAndClient Pair;
+    const ECS::FEntity Ghost = Pair.Add(FVector3(2.0f, 0.0f, 0.0f));
+    const ECS::FEntity Lamp  = Pair.Host.Create();
+    Pair.Host.Emplace<STransformComponent>(Lamp);
+    ECS::Utils::ReparentEntity(Pair.Host, Lamp, Ghost, false);
+    InheritNetworking(Pair.Host, Ghost, nullptr);
+    Pair.Tick(3);
+    ASSERT_NE(Pair.OnClient(Ghost), ECS::NullEntity);
+    ASSERT_NE(Pair.OnClient(Lamp), ECS::NullEntity);
+
+    NetGraph::SetVisibleTo(Pair.Host, Ghost, kPlayer, false);
+    Pair.Tick(2);
+    EXPECT_EQ(Pair.OnClient(Ghost), ECS::NullEntity);
+    EXPECT_EQ(Pair.OnClient(Lamp), ECS::NullEntity);
+
+    const uint32 Updates = Pair.UpdatesSent;
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Ghost).NetUpdateFrequency = 12.0f;
+    Pair.Tick(3);
+    EXPECT_EQ(Pair.UpdatesSent, Updates);
+
+    NetGraph::SetVisibleTo(Pair.Host, Ghost, kPlayer, true);
+    Pair.Tick(3);
+    ASSERT_NE(Pair.OnClient(Ghost), ECS::NullEntity);
+    EXPECT_NE(Pair.OnClient(Lamp), ECS::NullEntity);
+    EXPECT_FLOAT_EQ(Pair.Client.Get<ECS::Read<SNetworkComponent>>(Pair.OnClient(Ghost)).NetUpdateFrequency, 12.0f);
+    EXPECT_FALSE(Pair.Host.HasAll<FNetHiddenFrom>(Ghost));
+}
+
+TEST(NetHostToClient, AClientSeesOnlyTheLayersItWasLeft)
+{
+    FHostAndClient Pair;
+    const ECS::FEntity Here  = Pair.Add(FVector3(2.0f, 0.0f, 0.0f));
+    const ECS::FEntity Other = Pair.Add(FVector3(3.0f, 0.0f, 0.0f));
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Other).VisibilityLayers = 2;
+    Pair.Tick(3);
+    EXPECT_NE(Pair.OnClient(Other), ECS::NullEntity);
+
+    Pair.HostState->ClientViews[kPlayer].Layers = 1;
+    Pair.Tick(3);
+    EXPECT_NE(Pair.OnClient(Here), ECS::NullEntity);
+    EXPECT_EQ(Pair.OnClient(Other), ECS::NullEntity);
+
+    Pair.HostState->ClientViews[kPlayer].Layers = 2;
+    Pair.Tick(3);
+    EXPECT_EQ(Pair.OnClient(Here), ECS::NullEntity);
+    EXPECT_NE(Pair.OnClient(Other), ECS::NullEntity);
+    EXPECT_NE(Pair.OnClient(Pair.Pawn), ECS::NullEntity) << "its own pawn stays whatever layer it is on";
+}
+
+TEST(NetHostToClient, WhatTheOwnerWorksOutItselfIsKeptFromItAlone)
+{
+    FHostAndClient Pair;
+    const ECS::FEntity Walker = Pair.Add(FVector3(2.0f, 0.0f, 0.0f));
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Walker).OwningConnectionId = kPlayer;
+    Pair.Host.Emplace<SRagdollLocomotionComponent>(Walker).MoveInput = FVector3(1.0f, 0.0f, 0.0f);
+    Pair.Tick(3);
+    const auto Shown = [&] { return Pair.Client.Get<ECS::Read<SRagdollLocomotionComponent>>(Pair.OnClient(Walker)).MoveInput.x; };
+    EXPECT_FLOAT_EQ(Shown(), 0.0f);
+
+    Pair.Host.Get<ECS::Write<SRagdollLocomotionComponent>>(Walker).MoveInput.x = 0.5f;
+    Pair.Tick(3);
+    EXPECT_FLOAT_EQ(Shown(), 0.0f);
+
+    Pair.Host.Get<ECS::Write<SNetworkComponent>>(Walker).OwningConnectionId = 0;
+    NoteOwnerChange(Pair.Host, *Pair.HostState, Walker);
+    Pair.Tick(3);
+    EXPECT_FLOAT_EQ(Shown(), 0.5f);
 }

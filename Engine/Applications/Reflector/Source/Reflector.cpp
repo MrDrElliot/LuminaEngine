@@ -203,6 +203,16 @@ namespace
             && (A.GetLink() == EReflectedLink::None || BareTypeName(A.TypeName) == BareTypeName(B.TypeName));
     }
 
+    void CheckReplicatedOption(const FReflectedStruct& Struct, const FDiagLocation& Loc)
+    {
+        const std::string* Replicated = FindMetadata(Struct.Metadata, "Replicated");
+        if (Replicated != nullptr && !Replicated->empty() && *Replicated != "Once")
+        {
+            FDiagnostics::Get().Errorf(Loc, EDiagId::SyncOptionInvalid, "'%s' has Replicated = %s, which must be Replicated alone or Replicated = Once.",
+                Struct.DisplayName.c_str(), Replicated->c_str());
+        }
+    }
+
     // The same rules C# [Property(Sync)] holds a script's fields to, so a mistake fails the build in either language.
     void CheckSyncOptions(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const FReflectedProperty& Property, const FDiagLocation& Loc)
     {
@@ -232,9 +242,11 @@ namespace
             return;
         }
 
-        if (!bFromOwner && !Sync->empty())
+        const bool bOnce     = *Sync == "Once";
+        const bool bAudience = *Sync == "OwnerOnly" || *Sync == "SkipOwner";
+        if (!bFromOwner && !bAudience && !bOnce && !Sync->empty())
         {
-            Fail("has Sync = " + *Sync + ", which must be Sync alone or Sync = FromOwner.");
+            Fail("has Sync = " + *Sync + ", which must be Sync alone, or Sync = FromOwner, OwnerOnly, SkipOwner or Once.");
             return;
         }
 
@@ -250,6 +262,12 @@ namespace
         if (DerivesFrom(Db, Struct, "CEntityScript") == false)
         {
             Fail("is Sync on a class that is not an CEntityScript, and only an entity script or a component has an entity to replicate through.");
+            return;
+        }
+
+        if (bOnce)
+        {
+            Fail("has Sync = Once, which a script's field does without Sync, since every field arrives with the script.");
             return;
         }
 
@@ -685,6 +703,13 @@ int main(int argc, char* argv[])
                 if (Struct == nullptr)
                 {
                     continue;
+                }
+
+                {
+                    FDiagLocation Loc;
+                    Loc.File = Header->HeaderPath;
+                    Loc.Line = Type->LineNumber;
+                    CheckReplicatedOption(*Struct, Loc);
                 }
 
                 for (const auto& Property : Struct->Props)

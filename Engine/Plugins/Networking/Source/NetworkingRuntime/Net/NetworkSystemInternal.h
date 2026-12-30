@@ -52,9 +52,17 @@ namespace Lumina
 
         //~ NetPropertySync.cpp
 
-        // Seeds DiffState and appends a full PropertyUpdate to OutMsg, each only when given.
-        NETWORKINGRUNTIME_API void CollectBaseline(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid,
-            FComponentRepState* DiffState, TVector<uint8>* OutMsg);
+        // Host, the entity is looked at in the next diff, along with whatever the caller names of it.
+        NETWORKINGRUNTIME_API FNetDirty& MarkDirty(ECS::FRegistry& Registry, ECS::FEntity Entity);
+
+        // Host, everything from here on is a change to what the clients load, the tick of which this returns.
+        NETWORKINGRUNTIME_API uint32 TrackReplicatedChanges(ECS::FRegistry& Registry, FNetWorldState& State);
+
+        // Host, the clients learn of the entity's new owner, and get what that lets them have.
+        NETWORKINGRUNTIME_API void NoteOwnerChange(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
+
+        // What a client counts as when the fields some may not have are written for it.
+        ENetRecipient RecipientOf(const SNetworkComponent& Net, uint32 Connection);
 
         // Diffs each dirty entity once for every client, then clears the tag. What each client is told of it is up to its own budget.
         NETWORKINGRUNTIME_API void ReplicateDirtyProperties(ECS::FRegistry& Registry, FNetWorldState& State);
@@ -64,9 +72,7 @@ namespace Lumina
 
         // Client, asks the host again for the states whose references have entities now.
         NETWORKINGRUNTIME_API void SendStateRequests(FNetWorldState& State);
-        NETWORKINGRUNTIME_API void ApplyStateRequest(FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size);
-
-        void SeedDirtyBaselines(ECS::FRegistry& Registry, FNetWorldState& State);
+        NETWORKINGRUNTIME_API void ApplyStateRequest(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Sender, const uint8* Data, SIZE_T Size);
 
         // CScriptSyncSystem compares Sync fields only where this marks the entity networked, so a standalone script costs it nothing.
         void TrackScriptSync(ECS::FRegistry& Registry, bool bServer);

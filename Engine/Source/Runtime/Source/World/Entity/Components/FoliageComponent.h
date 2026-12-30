@@ -148,7 +148,7 @@ namespace Lumina
     };
 
     // Plants as one flat instance list, the renderer a forest streams its tiles through, rebaked only when InstancesVersion moves.
-    REFLECT(Component, Replicated, Category = "Foliage", HideInComponentList)
+    REFLECT(Component, Replicated = Once, Category = "Foliage", HideInComponentList)
     struct RUNTIME_API SFoliageComponent
     {
         GENERATED_BODY()

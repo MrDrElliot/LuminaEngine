@@ -40,7 +40,7 @@ TEST(NetReplTypeTable, SkipsBoundEventStructsAndStillReplicatesASpawn)
 
     constexpr uint32 Guid = NetGUID_DynamicStart + 3;
     TVector<uint8> Msg;
-    NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, Guid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
+    NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, Guid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
 
     ECS::FRegistry Client;
     FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();

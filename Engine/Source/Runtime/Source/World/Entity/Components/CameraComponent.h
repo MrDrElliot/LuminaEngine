@@ -86,7 +86,7 @@ namespace Lumina
         bool bValid = false;
     };
 
-    REFLECT(Component, Replicated, Category = "Camera")
+    REFLECT(Component, Replicated = Once, Category = "Camera")
     struct RUNTIME_API SCameraComponent
     {
         GENERATED_BODY()

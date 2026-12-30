@@ -57,8 +57,11 @@ public sealed class ReflectAttribute : Attribute
     // Runs only in a networked session, host or client, never in a standalone game. With HostOnly, only on a listen or dedicated server.
     public bool Networked { get; set; }
 
-    // A component every client gets, with all its values, when its entity spawns or gains it. One with a [Property(Sync)] field needs no mark.
+    // A component every client gets with its entity, and every change the host makes to it. [Property(Sync)] fields, where it has any, narrow that to those and need no mark here.
     public bool Replicated { get; set; }
+
+    // A replicated component whose later changes stay on the host, as fits one written every frame.
+    public bool ReplicatedOnce { get; set; }
 
     // A component that is deterministic simulation state, saved every tick and restored when a late input rewinds the simulation.
     public bool Rollback { get; set; }
@@ -183,9 +186,9 @@ public sealed class ReflectAttribute : Attribute
         {
             yield return new(nameof(Networked), "");
         }
-        if (Replicated)
+        if (Replicated || ReplicatedOnce)
         {
-            yield return new(nameof(Replicated), "");
+            yield return new(nameof(Replicated), ReplicatedOnce ? "Once" : "");
         }
         if (Rollback)
         {
@@ -353,7 +356,7 @@ public sealed class PropertyAttribute : Attribute
     // The name a UI document binds this under, which implies Bind.
     public string? Bind { get; set; }
 
-    // Implies Sync, and FromOwner lets the owning client write the field too.
+    // Implies Sync. FromOwner lets the owning client write the field too, OwnerOnly sends it to no other client, SkipOwner to every client but that one, and Once only with its component.
     public Lumina.ESyncFlags Sync
     {
         get => SyncValue;

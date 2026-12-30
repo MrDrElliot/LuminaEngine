@@ -54,6 +54,9 @@ namespace Lumina
             BitCursor = BytePos * 8;
         }
 
+        // References cross here the way they do on From, for a scratch archive whose bytes join its stream.
+        void CopyReferenceHooks(const FNetArchive& From);
+
         // Optional NetGUID translation for entity-ref fields. Null passes the raw value through.
         TFunction<uint32(uint32 /*LocalEntity*/)> EntityToNetGUID;
         TFunction<uint32(uint32 /*NetGUID*/)>     NetGUIDToEntity;

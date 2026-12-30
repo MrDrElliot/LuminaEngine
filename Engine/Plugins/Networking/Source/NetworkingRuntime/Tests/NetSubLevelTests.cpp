@@ -173,7 +173,7 @@ namespace
         uint8 Type = static_cast<uint8>(ENetMessage::SubLevelReady);
         Writer << Type;
         WriteVarUInt(Writer, Base);
-        NetworkSystemInternal::ApplySubLevelReady(Host.Registry(), *Host.State, kClient, Ready.GetData(), static_cast<SIZE_T>(Ready.Num()));
+        NetworkSystemInternal::ApplySubLevelReady(*Host.State, kClient, Ready.GetData(), static_cast<SIZE_T>(Ready.Num()));
     }
 
     // A host with one joined client, both with the same map, joined by the reliable stream the host queues for that client.

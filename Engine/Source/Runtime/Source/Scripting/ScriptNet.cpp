@@ -136,10 +136,9 @@ namespace Lumina
                 }
             }
 
-            TVector<FProperty*> Fields;
-            Class->GetNetSyncProperties(Fields);
-            for (FProperty* Field : Fields)
+            for (const FNetField& NetField : Class->GetNetFields())
             {
+                FProperty* Field = NetField.Property;
                 if (!IsSyncFromOwner(Field))
                 {
                     continue;
@@ -597,7 +596,10 @@ namespace Lumina
         Entry.Script = &Script;
 
         TVector<FProperty*> Fields;
-        Script.GetClass()->GetNetSyncProperties(Fields);
+        for (const FNetField& Field : Script.GetClass()->GetNetFields())
+        {
+            Fields.Add(Field.Property);
+        }
         if (!Fields.IsEmpty())
         {
             Entry.Snapshot = MakeUnique<FPropertySnapshot>();

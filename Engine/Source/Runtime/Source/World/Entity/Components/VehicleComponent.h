@@ -153,24 +153,24 @@ namespace Lumina
         float SkidTurnRate = 70.0f;
 
         // Forward drive, -1 to 1.
-        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f)
+        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f, Sync = SkipOwner)
         float Throttle = 0.0f;
 
         // Positive steers right, -1 to 1.
-        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f)
+        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f, Sync = SkipOwner)
         float Steer = 0.0f;
 
-        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = 0.0f, ClampMax = 1.0f)
+        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = 0.0f, ClampMax = 1.0f, Sync = SkipOwner)
         float Brake = 0.0f;
 
-        PROPERTY(Editable, Category = "Vehicle|Input")
+        PROPERTY(Editable, Category = "Vehicle|Input", Sync = SkipOwner)
         bool bHandbrake = false;
 
         // Signed speed along the vehicle's forward axis.
-        PROPERTY(ReadOnly, Category = "Vehicle|State", Units = "m/s")
+        PROPERTY(ReadOnly, Category = "Vehicle|State", Units = "m/s", Sync = Once)
         float ForwardSpeed = 0.0f;
 
-        PROPERTY(ReadOnly, Category = "Vehicle|State")
+        PROPERTY(ReadOnly, Category = "Vehicle|State", Sync = Once)
         int32 GroundedWheels = 0;
 
         // Set once a Wheels overflow past the physics wheel limit has been logged, so it only warns once.

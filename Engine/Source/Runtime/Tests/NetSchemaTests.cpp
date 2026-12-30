@@ -22,8 +22,10 @@ namespace
     // Stands in for a peer whose build declares Property otherwise.
     struct FOtherBuild
     {
-        FOtherBuild(FProperty* InProperty, EPropertyFlags Flags) : Property(InProperty), Declared(InProperty->Flags) { Property->Flags |= Flags; }
-        ~FOtherBuild() { Property->Flags = Declared; }
+        FOtherBuild(FProperty* InProperty, EPropertyFlags Flags) : Property(InProperty), Declared(InProperty->Flags) { Set(Declared | Flags); }
+        ~FOtherBuild() { Set(Declared); }
+
+        void Set(EPropertyFlags Flags) { Property->Flags = Flags; Property->GetOwnerStruct()->Link(); }
 
         FProperty*     Property;
         EPropertyFlags Declared;
@@ -32,8 +34,8 @@ namespace
     // Stands in for a build that sends Struct, which this one leaves on the peer that added it.
     struct FSentComponent
     {
-        explicit FSentComponent(CStruct* InStruct) : Struct(InStruct) { Struct->Metadata.AddValue("Replicated", ""); }
-        ~FSentComponent() { Struct->Metadata.RemoveValue("Replicated"); }
+        explicit FSentComponent(CStruct* InStruct) : Struct(InStruct) { Struct->Metadata.AddValue("Replicated", ""); Struct->Link(); }
+        ~FSentComponent() { Struct->Metadata.RemoveValue("Replicated"); Struct->Link(); }
 
         CStruct* Struct;
     };

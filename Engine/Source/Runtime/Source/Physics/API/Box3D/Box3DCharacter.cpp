@@ -978,7 +978,7 @@ namespace Lumina::Physics
         const auto Classify = [&](uint32 Dense)
         {
             const ECS::FEntity Entity = Entities[Dense];
-            SCharacterMovementComponent* Movement = Entity.IsTombstone() ? nullptr : MovementStorage.TryGet(Entity);
+            SCharacterMovementComponent* Movement = Entity.IsTombstone() ? nullptr : MovementStorage.TryGetUntracked(Entity);
             SCharacterPhysicsComponent* Physics = Movement != nullptr ? &PhysicsStorage.GetAtDense(Dense) : nullptr;
             CharacterPrepMovements[Dense] = Movement;
             CharacterPrepStates[Dense] = Physics != nullptr && Physics->Character && !Physics->Character->bEntityDisabled

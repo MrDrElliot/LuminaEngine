@@ -607,7 +607,7 @@ namespace Lumina
         float BreakForce = 0.0f;
 
         /** Live constraint handle assigned by the physics system; 0 until created. Read-only. */
-        PROPERTY(ReadOnly, Category = "Constraint")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Constraint")
         uint32 ConstraintID = 0;
     };
 

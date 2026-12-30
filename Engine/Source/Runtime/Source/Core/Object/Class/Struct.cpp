@@ -188,6 +188,46 @@ namespace Lumina
                 TrivialCopyRuns.Emplace(Property->Offset, (uint32)Property->GetElementSize());
             }
         }
+
+        LinkNetFields();
+    }
+
+    static FStringView SyncOptionOf(const FProperty* Property)
+    {
+        const FCStringView Sync = Property->GetMetadata("Sync");
+        return FStringView(Sync.GetData(), Sync.Len());
+    }
+
+    static ENetAudience NetAudienceOf(const FProperty* Property)
+    {
+        const FStringView Option = SyncOptionOf(Property);
+        return Option == "OwnerOnly" ? ENetAudience::OwnerOnly : Option == "SkipOwner" ? ENetAudience::SkipOwner : ENetAudience::Everyone;
+    }
+
+    void CStruct::LinkNetFields()
+    {
+        NetFields.Reset();
+        NetWholeFields.Reset();
+
+        const auto IsFollowed = [](const FProperty* Property) { return Property->IsSync() && SyncOptionOf(Property) != "Once"; };
+        const auto IsPlain    = [](const FProperty* Property) { return Property->IsNetSerialized() && Property->IsSync() && SyncOptionOf(Property).IsEmpty(); };
+        const bool bFollows   = HasMeta("Replicated") && GetMeta("Replicated") != "Once" && Algo::NoneOf(AllProperties, IsPlain);
+        bNetAudiences = false;
+        for (FProperty* Property : AllProperties)
+        {
+            if (!Property->IsNetSerialized())
+            {
+                continue;
+            }
+            const ENetAudience Audience = NetAudienceOf(Property);
+            NetWholeFields.Emplace(Property, Audience);
+            if (IsFollowed(Property) || (bFollows && !Property->IsSync()))
+            {
+                NetFields.Emplace(Property, Audience);
+                bNetAudiences |= Audience != ENetAudience::Everyone;
+            }
+        }
+        bNetReplicated = HasMeta("Replicated") || !NetFields.IsEmpty();
     }
 
     void CStruct::CopyProperties(void* Dest, const void* Src) const
@@ -210,6 +250,8 @@ namespace Lumina
         AllFunctions.Reset();
         TrivialCopyRuns.Reset();
         NonTrivialProperties.Reset();
+        NetFields.Reset();
+        NetWholeFields.Reset();
     }
 
     FFixedString CStruct::MakeDisplayName() const
@@ -561,55 +603,6 @@ namespace Lumina
         Ar.LeaveStruct();
     }
 
-    // A scratch archive mints references into the same maps the live one would.
-    static void CopyNetReferenceHooks(FNetArchive& Into, const FNetArchive& From)
-    {
-        Into.EntityToNetGUID       = From.EntityToNetGUID;
-        Into.NetGUIDToEntity       = From.NetGUIDToEntity;
-        Into.ObjectToNetIndex      = From.ObjectToNetIndex;
-        Into.NetIndexToObject      = From.NetIndexToObject;
-        Into.DocumentRefToNetIndex = From.DocumentRefToNetIndex;
-        Into.NetIndexToDocumentRef = From.NetIndexToDocumentRef;
-        Into.NameToNetIndex        = From.NameToNetIndex;
-        Into.NetIndexToName        = From.NetIndexToName;
-    }
-
-    // Centralized so the count, the writer diff and the reader mask walk the identical set in order.
-    static bool IsNetSyncField(const FProperty* P)
-    {
-        return P->IsNetSerialized() && P->IsSync();
-    }
-
-    bool CStruct::IsReplicated() const
-    {
-        return HasMeta("Replicated") || Algo::AnyOf(AllProperties, &IsNetSyncField);
-    }
-
-    uint32 CStruct::GetNetSyncPropertyCount() const
-    {
-        uint32 Count = 0;
-        for (FProperty* Current : AllProperties)
-        {
-            if (IsNetSyncField(Current))
-            {
-                ++Count;
-            }
-        }
-        return Count;
-    }
-
-    void CStruct::GetNetSyncProperties(TVector<FProperty*>& Out) const
-    {
-        Out.Reset();
-        for (FProperty* Current : AllProperties)
-        {
-            if (IsNetSyncField(Current))
-            {
-                Out.Add(Current);
-            }
-        }
-    }
-
     void CStruct::NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data,
                                              TVector<uint8>& OutBytes, TVector<uint32>& OutOffsets) const
     {
@@ -618,16 +611,11 @@ namespace Lumina
         OutOffsets.Add(0u);
 
         FNetArchive Tmp(OutBytes);
-        CopyNetReferenceHooks(Tmp, HookSource);
+        Tmp.CopyReferenceHooks(HookSource);
 
-        for (FProperty* Current : AllProperties)
+        for (const FNetField& Field : NetFields)
         {
-            if (!IsNetSyncField(Current))
-            {
-                continue;
-            }
-
-            Current->NetSerialize(Tmp, Current->GetValuePtr<void>(Data));
+            Field.Property->NetSerialize(Tmp, Field.Property->GetValuePtr<void>(Data));
 
             // Each field ends whole-byte, which is exactly what NetReadSyncMasked skips to.
             Tmp.AlignToByte();
@@ -635,7 +623,7 @@ namespace Lumina
         }
     }
 
-    void CStruct::NetWriteAllDelta(FNetArchive& Ar, void* Data, void* Defaults) const
+    void CStruct::NetWriteAllDelta(FNetArchive& Ar, void* Data, void* Defaults, ENetRecipient To) const
     {
         if (NetSerializeCustom(Ar, Data))
         {
@@ -650,18 +638,14 @@ namespace Lumina
         Changed.Reset();
 
         uint32 Index = 0;
-        for (FProperty* Property : AllProperties)
+        for (const FNetField& Field : NetWholeFields)
         {
-            if (!Property->IsNetSerialized())
-            {
-                continue;
-            }
-
+            FProperty* const Property = Field.Property;
             auto Flatten = [&Ar, Property](void* Source, TVector<uint8>& Out)
             {
                 Out.Reset();
                 FNetArchive Tmp(Out);
-                CopyNetReferenceHooks(Tmp, Ar);
+                Tmp.CopyReferenceHooks(Ar);
                 Property->NetSerialize(Tmp, Property->GetValuePtr<void>(Source));
                 Tmp.AlignToByte();
             };
@@ -672,7 +656,7 @@ namespace Lumina
             {
                 Mask.Add(0);
             }
-            if (Current.Num() != Default.Num() || Memory::Memcmp(Current.GetData(), Default.GetData(), Current.Num()) != 0)
+            if (Field.Reaches(To) && (Current.Num() != Default.Num() || Memory::Memcmp(Current.GetData(), Default.GetData(), Current.Num()) != 0))
             {
                 Mask[Index >> 3] |= static_cast<uint8>(1u << (Index & 7));
                 Changed.Append(Current);
@@ -698,14 +682,8 @@ namespace Lumina
             return;
         }
 
-        uint32 Fields = 0;
-        for (FProperty* Property : AllProperties)
-        {
-            Fields += Property->IsNetSerialized() ? 1u : 0u;
-        }
-
         static thread_local TVector<uint8> Mask;
-        Mask.Init(0, (Fields + 7) / 8);
+        Mask.Init(0, (NetWholeFields.Num() + 7) / 8);
         Ar.AlignToByte();
         if (!Mask.IsEmpty())
         {
@@ -713,31 +691,43 @@ namespace Lumina
         }
 
         uint32 Index = 0;
-        for (FProperty* Property : AllProperties)
+        for (const FNetField& Field : NetWholeFields)
         {
-            if (!Property->IsNetSerialized())
-            {
-                continue;
-            }
             if (Mask[Index >> 3] & (1u << (Index & 7)))
             {
-                Property->NetSerialize(Ar, Property->GetValuePtr<void>(Data));
+                Field.Property->NetSerialize(Ar, Field.Property->GetValuePtr<void>(Data));
                 Ar.AlignToByte();
             }
             ++Index;
         }
     }
 
+    void CStruct::NetSerializeWhole(FNetArchive& Ar, void* Data, ENetRecipient To) const
+    {
+        for (const FNetField& Field : NetWholeFields)
+        {
+            bool bSent = Field.Reaches(To);
+            if (Field.Audience != ENetAudience::Everyone)
+            {
+                Ar.SerializeBit(bSent);
+            }
+            if (Ar.HasError())
+            {
+                return;
+            }
+            if (bSent)
+            {
+                Field.Property->NetSerialize(Ar, Field.Property->GetValuePtr<void>(Data));
+            }
+        }
+    }
+
     void CStruct::NetReadSyncMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const
     {
         uint32 Index = 0;
-        for (FProperty* Current : AllProperties)
+        for (const FNetField& Field : NetFields)
         {
-            if (!IsNetSyncField(Current))
-            {
-                continue;
-            }
-
+            FProperty* Current = Field.Property;
             const bool bPresent = (Mask[Index >> 3] & (1u << (Index & 7))) != 0;
             if (bPresent)
             {

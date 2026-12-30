@@ -67,6 +67,8 @@ namespace Lumina
         bool IsEntityNetworked(const CWorld* World, ECS::FEntity Entity) const override;
         uint32 GetEntityOwner(const CWorld* World, ECS::FEntity Entity) const override;
         bool SetEntityOwner(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId) override;
+        bool SetEntityVisibleTo(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId, bool bVisible) override;
+        bool SetConnectionLayers(CWorld* World, uint32 ConnectionId, uint32 Layers) override;
         bool StartSimulationSession(CWorld* World, const CStruct* InputStruct, uint64 Seed) override;
         void MarkEntityDirty(CWorld* World, ECS::FEntity Entity) override;
         void TearOff(CWorld* World, ECS::FEntity Entity) override;
@@ -99,7 +101,5 @@ namespace Lumina
 
         // Kept for the run and across map changes, so a banned player cannot rejoin on the next map.
         TVector<FString> BannedHosts;
-
-        // Reused by ping queries, which a scoreboard asks every frame.
     };
 }

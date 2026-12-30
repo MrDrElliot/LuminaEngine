@@ -32,11 +32,12 @@ namespace Lumina
         ForEachComponentStruct([this](CStruct* St)
         {
             // Event types are bound to the type registry too, without component ops.
-            if (St->GetComponentOps() != nullptr && St->IsReplicated())
+            if (const FComponentOps* Ops = St->GetComponentOps(); Ops != nullptr && St->IsReplicated())
             {
-                ByIndex.Emplace(St);
+                ByIndex.Emplace(St, Ops, Ops->New());
             }
         });
+        ASSERT(ByIndex.Num() <= static_cast<int32>(FNetDirty::kMaxComponentTypes));
         Algo::Sort(ByIndex, [](const FEntry& A, const FEntry& B)
         {
             return strcmp(*A.Struct->GetName(), *B.Struct->GetName()) < 0;
@@ -44,12 +45,16 @@ namespace Lumina
 
         for (int32 i = 0; i < ByIndex.Num(); ++i)
         {
-            const int32 TypeId = static_cast<int32>(ByIndex[i].Struct->GetComponentOps()->TypeId);
+            const int32 TypeId = static_cast<int32>(ByIndex[i].Ops->TypeId);
             if (TypeId >= TypeIdToIndex.Num())
             {
                 TypeIdToIndex.SetNum(TypeId + 1, Constants::kIndexNone);
             }
             TypeIdToIndex[TypeId] = i;
+            if (ByIndex[i].Struct->HasNetAudiences())
+            {
+                WithAudiences.Add(static_cast<uint32>(i));
+            }
         }
     }
 
@@ -59,19 +64,9 @@ namespace Lumina
         {
             if (Entry.Default != nullptr)
             {
-                Entry.Struct->GetComponentOps()->Delete(Entry.Default);
+                Entry.Ops->Delete(Entry.Default);
             }
         }
-    }
-
-    void* FReplTypeTable::DefaultFor(uint32 WireIndex)
-    {
-        FEntry& Entry = ByIndex[WireIndex];
-        if (Entry.Default == nullptr)
-        {
-            Entry.Default = Entry.Struct->GetComponentOps()->New();
-        }
-        return Entry.Default;
     }
 }
 
@@ -120,17 +115,18 @@ namespace Lumina::Net
         }
 
         // Every value of one component against its default, ending on a whole byte.
-        void WriteWhole(FNetArchive& Ar, FReplTypeTable& Types, uint32 WireIndex, void* Data)
+        void WriteWhole(FNetArchive& Ar, const FReplTypeTable& Types, uint32 WireIndex, void* Data, ENetRecipient To)
         {
             if (Data != nullptr)
             {
-                Types.ByIndex[WireIndex].Struct->NetWriteAllDelta(Ar, Data, Types.DefaultFor(WireIndex));
+                const FReplTypeTable::FEntry& Entry = Types.ByIndex[WireIndex];
+                Entry.Struct->NetWriteAllDelta(Ar, Data, Entry.Default, To);
                 Ar.AlignToByte();
             }
         }
 
         // Read into a detached copy first, so the component's construct hooks see its real values. False when the bytes were bad.
-        bool ReadWhole(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, CStruct* Type)
+        bool ReadWhole(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, CStruct* Type, bool bForThisClient)
         {
             const FComponentOps* Ops = Type->GetComponentOps();
             void* Staged = Ops->New();
@@ -146,11 +142,11 @@ namespace Lumina::Net
             if (Live != nullptr)
             {
                 // One already here keeps what never crosses the network, such as a body it has made.
-                for (const FProperty* Property : Type->GetProperties())
+                for (const FNetField& Field : Type->GetNetWholeFields())
                 {
-                    if (Property->IsNetSerialized())
+                    if (bForThisClient || Field.Audience == ENetAudience::Everyone)
                     {
-                        Property->CopyCompleteValue_InContainer(Live, Staged);
+                        Field.Property->CopyCompleteValue_InContainer(Live, Staged);
                     }
                 }
             }
@@ -257,200 +253,98 @@ namespace Lumina::Net
         return (Encoded & 1u) ? (NetGUID_DynamicStart + (Encoded >> 1)) : (Encoded >> 1);
     }
 
-    void CollectComponentFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
-                                    bool bBaseline, FComponentRepState* DiffState, TVector<FComponentRepOut>& Out, const FNetDirty* Changed)
+    bool HasAudiences(ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity)
     {
-        LUMINA_PROFILE_SCOPE();
-
-        // Elements are reused so each block keeps its capacity instead of being freed and remade.
-        int32 Emitted = 0;
-
-        FNetReplicationScratch& Scratch = State.ReplicationScratch;
-        TVector<uint8>&  CurBytes   = Scratch.FieldBytes;
-        TVector<uint32>& CurOffsets = Scratch.FieldOffsets;
-        TVector<uint8>&  Mask       = Scratch.Mask;
-
-        Scratch.HookBytes.Reset();
-
-        // BindWriters sets the hooks so refs mint into the outgoing maps exactly as a live write would.
-        FNetArchive HookSrc(Scratch.HookBytes);
-        Net::BindWriters(HookSrc, State);
-
-        auto NextOut = [&]() -> FComponentRepOut&
-        {
-            FComponentRepOut& C = (Emitted < Out.Num()) ? Out[Emitted] : Out.EmplaceGetRef();
-            ++Emitted;
-            C.Block.Reset();
-            return C;
-        };
-
-        // A client builds the entity from its spawn or its map, so only what came after the first diff has to arrive whole.
-        const FComponentRepState* Told = DiffState != nullptr ? DiffState : Registry.TryGet<ECS::Read<FComponentRepState>>(Entity);
-        const bool bMayGain = Told != nullptr && !Told->LastSent.IsEmpty();
-
-        if (DiffState == nullptr && Told != nullptr)
-        {
-            // Its map gave a joiner everything the entity was authored with.
-            for (const FComponentRepState::FRemoved& Lost : Told->Removed)
-            {
-                FComponentRepOut& C = NextOut();
-                C.WireIndex = Lost.WireIndex;
-                C.News = EComponentNews::Removed;
-            }
-        }
-
-        const auto TellLost = [&](uint32 WireIndex)
-        {
-            FComponentRepOut& C = NextOut();
-            C.WireIndex = WireIndex;
-            C.News = EComponentNews::Removed;
-            DiffState->Removed.Emplace(WireIndex, State.PropertyChange);
-        };
-
-        const auto Compare = [&](uint32 WireIndex, CStruct* St, void* Ptr)
-        {
-            // Current field bytes, flat; compare to the last-sent baseline to build the changed-field mask.
-            St->NetSerializeSyncFlat(HookSrc, Ptr, CurBytes, CurOffsets);
-            const uint32 N = CurOffsets.IsEmpty() ? 0u : (uint32)CurOffsets.Num() - 1u;
-
-            const FRepFieldSnapshot* Before = Told != nullptr ? Told->LastSent.Find(WireIndex) : nullptr;
-            const bool bWhole  = bMayGain && (Before == nullptr || (bBaseline && !Before->Whole.IsEmpty()));
-            const bool bGained = DiffState != nullptr && Before == nullptr;
-
-            FRepFieldSnapshot* Base = DiffState != nullptr ? &DiffState->LastSent[WireIndex] : nullptr;
-            if (bGained)
-            {
-                Base->Added = State.PropertyChange;
-                DiffState->Removed.RemoveAll([WireIndex](const FComponentRepState::FRemoved& R) { return R.WireIndex == WireIndex; });
-            }
-
-            // A layout change makes the old snapshot meaningless, so every field counts as changed.
-            const bool bBaseUsable = Base != nullptr && Base->Num() == N;
-
-            if (Base != nullptr)
-            {
-                Base->Changed.SetNum(N, State.PropertyChange);
-            }
-
-            const uint32 MaskBytes = (N + 7) / 8;
-            Mask.Reset();
-            Mask.SetNum(MaskBytes, 0);
-
-            bool bAny = false;
-            for (uint32 i = 0; i < N; ++i)
-            {
-                const uint32 Size = CurOffsets[i + 1] - CurOffsets[i];
-
-                const bool bChanged = bBaseline || !bBaseUsable
-                    || Base->FieldSize(i) != Size
-                    || Memory::Memcmp(Base->FieldData(i), CurBytes.GetData() + CurOffsets[i], Size) != 0;
-
-                if (bChanged)
-                {
-                    if (Base != nullptr)
-                    {
-                        Base->Changed[i] = State.PropertyChange;
-                    }
-                    Mask[i >> 3] |= static_cast<uint8>(1u << (i & 7));
-                    bAny = true;
-                }
-            }
-
-            if (Base != nullptr && (bAny || !bBaseUsable))
-            {
-                Base->Bytes.Reset();
-                Base->Bytes.Append(CurBytes.begin(), CurBytes.end());
-                Base->Offsets.Reset();
-                Base->Offsets.Append(CurOffsets.begin(), CurOffsets.end());
-            }
-
-            // A component without fields still goes out once, so the client gains the tag too.
-            if (!bBaseline && !bAny && !bGained)
-            {
-                return;
-            }
-
-            FComponentRepOut& C = NextOut();
-            C.WireIndex = WireIndex;
-            C.News = bWhole ? EComponentNews::Whole : EComponentNews::Fields;
-            if (bWhole)
-            {
-                FNetArchive Writer(C.Block);
-                Net::BindWriters(Writer, State);
-                WriteWhole(Writer, State.ReplTypes, WireIndex, Ptr);
-                if (Base != nullptr)
-                {
-                    Base->Whole = C.Block;
-                }
-            }
-            C.Block.Append(Mask);
-            for (uint32 i = 0; i < N; ++i)
-            {
-                if (Mask[i >> 3] & (1u << (i & 7)))
-                {
-                    const uint8* Field = CurBytes.GetData() + CurOffsets[i];
-                    C.Block.Append(Field, Field + (CurOffsets[i + 1] - CurOffsets[i]));
-                }
-            }
-        };
-
-        if (Changed != nullptr && !Changed->bEverything && DiffState != nullptr && !bBaseline && !DiffState->LastSent.IsEmpty())
-        {
-            for (uint32 Word = 0; Word < std::size(Changed->Components); ++Word)
-            {
-                for (uint64 Left = Changed->Components[Word]; Left != 0; Left &= Left - 1)
-                {
-                    const uint32 WireIndex = Word * 64 + static_cast<uint32>(std::countr_zero(Left));
-                    CStruct* Type = State.ReplTypes.ByIndex[WireIndex].Struct;
-                    ECS::FSparseSet* Set = Registry.FindStorage(static_cast<ECS::FComponentTypeID>(Type->GetComponentOps()->TypeId));
-                    if (Set != nullptr && Set->Contains(Entity))
-                    {
-                        Compare(WireIndex, Type, Set->GetRaw(Entity));
-                    }
-                    else if (DiffState->LastSent.Remove(WireIndex))
-                    {
-                        TellLost(WireIndex);
-                    }
-                }
-            }
-        }
-        else
-        {
-            // A baseline reaches one client, so a removal waits for the next diff, which every client receives.
-            if (DiffState != nullptr && !bBaseline)
-            {
-                DiffState->LastSent.RemoveAll([&](const auto& Pair)
-                {
-                    const bool bHeld = State.ReplTypes.ByIndex[Pair.Key].Struct->GetComponentOps()->Has(Registry, Entity);
-                    if (!bHeld) { TellLost(Pair.Key); }
-                    return !bHeld;
-                });
-            }
-            ForEachReplicatedComponent(Registry, State.ReplTypes, Entity, Compare);
-        }
-
-        Out.SetNum(Emitted);
+        const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
+        return (Scripts != nullptr && Algo::AnyOf(Scripts->Scripts, [](const TStrongObjectPtr<CEntityScript>& Script) { return Script != nullptr && Script->GetClass()->HasNetAudiences(); }))
+            || Algo::AnyOf(State.ReplTypes.WithAudiences, [&](uint32 WireIndex) { return State.ReplTypes.ByIndex[WireIndex].Struct->GetComponentOps()->Has(Registry, Entity); });
     }
 
-    void WriteEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, const TVector<FComponentRepOut>* Components)
+    namespace
     {
-        LUMINA_PROFILE_SCOPE();
-        // Recipient-independent, so the same precomputed blocks serve every recipient.
-        uint16 Count = Components ? static_cast<uint16>(Components->Num()) : 0;
-        Ar << Count;
-        if (Components != nullptr)
+        void KeepFields(FRepFieldSnapshot& Snapshot, const TVector<uint8>& Bytes, const TVector<uint32>& Offsets)
         {
-            for (const FComponentRepOut& C : *Components)
-            {
-                WriteNews(Ar, C.WireIndex, C.News);
-                if (!C.Block.IsEmpty())
-                {
-                    Ar.Serialize(const_cast<uint8*>(C.Block.GetData()), static_cast<int64>(C.Block.Num()));
-                }
-            }
+            Snapshot.Bytes.Reset();
+            Snapshot.Bytes.Append(Bytes.begin(), Bytes.end());
+            Snapshot.Offsets.Reset();
+            Snapshot.Offsets.Append(Offsets.begin(), Offsets.end());
         }
 
-        WriteNetGuid(Ar, GetReplicatedParentGuid(Registry, Entity));
+        bool Differs(const FRepFieldSnapshot& Snapshot, const FNetDiffer& Differ, uint32 Field)
+        {
+            const uint32 Size = Differ.Offsets[Field + 1] - Differ.Offsets[Field];
+            return Snapshot.FieldSize(Field) != Size || Memory::Memcmp(Snapshot.FieldData(Field), Differ.Bytes.GetData() + Differ.Offsets[Field], Size) != 0;
+        }
+    }
+
+    bool DiffComponent(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, FComponentRepState& Sent, uint32 WireIndex, bool bAsked)
+    {
+        CStruct* const Type = State.ReplTypes.ByIndex[WireIndex].Struct;
+        const ECS::FSparseSet* const Pool = Registry.FindStorage(static_cast<ECS::FComponentTypeID>(Type->GetComponentOps()->TypeId));
+        const auto IsThisType = [WireIndex](const FComponentRepState::FRemoved& Lost) { return Lost.WireIndex == WireIndex; };
+        if (Pool == nullptr || !Pool->Contains(Entity))
+        {
+            // Told even when no change of it ever was, since clients may have it from the map or the spawn.
+            Sent.LastSent.Remove(WireIndex);
+            Sent.Removed.RemoveAll(IsThisType);
+            Sent.Removed.Emplace(WireIndex, State.PropertyChange);
+            return true;
+        }
+
+        FRepFieldSnapshot* Snapshot = Sent.LastSent.Find(WireIndex);
+        Differ.bNeedsMint = false;
+        if (Snapshot == nullptr && !bAsked && !Pool->HasChangedSince(Entity, Sent.ToldTick))
+        {
+            return false;
+        }
+        const uint32 AddedTick = Pool->GetAddedTick(Entity);
+        const bool bGained = Snapshot != nullptr ? Snapshot->AddedTick != AddedTick : Pool->HasAddedSince(Entity, Sent.ToldTick);
+        const bool bWhole  = bGained || (Snapshot == nullptr && Type->FollowsWhole());
+
+        // A tag has no storage, only its presence.
+        void* const Data = Pool->GetRaw(Entity);
+        Type->NetSerializeSyncFlat(Differ.Hooks, Data, Differ.Bytes, Differ.Offsets);
+        Differ.Whole.Reset();
+        if (bWhole)
+        {
+            FNetArchive Writer(Differ.Whole);
+            Writer.CopyReferenceHooks(Differ.Hooks);
+            WriteWhole(Writer, State.ReplTypes, WireIndex, Data, ENetRecipient::Anyone);
+        }
+        if (Differ.bNeedsMint)
+        {
+            return false;
+        }
+
+        const uint32 Count  = static_cast<uint32>(Differ.Offsets.Num()) - 1u;
+        const bool   bFresh = Snapshot == nullptr || bGained;
+        if (Snapshot == nullptr)
+        {
+            Snapshot = &Sent.LastSent.Add(WireIndex);
+        }
+        Snapshot->AddedTick = AddedTick;
+        Snapshot->Changed.SetNum(Count, State.PropertyChange);
+        if (bWhole)
+        {
+            Snapshot->WholeAt = State.PropertyChange;
+            Snapshot->Whole   = Differ.Whole;
+            Sent.Removed.RemoveAll(IsThisType);
+        }
+
+        bool bNews = bWhole;
+        for (uint32 Field = 0; Field < Count; ++Field)
+        {
+            if (bFresh || Differs(*Snapshot, Differ, Field))
+            {
+                Snapshot->Changed[Field] = State.PropertyChange;
+                bNews = true;
+            }
+        }
+        if (bNews)
+        {
+            KeepFields(*Snapshot, Differ.Bytes, Differ.Offsets);
+        }
+        return bNews;
     }
 
     void ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity)
@@ -489,13 +383,13 @@ namespace Lumina::Net
                 St->GetComponentOps()->Remove(Registry, Entity);
                 continue;
             }
-            if (News == EComponentNews::Whole && !ReadWhole(Ar, Registry, Entity, St))
+            if (News == EComponentNews::Whole && !ReadWhole(Ar, Registry, Entity, St, false))
             {
                 return;
             }
 
             // The bitmask width is the struct's replicated-field count, the same on both peers.
-            const uint32 N = St->GetNetSyncPropertyCount();
+            const uint32 N = static_cast<uint32>(St->GetNetFields().Num());
             const uint32 MaskBytes = (N + 7) / 8;
             Mask.Reset();
             Mask.SetNum(MaskBytes, 0);
@@ -581,158 +475,68 @@ namespace Lumina::Net
         return Hz > 0.0 ? 1.0 / Hz : 0.0;
     }
 
-    bool CollectScriptFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
-                                 bool bBaseline, FComponentRepState* DiffState, TVector<FScriptRepOut>& Out)
+    bool DiffScripts(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, FComponentRepState& Sent, bool& bHeldBack)
     {
-        LUMINA_PROFILE_SCOPE();
-        Out.Reset();
-
         const SEntityScriptComponent* Component = ScriptsOf(Registry, Entity);
         if (Component == nullptr)
         {
             return false;
         }
 
-        if (DiffState != nullptr)
+        const auto IsGone = [Component](const auto& Pair)
         {
-            auto IsLiveScript = [Component](const FObjectHandle& Handle)
-            {
-                return Algo::Contains(Component->Scripts, Handle, [](const TStrongObjectPtr<CEntityScript>& S) { return FObjectHandle(S.Get()); });
-            };
-            DiffState->ScriptLastSent.RemoveAll([&IsLiveScript](const auto& Pair) { return !IsLiveScript(Pair.Key); });
-            DiffState->ScriptFieldSentTime.RemoveAll([&IsLiveScript](const auto& Pair) { return !IsLiveScript(Pair.Key); });
-        }
+            return !Algo::Contains(Component->Scripts, Pair.Key, [](const TStrongObjectPtr<CEntityScript>& S) { return FObjectHandle(S.Get()); });
+        };
+        Sent.ScriptLastSent.RemoveAll(IsGone);
+        Sent.ScriptFieldSentTime.RemoveAll(IsGone);
 
-        FNetReplicationScratch& Scratch = State.ReplicationScratch;
-        TVector<uint8>&      CurBytes      = Scratch.FieldBytes;
-        TVector<uint32>&     CurOffsets    = Scratch.FieldOffsets;
-        TVector<FProperty*>& Fields        = Scratch.Fields;
-        TVector<uint8>&      Held          = Scratch.Held;
-        TVector<uint8>&      Merged        = Scratch.Merged;
-        TVector<uint32>&     MergedOffsets = Scratch.MergedOffsets;
-        bool bAnyHeld = false;
+        bool bNews = false;
         const double Now = PlatformTime::Seconds();
-
-        Scratch.HookBytes.Reset();
-        FNetArchive HookSrc(Scratch.HookBytes);
-        Net::BindWriters(HookSrc, State);
-
-        for (int32 Index = 0; Index < Component->Scripts.Num(); ++Index)
+        for (const TStrongObjectPtr<CEntityScript>& Held : Component->Scripts)
         {
-            CEntityScript* Script = Component->Scripts[Index].Get();
-            if (Script == nullptr)
-            {
-                continue;
-            }
-            CClass* Class = Script->GetClass();
-            if (Class->GetNetSyncPropertyCount() == 0)
+            CEntityScript* const Script = Held.Get();
+            const TSpan<const FNetField> Fields = Script != nullptr ? Script->GetClass()->GetNetFields() : TSpan<const FNetField>();
+            if (Fields.IsEmpty())
             {
                 continue;
             }
 
-            Class->NetSerializeSyncFlat(HookSrc, Script, CurBytes, CurOffsets);
-            const uint32 N = CurOffsets.IsEmpty() ? 0u : (uint32)CurOffsets.Num() - 1u;
+            const FObjectHandle Handle(Script);
+            const bool bFresh = !Sent.ScriptLastSent.Contains(Handle);
+            FRepFieldSnapshot& Snapshot = Sent.ScriptLastSent[Handle];
+            Snapshot.Changed.SetNum(Fields.Num(), State.PropertyChange);
+            Script->GetClass()->NetSerializeSyncFlat(Differ.Hooks, Script, Differ.Bytes, Differ.Offsets);
 
-            const FObjectHandle ScriptHandle(Script);
-            FRepFieldSnapshot* Base = DiffState != nullptr ? &DiffState->ScriptLastSent[ScriptHandle] : nullptr;
-            const bool bBaseUsable = Base != nullptr && Base->Num() == N;
-            if (Base != nullptr)
+            // Rebuilt field by field, since one that waits keeps its old bytes and so still reads as changed.
+            FRepFieldSnapshot Next;
+            Next.Offsets.Add(0u);
+            for (int32 Field = 0; Field < Fields.Num(); ++Field)
             {
-                Base->Changed.SetNum(N, State.PropertyChange);
-            }
-
-            FScriptRepOut Rep;
-            Rep.ScriptIndex = Index;
-            Rep.Block.SetNum((N + 7) / 8, 0);
-
-            Held.Init(0, N);
-            bool bFieldsResolved = false;
-
-            bool bAny = false;
-            bool bHeldHere = false;
-            for (uint32 i = 0; i < N; ++i)
-            {
-                const uint32 Size = CurOffsets[i + 1] - CurOffsets[i];
-                const bool bChanged = bBaseline || !bBaseUsable
-                    || Base->FieldSize(i) != Size
-                    || Memory::Memcmp(Base->FieldData(i), CurBytes.GetData() + CurOffsets[i], Size) != 0;
-                if (!bChanged)
+                bool bChanged = bFresh || Differs(Snapshot, Differ, Field);
+                const double Interval = bChanged && !bFresh ? MinSendInterval(Fields[Field].Property) : 0.0;
+                if (Interval > 0.0)
                 {
-                    continue;
+                    TVector<double>& SentTimes = Sent.ScriptFieldSentTime[Handle];
+                    SentTimes.SetNum(Fields.Num(), -1.0e9);
+                    bChanged = Now - SentTimes[Field] >= Interval;
+                    if (bChanged) { SentTimes[Field] = Now; }
+                    else          { bHeldBack = true; }
                 }
-
-                // A rate-limited field that went out too recently waits, keeping its old baseline so it still reads as changed.
-                if (!bBaseline && bBaseUsable && DiffState != nullptr)
+                if (bChanged)
                 {
-                    if (!bFieldsResolved)
-                    {
-                        Class->GetNetSyncProperties(Fields);
-                        bFieldsResolved = true;
-                    }
-                    const double Interval = i < static_cast<uint32>(Fields.Num()) ? MinSendInterval(Fields[i]) : 0.0;
-                    if (Interval > 0.0)
-                    {
-                        TVector<double>& SentTimes = DiffState->ScriptFieldSentTime[ScriptHandle];
-                        SentTimes.SetNum(N, -1.0e9);
-                        if (Now - SentTimes[i] < Interval)
-                        {
-                            Held[i] = 1;
-                            bHeldHere = true;
-                            continue;
-                        }
-                        SentTimes[i] = Now;
-                    }
+                    Snapshot.Changed[Field] = State.PropertyChange;
+                    bNews = true;
+                    Next.Bytes.Append(Differ.Bytes.GetData() + Differ.Offsets[Field], Differ.Offsets[Field + 1] - Differ.Offsets[Field]);
                 }
-
-                if (Base != nullptr)
+                else
                 {
-                    Base->Changed[i] = State.PropertyChange;
+                    Next.Bytes.Append(Snapshot.FieldData(Field), Snapshot.FieldSize(Field));
                 }
-                Rep.Block[i >> 3] |= static_cast<uint8>(1u << (i & 7));
-                bAny = true;
+                Next.Offsets.Add(static_cast<uint32>(Next.Bytes.Num()));
             }
-
-            if (Base != nullptr && !bHeldHere)
-            {
-                Base->Bytes.Reset();
-                Base->Bytes.Append(CurBytes.begin(), CurBytes.end());
-                Base->Offsets.Reset();
-                Base->Offsets.Append(CurOffsets.begin(), CurOffsets.end());
-            }
-            else if (Base != nullptr)
-            {
-                Merged.Reset();
-                MergedOffsets.Init(0u, 1);
-                for (uint32 i = 0; i < N; ++i)
-                {
-                    const uint8* Source = Held[i] ? Base->FieldData(i) : CurBytes.GetData() + CurOffsets[i];
-                    const uint32 Size = Held[i] ? Base->FieldSize(i) : CurOffsets[i + 1] - CurOffsets[i];
-                    Merged.Append(Source, Size);
-                    MergedOffsets.Add(static_cast<uint32>(Merged.Num()));
-                }
-                Base->Bytes.Reset();
-                Base->Bytes.Append(Merged.begin(), Merged.end());
-                Base->Offsets.Reset();
-                Base->Offsets.Append(MergedOffsets.begin(), MergedOffsets.end());
-                bAnyHeld = true;
-            }
-
-            if (!bAny)
-            {
-                continue;
-            }
-
-            for (uint32 i = 0; i < N; ++i)
-            {
-                if (Rep.Block[i >> 3] & (1u << (i & 7)))
-                {
-                    const uint8* Field = CurBytes.GetData() + CurOffsets[i];
-                    Rep.Block.Append(Field, Field + (CurOffsets[i + 1] - CurOffsets[i]));
-                }
-            }
-            Out.Add(Move(Rep));
+            KeepFields(Snapshot, Next.Bytes, Next.Offsets);
         }
-        return bAnyHeld;
+        return bNews;
     }
 
     void WriteScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -769,99 +573,98 @@ namespace Lumina::Net
         return Count;
     }
 
-    void WriteEntityScripts(FNetArchive& Ar, const TVector<FScriptRepOut>& Scripts)
-    {
-        WriteVarUInt(Ar, (uint32)Scripts.Num());
-        for (const FScriptRepOut& Rep : Scripts)
-        {
-            WriteVarUInt(Ar, Rep.ScriptIndex);
-            if (!Rep.Block.IsEmpty())
-            {
-                Ar.Serialize(const_cast<uint8*>(Rep.Block.GetData()), static_cast<int64>(Rep.Block.Num()));
-            }
-        }
-    }
-
     namespace
     {
         // A field mask and the fields it names, as NetReadSyncMasked takes them, straight from the bytes the last diff kept.
-        void WriteFieldsSince(FNetArchive& Ar, const FRepFieldSnapshot& Snapshot, uint32 Since)
+        void WriteFieldsSince(FNetArchive& Ar, const FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields, uint32 Since, ENetRecipient To)
         {
             const uint32 Count = Snapshot.Num();
             for (uint32 First = 0; First < Count; First += 8)
             {
                 uint8 Bits = 0;
-                for (uint32 i = First; i < Math::Min(First + 8, Count); ++i)
+                for (uint32 Field = First; Field < Math::Min(First + 8, Count); ++Field)
                 {
-                    Bits |= Snapshot.Changed[i] > Since ? static_cast<uint8>(1u << (i - First)) : uint8(0);
+                    Bits |= Snapshot.IsNews(Field, Fields[Field], Since, To) ? static_cast<uint8>(1u << (Field - First)) : uint8(0);
                 }
                 Ar << Bits;
             }
-            for (uint32 i = 0; i < Count; ++i)
+            for (uint32 Field = 0; Field < Count; ++Field)
             {
-                if (Snapshot.Changed[i] > Since && Snapshot.FieldSize(i) > 0)
+                if (Snapshot.FieldSize(Field) > 0 && Snapshot.IsNews(Field, Fields[Field], Since, To))
                 {
-                    Ar.Serialize(const_cast<uint8*>(Snapshot.FieldData(i)), static_cast<int64>(Snapshot.FieldSize(i)));
+                    Ar.Serialize(const_cast<uint8*>(Snapshot.FieldData(Field)), static_cast<int64>(Snapshot.FieldSize(Field)));
                 }
             }
         }
     }
 
-    void WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, const FComponentRepState& State, uint32 Since)
+    bool WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, const FComponentRepState& Sent, uint32 Since, ENetRecipient To)
     {
-        uint16 Components = 0;
-        for (const auto& [WireIndex, Snapshot] : State.LastSent)
+        const auto ForEachComponent = [&](auto&& Func)
         {
-            Components += Snapshot.HasNewsSince(Since) ? 1 : 0;
-        }
-        for (const FComponentRepState::FRemoved& Removed : State.Removed)
+            for (const auto& [WireIndex, Snapshot] : Sent.LastSent)
+            {
+                const TSpan<const FNetField> Fields = State.ReplTypes.ByIndex[WireIndex].Struct->GetNetFields();
+                if (Snapshot.HasNewsSince(Fields, Since, To))
+                {
+                    Func(WireIndex, Snapshot, Fields);
+                }
+            }
+        };
+        const SEntityScriptComponent* Component = Sent.ScriptLastSent.IsEmpty() ? nullptr : ScriptsOf(Registry, Entity);
+        const auto ForEachScript = [&](auto&& Func)
+        {
+            for (int32 Index = 0; Component != nullptr && Index < Component->Scripts.Num(); ++Index)
+            {
+                const CEntityScript* Script = Component->Scripts[Index].Get();
+                const FRepFieldSnapshot* Snapshot = Sent.ScriptLastSent.Find(FObjectHandle(Script));
+                if (Snapshot != nullptr && Snapshot->HasNewsSince(Script->GetClass()->GetNetFields(), Since, To))
+                {
+                    Func(static_cast<uint32>(Index), *Snapshot, Script->GetClass()->GetNetFields());
+                }
+            }
+        };
+
+        uint16 Components = 0;
+        uint32 Scripts    = 0;
+        ForEachComponent([&Components](auto&&...) { ++Components; });
+        ForEachScript([&Scripts](auto&&...) { ++Scripts; });
+        for (const FComponentRepState::FRemoved& Removed : Sent.Removed)
         {
             Components += Removed.At > Since ? 1 : 0;
         }
+        if (Components == 0 && Scripts == 0 && Sent.ParentAt <= Since)
+        {
+            return false;
+        }
+
         Ar << Components;
-        for (const FComponentRepState::FRemoved& Removed : State.Removed)
+        for (const FComponentRepState::FRemoved& Removed : Sent.Removed)
         {
             if (Removed.At > Since)
             {
                 WriteNews(Ar, Removed.WireIndex, EComponentNews::Removed);
             }
         }
-        for (const auto& [WireIndex, Snapshot] : State.LastSent)
+        ForEachComponent([&](uint32 WireIndex, const FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields)
         {
-            if (!Snapshot.HasNewsSince(Since))
-            {
-                continue;
-            }
-            const bool bWhole = Snapshot.Added > Since && !Snapshot.Whole.IsEmpty();
+            const bool bWhole = Snapshot.WholeAt > Since;
             WriteNews(Ar, WireIndex, bWhole ? EComponentNews::Whole : EComponentNews::Fields);
-            if (bWhole)
+            if (bWhole && !Snapshot.Whole.IsEmpty())
             {
                 Ar.Serialize(const_cast<uint8*>(Snapshot.Whole.GetData()), static_cast<int64>(Snapshot.Whole.Num()));
             }
-            WriteFieldsSince(Ar, Snapshot, bWhole ? Snapshot.Added : Since);
-        }
-        WriteNetGuid(Ar, State.ParentGuid);
+            WriteFieldsSince(Ar, Snapshot, Fields, Since, To);
+        });
+        WriteNetGuid(Ar, Sent.ParentGuid);
 
-        const SEntityScriptComponent* Component = State.ScriptLastSent.IsEmpty() ? nullptr : ScriptsOf(Registry, Entity);
-        const auto ForEachScript = [&](auto&& Func)
-        {
-            for (int32 Index = 0; Component != nullptr && Index < Component->Scripts.Num(); ++Index)
-            {
-                const FRepFieldSnapshot* Snapshot = State.ScriptLastSent.Find(FObjectHandle(Component->Scripts[Index].Get()));
-                if (Snapshot != nullptr && Snapshot->HasNewsSince(Since))
-                {
-                    Func(static_cast<uint32>(Index), *Snapshot);
-                }
-            }
-        };
-        uint32 Scripts = 0;
-        ForEachScript([&Scripts](uint32, const FRepFieldSnapshot&) { ++Scripts; });
         WriteVarUInt(Ar, Scripts);
-        ForEachScript([&Ar, Since](uint32 Index, const FRepFieldSnapshot& Snapshot)
+        ForEachScript([&](uint32 Index, const FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields)
         {
             WriteVarUInt(Ar, Index);
-            WriteFieldsSince(Ar, Snapshot, Since);
+            WriteFieldsSince(Ar, Snapshot, Fields, Since, To);
         });
+        return true;
     }
 
     void ReadEntityScripts(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -870,7 +673,6 @@ namespace Lumina::Net
         const uint32 Count = ReadVarUInt(Ar);
 
         FNetReplicationScratch& Scratch = Registry.Ctx().Find<FNetWorldState>()->ReplicationScratch;
-        TVector<FProperty*>& Props = Scratch.Fields;
         TVector<uint8>&      Mask  = Scratch.Mask;
         TVector<char>&       Names = Scratch.Names;
 
@@ -894,8 +696,8 @@ namespace Lumina::Net
             }
 
             CClass* Class = Script->GetClass();
-            Class->GetNetSyncProperties(Props);
-            const uint32 N = (uint32)Props.Num();
+            const TSpan<const FNetField> Fields = Class->GetNetFields();
+            const uint32 N = (uint32)Fields.Num();
             Mask.Init(0, (N + 7) / 8);
             if (!Mask.IsEmpty())
             {
@@ -911,7 +713,7 @@ namespace Lumina::Net
             {
                 if (Mask[Field >> 3] & (1u << (Field & 7)))
                 {
-                    const char* FieldName = *Props[Field]->GetPropertyName();
+                    const char* FieldName = *Fields[Field].Property->GetPropertyName();
                     Names.Append(FieldName, FieldName + strlen(FieldName));
                     Names.Add('\0');
                 }
@@ -942,7 +744,7 @@ namespace Lumina::Net
         AppendFramedMessage(Batch, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
     }
 
-    void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity)
+    void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, ENetRecipient To)
     {
         LUMINA_PROFILE_SCOPE();
         struct FSpawnComponent { uint32 WireIndex; void* Data; };
@@ -967,7 +769,7 @@ namespace Lumina::Net
         for (const FSpawnComponent& Component : Components)
         {
             WriteVarUInt(Ar, Component.WireIndex);
-            WriteWhole(Ar, State.ReplTypes, Component.WireIndex, Component.Data);
+            WriteWhole(Ar, State.ReplTypes, Component.WireIndex, Component.Data, To);
         }
 
         WriteNetGuid(Ar, GetReplicatedParentGuid(Registry, Entity));
@@ -990,7 +792,7 @@ namespace Lumina::Net
                 return;
             }
             CStruct* St = Types.ByIndex[Index].Struct;
-            if (!ReadWhole(Ar, Registry, Entity, St))
+            if (!ReadWhole(Ar, Registry, Entity, St, true))
             {
                 return;
             }
@@ -1010,7 +812,7 @@ namespace Lumina::Net
         ApplyReplicatedParent(Registry, Entity, ParentGuid);
     }
 
-    void WriteScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
+    void WriteScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, ENetRecipient To)
     {
         const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
         const uint32 Count = Component != nullptr ? (uint32)Component->Scripts.Num() : 0u;
@@ -1018,7 +820,7 @@ namespace Lumina::Net
         {
             if (CEntityScript* Script = Component->Scripts[Index].Get())
             {
-                Script->GetClass()->NetSerializeAll(Ar, Script);
+                Script->GetClass()->NetSerializeWhole(Ar, Script, To);
             }
         }
     }
@@ -1034,7 +836,7 @@ namespace Lumina::Net
                 Ar.SetHasError(true);
                 return;
             }
-            Script->GetClass()->NetSerializeAll(Ar, Script);
+            Script->GetClass()->NetSerializeWhole(Ar, Script);
         }
     }
 
@@ -1202,11 +1004,16 @@ namespace Lumina::Net
             return Obj;
         }
 
+        const FString& DocumentKey(const SUIDocumentRef& Ref)
+        {
+            return !Ref.Guid.IsEmpty() ? Ref.Guid : Ref.Path;
+        }
+
         // Get-or-assign a stable index for an asset ref, keyed by GUID (else Path) so it dedupes.
         uint32 NetAsset_GetOrAssign(FNetAssetMap& Map, const SUIDocumentRef& Ref)
         {
             if (Ref.IsNull()) { return 0; }
-            const FString& Key = !Ref.Guid.IsEmpty() ? Ref.Guid : Ref.Path;
+            const FString& Key = DocumentKey(Ref);
             auto It = Map.KeyToIndex.Find(Key);
             if (It != nullptr) { return (*It); }
             uint32 Index = 0;
@@ -1283,6 +1090,33 @@ namespace Lumina::Net
         Ar.ObjectToNetIndex   = [&State](CObject* O)        { return NetObj_GetOrAssign(State.OutObjects, O); };
         Ar.DocumentRefToNetIndex = [&State](const SUIDocumentRef& R) { return NetAsset_GetOrAssign(State.OutAssets, R); };
         Ar.NameToNetIndex     = [&State](const FName& N)     { return NetName_GetOrAssign(State.OutNames, N); };
+    }
+
+    void BindMinting(FNetDiffer& Differ, FNetWorldState& State)
+    {
+        BindWriters(Differ.Hooks, State);
+    }
+
+    void BindLooking(FNetDiffer& Differ, const FNetWorldState& State)
+    {
+        const auto Look = [&Differ](const auto& Indices, const auto& Key) -> uint32
+        {
+            const uint32* const Index = Indices.Find(Key);
+            Differ.bNeedsMint |= Index == nullptr;
+            return Index != nullptr ? *Index : 0u;
+        };
+        FNetArchive& Ar = Differ.Hooks;
+        Ar.EntityToNetGUID  = [&State](uint32 Raw) { return EntityToNetGuid(State, Raw); };
+        Ar.ObjectToNetIndex = [&State, Look](CObject* Object)
+        {
+            const FGuid Guid = Object != nullptr ? Object->GetGUID() : FGuid::Invalid();
+            return Guid.IsValid() ? Look(State.OutObjects.GuidToIndex, Guid) : 0u;
+        };
+        Ar.DocumentRefToNetIndex = [&State, Look](const SUIDocumentRef& Ref)
+        {
+            return Ref.IsNull() ? 0u : Look(State.OutAssets.KeyToIndex, DocumentKey(Ref));
+        };
+        Ar.NameToNetIndex = [&State, Look](const FName& Name) { return Name.IsNone() ? 0u : Look(State.OutNames.KeyToIndex, Name); };
     }
 
     void BindEntityIds(FNetArchive& Ar, FNetWorldState& State)

@@ -722,7 +722,7 @@ internal sealed class TypeLibrary
         AddIfSet(nameof(PropertyAttribute.Change), Meta.Change);
         if (Meta.Has(ESpecifier.Sync))
         {
-            Result.Add(new(nameof(ESpecifier.Sync), (Meta.Sync & Lumina.ESyncFlags.FromOwner) != 0 ? "FromOwner" : ""));
+            Result.Add(new(nameof(ESpecifier.Sync), Meta.Sync == Lumina.ESyncFlags.None ? "" : Meta.Sync.ToString()));
             if (Meta.Quantize > 0.0)
             {
                 Result.Add(new(nameof(PropertyAttribute.Quantize), Meta.Quantize.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));

@@ -7,11 +7,12 @@
 #include "Containers/Vector.h"
 #include "Containers/Function.h"
 #include "Containers/FunctionRef.h"
+#include "Core/Object/Class.h"
+#include "Core/Serialization/NetArchive.h"
 #include "Net/INetworkTransport.h"
 
 namespace Lumina
 {
-    class FNetArchive;
     class INetworkTransport;
     class CObject;
     struct FScriptRpcCall;
@@ -25,22 +26,24 @@ namespace Lumina
     enum class ESendMode : uint8;
     enum class ENetMessage : uint8;
 
-    // This networked entity has replicated property changes pending, which the host sends on its next tick.
+    // Host, this networked entity has news waiting for the next diff, which always looks at its scripts and its parent.
     struct FNetDirty
     {
-        static constexpr uint32 kNameable = 256;
+        static constexpr uint32 kMaxComponentTypes = 1024;
 
         // By wire index, the components written, gained or lost since the last diff.
-        uint64 Components[kNameable / 64] = {};
+        uint64 Components[kMaxComponentTypes / 64] = {};
 
-        // Set unless every change was named, and then all of its components are compared.
-        bool bEverything = true;
+        // Another client owns it now, so what only its owner or everyone else may have goes out again.
+        bool bOwnerChanged = false;
 
-        void Name(uint32 WireIndex)
-        {
-            if (WireIndex < kNameable) { Components[WireIndex / 64] |= uint64(1) << (WireIndex % 64); }
-            else                       { bEverything = true; }
-        }
+        // It was attached or detached.
+        bool bReparented = false;
+
+        // The components named go out even when nothing wrote them.
+        bool bAsked = false;
+
+        void Name(uint32 WireIndex) { Components[WireIndex / 64] |= uint64(1) << (WireIndex % 64); }
     };
 
     namespace Net
@@ -48,10 +51,8 @@ namespace Lumina
         // Max bytes for one framed message, since the length prefix is 16-bit and AppendFramedMessage drops anything larger.
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
-        // Reflection-driven entity replication keyed by a compact type hash, where a component arrives whole and then only its Sync properties follow.
-
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 12;
+        inline constexpr uint32 WireFormat = 13;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
@@ -65,58 +66,58 @@ namespace Lumina
             Whole,
         };
 
-        // Block is the changed-field bitmask then each changed field's bytes in order, after every value for Whole, and empty for Removed.
-        struct FComponentRepOut
+        // Reused buffers of one thread that compares entities, and what an archive needs to write references.
+        struct FNetDiffer
         {
-            uint32         WireIndex = 0;
-            EComponentNews News = EComponentNews::Fields;
-            TVector<uint8> Block;
+            TVector<uint8>  HookBytes;
+            FNetArchive     Hooks{ HookBytes };
+            TVector<uint8>  Bytes;
+            TVector<uint32> Offsets;
+            TVector<uint8>  Whole;
+
+            // Set when something referred to has no index yet, which only a differ made to mint may give it.
+            bool bNeedsMint = false;
         };
+
+        // Host, makes a differ that mints an index for whatever is new, or one that only looks and so runs beside others.
+        NETWORKINGRUNTIME_API void BindMinting(FNetDiffer& Differ, FNetWorldState& State);
+        NETWORKINGRUNTIME_API void BindLooking(FNetDiffer& Differ, const FNetWorldState& State);
+
+        // Host, brings what clients were told of one component up to date, and says whether that is news. A differ that needs a mint changes nothing.
+        NETWORKINGRUNTIME_API bool DiffComponent(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity,
+            FComponentRepState& Sent, uint32 WireIndex, bool bAsked);
+
+        // Host, the same for every script's Sync fields. Sets bHeldBack when a rate-limited field has to wait, so the entity stays dirty.
+        NETWORKINGRUNTIME_API bool DiffScripts(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity,
+            FComponentRepState& Sent, bool& bHeldBack);
+
+        // Whether clients are sent different states of the entity depending on which of them owns it.
+        bool HasAudiences(ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity);
 
         // The parent an update names, 0 when the entity has none that replicates.
         uint32 GetReplicatedParentGuid(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-        // A baseline emits every component and field, otherwise only changed fields and removed components, looking no further than Changed names; a given DiffState is updated and Out's storage reused.
-        NETWORKINGRUNTIME_API void CollectComponentFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
-            bool bBaseline, FComponentRepState* DiffState, TVector<FComponentRepOut>& Out, const FNetDirty* Changed = nullptr);
-
         // True when Parent replicates to clients, so a child sends its local transform, otherwise world since the client has no parent to compose against.
         bool ParentReplicates(ECS::FRegistry& Registry, ECS::FEntity Parent);
 
-        // Null Components writes an empty component block.
-        NETWORKINGRUNTIME_API void WriteEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity,
-            const TVector<FComponentRepOut>* Components = nullptr);
-
         // A spawn sends every replicated component whole, since what never changes would otherwise arrive as defaults.
-        void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
+        void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, ENetRecipient To);
         void ReadSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity);
 
         // Every script's full state, in manifest order, for the same reason.
-        void WriteScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);
+        void WriteScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, ENetRecipient To);
         void ReadScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Count);
 
         // Client, recreate/refresh components on Entity, then apply the replicated attachment link.
         NETWORKINGRUNTIME_API void ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
 
-        // One script's diff, keyed by its index on the entity. Block has the same layout as a component's.
-        struct FScriptRepOut
-        {
-            uint32         ScriptIndex = 0;
-            TVector<uint8> Block;
-        };
-
-        // Server, diff every script on Entity that declares replicated fields. Returns true when a rate-limited field was held back, so the entity stays dirty.
-        NETWORKINGRUNTIME_API bool CollectScriptFieldsInto(ECS::FRegistry& Registry, ECS::FEntity Entity, FNetWorldState& State,
-            bool bBaseline, FComponentRepState* DiffState, TVector<FScriptRepOut>& Out);
-
         // The class of every script on Entity, so a client can build a spawned entity's scripts before their fields arrive.
         void WriteScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);
         uint32 ReadScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-        void WriteEntityScripts(FNetArchive& Ar, const TVector<FScriptRepOut>& Scripts);
-
-        // The components, parent and script fields that changed after Since, as the last diff saw them. Only copies, so any thread may write any client's.
-        void WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, const FComponentRepState& State, uint32 Since);
+        // The components, parent and script fields that changed after Since, as the last diff saw them. False when none of it is To's to hear. Only copies, so any thread may write any client's.
+        NETWORKINGRUNTIME_API bool WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity,
+            const FComponentRepState& Sent, uint32 Since, ENetRecipient To);
 
         // Client, applies each script's changed fields and tells it which ones changed.
         void ReadEntityScripts(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);

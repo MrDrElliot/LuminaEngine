@@ -111,7 +111,7 @@ namespace Lumina
                     if (NetMut.Get().OwningConnectionId == Connection)
                     {
                         NetMut->OwningConnectionId = 0;
-                        State.OwnershipChanged.Add(Entity);
+                        NoteOwnerChange(Registry, State, Entity);
 
                         SNetOwnershipChangedEvent Changed;
                         Changed.Entity        = Entity;
@@ -320,6 +320,7 @@ namespace Lumina
                 SendSessionEvent(World, ENetSessionEventKind::ClientLeft, Id, ENetLeaveReason::None);
             }
             State.ClientViews.Remove(Id);
+            NetGraph::ForgetClient(*State.Registry, Id);
             State.ClientOptions.Remove(Id);
             ForgetSubLevelClient(State, Id);
             NetSimulation::OnConnectionLeft(State, Id);
@@ -452,22 +453,6 @@ namespace Lumina
         // Everything a joiner needs that relevancy will not bring it, sent reliably and in the order it must apply.
         void SendJoinBaseline(ECS::FRegistry& Registry, FNetWorldState& State, FConnectionHandle Connection)
         {
-            // Every changed map entity's state, built before the index tables so any reference it mints goes out with them.
-            TVector<uint8> StableBaselines;
-            TVector<uint8> Message;
-            for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>, ECS::Read<FComponentRepState>>())
-            {
-                const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
-                // A streamed level's entities catch up once the joiner reports that level loaded.
-                if (!Net.bReplicates || Net.NetGUID.Value == 0 || Net.NetGUID.Value >= State.SubLevelStart)
-                {
-                    continue;
-                }
-                Message.Reset();
-                CollectBaseline(Registry, State, Entity, Net.NetGUID.Value, nullptr, &Message);
-                Net::AppendFramedMessage(StableBaselines, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
-            }
-
             auto AllIndices = [](const auto& Table)
             {
                 TVector<uint32> Indices;
@@ -493,11 +478,6 @@ namespace Lumina
                 State.Transport->Send(Connection, State.MapRemovals.GetData(), static_cast<SIZE_T>(State.MapRemovals.Num()), 0, ESendMode::Reliable);
             }
 
-            // A joiner far from a map entity would otherwise only catch up once it comes into view.
-            if (!StableBaselines.IsEmpty())
-            {
-                State.Transport->Send(Connection, StableBaselines.GetData(), static_cast<SIZE_T>(StableBaselines.Num()), 0, ESendMode::Reliable);
-            }
             SendSubLevelsToJoiner(State, Connection);
         }
 
@@ -629,7 +609,7 @@ namespace Lumina
             case ENetMessage::SubLevelReady:
                 if (bServer)
                 {
-                    ApplySubLevelReady(Registry, State, Connection.Value, Data, Size);
+                    ApplySubLevelReady(State, Connection.Value, Data, Size);
                 }
                 return true;
             default:

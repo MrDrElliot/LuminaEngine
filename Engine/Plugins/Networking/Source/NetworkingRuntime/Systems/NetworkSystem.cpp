@@ -35,18 +35,6 @@ namespace Lumina
 {
     namespace NetworkSystemInternal
     {
-        const char* NetModeToString(ENetMode Mode)
-        {
-            switch (Mode)
-            {
-            case ENetMode::Standalone:      return "Standalone";
-            case ENetMode::Client:          return "Client";
-            case ENetMode::ListenServer:    return "ListenServer";
-            case ENetMode::DedicatedServer: return "DedicatedServer";
-            }
-            return "Unknown";
-        }
-
         void LogStats(FNetWorldState& State, float DeltaTime)
         {
             static const float Interval = (float)Global::GCommandLine->GetInt("netstats").Get(0);
@@ -150,10 +138,6 @@ namespace Lumina
                     LUMINA_PROFILE_SECTION("Net/Acks");
                     NetPrediction::SendAcks(Registry, State, Context.GetDeltaTime());
                 }
-                else
-                {
-                    SeedDirtyBaselines(Registry, State);
-                }
             }
             else
             {
@@ -253,7 +237,7 @@ namespace Lumina
             switch (Type)
             {
             case ENetMessage::PropertyAck:     ApplyPropertyAck(State, Sender, Msg, MsgSize); break;
-            case ENetMessage::StateRequest:    ApplyStateRequest(State, Sender, Msg, MsgSize); break;
+            case ENetMessage::StateRequest:    ApplyStateRequest(Registry, State, Sender, Msg, MsgSize); break;
             case ENetMessage::ClientTransform: ApplyClientTransform(Registry, State, Sender, ServerNow, Msg, MsgSize); break;
             case ENetMessage::MoveCommands:
                 if (Physics::IPhysicsScene* Scene = World->GetPhysicsScene())
@@ -308,6 +292,8 @@ namespace Lumina
     {
         RequireUpdate(EUpdateStage::FrameStart);
         RequireUpdate(EUpdateStage::FrameEnd);
+        // A paused host still answers its clients, who would otherwise time out.
+        RequireUpdate(EUpdateStage::Paused);
         // The frame end snapshot leaves out what expired this frame.
         RunsAfter<CLifetimeSystem>();
         // Sync fields a script wrote this frame have to be compared before the send reads them.
@@ -332,24 +318,9 @@ namespace Lumina
             return;
         }
 
-        // Lazily create the per-world net state on the first networked tick; log the role once.
-        FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
-        if (State == nullptr)
-        {
-            State = &Registry.Ctx().Emplace<FNetWorldState>();
-            State->Registry = &Registry;
-            State->Events   = &Context.GetEvents();
-            LOG_DISPLAY("[Net] World '{}' net mode = {}", *World->GetName(), NetModeToString(NetMode));
-        }
-
+        // Made as the map loaded, unless the world was standalone until now.
+        FNetWorldState* State = &AdoptWorld(World);
         const bool bServer = IsServerMode(NetMode);
-
-        // Adopt pre-placed entities into stable NetGUIDs once, before any transport activity.
-        if (!State->bStableEntitiesAdopted)
-        {
-            State->bStableEntitiesAdopted = true;
-            AdoptStableNetworkEntities(Registry, *State, bServer);
-        }
 
         if (!State->bInitialized)
         {
@@ -367,7 +338,6 @@ namespace Lumina
                 });
             }
 
-            Registry.GetSignals<SNetworkComponent>().OnDestroy.Connect<&OnNetworkComponentDestroyed>();
             StartSession(World, *State, bServer);
         }
 
@@ -376,7 +346,12 @@ namespace Lumina
             return;
         }
 
-        if (Context.GetUpdateStage() == EUpdateStage::FrameEnd)
+        // Paused is the only stage of its frame, so both halves run in it.
+        if (Context.GetUpdateStage() != EUpdateStage::FrameEnd)
+        {
+            ReceiveFrame(Context, *State, bServer);
+        }
+        if (Context.GetUpdateStage() != EUpdateStage::FrameStart)
         {
             TrackScriptSync(Registry, bServer);
             const double SendStart = PlatformTime::Seconds();
@@ -384,10 +359,16 @@ namespace Lumina
             const float SendMs = static_cast<float>((PlatformTime::Seconds() - SendStart) * 1000.0);
             State->StatsSendMsSum += SendMs;
             State->StatsSendMsMax  = Math::Max(State->StatsSendMsMax, SendMs);
-            return;
         }
+    }
 
-        State->StatsTickStart = PlatformTime::Seconds();
+    void CNetworkSystem::ReceiveFrame(const SExclusiveContext& Context, FNetWorldState& State, bool bServer)
+    {
+        using namespace NetworkSystemInternal;
+
+        CWorld*         World    = Context.GetWorld();
+        ECS::FRegistry& Registry = Context.GetRegistry();
+        State.StatsTickStart = PlatformTime::Seconds();
         if (bServer)
         {
             NetPrediction::TickBudgets(Registry, NetPrediction::FixedStepOf(World), Context.GetDeltaTime());
@@ -395,16 +376,16 @@ namespace Lumina
 
         if (bServer)
         {
-            ReleaseDepartedConnections(World, Registry, *State);
-            TickHostSession(*State);
+            ReleaseDepartedConnections(World, Registry, State);
+            TickHostSession(State);
         }
 
         // Reuse the events buffer across ticks; Service appends, so clear it first.
-        TVector<FNetworkEvent>& Events = State->ServiceEvents;
+        TVector<FNetworkEvent>& Events = State.ServiceEvents;
         Events.Reset();
         {
             LUMINA_PROFILE_SECTION("Net/Service");
-            State->Transport->Service(Events);
+            State.Transport->Service(Events);
         }
 
         for (const FNetworkEvent& Event : Events)
@@ -413,10 +394,10 @@ namespace Lumina
             switch (Event.Type)
             {
             case ENetworkEventType::Connected:
-                HandleConnected(World, *State, bServer, Event.Connection);
+                HandleConnected(World, State, bServer, Event.Connection);
                 break;
             case ENetworkEventType::Disconnected:
-                HandleDisconnected(World, *State, bServer, Event.Connection, Event.Reason);
+                HandleDisconnected(World, State, bServer, Event.Connection, Event.Reason);
                 break;
             case ENetworkEventType::Data:
                 // Every packet is a batch of length-framed messages, each led by its type byte.
@@ -424,18 +405,18 @@ namespace Lumina
                 {
                     if (MsgSize != 0)
                     {
-                        DispatchMessage(World, Registry, *State, Context.GetTime(), bServer, Event.Connection, Msg, MsgSize);
+                        DispatchMessage(World, Registry, State, Context.GetTime(), bServer, Event.Connection, Msg, MsgSize);
                     }
                 });
                 break;
             }
         }
 
-        Clock->LatestServerTime = State->LatestServerTime;
+        Clock->LatestServerTime = State.LatestServerTime;
         Clock->Smoothing        = GetDefault<CNetworkSettings>()->GetSmoothing();
-        State->StatsReceiveMsSum += (PlatformTime::Seconds() - State->StatsTickStart) * 1000.0;
+        State.StatsReceiveMsSum += (PlatformTime::Seconds() - State.StatsTickStart) * 1000.0;
 
-        RefreshNetRoles(Registry, *State, bServer);
+        RefreshNetRoles(Registry, State, bServer);
         NetPrediction::RefreshDrives(World, Registry, bServer);
 
         // Smoothing back onto the transform is done by CNetInterpolationSystem, not here.
@@ -445,11 +426,11 @@ namespace Lumina
         {
             // Keep proxy physics from fighting replication; each proxy is configured once.
             ConfigureProxyPhysics(Registry, World);
-            ReleaseHeldPoses(Registry, *State);
+            ReleaseHeldPoses(Registry, State);
 
-            if (!State->PredictedSpawns.IsEmpty())
+            if (!State.PredictedSpawns.IsEmpty())
             {
-                ExpirePredictedSpawns(Registry, *State, PlatformTime::Seconds());
+                ExpirePredictedSpawns(Registry, State, PlatformTime::Seconds());
             }
         }
     }

@@ -21,6 +21,7 @@ namespace Lumina
     struct FNetMessageRoute;
     struct FScriptRpcCall;
     struct FWorldContext;
+    enum class ENetRecipient : uint8;
 
     // Where a world was asked to connect to, or the port and options it was asked to host with.
     REFLECT()
@@ -214,7 +215,8 @@ namespace Lumina
         const FNetSchema& GetSchema();
 
         void MarkChangedComponents();
-        void WriteState(ECS::FEntity Entity, TVector<uint8>& OutBytes) const;
+        bool HasNetAudiences(ECS::FEntity Entity) const;
+        void WriteState(ECS::FEntity Entity, ENetRecipient To, TVector<uint8>& OutBytes) const;
         void ReceiveState(FNetArchive& Reader);
         void AskForState(uint32 NetId);
         void ReceiveRpc(FNetArchive& Reader, uint32 Sender);

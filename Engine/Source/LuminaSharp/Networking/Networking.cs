@@ -53,6 +53,9 @@ public static class Networking
     // The entity Connection owns, preferring one with a character controller, or FEntity.Null.
     public static FEntity PawnOf(Connection Connection) => Engine.World.Net.GetOwnedPawn(Connection.Id);
 
+    // Host only. The SNetworkComponent layers a client is sent, as a mask, which is all of them until this narrows it.
+    public static bool SetVisibleLayers(Connection Connection, uint Layers) => Engine.World.Net.SetVisibleLayers(Connection.Id, Layers);
+
     // This peer's own pawn, found by ownership.
     public static FEntity LocalPawn => PawnOf(Connection.Local);
 }
@@ -86,6 +89,9 @@ public readonly struct EntityNetwork
     public bool AssignOwnership(Connection Connection) => World.Net.SetOwner(Entity, Connection.Id);
 
     public bool DropOwnership() => AssignOwnership(Connection.Host);
+
+    // Host only. Hides the entity from one client, or shows it again. A map entity stays where the level put it and only stops updating.
+    public bool SetVisibleTo(Connection Connection, bool bVisible) => World.Net.SetVisibleTo(Entity, Connection.Id, bVisible);
 
     public uint NetId => World.Net.EntityToNetId(Entity);
 

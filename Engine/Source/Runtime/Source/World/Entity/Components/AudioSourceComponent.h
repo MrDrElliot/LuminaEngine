@@ -157,7 +157,7 @@ namespace Lumina
 		void StopWithMode(EAudioStopMode Mode);
 	};
 
-	REFLECT(Component, Replicated, Category = "Audio")
+	REFLECT(Component, Replicated = Once, Category = "Audio")
 	struct RUNTIME_API SAudioListenerComponent
 	{
 		GENERATED_BODY()

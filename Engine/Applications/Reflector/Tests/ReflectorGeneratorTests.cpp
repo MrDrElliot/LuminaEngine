@@ -242,6 +242,30 @@ public:
 
 class CEntityScript {};
 
+REFLECT(Component, Replicated = Twice)
+struct SFixtureTwice
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    float Value = 0.0f;
+};
+
+REFLECT(Component, Replicated = Once)
+struct SFixtureOnce
+{
+    GENERATED_BODY()
+
+    PROPERTY(Sync = OwnerOnly)
+    float Mine = 0.0f;
+
+    PROPERTY(Sync = SkipOwner)
+    float Theirs = 0.0f;
+
+    PROPERTY(Sync = Once)
+    float Settled = 0.0f;
+};
+
 REFLECT()
 class CFixtureScript : public CEntityScript
 {
@@ -251,6 +275,9 @@ public:
 
     PROPERTY(Sync = FromOwners)
     float Misspelled = 0.0f;
+
+    PROPERTY(Sync = Once)
+    float NeedsNoMark = 0.0f;
 
     FUNCTION(Rpc = Server)
     virtual void ToServer() {}
@@ -270,6 +297,9 @@ public:
 
         EXPECT_NE(Result.ExitCode, 0);
         EXPECT_TRUE(Result.Says("Property 'Misspelled' on 'CFixtureScript' has Sync = FromOwners")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Property 'NeedsNoMark' on 'CFixtureScript' has Sync = Once")) << Result.Output;
+        EXPECT_TRUE(Result.Says("'SFixtureTwice' has Replicated = Twice")) << Result.Output;
+        EXPECT_FALSE(Result.Says("SFixtureOnce'")) << Result.Output;
         EXPECT_TRUE(Result.Says("RPC 'ToServer' has Rpc = Server")) << Result.Output;
         EXPECT_TRUE(Result.Says("RPC 'FromAnyone' has NetFlags = Unreliable")) << Result.Output;
         EXPECT_TRUE(Result.Says("Function 'NotRemote' sets NetFlags without Rpc")) << Result.Output;

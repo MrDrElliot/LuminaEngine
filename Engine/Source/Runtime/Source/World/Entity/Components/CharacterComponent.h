@@ -226,7 +226,7 @@ namespace Lumina
         float Gravity = Physics::GEarthGravity;
 
         /** Current velocity of the character in world space. */
-        PROPERTY(Hidden, Category = "Movement", Units = "m/s")
+        PROPERTY(Hidden, Category = "Movement", Units = "m/s", Sync = Once)
         FVector3 Velocity;
 
         /** When true, the character's yaw matches the controller's look direction. */
@@ -238,21 +238,21 @@ namespace Lumina
         bool bOrientRotationToMovement = false;
 
         /** True when the character is standing on a surface. */
-        PROPERTY(ReadOnly, Category = "Movement")
+        PROPERTY(ReadOnly, Category = "Movement", Sync = Once)
         bool bGrounded = false;
 
         /** Surface normal of the ground the character stands on (world space); +Y when airborne. Use for
             slope handling and aligning effects. */
-        PROPERTY(ReadOnly, Category = "Movement")
+        PROPERTY(ReadOnly, Category = "Movement", Sync = Once)
         FVector3 GroundNormal = FVector3(0.0f, 1.0f, 0.0f);
 
         /** Entity the character is standing on, or the null entity (0xFFFFFFFF) when airborne / on static
             world geometry with no entity. Drives footstep-surface lookups and moving-platform logic. */
-        PROPERTY(ReadOnly, Category = "Movement")
+        PROPERTY(ReadOnly, Category = "Movement", Sync = Once)
         ECS::FEntity GroundEntity = ECS::NullEntity;
 
         /** Number of jumps performed since last landing. */
-        PROPERTY(ReadOnly, Category = "Movement")
+        PROPERTY(ReadOnly, Category = "Movement", Sync = Once)
         int JumpCount = 0;
 
         PROPERTY(Editable, Category = "Crouch")
@@ -266,18 +266,18 @@ namespace Lumina
         PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 1.0f, Category = "Crouch")
         float CrouchSpeedScale = 0.5f;
 
-        PROPERTY(ReadOnly, Category = "Crouch")
+        PROPERTY(ReadOnly, Category = "Crouch", Sync = Once)
         bool bIsCrouched = false;
 
         // Set by the controller's Crouch and UnCrouch, or directly by a script that drives the character itself.
-        PROPERTY(Hidden)
+        PROPERTY(Hidden, Sync = Once)
         bool bWantsToCrouch = false;
 
         // Rope the capsule's middle hangs from, 0 for none; a host ties it and a predicting client learns of it with its moves.
-        PROPERTY(Editable, ClampMin = 0.0f, Category = "Tether", Units = "m")
+        PROPERTY(Editable, ClampMin = 0.0f, Category = "Tether", Units = "m", Sync = Once)
         float TetherLength = 0.0f;
 
-        PROPERTY(Editable, Category = "Tether", Units = "m")
+        PROPERTY(Editable, Category = "Tether", Units = "m", Sync = Once)
         FVector3 TetherAnchor = FVector3(0.0f);
 
         // How fast TetherInButtons shorten the rope and TetherOutButtons let it out.
@@ -319,7 +319,7 @@ namespace Lumina
         PROPERTY(Editable, ClampMin = 0.1f, Category = "Vault", Units = "m/s")
         float VaultSpeed = 2.4f;
 
-        PROPERTY(ReadOnly, Category = "Vault")
+        PROPERTY(ReadOnly, Category = "Vault", Sync = Once)
         bool bVaulting = false;
 
         // Height the feet cross the ledge at, and where they come down on the far side of it.

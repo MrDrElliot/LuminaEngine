@@ -6,6 +6,7 @@
 #include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
 #include "Net/NetworkSystemInternal.h"
+#include "Net/ScriptRepState.h"
 #include "SaveGame/SaveGameEvents.h"
 #include "Scripting/ManagedTypeRegistry.h"
 #include "Systems/NetworkSystem.h"
@@ -75,6 +76,35 @@ namespace
             return Entity;
         }
 
+        // Spawns it on some client, after which its changes are news.
+        void Tell(ECS::FEntity Entity)
+        {
+            NetworkSystemInternal::MarkSyncChanges(Server, State);
+            TVector<uint8> Spawn;
+            NetworkSystemInternal::WriteSpawnMessage(Server, State, Entity, GuidOf(Server, Entity), 0,
+                FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+        }
+
+        template<typename T>
+        uint32 WireOf() const
+        {
+            return static_cast<uint32>(State.ReplTypes.TypeIdToIndex[static_cast<int32>(ECS::GetComponentTypeID<T>())]);
+        }
+
+        // Whether the last send told of the component as a whole, and as gone.
+        template<typename T>
+        bool SentWhole(ECS::FEntity Entity) const
+        {
+            const FRepFieldSnapshot* Snapshot = Server.Get<ECS::Read<FComponentRepState>>(Entity).LastSent.Find(WireOf<T>());
+            return Snapshot != nullptr && Snapshot->WholeAt == State.PropertyChange;
+        }
+        template<typename T>
+        bool SentRemoved(ECS::FEntity Entity) const
+        {
+            return Algo::AnyOf(Server.Get<ECS::Read<FComponentRepState>>(Entity).Removed,
+                [this](const FComponentRepState::FRemoved& Lost) { return Lost.WireIndex == WireOf<T>() && Lost.At == State.PropertyChange; });
+        }
+
         // One host tick, returning how many entities it had news of.
         int32 Send()
         {
@@ -82,8 +112,6 @@ namespace
             NetworkSystemInternal::ReplicateDirtyProperties(Server, State);
             return State.ChangedGuids.Num();
         }
-
-        const TVector<Net::FComponentRepOut>& LastComponents() const { return State.ReplicationScratch.Comps; }
 
         ECS::FRegistry Server;
         FNetWorldState State;
@@ -93,19 +121,23 @@ namespace
 // A pure ECS game writes its replicated components like any others, and the host still finds what to resend.
 TEST_F(NetSyncChanges, AWriteToASyncFieldMarksItsEntityDirty)
 {
-    const ECS::FEntity Networked = Server.Create();
+    const ECS::FEntity Networked = CreateNetworked();
     Server.Emplace<SNameComponent>(Networked);
-    Server.Emplace<SNetworkComponent>(Networked);
     const ECS::FEntity LocalOnly = Server.Create();
     Server.Emplace<SNameComponent>(LocalOnly);
 
     NetworkSystemInternal::MarkSyncChanges(Server, State);
-    EXPECT_TRUE(Server.HasAll<FNetDirty>(Networked)) << "the first scan sends what the pool already held";
-    EXPECT_FALSE(Server.HasAll<FNetDirty>(LocalOnly)) << "an entity without SNetworkComponent never replicates";
-
-    Server.Remove<FNetDirty>(Networked);
+    Server.Patch<SNameComponent>(Networked);
     NetworkSystemInternal::MarkSyncChanges(Server, State);
-    EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked)) << "nothing was written since the last scan";
+    EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked)) << "no client has it yet, and its spawn carries it all";
+
+    Tell(Networked);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
+    EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked)) << "nothing was written since the spawn";
+
+    Server.Patch<SNameComponent>(LocalOnly);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
+    EXPECT_FALSE(Server.HasAll<FNetDirty>(LocalOnly)) << "an entity without SNetworkComponent never replicates";
 
     Server.Patch<SNameComponent>(Networked);
     NetworkSystemInternal::MarkSyncChanges(Server, State);
@@ -117,8 +149,7 @@ TEST_F(NetSyncChanges, GatheringWhereEverythingIsMarksNothingChanged)
 {
     const ECS::FEntity Networked = CreateNetworked();
     Server.EmplaceOrReplace<STransformComponent>(Networked);
-    NetworkSystemInternal::MarkSyncChanges(Server, State);
-    Server.Remove<FNetDirty>(Networked);
+    Tell(Networked);
 
     FNetRecords Records;
     NetGraph::UpdateRecords(Server, SDefaultWorldSettings{}, Records);
@@ -131,64 +162,69 @@ TEST_F(NetSyncChanges, AWriteToAComponentWithNothingToSyncSendsNothing)
 {
     const ECS::FEntity Networked = CreateNetworked();
     Server.Emplace<SCharacterControllerComponent>(Networked);
-    ASSERT_EQ(Send(), 1);
-    Server.Patch<SCharacterControllerComponent>(Networked);
-    ASSERT_EQ(Send(), 0);
+    Tell(Networked);
 
     Server.Patch<SCharacterControllerComponent>(Networked);
     NetworkSystemInternal::MarkSyncChanges(Server, State);
     EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked)) << "it is not even compared";
 
+    Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
+    EXPECT_EQ(Send(), 1);
+
     Server.Patch<SNetworkComponent>(Networked);
     EXPECT_EQ(Send(), 0) << "a synced component written with the value it had is no news either";
     EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked));
-
-    Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
-    EXPECT_EQ(Send(), 1);
 }
 
 TEST_F(NetSyncChanges, GainingOrLosingAComponentWithNothingToSyncIsSent)
 {
     const ECS::FEntity Networked = CreateNetworked();
-    Send();
+    Tell(Networked);
     ASSERT_EQ(Send(), 0);
 
     Server.Emplace<SCharacterControllerComponent>(Networked);
     ASSERT_EQ(Send(), 1);
-    ASSERT_EQ(LastComponents().Num(), 1) << "the clients already here learn of it, as a later joiner would";
-    EXPECT_EQ(LastComponents()[0].News, Net::EComponentNews::Whole);
+    EXPECT_TRUE(SentWhole<SCharacterControllerComponent>(Networked)) << "the clients already here learn of it, as a later joiner would";
     EXPECT_EQ(Send(), 0);
 
     Server.Remove<SCharacterControllerComponent>(Networked);
     ASSERT_EQ(Send(), 1);
-    ASSERT_EQ(LastComponents().Num(), 1);
-    EXPECT_EQ(LastComponents()[0].News, Net::EComponentNews::Removed);
+    EXPECT_TRUE(SentRemoved<SCharacterControllerComponent>(Networked));
     EXPECT_EQ(Send(), 0);
 }
 
-// The host may run many frames between sends, and the ECS keeps a removal for only two of them.
-TEST_F(NetSyncChanges, ARemovalOlderThanTheLogIsStillSent)
+// It came with the spawn and never changed, so only the spawn says the clients have it.
+TEST_F(NetSyncChanges, LosingAComponentThatNeverChangedIsSent)
 {
     const ECS::FEntity Networked = CreateNetworked();
     Server.Emplace<SCharacterControllerComponent>(Networked);
-    ASSERT_EQ(Send(), 1);
+    Tell(Networked);
 
     Server.Remove<SCharacterControllerComponent>(Networked);
-    for (int32 Frame = 0; Frame < 4; ++Frame)
-    {
-        Server.RotateRemovals();
-    }
     ASSERT_EQ(Send(), 1);
-    ASSERT_EQ(LastComponents().Num(), 1);
-    EXPECT_EQ(LastComponents()[0].News, Net::EComponentNews::Removed);
+    EXPECT_TRUE(SentRemoved<SCharacterControllerComponent>(Networked));
+}
+
+// Clients keep the old component's values otherwise, since each field may well be what it was.
+TEST_F(NetSyncChanges, AComponentReplacedBetweenSendsIsSentWhole)
+{
+    const ECS::FEntity Networked = CreateNetworked();
+    Server.Emplace<SCharacterControllerComponent>(Networked);
+    Tell(Networked);
+    ASSERT_EQ(Send(), 0);
+
+    Server.Remove<SCharacterControllerComponent>(Networked);
+    Server.Emplace<SCharacterControllerComponent>(Networked);
+    ASSERT_EQ(Send(), 1);
+    EXPECT_TRUE(SentWhole<SCharacterControllerComponent>(Networked));
     EXPECT_EQ(Send(), 0);
 }
 
 // Watching a pool stamps all of it, and a write that lands on that same tick is still a change.
-TEST_F(NetSyncChanges, AWriteRightAfterTheFirstSendIsSent)
+TEST_F(NetSyncChanges, AWriteRightAfterTheSpawnIsSent)
 {
     const ECS::FEntity Networked = CreateNetworked();
-    ASSERT_EQ(Send(), 1);
+    Tell(Networked);
     Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
     EXPECT_EQ(Send(), 1);
     EXPECT_EQ(Send(), 0);
@@ -198,12 +234,12 @@ TEST_F(NetSyncChanges, AWriteRightAfterTheFirstSendIsSent)
 TEST_F(NetSyncChanges, SpawningAnEntityForOneClientKeepsTheChangeTheOthersAreOwed)
 {
     const ECS::FEntity Networked = CreateNetworked();
-    ASSERT_EQ(Send(), 1);
+    Tell(Networked);
 
     Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
     TVector<uint8> Spawn;
     NetworkSystemInternal::WriteSpawnMessage(Server, State, Networked, Server.Get<ECS::Read<SNetworkComponent>>(Networked).NetGUID.Value, 0,
-        FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
+        FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
     EXPECT_EQ(Send(), 1);
 }
 
@@ -211,13 +247,15 @@ TEST_F(NetSyncChanges, AttachingAnEntityIsSentThoughNoFieldChanged)
 {
     const ECS::FEntity Child  = CreateNetworked();
     const ECS::FEntity Parent = CreateNetworked();
-    ASSERT_EQ(Send(), 2);
+    Tell(Child);
+    Tell(Parent);
+    ASSERT_EQ(Send(), 0);
 
     Server.AttachChild(Child, Parent);
-    Server.EmplaceOrReplace<FNetDirty>(Child);
+    NetworkSystemInternal::MarkDirty(Server, Child).bReparented = true;
     EXPECT_EQ(Send(), 1);
 
-    Server.EmplaceOrReplace<FNetDirty>(Child);
+    NetworkSystemInternal::MarkDirty(Server, Child);
     EXPECT_EQ(Send(), 0);
 }
 
@@ -240,7 +278,7 @@ TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
     FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();
     {
         TVector<uint8> Spawn;
-        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Crate, GuidOf(Server, Crate), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
+        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Crate, GuidOf(Server, Crate), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
         NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
     }
     const ECS::FEntity ClientCrate = ClientState.GuidTable.Find(SNetGUID{ GuidOf(Server, Crate) });

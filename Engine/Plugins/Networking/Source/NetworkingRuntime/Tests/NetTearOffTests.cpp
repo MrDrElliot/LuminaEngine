@@ -52,7 +52,7 @@ TEST(NetTearOff, ATornOffHierarchyLivesOnLocallyOnEveryPeer)
     for (const ECS::FEntity Entity : { Body, Weapon })
     {
         TVector<uint8> Msg;
-        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Entity, GuidOf(Server, Entity), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
+        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Entity, GuidOf(Server, Entity), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
         NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
         View.Relevant[GuidOf(Server, Entity)] = FRelevantEntry{ .bDynamic = true };
     }

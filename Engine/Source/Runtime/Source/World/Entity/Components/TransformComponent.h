@@ -74,7 +74,7 @@ namespace Lumina
     };
 
     // Bevy's Transform, the pose relative to the parent that gameplay writes. Mutable access is the change, so a reader asks for ECS::Read<STransformComponent>.
-    REFLECT(Component, Replicated, HideInComponentList, ScriptFastCalls)
+    REFLECT(Component, Replicated = Once, HideInComponentList, ScriptFastCalls)
     struct RUNTIME_API STransformComponent
     {
         GENERATED_BODY()

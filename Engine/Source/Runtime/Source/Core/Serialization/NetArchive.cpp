@@ -118,6 +118,18 @@ namespace Lumina
         }
     }
 
+    void FNetArchive::CopyReferenceHooks(const FNetArchive& From)
+    {
+        EntityToNetGUID       = From.EntityToNetGUID;
+        NetGUIDToEntity       = From.NetGUIDToEntity;
+        ObjectToNetIndex      = From.ObjectToNetIndex;
+        NetIndexToObject      = From.NetIndexToObject;
+        DocumentRefToNetIndex = From.DocumentRefToNetIndex;
+        NetIndexToDocumentRef = From.NetIndexToDocumentRef;
+        NameToNetIndex        = From.NameToNetIndex;
+        NetIndexToName        = From.NetIndexToName;
+    }
+
     void FNetArchive::Serialize(void* V, int64 Length)
     {
         if (Length > 0)

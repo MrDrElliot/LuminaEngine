@@ -45,7 +45,7 @@ namespace Lumina
         ESequenceFinishAction FinishAction = ESequenceFinishAction::Restore;
 
         /** Current playhead in seconds. Writable so script can scrub or restart. */
-        PROPERTY(Editable, Category = "Sequence")
+        PROPERTY(Editable, Category = "Sequence", Sync = Once)
         float Time = 0.0f;
 
         // Holds the playhead with the cast still bound, where stopping would release it.

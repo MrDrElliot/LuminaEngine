@@ -28,7 +28,7 @@ namespace Lumina
     namespace NetBackendInternal
     {
         // Bump on any change to the bytes written here, which the schema cannot see for itself.
-        constexpr uint32 WireFormat = 1;
+        constexpr uint32 WireFormat = 2;
 
         enum class EPacket : uint8
         {
@@ -93,16 +93,21 @@ namespace Lumina
             return Packet;
         }
 
-        // Each field is written apart from the rest, so the receiver can tell which ones differ from what it has.
-        void WriteFields(FNetArchive& Writer, const CStruct& Struct, void* Data, TVector<uint8>& Values, TVector<uint32>& Offsets)
+        // Each field is written apart from the rest, so the receiver can tell which ones differ from what it has. One this client may not have has no size.
+        void WriteFields(FNetArchive& Writer, const CStruct& Struct, void* Data, ENetRecipient To, TVector<uint8>& Values, TVector<uint32>& Offsets)
         {
             Struct.NetSerializeSyncFlat(Writer, Data, Values, Offsets);
-            const int32 Fields = Offsets.Num() - 1;
-            WriteVarUInt(Writer, static_cast<uint32>(Fields));
-            for (int32 Field = 0; Field < Fields; ++Field)
+            const TSpan<const FNetField> Fields = Struct.GetNetFields();
+            WriteVarUInt(Writer, static_cast<uint32>(Fields.Num()));
+            for (int32 Field = 0; Field < Fields.Num(); ++Field)
             {
+                if (!Fields[Field].Reaches(To))
+                {
+                    WriteVarUInt(Writer, 0);
+                    continue;
+                }
                 const uint32 Size = Offsets[Field + 1] - Offsets[Field];
-                WriteVarUInt(Writer, Size);
+                WriteVarUInt(Writer, Size + 1);
                 Writer.Serialize(Values.GetData() + Offsets[Field], Size);
             }
         }
@@ -118,7 +123,7 @@ namespace Lumina
             // False when the bytes are damaged or the sender's type has other fields.
             bool Read(FNetArchive& Reader, const CStruct& Struct, void* Data)
             {
-                Struct.GetNetSyncProperties(Fields);
+                const TSpan<const FNetField> Fields = Struct.GetNetFields();
                 Struct.NetSerializeSyncFlat(Reader, Data, Held, HeldOffsets);
                 Values.Reset();
                 Names.Reset();
@@ -129,7 +134,12 @@ namespace Lumina
                 }
                 for (int32 Field = 0; Field < Fields.Num(); ++Field)
                 {
-                    const uint32 Size  = ReadVarUInt(Reader);
+                    const uint32 Coded = ReadVarUInt(Reader);
+                    if (Coded == 0 && !Reader.HasError())
+                    {
+                        continue;
+                    }
+                    const uint32 Size  = Coded - 1;
                     const int32  Start = Values.Num();
                     if (Reader.HasError() || static_cast<int64>(Size) > Reader.TotalSize() - Reader.Tell())
                     {
@@ -146,7 +156,7 @@ namespace Lumina
                         continue;
                     }
                     Mask[Field >> 3] |= static_cast<uint8>(1u << (Field & 7));
-                    const char* const Name = *Fields[Field]->GetPropertyName();
+                    const char* const Name = *Fields[Field].Property->GetPropertyName();
                     Names.Append(Name, Name + strlen(Name) + 1);
                 }
                 return !Reader.HasError();
@@ -154,9 +164,8 @@ namespace Lumina
 
         private:
 
-            TVector<FProperty*> Fields;
-            TVector<uint8>      Held;
-            TVector<uint32>     HeldOffsets;
+            TVector<uint8>  Held;
+            TVector<uint32> HeldOffsets;
         };
 
         SNetAddress AddressOf(const FWorldContext& Context)
@@ -689,10 +698,39 @@ namespace Lumina
             {
                 World->GetEntityRegistry().Get<NetBackendInternal::FNetIdentity>(Entity).bDirty = false;
             }
-            SNetPacket Packet = NetBackendInternal::MakePacket(Connection != 0 ? ENetMessageTarget::Client : ENetMessageTarget::Clients, Connection, NetId);
-            WriteState(Entity, Packet.Bytes);
-            OnSend(Packet);
+            const uint32 Owner = GetOwner(Entity);
+            const auto Send = [&](ENetMessageTarget Target, uint32 Client)
+            {
+                SNetPacket Packet = NetBackendInternal::MakePacket(Target, Client, NetId);
+                WriteState(Entity, Client == 0 ? ENetRecipient::Anyone : Client == Owner ? ENetRecipient::Owner : ENetRecipient::Other, Packet.Bytes);
+                OnSend(Packet);
+            };
+            if (Connection != 0)
+            {
+                Send(ENetMessageTarget::Client, Connection);
+            }
+            else if (!HasNetAudiences(Entity))
+            {
+                Send(ENetMessageTarget::Clients, 0);
+            }
+            else
+            {
+                // A copy, since sending runs the project's code, which may drop a client.
+                const TVector<uint32> Asked = Clients;
+                for (const uint32 Client : Asked)
+                {
+                    Send(ENetMessageTarget::Client, Client);
+                }
+            }
         }
+    }
+
+    bool CNetBackend::HasNetAudiences(ECS::FEntity Entity) const
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        const SEntityScriptComponent* Held = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
+        return (Held != nullptr && Algo::AnyOf(Held->Scripts, [](const TStrongObjectPtr<CEntityScript>& Script) { return Script != nullptr && Script->GetClass()->HasNetAudiences(); }))
+            || Algo::AnyOf(SyncComponents, [&](const CStruct* Struct) { return Struct->HasNetAudiences() && Struct->GetComponentOps()->Has(Registry, Entity); });
     }
 
     // A script compares its own Sync fields, while a component only has the tick it was last written on.
@@ -718,7 +756,7 @@ namespace Lumina
         }
     }
 
-    void CNetBackend::WriteState(ECS::FEntity Entity, TVector<uint8>& OutBytes) const
+    void CNetBackend::WriteState(ECS::FEntity Entity, ENetRecipient To, TVector<uint8>& OutBytes) const
     {
         using namespace NetBackendInternal;
 
@@ -738,7 +776,7 @@ namespace Lumina
         {
             if (CEntityScript* Script = Held->Scripts[Index].Get())
             {
-                WriteFields(Writer, *Script->GetClass(), Script, Values, Offsets);
+                WriteFields(Writer, *Script->GetClass(), Script, To, Values, Offsets);
             }
             else
             {
@@ -752,7 +790,7 @@ namespace Lumina
             if (void* Data = SyncComponents[Index]->GetComponentOps()->GetUnmarked(Registry, Entity))
             {
                 WriteVarUInt(Writer, static_cast<uint32>(Index) + 1);
-                WriteFields(Writer, *SyncComponents[Index], Data, Values, Offsets);
+                WriteFields(Writer, *SyncComponents[Index], Data, To, Values, Offsets);
             }
         }
         WriteVarUInt(Writer, 0);
@@ -1020,7 +1058,7 @@ namespace Lumina
         {
             ForEachComponentStruct([this](CStruct* Struct)
             {
-                if (Struct->GetComponentOps() != nullptr && Struct->GetNetSyncPropertyCount() > 0)
+                if (Struct->GetComponentOps() != nullptr && !Struct->GetNetFields().IsEmpty())
                 {
                     SyncComponents.Add(Struct);
                 }

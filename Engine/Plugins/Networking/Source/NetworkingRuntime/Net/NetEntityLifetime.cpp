@@ -64,6 +64,49 @@ namespace Lumina
             });
         }
 
+        namespace
+        {
+            const char* NameOf(ENetMode Mode)
+            {
+                switch (Mode)
+                {
+                case ENetMode::Standalone:      return "Standalone";
+                case ENetMode::Client:          return "Client";
+                case ENetMode::ListenServer:    return "ListenServer";
+                case ENetMode::DedicatedServer: return "DedicatedServer";
+                }
+                return "Unknown";
+            }
+
+            // Client, what only the host runs goes. A server-only parent's children inherit that, and go with it.
+            void RemoveServerOnly(ECS::FRegistry& Registry)
+            {
+                TVector<ECS::FEntity> Networked;
+                for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>>())
+                {
+                    Networked.Add(Entity);
+                }
+                for (ECS::FEntity Entity : Networked)
+                {
+                    InheritNetworking(Registry, Entity);
+                }
+
+                // Collected first, since destroying while iterating the view it came from is the hazard.
+                TVector<ECS::FEntity> ServerOnly;
+                for (auto [Entity, Net] : Registry.View<ECS::Read<SNetworkComponent>>().Each())
+                {
+                    if (!Net.bNetLoadOnClient)
+                    {
+                        ServerOnly.Add(Entity);
+                    }
+                }
+                for (ECS::FEntity Entity : ServerOnly)
+                {
+                    Registry.Destroy(Entity);
+                }
+            }
+        }
+
         // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
         void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority)
         {
@@ -101,20 +144,46 @@ namespace Lumina
                 State.GuidTable.Register(Net.NetGUID, Entity);
             }
 
-            State.SubLevelStart    = StableId;
-            State.NextSubLevelBase = StableId;
+            State.SubLevelStart          = StableId;
+            State.NextSubLevelBase       = StableId;
+            State.bStableEntitiesAdopted = true;
             LOG_DISPLAY("[Net] Adopted {} stable networked entities ({})", Networked.Num(), bAuthority ? "authority" : "proxy");
 
             if (bAuthority)
             {
+                // What loading marked is how every client loads it too.
+                Registry.ClearComponent<FNetDirty>();
+                TrackReplicatedChanges(Registry, State);
                 CWorld** World = Registry.Ctx().Find<CWorld*>();
                 AdoptStreamedLevels(World != nullptr ? *World : nullptr, Registry, State);
             }
         }
 
-        // Carries the baseline so later updates send only changes, and is recipient-independent.
+        FNetWorldState& AdoptWorld(CWorld* World)
+        {
+            ECS::FRegistry& Registry = World->GetEntityRegistry();
+            if (FNetWorldState* Known = Registry.Ctx().Find<FNetWorldState>())
+            {
+                return *Known;
+            }
+            FNetWorldState& State = Registry.Ctx().Emplace<FNetWorldState>();
+            State.Registry = &Registry;
+            State.Events   = &World->GetEventQueues();
+            LOG_DISPLAY("[Net] World '{}' net mode = {}", *World->GetName(), NameOf(World->GetNetMode()));
+
+            const bool bServer = World->IsNetServer();
+            if (!bServer)
+            {
+                RemoveServerOnly(Registry);
+            }
+            Registry.GetSignals<SNetworkComponent>().OnDestroy.Connect<&OnNetworkComponentDestroyed>();
+            AdoptStableNetworkEntities(Registry, State, bServer);
+            return State;
+        }
+
+        // Everything To may have of the entity, so later updates send only changes.
         void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, uint32 Owner,
-            const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, TVector<uint8>& OutMsg)
+            const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, ENetRecipient To, TVector<uint8>& OutMsg)
         {
             FNetArchive Writer(OutMsg);
             Net::BindWriters(Writer, State);
@@ -123,15 +192,16 @@ namespace Lumina
             Net::WriteNetGuid(Writer, Guid);
             WriteVarUInt(Writer, Owner);
 
-            // Seeded only once, since other clients may still be owed a change that seeding again would mark as sent.
             if (!Registry.HasAll<FComponentRepState>(Entity))
             {
-                CollectBaseline(Registry, State, Entity, Guid, &Registry.Emplace<FComponentRepState>(Entity), nullptr);
+                FComponentRepState& Sent = Registry.Emplace<FComponentRepState>(Entity);
+                Sent.ToldTick   = State.SyncChangeTick;
+                Sent.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
             }
 
-            Net::WriteSpawnComponents(Writer, Registry, State, Entity);
+            Net::WriteSpawnComponents(Writer, Registry, State, Entity, To);
             Net::WriteScriptManifest(Writer, Registry, Entity);
-            Net::WriteScriptStates(Writer, Registry, Entity);
+            Net::WriteScriptStates(Writer, Registry, Entity, To);
 
             NetQuantize::FQuantizedVector::FromVector(Pos).Write(Writer);
             NetQuantize::FQuantizedQuat::FromQuat(Rot).Write(Writer);

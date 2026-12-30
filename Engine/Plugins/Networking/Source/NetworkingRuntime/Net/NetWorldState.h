@@ -90,6 +90,9 @@ namespace Lumina
         // Client, the instance was placed here for the host, so it goes when the level does.
         bool bSpawnedHere = false;
 
+        // Host, the change tick its entities were as every client loads them.
+        uint32 AuthoredTick = 0;
+
         // Host, the clients that have the level loaded, the only ones its entities replicate to.
         THashSet<uint32> ReadyClients;
 
@@ -171,18 +174,21 @@ namespace Lumina
         FReplTypeTable(const FReplTypeTable&) = delete;
         FReplTypeTable& operator = (const FReplTypeTable&) = delete;
 
-        // The default instance every spawn of this type diffs against, made on first use.
-        void* DefaultFor(uint32 WireIndex);
-
         struct FEntry
         {
-            CStruct* Struct  = nullptr;
-            void*    Default = nullptr;
+            CStruct*             Struct = nullptr;
+            const FComponentOps* Ops    = nullptr;
+
+            // What a component sent whole is written against, null for a tag.
+            void*                Default = nullptr;
         };
 
         // Sorted by name, so peers that agree on the schema agree on the order and the wire carries an index.
         TVector<FEntry> ByIndex;
         TVector<int32>  TypeIdToIndex;
+
+        // The types with a field that only the owner, or everyone but the owner, is sent.
+        TVector<uint32> WithAudiences;
     };
 
     // Ownership-table entry, as sent in an OwnershipUpdate message.
@@ -190,6 +196,16 @@ namespace Lumina
     {
         uint32 Guid  = 0;
         uint32 Owner = 0;
+    };
+
+    // One entity the host is comparing with what clients were told of it.
+    struct FNetDirtyEntity
+    {
+        ECS::FEntity        Entity = ECS::NullEntity;
+        uint32              Guid   = 0;
+        FNetDirty*          Dirty  = nullptr;
+        FComponentRepState* Sent   = nullptr;
+        bool                bNews  = false;
     };
 
     struct FNetWrittenComponent
@@ -218,20 +234,11 @@ namespace Lumina
     // Reused by the serial replication and prediction paths, which never overlap in a tick.
     struct FNetReplicationScratch
     {
-        TVector<Net::FComponentRepOut> Comps;
-        TVector<Net::FScriptRepOut>    Scripts;
-        TVector<uint8>                 Buffer;
-        TVector<uint8>                 HookBytes;
-        TVector<uint8>                 FieldBytes;
-        TVector<uint32>                FieldOffsets;
-        TVector<uint8>                 Mask;
-        TVector<CStruct*>              AppliedTypes;
-        TVector<FProperty*>            Fields;
-        TVector<uint8>                 Held;
-        TVector<uint8>                 Merged;
-        TVector<uint32>                MergedOffsets;
-        TVector<char>                  Names;
-        TVector<FNetMoveCommand>       MoveCommands;
+        TVector<uint8>           Buffer;
+        TVector<uint8>           Mask;
+        TVector<CStruct*>        AppliedTypes;
+        TVector<char>            Names;
+        TVector<FNetMoveCommand> MoveCommands;
     };
 
     // Host, a call made on an entity before it had an id, sent once it has one.
@@ -348,7 +355,11 @@ namespace Lumina
 
         // Host, the entities the last property diff found news about.
         THashSet<uint32>              ChangedGuids;
-        TVector<ECS::FEntity>         DirtyScratch;
+        TVector<FNetDirtyEntity>      DirtyScratch;
+
+        // The one that mints reference indices, and one per worker that leaves what needs a mint to it.
+        TUniquePtr<Net::FNetDiffer>          Minter;
+        TVector<TUniquePtr<Net::FNetDiffer>> Differs;
 
         // Client side, set once the link to the server is established.
         bool                          bClientConnected = false;
@@ -427,6 +438,9 @@ namespace Lumina
 
         // Host, the change tick of the last scan for writes to replicated component fields.
         uint32                           SyncChangeTick = 0;
+
+        // Host, the change tick the map's entities were as every client loads them.
+        uint32                           AuthoredTick = 0;
         TVector<FNetWrittenComponent>    SyncChangeScratch;
 
         // Host and client, the streamed levels this world holds, sorted by Base.

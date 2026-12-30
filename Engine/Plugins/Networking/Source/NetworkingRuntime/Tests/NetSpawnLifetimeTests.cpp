@@ -48,7 +48,7 @@ namespace
             Server.Emplace<STransformComponent>(Source);
 
             TVector<uint8> Msg;
-            WriteSpawnMessage(Server, ServerState, Source, SpawnedGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
+            WriteSpawnMessage(Server, ServerState, Source, SpawnedGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
             const SIZE_T Size = static_cast<SIZE_T>(Msg.Num());
             ApplySpawnEntity(Registry, *State, Msg.GetData(), bTruncated ? Size / 2 : Size);
         }

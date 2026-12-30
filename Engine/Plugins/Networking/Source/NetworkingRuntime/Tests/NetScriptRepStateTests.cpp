@@ -25,15 +25,18 @@ namespace
         ECS::FEntity ServerEntity = Server.Create();
         ECS::FEntity ClientEntity = Client.Create();
 
-        void Replicate(bool bBaseline = false)
+        template<typename T>
+        void Replicate()
         {
-            TVector<Net::FComponentRepOut> Comps;
-            Net::CollectComponentFieldsInto(Server, ServerEntity, ServerState, bBaseline, &Diff, Comps);
+            Net::FNetDiffer Differ;
+            Net::BindMinting(Differ, ServerState);
+            const uint32 WireIndex = static_cast<uint32>(ServerState.ReplTypes.TypeIdToIndex[static_cast<int32>(ECS::GetComponentTypeID<T>())]);
+            ++ServerState.PropertyChange;
+            ASSERT_TRUE(Net::DiffComponent(Differ, Server, ServerState, ServerEntity, Diff, WireIndex, false));
 
             TVector<uint8> Bytes;
             FNetArchive Writer(Bytes);
-            Net::BindWriters(Writer, ServerState);
-            Net::WriteEntityComponents(Writer, Server, ServerEntity, &Comps);
+            ASSERT_TRUE(Net::WriteEntitySince(Writer, Server, ServerState, ServerEntity, Diff, ServerState.PropertyChange - 1, ENetRecipient::Other));
 
             FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
             Net::BindReaders(Reader, ClientState);
@@ -57,16 +60,19 @@ TEST(NetScriptRepState, RemovingAScriptKeepsTheNextScriptsDiffBase)
 
     FNetWorldState State;
     FComponentRepState Diff;
-    TVector<Net::FScriptRepOut> Out;
-    Net::CollectScriptFieldsInto(Registry, Entity, State, false, &Diff, Out);
-    ASSERT_EQ(Out.Num(), 2);
+    Net::FNetDiffer Differ;
+    Net::BindMinting(Differ, State);
+    bool bHeldBack = false;
+    ++State.PropertyChange;
+    ASSERT_TRUE(Net::DiffScripts(Differ, Registry, State, Entity, Diff, bHeldBack));
+    ASSERT_EQ(Diff.ScriptLastSent.Num(), 2);
 
     ASSERT_TRUE(EntityScripts::Remove(Registry, Entity, First));
     Second->NetValue = 5;
 
-    Net::CollectScriptFieldsInto(Registry, Entity, State, false, &Diff, Out);
-    ASSERT_EQ(Out.Num(), 1) << "the shifted script must not diff against the removed script's last-sent bytes";
-    EXPECT_EQ(Out[0].ScriptIndex, 0u);
+    ++State.PropertyChange;
+    EXPECT_TRUE(Net::DiffScripts(Differ, Registry, State, Entity, Diff, bHeldBack)) << "the shifted script must not diff against the removed script's last-sent bytes";
+    EXPECT_FALSE(Net::DiffScripts(Differ, Registry, State, Entity, Diff, bHeldBack));
 }
 
 TEST(NetScriptRepState, DetachedScriptsArePrunedFromDiffMaps)
@@ -83,8 +89,10 @@ TEST(NetScriptRepState, DetachedScriptsArePrunedFromDiffMaps)
 
     FNetWorldState State;
     FComponentRepState Diff;
-    TVector<Net::FScriptRepOut> Out;
-    Net::CollectScriptFieldsInto(Registry, Entity, State, true, &Diff, Out);
+    Net::FNetDiffer Differ;
+    Net::BindMinting(Differ, State);
+    bool bHeldBack = false;
+    Net::DiffScripts(Differ, Registry, State, Entity, Diff, bHeldBack);
     ASSERT_EQ(Diff.ScriptLastSent.Num(), 3);
 
     // Simulates a rate-limited field having sent once, since the test script has none.
@@ -95,12 +103,12 @@ TEST(NetScriptRepState, DetachedScriptsArePrunedFromDiffMaps)
     ASSERT_EQ(Diff.ScriptFieldSentTime.Num(), 3);
 
     ASSERT_TRUE(EntityScripts::Remove(Registry, Entity, A));
-    Net::CollectScriptFieldsInto(Registry, Entity, State, false, &Diff, Out);
+    Net::DiffScripts(Differ, Registry, State, Entity, Diff, bHeldBack);
     EXPECT_EQ(Diff.ScriptLastSent.Num(), 2);
     EXPECT_EQ(Diff.ScriptFieldSentTime.Num(), 2);
 
     ASSERT_TRUE(EntityScripts::Remove(Registry, Entity, B));
-    Net::CollectScriptFieldsInto(Registry, Entity, State, false, &Diff, Out);
+    Net::DiffScripts(Differ, Registry, State, Entity, Diff, bHeldBack);
     EXPECT_EQ(Diff.ScriptLastSent.Num(), 1);
     EXPECT_EQ(Diff.ScriptFieldSentTime.Num(), 1);
 }
@@ -110,11 +118,11 @@ TEST(NetScriptRepState, RemovingAComponentRemovesItOnTheClient)
     RegisterPendingTypes();
     FComponentRepPeers Peers;
     Peers.Server.Emplace<SSimpleAnimationComponent>(Peers.ServerEntity).PlaybackSpeed = 2.0f;
-    Peers.Replicate(true);
+    Peers.Replicate<SSimpleAnimationComponent>();
     ASSERT_NE(Peers.Client.TryGet<ECS::Read<SSimpleAnimationComponent>>(Peers.ClientEntity), nullptr);
 
     Peers.Server.Remove<SSimpleAnimationComponent>(Peers.ServerEntity);
-    Peers.Replicate();
+    Peers.Replicate<SSimpleAnimationComponent>();
     EXPECT_EQ(Peers.Client.TryGet<ECS::Read<SSimpleAnimationComponent>>(Peers.ClientEntity), nullptr);
     EXPECT_EQ(Peers.Diff.LastSent.Num(), 0);
 }
@@ -124,14 +132,14 @@ TEST(NetScriptRepState, ReaddingARemovedComponentResendsEveryField)
     RegisterPendingTypes();
     FComponentRepPeers Peers;
     Peers.Server.Emplace<SSimpleAnimationComponent>(Peers.ServerEntity).PlaybackSpeed = 2.0f;
-    Peers.Replicate(true);
+    Peers.Replicate<SSimpleAnimationComponent>();
 
     Peers.Server.Remove<SSimpleAnimationComponent>(Peers.ServerEntity);
-    Peers.Replicate();
+    Peers.Replicate<SSimpleAnimationComponent>();
     ASSERT_EQ(Peers.Client.TryGet<ECS::Read<SSimpleAnimationComponent>>(Peers.ClientEntity), nullptr);
 
     Peers.Server.Emplace<SSimpleAnimationComponent>(Peers.ServerEntity).PlaybackSpeed = 2.0f;
-    Peers.Replicate();
+    Peers.Replicate<SSimpleAnimationComponent>();
     const SSimpleAnimationComponent* Readded = Peers.Client.TryGet<ECS::Read<SSimpleAnimationComponent>>(Peers.ClientEntity);
     ASSERT_NE(Readded, nullptr);
     EXPECT_EQ(Readded->PlaybackSpeed, 2.0f) << "the re-added component must not diff against its pre-removal snapshot";
