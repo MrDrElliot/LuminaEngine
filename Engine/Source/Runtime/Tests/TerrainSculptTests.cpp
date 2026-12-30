@@ -125,6 +125,34 @@ TEST(TerrainSculpt, FalloffIsFullInTheCoreAndZeroAtTheRim)
     EXPECT_FLOAT_EQ(FTerrainSculptSystem::FalloffWeight(9.99f, 10.0f, 0.0f, ETerrainBrushFalloff::Smooth), 1.0f);
 }
 
+TEST(TerrainSculpt, SampledLayerIsTheOneThatShowsMost)
+{
+    constexpr int32 kLayers = 3;
+    TVector<float> Heights(kRes * kRes, 0.0f);
+    TVector<uint8> Weights(kRes * kRes * kLayers, 0);
+    const auto Paint = [&](int32 X, int32 Y, int32 Layer, uint8 Weight) { Weights[(Layer * kRes + Y) * kRes + X] = Weight; };
+    Paint(10, 10, 1, 200);
+    Paint(10, 10, 2, 55);
+    Paint(20, 20, 1, 60);
+    Paint(20, 20, 2, 70);
+
+    STerrainComponent Terrain;
+    Terrain.Resolution    = kRes;
+    Terrain.TileWorldSize = kTileSize;
+    Terrain.SetStore(FTerrainStore::CreateFromArrays(kRes, Heights, Weights, kLayers));
+    const auto LayerAt = [&](int32 X, int32 Y)
+    {
+        const FVector3 At = SamplePosition(X, Y);
+        return FTerrainSculptSystem::SampleLayer(Terrain, FVector3(0.0f), At.x, At.z);
+    };
+
+    EXPECT_EQ(LayerAt(10, 10), 1);
+    // Paint that covers less than half leaves the base layer showing.
+    EXPECT_EQ(LayerAt(20, 20), 0);
+    EXPECT_EQ(LayerAt(30, 30), 0);
+    EXPECT_EQ(LayerAt(kRes + 5, 10), -1);
+}
+
 TEST(TerrainSculpt, SculptRaisesAtTheStrengthScaledRate)
 {
     STerrainComponent Terrain = MakeTerrain([](int32, int32) { return 0.0f; });

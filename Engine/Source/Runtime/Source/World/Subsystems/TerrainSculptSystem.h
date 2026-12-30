@@ -100,6 +100,13 @@ namespace Lumina
         bool     SampleHeight(float WorldX, float WorldZ, float& OutHeight) const;
         // World up when the point is off the terrain.
         FVector3 SampleNormal(float WorldX, float WorldZ) const;
+        // The painted layer that shows most, or -1 when the point is off the terrain.
+        int32    SampleLayer(float WorldX, float WorldZ) const;
+
+    private:
+
+        // Where the point falls on the terrain's grid of samples, false outside it.
+        bool     ToSamples(float WorldX, float WorldZ, FVector2& Out) const;
     };
 
     // Stateless brush application parallelized across footprint rows, so apply one stroke at a time per component.
@@ -121,6 +128,9 @@ namespace Lumina
 
         // Surface normal at (WorldX, WorldZ) by central differences, world up off the terrain.
         static FVector3 SampleNormal(const STerrainComponent& Terrain, const FVector3& TerrainOrigin, float WorldX, float WorldZ);
+
+        // The painted layer that shows most at (WorldX, WorldZ), -1 off the terrain.
+        static int32 SampleLayer(const STerrainComponent& Terrain, const FVector3& TerrainOrigin, float WorldX, float WorldZ);
 
         // A null store when the terrain has no data yet.
         static FTerrainHeightView MakeHeightView(const STerrainComponent& Terrain, const FVector3& TerrainOrigin);

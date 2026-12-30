@@ -205,7 +205,7 @@ namespace Lumina
         return View;
     }
 
-    bool FTerrainHeightView::SampleHeight(float WorldX, float WorldZ, float& OutHeight) const
+    bool FTerrainHeightView::ToSamples(float WorldX, float WorldZ, FVector2& Out) const
     {
         const int32 Res = Resolution;
         if (Store == nullptr || Res < 2)
@@ -224,8 +224,45 @@ namespace Lumina
         {
             return false;
         }
-        OutHeight = Origin.y + Store->SampleHeight(Lx, Lz) * MaxHeight;
+        Out = FVector2(Lx, Lz);
         return true;
+    }
+
+    bool FTerrainHeightView::SampleHeight(float WorldX, float WorldZ, float& OutHeight) const
+    {
+        FVector2 At;
+        if (!ToSamples(WorldX, WorldZ, At))
+        {
+            return false;
+        }
+        OutHeight = Origin.y + Store->SampleHeight(At.x, At.y) * MaxHeight;
+        return true;
+    }
+
+    int32 FTerrainHeightView::SampleLayer(float WorldX, float WorldZ) const
+    {
+        FVector2 At;
+        if (!ToSamples(WorldX, WorldZ, At))
+        {
+            return -1;
+        }
+        uint64 Packed = 0;
+        Store->ReadWeights(0, FIntVector2(int32(At.x + 0.5f), int32(At.y + 0.5f)), FIntVector2(1), &Packed);
+        // What the paint leaves uncovered shows the first layer, as the material blends them.
+        int32 Uncovered = 255;
+        int32 Weights[GTerrainMaxLayers];
+        for (uint32 Layer = 0; Layer < GTerrainMaxLayers; ++Layer)
+        {
+            Weights[Layer] = int32(Packed >> (Layer * 8u) & 0xFFu);
+            Uncovered -= Weights[Layer];
+        }
+        Weights[0] += Math::Max(Uncovered, 0);
+        int32 Most = 0;
+        for (int32 Layer = 1; Layer < int32(GTerrainMaxLayers); ++Layer)
+        {
+            Most = Weights[Layer] > Weights[Most] ? Layer : Most;
+        }
+        return Most;
     }
 
     FVector3 FTerrainHeightView::SampleNormal(float WorldX, float WorldZ) const
@@ -252,6 +289,11 @@ namespace Lumina
     FVector3 FTerrainSculptSystem::SampleNormal(const STerrainComponent& Terrain, const FVector3& TerrainOrigin, float WorldX, float WorldZ)
     {
         return MakeHeightView(Terrain, TerrainOrigin).SampleNormal(WorldX, WorldZ);
+    }
+
+    int32 FTerrainSculptSystem::SampleLayer(const STerrainComponent& Terrain, const FVector3& TerrainOrigin, float WorldX, float WorldZ)
+    {
+        return MakeHeightView(Terrain, TerrainOrigin).SampleLayer(WorldX, WorldZ);
     }
 
     // Marches half a sample at a time only inside page tiles the ray dips below the top of, and skips across the rest.
