@@ -58,9 +58,13 @@ namespace Lumina
         PROPERTY(Editable, Category = "Rendering", ClampMin = 1.0f, NoDrag, Delta = 1.0f, Units = "m")
         float CullDistance = 60.0f;
 
-        // Past this, blades thin with the square of distance and the survivors grow, so far grass costs little and still reads as a field. Zero keeps full density everywhere.
+        // Past this, blades thin with the square of distance, so far grass costs little. Zero keeps full density everywhere.
         PROPERTY(Editable, Category = "Rendering", ClampMin = 0.0f, Units = "m")
         float FullDensityDistance = 0.0f;
+
+        // How much the blades that thinning leaves widen to cover for the rest. Suits fine blades, while a clump or a bush shows it as shrinking on the way in, so give those little or none.
+        PROPERTY(Editable, Category = "Rendering", ClampMin = 0.0f, ClampMax = 1.0f)
+        float ThinnedWidening = 1.0f;
 
         // Blades shade with the terrain normal by this distance, so subpixel blades stop sparkling and the far field matches the ground. Zero keeps blade normals.
         PROPERTY(Editable, Category = "Shading", ClampMin = 0.0f, Units = "m")

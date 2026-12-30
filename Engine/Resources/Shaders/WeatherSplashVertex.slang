@@ -16,6 +16,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     }
 
     const FRainSplash Splash = RainArgs().Splashes.Get(InstanceIndex);
+    const float3 Position = WorldToRender(Splash.WorldPosition);
     const float Scale    = UnpackHalf(Splash.PackedLightB >> 16u);
     const float Lifetime = 0.45 + 0.45 * saturate(Scale);
     const float Age      = GetTime() - Splash.SpawnTime;
@@ -29,7 +30,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     const float2 LightRG = UnpackHalf2(Splash.PackedLightRG);
     const float3 Color   = float3(LightRG, UnpackHalf(Splash.PackedLightB));
     // Faded right at the lens, where a splash would fill the screen.
-    const float  Distance = length(Splash.Position - GetCameraPosition());
+    const float  Distance = length(Position - GetCameraPosition());
     const float  Opacity  = saturate((Distance - 0.3) / 1.0);
 
     const uint   Element = VertexIndex / 6u;
@@ -41,7 +42,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     {
         const float  Radius = (0.06 + 0.25 * Scale) * (0.2 + 0.8 * sqrt(T));
         const float2 Quad   = float2(Corner.x, Corner.y * 2.0 - 1.0);
-        const float3 World  = Splash.Position + Normal * 0.006 + (Tangent * Quad.x + Bitangent * Quad.y) * Radius;
+        const float3 World  = Position + Normal * 0.006 + (Tangent * Quad.x + Bitangent * Quad.y) * Radius;
 
         FRainVertexOutput Out = CulledRainVertex();
         Out.Position  = WorldToClip(World);
@@ -68,7 +69,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
         const float Base    = 0.04 + 0.16 * Scale * sqrt(T);
         const float Radius  = lerp(Base, Base * 1.3, Corner.y);
         const float Height  = 0.18 * Scale * Rise * Corner.y;
-        const float3 World  = Splash.Position + Normal * Height + (Tangent * cos(Angle) + Bitangent * sin(Angle)) * Radius;
+        const float3 World  = Position + Normal * Height + (Tangent * cos(Angle) + Bitangent * sin(Angle)) * Radius;
 
         FRainVertexOutput Out = CulledRainVertex();
         Out.Position  = WorldToClip(World);
@@ -99,7 +100,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
         return CulledRainVertex();
     }
 
-    const float3 Head     = Splash.Position + Offset;
+    const float3 Head     = Position + Offset;
     const float3 Velocity = Launch + kGravity * Age;
     const float3 Tail     = Head - Velocity * 0.025;
     // Droplets catch the light as they fly, so they read brighter than the sheet they broke from.

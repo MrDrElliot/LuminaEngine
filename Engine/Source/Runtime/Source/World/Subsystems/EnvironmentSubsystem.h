@@ -30,6 +30,10 @@ namespace Lumina
         FUNCTION()
         FVector3 GetTerrainNormal(float X, float Z);
 
+        // The painted terrain layer that shows most under (X, Z), as an index into the terrain's layers, or -1 when no terrain covers the point.
+        FUNCTION()
+        int32 GetTerrainLayer(float X, float Z);
+
         // The world's single foliage entity, created on first use.
         FUNCTION()
         ECS::FEntity GetOrCreateFoliage();

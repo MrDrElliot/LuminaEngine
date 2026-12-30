@@ -74,7 +74,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     const float Water = WaterUnderImpact(Impact);
 
     FRainSplash Splash;
-    Splash.Position      = Impact.Position;
+    Splash.WorldPosition = RenderToWorld(Impact.Position);
     Splash.SpawnTime     = Pass().Time;
     Splash.PackedNormal  = PackNormal(Impact.Surface == kSurfaceWater ? float3(0.0, 1.0, 0.0) : normalize(Impact.Normal));
     Splash.PackedLightRG = 0u;

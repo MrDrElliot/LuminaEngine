@@ -15,6 +15,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
 
     const FRainSplash Splash = RainArgs().Splashes.Get(InstanceIndex);
     const FWeatherData W     = GetWeather();
+    const float3 Position    = WorldToRender(Splash.WorldPosition);
     const float Age = W.Surface2.z - Splash.SpawnTime;
     if (Splash.Seed == 0u || Age < 0.0 || Age > kSplashMistLifetime)
     {
@@ -27,7 +28,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     const float2 LightRG = UnpackHalf2(Splash.PackedLightRG);
     const float3 Color   = float3(LightRG, UnpackHalf(Splash.PackedLightB & 0xFFFFu)) * RainWaterTint(W, Splash.Seed) * W.RainLook.y + W.RainEmissive.rgb;
     // Faded out right at the lens, where a centimeter ring would fill the screen, and past where a crown is resolvable.
-    const float  Distance = length(Splash.Position - GetCameraPosition());
+    const float  Distance = length(Position - GetCameraPosition());
     const float  Opacity  = W.RainLook.z * saturate((Distance - 0.5) / 1.5);
     const float  DropletOpacity = Opacity * 0.3 * saturate((10.0 - Distance) / 6.0);
 
@@ -52,7 +53,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
             return CulledRainVertex();
         }
         const float Radius = Size * (0.01 + Reach * sqrt(RingT));
-        return ExpandQuad(Splash.Position + Normal * 0.004, Tangent * Radius, Bitangent * Radius, Corner, Color,
+        return ExpandQuad(Position + Normal * 0.004, Tangent * Radius, Bitangent * Radius, Corner, Color,
                           Opacity * Strength * (1.0 - RingT) * (1.0 - RingT), kRainKindRing);
     }
 
@@ -70,7 +71,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
         const float  Radius = Size * (0.04 + 0.1 * sqrt(MistT));
         const float3 Drift  = float3(W.Motion.x, 0.0, W.Motion.y) * (0.15 * Age) + Normal * (Radius * 0.5);
         const float  Fade   = smoothstep(0.0, 0.15, MistT) * (1.0 - MistT) * (1.0 - MistT);
-        return ExpandQuad(Splash.Position + Drift, GetCameraRight() * Radius, GetCameraUp() * Radius, Corner, Color,
+        return ExpandQuad(Position + Drift, GetCameraRight() * Radius, GetCameraUp() * Radius, Corner, Color,
                           Opacity * Amount * kSplashMistOpacity * Fade, kRainKindMist);
     }
 
@@ -96,7 +97,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     }
 
     const float3 Launch   = Normal * Up + (Tangent * cos(Angle) + Bitangent * sin(Angle)) * Spread;
-    const float3 Head     = Splash.Position + Launch * Age + 0.5 * kGravity * Age * Age;
+    const float3 Head     = Position + Launch * Age + 0.5 * kGravity * Age * Age;
     const float3 Velocity = Launch + kGravity * Age;
     const float3 Tail     = Head - Velocity * 0.02;
 

@@ -271,6 +271,7 @@ namespace Lumina
                 bool    bReceiveShadow = true;
                 bool    bContactShadows = false;
                 float   FullDensityDistance = 0.0f;
+                float   ThinnedWidening = 0.0f;
                 float   TerrainNormalDistance = 0.0f;
                 float   RootDarkening  = 0.0f;
                 uint32  MaskTexture    = Constants::kIndexNoneU32;
@@ -704,7 +705,8 @@ namespace Lumina
                 uint32                           OutputImage              = 0;
                 uint32                           Resolution               = 0;
                 float                            TexelWorld               = 0.0f;
-                FIntVector2                      OriginTexel              = FIntVector2(0);
+                // The window's corner in render space, in meters.
+                FVector2                         Origin                   = FVector2(0.0f);
                 // Texels the window moved since the last frame, which the first pass reads its input through.
                 FIntVector2                      Shift                    = FIntVector2(0);
                 uint32                           Serial                   = 0;
@@ -1003,6 +1005,8 @@ namespace Lumina
             bool                                            bPrevViewProjectionValid = false;
             // Committed with the frame index, so a bailed extract cannot leave the two describing different frames.
             FMatrix4                                        PendingViewProjection    = FMatrix4(1.0f);
+            // How the primary view drew its Foreground layer last frame, in this frame's render space.
+            FForegroundLens                                 PrevForeground;
             // A debug view skips the capture, so the history reprojects through the camera it was taken with.
             bool                                            bScreenSpaceGIHistoryValid = false;
             FMatrix4                                        ScreenSpaceGIHistoryViewProjection = FMatrix4(1.0f);
@@ -2428,6 +2432,7 @@ namespace Lumina
         uint32                                              WeatherFieldQuietFrames    = ~0u;
         uint32                                              WeatherFieldSerial         = 0;
         float                                               WeatherFieldAccumulator    = 0.0f;
+        // In world texels, so the window holds still while the render origin moves.
         FIntVector2                                         WeatherFieldOriginTexel    = FIntVector2(0);
         uint32                                              WeatherFieldResolution     = 0;
         float                                               WeatherFieldTexelWorld     = 0.0f;
@@ -2507,6 +2512,7 @@ namespace Lumina
             // Kept by the extract, which decides each frame's steps and window ahead of the render.
             uint32      Parity         = 0;
             float       Accumulator    = 0.0f;
+            // In world texels, so the window holds still while the render origin moves.
             FIntVector2 OriginTexel    = FIntVector2(0);
             uint32      Resolution     = 0;
             float       TexelWorld     = 0.0f;

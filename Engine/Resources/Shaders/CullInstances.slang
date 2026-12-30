@@ -211,6 +211,13 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
     const uint Layers      = Cull.bCustomLayers ? Pass().RetainedStatic.At(SlotIdx).RenderLayers : RENDER_LAYER_DEFAULT_MASK;
     const uint CaptureMask = Cull.bCustomLayers ? Pass().RetainedStatic.At(SlotIdx).CaptureFilterMask : 0u;
 
+    const bool bForeground = (Layers & RENDER_LAYER_FOREGROUND_MASK) != 0u && Scene().Foreground.IsActive();
+    if (bForeground)
+    {
+        Center  = Scene().Foreground.Draw(Center);
+        Radius *= Scene().Foreground.RadiusScale();
+    }
+
     // Too small for its meshlets, the camera sees the instance as one splat the proxy pass draws off the retained slot alone.
     const bool bProxyCandidate = !bSkinned && !bNoCull && !Cull.HasFlag(EInstanceFlags::ShadowOnly) && Cull.HasFlag(EInstanceFlags::HasGeometry) && !Cull.bNoProxy
                               && Pass().OutProxyList.Count > 0u && (Scene().CullData.VirtualGeometryFlags & VG_FLAG_PROXIES) != 0u;
@@ -339,6 +346,10 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
     if (!bHasTransform)
     {
         Transform = RetainedToRender(Pass().RetainedTransforms.Get(SlotIdx - TransformOffset));
+    }
+    if (bForeground)
+    {
+        Transform = Scene().Foreground.Draw(Transform);
     }
     const float MaxScale = TransformMaxScale(Transform);
 

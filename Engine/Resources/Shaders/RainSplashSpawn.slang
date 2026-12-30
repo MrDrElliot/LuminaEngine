@@ -111,7 +111,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     const float Puddle = PuddleAmountAt(W, Center, Flat, Depression, Exposure);
 
     FRainSplash Splash;
-    Splash.Position      = Center;
+    Splash.WorldPosition = RenderToWorld(Center);
     Splash.SpawnTime     = W.Surface2.z - WeatherRandom(Seed) * Pass().SpawnWindow;
     Splash.PackedNormal  = PackNormal(Normal);
     const float3 ToEye   = GetDirectionToCamera(Center);

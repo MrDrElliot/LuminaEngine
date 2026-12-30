@@ -1405,12 +1405,12 @@ namespace Lumina
 
         const FScenePrimitive&    Prim = Primitives[Index];
         const FPrimitiveCullData& Cull = CullData[Index];
-        const FVector4            Sphere = InstanceSphereOf(Prim, Bounds[Index]);
-        // Its shadow would fall from where it is drawn rather than where it is.
-        const bool                bRemapped    = IsRemappedForeground(Prim);
+        const FVector4            Sphere = Bounds[Index];
+        // Drawn away from where it is, so anything placed by its world transform would land in the wrong spot.
+        const bool                bThroughLens = bForegroundLens && (Prim.RenderLayers & RenderLayers::kForegroundMask) != 0u;
         const bool                bActive      = Prim.Surfaces != nullptr && !(Prim.Source == EPrimitiveSource::SkeletalMesh && Prim.BoneCount == 0u);
         const bool                bHasGeometry = Prim.MeshletHeaderSlot != MeshletHeaderSlab::kNullSlot;
-        const FTransform3x4       NewTransform = PackTransform3x4(InstanceTransformOf(Prim, Transform));
+        const FTransform3x4       NewTransform = PackTransform3x4(Transform);
         const bool                bSharedTransform = HasSlotRun(Prim);
         for (uint32 s = 0; s < Prim.SurfaceCount; ++s)
         {
@@ -1422,12 +1422,13 @@ namespace Lumina
             }
 
             uint32 FlagsAndThinning = PackFlagsAndThinning(0.0f, Prim.RenderLayers, Prim.CustomDepthStencil, Prim.bShadowWPO,
-                                                           IsShadowCacheable(Binding, Prim.bShadowWPO) && !bRemapped, Prim.CaptureFilterMask != 0u);
+                                                           IsShadowCacheable(Binding, Prim.bShadowWPO) && !bThroughLens, Prim.CaptureFilterMask != 0u);
 
-            EInstanceFlags Flags = ComposeInstanceFlags(Prim.BaseFlags, Binding, Prim.bCastShadow && !bRemapped, bActive, bHasGeometry);
-            if (bRemapped)
+            EInstanceFlags Flags = ComposeInstanceFlags(Prim.BaseFlags, Binding, Prim.bCastShadow && !bThroughLens, bActive, bHasGeometry);
+            if (bThroughLens)
             {
                 Flags &= ~(EInstanceFlags::HasDistanceField | EInstanceFlags::Impostor);
+                FlagsAndThinning |= INSTANCE_NO_PROXY_BIT;
             }
             if (!Prim.bAffectDistanceField)
             {
@@ -1501,8 +1502,7 @@ namespace Lumina
         }
 
         const FScenePrimitive& Prim   = Primitives[Index];
-        const FVector4         Sphere = InstanceSphereOf(Prim, WorldSphere);
-        const FTransform3x4    Packed = PackTransform3x4(InstanceTransformOf(Prim, Transform));
+        const FTransform3x4    Packed = PackTransform3x4(Transform);
         const bool             bSharedTransform = HasSlotRun(Prim);
 
         for (uint32 s = 0; s < Prim.SurfaceCount; ++s)
@@ -1513,7 +1513,7 @@ namespace Lumina
                 continue;
             }
 
-            const bool bBoundsChanged    = StoreIfChanged(RetainedCullEntries[Slot].SphereBounds, Sphere);
+            const bool bBoundsChanged    = StoreIfChanged(RetainedCullEntries[Slot].SphereBounds, WorldSphere);
             const bool bTransformChanged = (s == 0u || !bSharedTransform) && StoreIfChanged(RetainedTransforms[Slot], Packed);
             if (!bBoundsChanged && !bTransformChanged)
             {
@@ -1532,20 +1532,6 @@ namespace Lumina
     }
 
     //~ Foreground
-
-    FMatrix4 FScenePrimitiveSet::InstanceTransformOf(const FScenePrimitive& Prim, const FMatrix4& Transform) const
-    {
-        return IsRemappedForeground(Prim) ? ForegroundTransform * Transform : Transform;
-    }
-
-    FVector4 FScenePrimitiveSet::InstanceSphereOf(const FScenePrimitive& Prim, const FVector4& WorldSphere) const
-    {
-        if (!IsRemappedForeground(Prim))
-        {
-            return WorldSphere;
-        }
-        return FVector4(FVector3(ForegroundTransform * FVector4(FVector3(WorldSphere), 1.0f)), WorldSphere.w * ForegroundRadiusScale);
-    }
 
     void FScenePrimitiveSet::TrackForeground(uint32 Index)
     {
@@ -1567,50 +1553,25 @@ namespace Lumina
         }
     }
 
-    void FScenePrimitiveSet::SetForegroundView(const FViewVolume& View, const FViewLayerSettings& Layers)
+    void FScenePrimitiveSet::SetForegroundLens(bool bActive)
     {
-        const bool bActive = Layers.IsForegroundActive() && !View.IsOrthographic();
-
-        // Scaled about the eye, toward it by the depth scale and across by the field of view ratio, so every point keeps its pixel ray.
-        FMatrix4 Transform(1.0f);
-        float    RadiusScale = 1.0f;
-        if (bActive)
-        {
-            const float Widen = Math::Tan(Math::Radians(View.GetFOV()) * 0.5f) / Math::Tan(Math::Radians(Layers.ForegroundFOV) * 0.5f);
-            const float Depth = Layers.ForegroundDepthScale;
-            Transform   = View.GetInverseViewMatrix() * Math::Scale(FMatrix4(1.0f), FVector3(Widen * Depth, Widen * Depth, Depth)) * View.GetViewMatrix();
-            RadiusScale = Math::Max(Widen, 1.0f) * Depth;
-        }
-
-        const bool bToggled = bActive != bForegroundActive;
-        if (!bToggled && Transform == ForegroundTransform)
+        if (bActive == bForegroundLens)
         {
             return;
         }
-        // Whether a foreground primitive needs the remap decides if it may stream at all.
-        if (bToggled)
-        {
-            InvalidateAllStreamCache();
-        }
-
-        bForegroundActive     = bActive;
-        ForegroundTransform   = Transform;
-        ForegroundRadiusScale = RadiusScale;
-
-        if (bToggled || PendingForegroundRefresh == EForegroundRefresh::None)
-        {
-            PendingForegroundRefresh = bToggled ? EForegroundRefresh::Full : EForegroundRefresh::Transforms;
-        }
+        bForegroundLens    = bActive;
+        bForegroundToggled = true;
+        // A streamed primitive's cached record says whether it casts a shadow.
+        InvalidateAllStreamCache();
     }
 
-    void FScenePrimitiveSet::ApplyForegroundRefresh(const FSyncPools& Pools)
+    void FScenePrimitiveSet::ApplyForegroundToggle(const FSyncPools& Pools)
     {
-        if (PendingForegroundRefresh == EForegroundRefresh::None)
+        if (!bForegroundToggled)
         {
             return;
         }
-        const bool bFull = PendingForegroundRefresh == EForegroundRefresh::Full;
-        PendingForegroundRefresh = EForegroundRefresh::None;
+        bForegroundToggled = false;
 
         for (int32 i = 0; i < ForegroundKeys.Num();)
         {
@@ -1633,15 +1594,8 @@ namespace Lumina
                 continue;
             }
             const FMatrix4 Matrix = Transform->GetMatrix();
-            const FVector4 Sphere = RebuildWorldBounds(Index, Matrix);
-            if (bFull)
-            {
-                RefreshInstances(Index, Matrix);
-            }
-            else
-            {
-                RefreshInstanceTransform(Index, Matrix, Sphere, nullptr);
-            }
+            RebuildWorldBounds(Index, Matrix);
+            RefreshInstances(Index, Matrix);
         }
     }
 }

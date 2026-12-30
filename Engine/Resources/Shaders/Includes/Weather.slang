@@ -144,6 +144,13 @@ struct FRainDrop
     float  SizeScale;
 };
 
+// The offset of a field that repeats every Tile meters, held to the world while the render origin moves.
+float3 FieldToRender(float3 Offset, float Tile)
+{
+    const float3 Origin = GetRenderOrigin();
+    return Offset - (Origin - Tile * floor(Origin / Tile));
+}
+
 FRainDrop EvaluateRainDrop(FWeatherData W, uint Index, float3 Camera)
 {
     uint Seed = Index * 4u + 0x9E3779B9u;
@@ -167,7 +174,7 @@ FRainDrop EvaluateRainDrop(FWeatherData W, uint Index, float3 Camera)
                                  -W.Motion.z * SpeedRatio,
                                  W.RainWind.y * Response + Sway.y);
 
-    const float3 Base = U * Tile + Offset;
+    const float3 Base = U * Tile + FieldToRender(Offset, Tile);
 
     FRainDrop Drop;
     Drop.Position  = Base + Tile * round((Camera - Base) / Tile);
@@ -201,7 +208,7 @@ FRainDrop EvaluateSnowFlake(FWeatherData W, uint Index, float3 Camera)
     const float3 Offset = float3(W.RainWind.x * Response + Spiral.x,
                                  -W.SnowMotion.w * SpeedRatio,
                                  W.RainWind.y * Response + Spiral.y);
-    const float3 Base   = U * Tile + Offset;
+    const float3 Base   = U * Tile + FieldToRender(Offset, Tile);
 
     FRainDrop Flake;
     Flake.Position  = Base + Tile * round((Camera - Base) / Tile);

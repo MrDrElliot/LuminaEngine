@@ -14,7 +14,7 @@ namespace Lumina
         JoinInstanceBlockBounds();
         ScenePrimitives.TrimRetainedTail();
 
-        ScenePrimitives.SetForegroundView(ExtractFrame->ViewVolume, ExtractFrame->ViewLayers);
+        ScenePrimitives.SetForegroundLens(ExtractFrame->SceneGlobalData.Foreground.IsActive());
 
         {
             LUMINA_PROFILE_SECTION("Collect Changed Transforms");

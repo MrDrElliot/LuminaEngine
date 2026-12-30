@@ -57,4 +57,14 @@ namespace Lumina
         });
         return Result;
     }
+
+    int32 CEnvironmentSubsystem::GetTerrainLayer(float X, float Z)
+    {
+        int32 Result = -1;
+        VisitTerrainAt(GetWorld(), X, Z, [&](const STerrainComponent& Terrain, const FVector3& Origin, float)
+        {
+            Result = FTerrainSculptSystem::SampleLayer(Terrain, Origin, X, Z);
+        });
+        return Result;
+    }
 }

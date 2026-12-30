@@ -155,14 +155,14 @@ namespace Lumina
         const float  Extent     = Math::Max(CVarWeatherOcclusionExtent.GetValue(), 4.0f);
         const float  TexelWorld = (Extent * 2.0f) / (float)Resolution;
         const FVector3 Up       = Math::Abs(Fall.z) < 0.99f ? FVector3(0.0f, 0.0f, 1.0f) : FVector3(1.0f, 0.0f, 0.0f);
-        const FVector3 Camera   = ExtractFrame->RenderView.GetViewPosition();
+        const FVector3 Camera   = ExtractFrame->ViewVolume.GetViewPosition();
 
-        // Snapped to whole texels, so the map does not crawl as the camera moves.
+        // Snapped to whole texels of the world, so the map crawls with neither the camera nor the render origin.
         const FMatrix4 Rotation = Math::LookAt(-Fall * kOcclusionHalfDepth, FVector3(0.0f), Up);
         FVector4 CenterLS = Rotation * FVector4(Camera, 1.0f);
         CenterLS.x = std::round(CenterLS.x / TexelWorld) * TexelWorld;
         CenterLS.y = std::round(CenterLS.y / TexelWorld) * TexelWorld;
-        const FVector3 Center = FVector3(Math::Inverse(Rotation) * CenterLS);
+        const FVector3 Center = ExtractFrame->Origin.ToRender(FVector3(Math::Inverse(Rotation) * CenterLS));
 
         const FMatrix4 View = Math::LookAt(Center - Fall * kOcclusionHalfDepth, Center, Up);
         FMatrix4 Projection = Math::Ortho(-Extent, Extent, -Extent, Extent, 0.0f, kOcclusionHalfDepth * 2.0f);
@@ -263,17 +263,10 @@ namespace Lumina
         const uint32   Resolution = (uint32)Math::Clamp(CVarWeatherFieldResolution.GetValue(), 128, 2048) & ~7u;
         const float    HalfExtent = Math::Max(CVarWeatherFieldExtent.GetValue(), 4.0f);
         const float    TexelWorld = HalfExtent * 2.0f / (float)Resolution;
-        // The field and what disturbs it are in render space, so its scrolled window follows the origin when that moves.
         const FRenderOrigin& Origin = ExtractFrame->Origin;
-        const FVector3 Camera     = ExtractFrame->RenderView.GetViewPosition();
-        if (WeatherFieldTexelWorld > 0.0f)
-        {
-            const FVector3 Shift = ExtractFrame->OriginShift;
-            WeatherFieldOriginTexel += FIntVector2((int32)std::round(Shift.x / WeatherFieldTexelWorld), (int32)std::round(Shift.z / WeatherFieldTexelWorld));
-        }
-        const FIntVector2 OriginTexel((int32)Math::Floor((Camera.x - HalfExtent) / TexelWorld),
-                                      (int32)Math::Floor((Camera.z - HalfExtent) / TexelWorld));
-        const FVector2 Min((float)OriginTexel.x * TexelWorld, (float)OriginTexel.y * TexelWorld);
+        const FVector3 Camera     = ExtractFrame->ViewVolume.GetViewPosition();
+        const FIntVector2 OriginTexel = VirtualTextureMath::WindowOrigin(FVector2(Camera.x, Camera.z), TexelWorld, (int32)Resolution);
+        const FVector2 Min = VirtualTextureMath::RenderOffset(OriginTexel, TexelWorld, Origin.Value) * TexelWorld;
         const FVector2 Max = Min + FVector2(HalfExtent * 2.0f);
 
         const auto InsideWindow = [&](const FVector3& Point, float Reach)
@@ -378,7 +371,7 @@ namespace Lumina
             Out.OutputImage     = WeatherFieldParity ^ (Out.Passes & 1u);
             Out.Resolution      = Resolution;
             Out.TexelWorld      = TexelWorld;
-            Out.OriginTexel     = OriginTexel;
+            Out.Origin          = Min;
             Out.Serial          = ++WeatherFieldSerial;
 
             WeatherFieldParity      = Out.OutputImage;

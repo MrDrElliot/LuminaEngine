@@ -241,8 +241,8 @@ namespace Lumina
         // Drops every primitive and re-arms a full rescan.
         void Reset();
 
-        // Remaps Foreground-layer instances for this camera, or draws them in place when it has no foreground. Call before Sync.
-        void SetForegroundView(const FViewVolume& View, const FViewLayerSettings& Layers);
+        // Whether the camera draws the Foreground layer through its lens, which takes that layer out of shadows and distance fields. Call before Sync.
+        void SetForegroundLens(bool bActive);
 
         // The view capture filter slots of every entity a capture shows or hides, re-marking each one that changed so its instances re-upload. Call before Sync.
         void SetCaptureFilterMasks(THashMap<ECS::FEntity, uint32>&& Masks);
@@ -560,7 +560,7 @@ namespace Lumina
         // Interns a surface's LOD table; identical tables collapse to one entry.
         uint32  InternSurfaceDesc(const FResolvedSurface& Surface);
 
-        // Writes every slot of a primitive from its state and Transform, which is the world matrix before any foreground remap.
+        // Writes every slot of a primitive from its state and its world matrix.
         void    RefreshInstances(uint32 Index, const FMatrix4& Transform, FDirtySlotBucket* Sink = nullptr);
         void    RefreshInstanceTransform(uint32 Index, const FMatrix4& Transform, const FVector4& WorldSphere, TVector<uint32>* DirtySink);
 
@@ -712,27 +712,13 @@ namespace Lumina
 
         //~ Foreground
 
-        bool        IsRemappedForeground(const FScenePrimitive& Prim) const { return bForegroundActive && (Prim.RenderLayers & RenderLayers::kForegroundMask) != 0u; }
-        FMatrix4    InstanceTransformOf(const FScenePrimitive& Prim, const FMatrix4& Transform) const;
-        FVector4    InstanceSphereOf(const FScenePrimitive& Prim, const FVector4& WorldSphere) const;
         void        TrackForeground(uint32 Index);
         void        UntrackForeground(uint32 Index);
-        // Rewrites the foreground primitives SetForegroundView changed, from their current transforms.
-        void        ApplyForegroundRefresh(const FSyncPools& Pools);
+        // Rewrites every foreground primitive once SetForegroundLens has turned the lens on or off.
+        void        ApplyForegroundToggle(const FSyncPools& Pools);
 
-        enum class EForegroundRefresh : uint8
-        {
-            None,
-            Transforms,
-            // Toggling changes whether they cast shadows, which only the full refresh rewrites.
-            Full,
-        };
-
-        FMatrix4                            ForegroundTransform = FMatrix4(1.0f);
-        float                               ForegroundRadiusScale = 1.0f;
-        bool                                bForegroundActive = false;
-        EForegroundRefresh                  PendingForegroundRefresh = EForegroundRefresh::None;
-        // Few enough that a camera move refreshes every one of them.
+        bool                                bForegroundLens = false;
+        bool                                bForegroundToggled = false;
         TVector<uint64>                     ForegroundKeys;
 
         //~ Foliage

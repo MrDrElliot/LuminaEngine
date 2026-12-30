@@ -1517,11 +1517,38 @@ struct FVirtualTextureData
     float4 Clear;
 };
 
+// Mirrors FForegroundLens in SceneRenderTypes.h. Works on offsets from the eye, since a matrix through the world would round a held mesh by whole pixels.
+struct FForegroundLens
+{
+    float4 Eye;
+    float4 Forward;
+
+    bool   IsActive()             { return Eye.w > 0.0; }
+    float  RadiusScale()          { return max(Eye.w, Eye.w + Forward.w); }
+    float3 Scale(float3 Offset)   { return Eye.w * Offset + (Forward.w * dot(Forward.xyz, Offset)) * Forward.xyz; }
+    float3 Draw(float3 Point)     { return Eye.xyz + Scale(Point - Eye.xyz); }
+
+    FTransform3x4 Draw(FTransform3x4 Transform)
+    {
+        const float3 X  = Scale(float3(Transform.Row0.x, Transform.Row1.x, Transform.Row2.x));
+        const float3 Y  = Scale(float3(Transform.Row0.y, Transform.Row1.y, Transform.Row2.y));
+        const float3 Z  = Scale(float3(Transform.Row0.z, Transform.Row1.z, Transform.Row2.z));
+        const float3 At = Draw(float3(Transform.Row0.w, Transform.Row1.w, Transform.Row2.w));
+        FTransform3x4 Out;
+        Out.Row0 = float4(X.x, Y.x, Z.x, At.x);
+        Out.Row1 = float4(X.y, Y.y, Z.y, At.y);
+        Out.Row2 = float4(X.z, Y.z, Z.z, At.z);
+        return Out;
+    }
+};
+
 struct FSceneGlobalData
 {
     FCameraView       CameraView;
     // What render space leaves out of world space.
     float4            RenderOrigin;
+    FForegroundLens   Foreground;
+    FForegroundLens   PrevForeground;
     uint4             ScreenSize;
     uint4             GridSize;
     float             Time;

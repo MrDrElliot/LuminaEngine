@@ -162,13 +162,8 @@ namespace Lumina
 
         LUMINA_PROFILE_SECTION("Ground Fog Extract");
 
-        // Everything below is in render space, the simulation's scrolled window included.
         const FVector3 Camera = Frame.RenderView.GetViewPosition();
         const float    Time   = Frame.SceneGlobalData.Time;
-        if (State.TexelWorld > 0.0f)
-        {
-            State.OriginTexel += FIntVector2((int32)std::round(Frame.OriginShift.x / State.TexelWorld), (int32)std::round(Frame.OriginShift.z / State.TexelWorld));
-        }
         const ECS::TComponentStorage<SGlobalTransformComponent> Transforms = Registry.GetStorage<SGlobalTransformComponent>();
 
         const SGroundFogComponent* Driver = nullptr;
@@ -241,8 +236,8 @@ namespace Lumina
         }
         State.IdleFrames = 0u;
 
-        const FIntVector2 OriginTexel((int32)Math::Floor((Camera.x - HalfExtent) / TexelWorld),
-                                      (int32)Math::Floor((Camera.z - HalfExtent) / TexelWorld));
+        const FVector3    WorldCamera = Frame.ViewVolume.GetViewPosition();
+        const FIntVector2 OriginTexel = VirtualTextureMath::WindowOrigin(FVector2(WorldCamera.x, WorldCamera.z), TexelWorld, (int32)Resolution);
 
         State.Accumulator += Math::Clamp(Frame.SceneGlobalData.DeltaTime, 0.0f, 0.1f);
         uint32 Steps = Math::Min((uint32)(State.Accumulator * kStepRate), kMaxStepsPerFrame);
@@ -260,7 +255,7 @@ namespace Lumina
         }
 
         const float Dt = 1.0f / kStepRate;
-        Sim.Origin       = FVector2((float)State.OriginTexel.x, (float)State.OriginTexel.y) * State.TexelWorld;
+        Sim.Origin       = VirtualTextureMath::RenderOffset(State.OriginTexel, State.TexelWorld, Frame.Origin.Value) * State.TexelWorld;
         Sim.TexelWorld   = State.TexelWorld;
         Sim.Resolution   = State.Resolution;
         Sim.Dt           = Dt;

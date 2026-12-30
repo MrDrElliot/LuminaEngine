@@ -108,6 +108,7 @@ namespace Lumina
                 Species.bReceiveShadow = Type->bReceiveShadow;
                 Species.bContactShadows = Type->bContactShadows;
                 Species.FullDensityDistance = Type->FullDensityDistance;
+                Species.ThinnedWidening = Type->ThinnedWidening;
                 Species.TerrainNormalDistance = Type->TerrainNormalDistance;
                 Species.RootDarkening = Type->RootDarkening;
                 Species.bRandomYaw    = Type->bRandomYaw;

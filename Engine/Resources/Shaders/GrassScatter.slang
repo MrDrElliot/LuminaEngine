@@ -61,12 +61,12 @@ struct FGrassScatterPushConstants
     uint   MaskTexture;
     uint   MaskChannel;
     float  MaskStrength;
-    uint   _MaskPad;
+    float  ThinnedWidening;     // how much the blades left by thinning widen to cover for the rest
 };
 
 FGrassScatterPushConstants* Pass() { return GetPassArgs<FGrassScatterPushConstants>(); }
 
-static const float kMaxThinnedScale = 2.5;
+static const float kMostWidened = 2.5;
 static const float kEdgeFadeStart = 0.85;
 
 // Deterministic in the cell index so regenerated cells keep their blades and grass does not crawl.
@@ -182,10 +182,10 @@ void main(uint3 Tid : SV_DispatchThreadID)
                                    P->TerrainBaseY + Height + P->ZOffset,
                                    WorldXZ.y);
 
-    // Survivors grow to cover for the thinned ones, and everything shrinks away over the last stretch so the edge never pops.
-    const float Coverage = min(rsqrt(Keep), kMaxThinnedScale);
+    // Survivors spread to cover for the thinned ones but never stand taller, and everything shrinks away over the last stretch so the edge never pops.
+    const float Widen = lerp(1.0, min(rsqrt(Keep), kMostWidened), P->ThinnedWidening);
     const float EdgeFade = 1.0 - smoothstep(P->Radius * kEdgeFadeStart, P->Radius, CameraDistance);
-    float Scale = lerp(P->ScaleMin, P->ScaleMax, Hash01(CellHash ^ 0x9E3779B9u)) * Coverage * EdgeFade * KeepFade * WeightFade;
+    float Scale = lerp(P->ScaleMin, P->ScaleMax, Hash01(CellHash ^ 0x9E3779B9u)) * EdgeFade * KeepFade * WeightFade;
     if (P->MaskTexture != ~0u)
     {
         // Outside the texture's window Valid is zero, so blades there keep their full size.
@@ -225,9 +225,9 @@ void main(uint3 Tid : SV_DispatchThreadID)
         return;
     }
 
-    const float3 C0 = RotateByQuat(Q, float3(Scale, 0.0, 0.0));
+    const float3 C0 = RotateByQuat(Q, float3(Scale * Widen, 0.0, 0.0));
     const float3 C1 = RotateByQuat(Q, float3(0.0, Scale, 0.0));
-    const float3 C2 = RotateByQuat(Q, float3(0.0, 0.0, Scale));
+    const float3 C2 = RotateByQuat(Q, float3(0.0, 0.0, Scale * Widen));
 
     FTransform3x4 Xf;
     Xf.Row0 = float4(C0.x, C1.x, C2.x, Position.x);
@@ -236,7 +236,7 @@ void main(uint3 Tid : SV_DispatchThreadID)
     (P->OutTransforms).Set(Slot, Xf);
 
     FInstanceCullEntry Cull;
-    Cull.SphereBounds     = float4(Position, P->MeshBoundsRadius * Scale);
+    Cull.SphereBounds     = float4(Position, P->MeshBoundsRadius * Scale * Widen);
     // Active is added here rather than by the CPU, so a slot the scatter skipped stays free.
     Cull.DrawIDAndFlags   = P->DrawIDAndFlags | ((uint)EInstanceFlags::Active << 16);
     Cull.SurfaceDescIndex = P->SurfaceDescIndex;

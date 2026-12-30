@@ -268,8 +268,7 @@ namespace Lumina
             const FSceneImage& Output = WeatherFieldImages[Interaction.OutputImage];
             const float Width = Interaction.TexelWorld * (float)Interaction.Resolution;
             GPU.InteractionField = Output.IsValid() ? (uint32)Output.GetResourceID() : Constants::kIndexNoneU32;
-            GPU.FieldParams      = FVector4((float)Interaction.OriginTexel.x * Interaction.TexelWorld, (float)Interaction.OriginTexel.y * Interaction.TexelWorld,
-                                            1.0f / Width, Interaction.TexelWorld);
+            GPU.FieldParams      = FVector4(Interaction.Origin, 1.0f / Width, Interaction.TexelWorld);
             GPU.FieldShading     = FVector4(Math::Max(CVarWeatherFieldRippleGain.GetValue(), 0.0f), Math::Max(CVarWeatherFieldFoamGain.GetValue(), 0.0f),
                                             Math::Max(CVarWeatherFieldTrailGain.GetValue(), 0.0f), 0.0f);
         }
@@ -360,7 +359,7 @@ namespace Lumina
                 PC.Previous       = (uint32)WeatherFieldImages[Input].GetResourceID();
                 PC.Current        = (uint32)WeatherFieldImages[Input ^ 1u].GetMipUAVIndex(0);
                 PC.Shift          = Step == 0u ? Interaction.Shift : FIntVector2(0);
-                PC.Origin         = FVector2((float)Interaction.OriginTexel.x, (float)Interaction.OriginTexel.y) * Interaction.TexelWorld;
+                PC.Origin         = Interaction.Origin;
                 PC.TexelWorld     = Interaction.TexelWorld;
                 PC.Resolution     = Interaction.Resolution;
                 PC.Courant        = kFieldCourant;

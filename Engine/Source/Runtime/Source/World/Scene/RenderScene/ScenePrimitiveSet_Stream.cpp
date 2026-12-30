@@ -159,7 +159,7 @@ namespace Lumina
         return true;
     }
 
-    // A mesh in place streams, since several sources or a foreground remap need the CPU path.
+    // A mesh with one source streams, since several need the CPU path.
     void FScenePrimitiveSet::BuildStreamCacheEntry(FEntityRecord& Record) const
     {
         Record.StreamGeneration = StreamCacheGeneration;
@@ -187,7 +187,7 @@ namespace Lumina
         }
         const FScenePrimitive& Prim = Primitives[Index];
         const uint32 Span = Prim.SurfaceCount;
-        if (Span == 0u || Span > TRANSFORM_STREAM_MAX_SPAN || IsRemappedForeground(Prim))
+        if (Span == 0u || Span > TRANSFORM_STREAM_MAX_SPAN)
         {
             return;
         }

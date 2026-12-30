@@ -541,7 +541,7 @@ namespace Lumina
 
         ResetEntityRecords();
         ForegroundKeys.Reset();
-        PendingForegroundRefresh = EForegroundRefresh::None;
+        bForegroundToggled = false;
 
         FoliageByEntity.Clear();
         FoliageInstanceCount = 0;
@@ -1161,7 +1161,7 @@ namespace Lumina
         }
 
         if (!bRescanRequested && !HasPendingChanges(Registry, Since) && !bResolveTableChanged && Moved.IsEmpty() && StreamedLastFrame.IsEmpty() && StreamedThisFrame.IsEmpty()
-            && PendingForegroundRefresh == EForegroundRefresh::None)
+            && !bForegroundToggled)
         {
             ChangeCursor.Advance();
             return;
@@ -1180,7 +1180,7 @@ namespace Lumina
         }
 
         const FSyncPools Pools(Registry);
-        ApplyForegroundRefresh(Pools);
+        ApplyForegroundToggle(Pools);
 
         {
             LUMINA_PROFILE_SECTION("Sync/Drain");

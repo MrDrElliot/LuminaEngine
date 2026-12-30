@@ -77,7 +77,8 @@ float4 FragmentMain(FragmentInput Input) : SV_Target0
     const bool   bHits       = T > 0.0;
     const float3 Offset      = NearRel + Dir * max(T, 0.0);
 
-    const float2 Coord      = Camera.xz + Offset.xz;
+    const float2 WorldCamera = RenderToWorld(Camera).xz;
+    const float2 Coord      = WorldCamera + Offset.xz;
     const float2 WorldDeriv = max(float2(length(float2(ddx(Offset.x), ddy(Offset.x))),
                                          length(float2(ddx(Offset.z), ddy(Offset.z)))), 1e-6);
 
@@ -108,9 +109,9 @@ float4 FragmentMain(FragmentInput Input) : SV_Target0
     const float  Width = Pass().LineWidth;
 
     float4 Result = float4(0.0, 0.0, 0.0, 0.0);
-    Result = Over(Result, Major.rgb, Major.a * Fade * GridLevel(Camera.xz, Offset.xz, WorldDeriv, Fine * 100.0, Width));
-    Result = Over(Result, lerp(Major.rgb, Minor.rgb, Fade), lerp(Major.a, Minor.a, Fade) * GridLevel(Camera.xz, Offset.xz, WorldDeriv, Fine * 10.0, Width));
-    Result = Over(Result, Minor.rgb, Minor.a * (1.0 - Fade) * GridLevel(Camera.xz, Offset.xz, WorldDeriv, Fine, Width));
+    Result = Over(Result, Major.rgb, Major.a * Fade * GridLevel(WorldCamera, Offset.xz, WorldDeriv, Fine * 100.0, Width));
+    Result = Over(Result, lerp(Major.rgb, Minor.rgb, Fade), lerp(Major.a, Minor.a, Fade) * GridLevel(WorldCamera, Offset.xz, WorldDeriv, Fine * 10.0, Width));
+    Result = Over(Result, Minor.rgb, Minor.a * (1.0 - Fade) * GridLevel(WorldCamera, Offset.xz, WorldDeriv, Fine, Width));
 
     const float2 AxisDistance = abs(Coord) / WorldDeriv;
     Result = Over(Result, Pass().AxisZColor.rgb, Pass().AxisZColor.a * AxisLine(AxisDistance.x, Pass().AxisWidth));

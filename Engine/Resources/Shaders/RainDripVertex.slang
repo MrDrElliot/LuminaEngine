@@ -17,6 +17,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     }
 
     const FRainDrip    Drip = RainArgs().Drips.Get(InstanceIndex);
+    const float3       Edge = WorldToRender(Drip.WorldOrigin);
     const FWeatherData W    = GetWeather();
     const float Age      = W.Surface2.z - Drip.SpawnTime;
     const float FallTime = sqrt(2.0 * Drip.FallHeight / kDripGravity);
@@ -40,7 +41,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
 
     const float3 Water    = RainWaterTint(W, Drip.Seed);
     const float3 Color    = float3(UnpackHalf2(Drip.PackedLightRG), UnpackHalf(Drip.PackedLightB)) * Water * W.RainLook.y + W.RainEmissive.rgb;
-    const float  Distance = length(Drip.Origin - GetCameraPosition());
+    const float  Distance = length(Edge - GetCameraPosition());
     const float  Opacity  = W.RainLook.z * saturate((Distance - 0.5) / 1.0) * saturate((W.RainTint.w - Distance) / (W.RainTint.w * 0.25));
     const float2 Corner   = kRainQuadCorners[VertexIndex % 6u];
 
@@ -52,7 +53,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
             return CulledRainVertex();
         }
         const float  Radius  = 0.02 + 0.09 * sqrt(RingT);
-        const float3 Landing = Drip.Origin - float3(0.0, Drip.FallHeight - 0.004, 0.0);
+        const float3 Landing = Edge - float3(0.0, Drip.FallHeight - 0.004, 0.0);
         return ExpandQuad(Landing, float3(Radius, 0.0, 0.0), float3(0.0, 0.0, Radius), Corner, Color,
                           Opacity * 0.5 * (1.0 - RingT) * (1.0 - RingT), kRainKindRing);
     }
@@ -63,7 +64,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
     }
 
     const float  Speed     = kDripGravity * Fallen;
-    const float3 Head      = Drip.Origin - float3(0.0, 0.5 * kDripGravity * Fallen * Fallen, 0.0);
+    const float3 Head      = Edge - float3(0.0, 0.5 * kDripGravity * Fallen * Fallen, 0.0);
     const float  StreakLen = max(Speed * RainArgs().Exposure, 0.004);
     const float3 Tail      = Head + float3(0.0, StreakLen, 0.0);
     const float  Alpha     = Opacity * saturate(kDripWidthWorld * kDripEnergyScale / StreakLen);

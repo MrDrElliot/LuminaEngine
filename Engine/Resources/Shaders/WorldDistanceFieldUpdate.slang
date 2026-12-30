@@ -33,6 +33,13 @@ FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 groupshared uint gsCasters[kMaxBrickCasters];
 groupshared uint gsCasterCount;
 
+// Where a cell of a grid laid over the world starts in render space, which loses nothing far out since whole cells come off as integers.
+float3 GridToRender(int3 Cell, float Size)
+{
+    const float3 Whole = floor(GetRenderOrigin() / Size);
+    return float3(Cell - int3(Whole)) * Size - (GetRenderOrigin() - Whole * Size);
+}
+
 [shader("compute")]
 [numthreads(8, 8, 8)]
 void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID, uint LocalIndex : SV_GroupIndex)
@@ -48,7 +55,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID, u
     const float Band  = Voxel * kWorldDFBandVoxels;
 
     const int3   VoxelIndex = Brick.Brick * int(kWorldDFBrickSize) + int3(LocalID);
-    const float3 P          = (float3(VoxelIndex - int3(round(GetRenderOrigin() / Voxel))) + 0.5) * Voxel;
+    const float3 P          = GridToRender(VoxelIndex, Voxel) + 0.5 * Voxel;
 
     float Distance = Band;
     if ((Brick.LevelAndMode & kWorldDFComposite) != 0u)
@@ -61,7 +68,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID, u
 
         FDFObjectGrid* Grid = &Pass().Grid;
         const float  BrickWorld = Voxel * float(kWorldDFBrickSize);
-        const float3 BoxMin     = float3(Brick.Brick - int3(round(GetRenderOrigin() / BrickWorld))) * BrickWorld;
+        const float3 BoxMin     = GridToRender(Brick.Brick, BrickWorld);
         const float3 BoxMax     = BoxMin + BrickWorld;
         const int2   Cell       = Grid.CellAt((BoxMin + BoxMax) * 0.5);
         if (all(Cell >= 0) && all(Cell < int(Grid.Dimension)))

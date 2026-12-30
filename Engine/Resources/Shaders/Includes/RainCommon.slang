@@ -9,7 +9,8 @@ static const float kRainMinPixelWidth  = 1.25;
 // One splash on a surface, which the draw ages analytically from its spawn time.
 struct FRainSplash
 {
-    float3 Position;
+    // In the world, since a splash outlives a move of the render origin.
+    float3 WorldPosition;
     float  SpawnTime;
     uint   PackedNormal;
     uint   PackedLightRG;
@@ -20,7 +21,7 @@ struct FRainSplash
 // A spot on a roof edge or overhang that drips for a while, its drops falling to the surface FallHeight below.
 struct FRainDrip
 {
-    float3 Origin;
+    float3 WorldOrigin;
     float  SpawnTime;
     float  FallHeight;
     uint   PackedLightRG;

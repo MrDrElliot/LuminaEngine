@@ -191,6 +191,7 @@ namespace Lumina
         Frame.bExtractedThisFrame = true;
         SceneViews[0].TemporalFrameIndex = SceneViews[0].PendingTemporalFrameIndex;
         SceneViews[0].PrevViewProjection = SceneViews[0].PendingViewProjection;
+        SceneViews[0].PrevForeground     = Frame.SceneGlobalData.Foreground;
 
         ExtractFrame = nullptr;
     }
@@ -223,6 +224,7 @@ namespace Lumina
             View.PrevViewProjection = View.PrevViewProjection * FromNewOrigin;
             View.ScreenSpaceGIHistoryViewProjection = View.ScreenSpaceGIHistoryViewProjection * FromNewOrigin;
         }
+        SceneViews[0].PrevForeground.Eye += FVector4(Frame.OriginShift, 0.0f);
         // A frozen cull would test this frame's instances in the old space, so it is taken again here.
         FrozenCull.bValid = false;
     }
@@ -273,6 +275,8 @@ namespace Lumina
         FSceneGlobalData& SceneGlobalData = Frame.SceneGlobalData;
         const FViewVolume& RenderView = Frame.RenderView;
         SceneGlobalData.RenderOrigin                    = FVector4(Frame.Origin.Value, 0.0f);
+        SceneGlobalData.Foreground                      = FForegroundLens::Of(RenderView, Layers);
+        SceneGlobalData.PrevForeground                  = SceneViews[0].PrevForeground;
         SceneGlobalData.CameraData.Location             = FVector4(RenderView.GetViewPosition(), 1.0f);
         SceneGlobalData.CameraData.Up                   = FVector4(RenderView.GetUpVector(), 1.0f);
         SceneGlobalData.CameraData.Right                = FVector4(RenderView.GetRightVector(), 1.0f);

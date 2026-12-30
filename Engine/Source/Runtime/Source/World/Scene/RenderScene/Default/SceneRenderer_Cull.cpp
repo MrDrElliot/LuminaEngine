@@ -910,6 +910,8 @@ namespace Lumina
         const auto& CullViews = Frame.Views.CullViews;
         if (!CullViews.IsEmpty())
         {
+            // The render origin moving under a still camera is not a cut.
+            LastCameraCullView.ViewOriginAndFlags = FVector4(FVector3(LastCameraCullView.ViewOriginAndFlags) + Frame.OriginShift, 0.0f);
             if (bHasLastCameraCullView && SceneCull::IsCameraCut(LastCameraCullView, CullViews[0]))
             {
                 CameraCutFramesLeft = RHI::kFramesInFlight + 2u;

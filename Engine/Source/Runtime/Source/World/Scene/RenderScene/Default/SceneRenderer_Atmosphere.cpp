@@ -212,13 +212,14 @@ namespace Lumina
                 return Terms;
             }
 
-            // Snapped to its own texel grid, or every camera step reshuffles the integral and the fog crawls.
+            // Snapped to its own texel grid over the world, or every step of the camera or the render origin reshuffles the integral and the fog crawls.
             const float Texel = (2.0f * Extent) / (float)Math::Max(Shadow.GetSizeX(), 1u);
-            const FVector3 Cam = FVector3(ViewGlobals.CameraData.Location);
+            const FVector3 Origin = Frame.Origin.Value;
+            const FVector3 Cam = Origin + FVector3(ViewGlobals.CameraData.Location);
 
             Terms.CloudShadowIndex  = (uint32)Shadow.GetResourceID();
             Terms.CloudShadowExtent = Extent;
-            Terms.CloudShadowCenter = FVector2(Math::Floor(Cam.x / Texel) * Texel, Math::Floor(Cam.z / Texel) * Texel);
+            Terms.CloudShadowCenter = FVector2(Math::Floor(Cam.x / Texel) * Texel - Origin.x, Math::Floor(Cam.z / Texel) * Texel - Origin.z);
             return Terms;
         }
     }

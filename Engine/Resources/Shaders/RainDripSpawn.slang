@@ -81,7 +81,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     }
 
     FRainDrip Drip;
-    Drip.Origin        = Origin - float3(0.0, 0.01, 0.0);
+    Drip.WorldOrigin   = RenderToWorld(Origin) - float3(0.0, 0.01, 0.0);
     Drip.SpawnTime     = W.Surface2.z - WeatherRandom(Seed) * kDripSiteLifetime * 0.5;
     Drip.FallHeight    = Fall;
     const float3 ToEye = GetDirectionToCamera(Origin);

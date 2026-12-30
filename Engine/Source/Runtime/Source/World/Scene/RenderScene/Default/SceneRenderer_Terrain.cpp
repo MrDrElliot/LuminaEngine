@@ -493,7 +493,7 @@ namespace Lumina
         uint32  MaskTexture   = Constants::kIndexNoneU32;
         uint32  MaskChannel   = 0;
         float   MaskStrength  = 0.0f;
-        uint32  _MaskPad      = 0;
+        float   ThinnedWidening = 0.0f;
     };
     static_assert(sizeof(FGrassScatterPushConstants) == 216,
         "FGrassScatterPushConstants must match GrassScatter.slang.");
@@ -699,6 +699,7 @@ namespace Lumina
                 Push.TerrainBaseY       = Origin.y;
                 Push.Resolution         = (uint32)TerrainItem.Resolution;
                 Push.FullDensityDistance = Species.FullDensityDistance;
+                Push.ThinnedWidening    = Species.ThinnedWidening;
                 Push.TerrainNormalDistance = Species.TerrainNormalDistance;
                 Push.RootDarkening      = Species.RootDarkening;
                 Push.MaskTexture        = Species.MaskTexture;

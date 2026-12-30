@@ -49,7 +49,7 @@ float WorldDFSampleLevel(FWorldDistanceField* Field, uint Level, float3 P)
 {
     // Voxel i of the world sits at texel i mod the resolution, so the wrap sampler reads neighbors across the seam correctly.
     const float  InvPeriod = 1.0 / (Field.LevelBoxes[Level].w * float(kWorldDFResolution));
-    // The render origin is a whole number of half periods and the period a power of two, so its share of the address is exact.
+    // The render origin is a whole number and the period a power of two, so its share of the address is exact.
     const float3 UVW       = P * InvPeriod + frac(GetRenderOrigin() * InvPeriod);
     return Field.Levels[Level].SampleLevel(Samplers::LinearWrap, UVW, 0.0).r;
 }

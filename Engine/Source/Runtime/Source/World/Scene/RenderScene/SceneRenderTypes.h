@@ -118,8 +118,8 @@ namespace Lumina
     // Render space is world space minus Value, which keeps what the GPU works with near zero however far the camera is.
     struct FRenderOrigin
     {
-        // Whole cells, so taking it from a float world position loses nothing.
-        static constexpr float kCell = 1024.0f;
+        // Whole cells, so taking it from a float world position loses nothing. Small ones, since a held mesh is drawn centimeters from the eye, where a coarser step shows.
+        static constexpr float kCell = 32.0f;
 
         FVector3 Value = FVector3(0.0f);
 
@@ -162,6 +162,30 @@ namespace Lumina
                 }
             }
             return bMoved;
+        }
+    };
+
+    // Mirrors FForegroundLens in Common.slang. Scales the Foreground layer about the eye, toward it and across by the ratio of the fields of view, so every point keeps its pixel ray.
+    struct FForegroundLens
+    {
+        // xyz in render space, w the scale across the view, zero while the layer is drawn in place.
+        FVector4 Eye     = FVector4(0.0f);
+        // xyz the way the camera looks, w what the scale along it adds to that.
+        FVector4 Forward = FVector4(0.0f);
+
+        bool IsActive() const { return Eye.w > 0.0f; }
+
+        static FForegroundLens Of(const FViewVolume& RenderView, const FViewLayerSettings& Layers)
+        {
+            FForegroundLens Lens;
+            if (Layers.IsForegroundActive() && !RenderView.IsOrthographic())
+            {
+                const float Along  = Layers.ForegroundDepthScale;
+                const float Across = Along * Math::Tan(Math::Radians(RenderView.GetFOV()) * 0.5f) / Math::Tan(Math::Radians(Layers.ForegroundFOV) * 0.5f);
+                Lens.Eye     = FVector4(RenderView.GetViewPosition(), Across);
+                Lens.Forward = FVector4(RenderView.GetForwardVector(), Along - Across);
+            }
+            return Lens;
         }
     };
 
@@ -1798,6 +1822,9 @@ namespace Lumina
         FCameraData       CameraData;
         // What render space leaves out of world space, for the shader math that needs a true world position.
         FVector4          RenderOrigin = FVector4(0.0f);
+        FForegroundLens   Foreground;
+        // Last frame's, brought into this frame's render space.
+        FForegroundLens   PrevForeground;
         FUIntVector4      ScreenSize;
         FUIntVector4      GridSize;
 
