@@ -93,9 +93,19 @@ namespace Lumina::MCP
         }
 
         // The extension names the asset kind, so a rename carries it over rather than taking it retyped.
-        FFixedString AssetMoveDestination(const SMoveAssetParams& In)
+        // An asset's path names its file even without the extension, as it does for the other tools.
+        FFixedString AssetMoveSource(const FString& Path)
         {
-            const FStringView Source(In.Path);
+            FFixedString Source(Path);
+            if (!VFS::Exists(Source) && !VFS::HasExtension(Source, ".lasset"))
+            {
+                Source.Append(".lasset");
+            }
+            return Source;
+        }
+
+        FFixedString AssetMoveDestination(FStringView Source, const SMoveAssetParams& In)
+        {
             const FStringView Folder = In.DestinationFolder.IsEmpty()
                 ? VFS::Parent(VFS::RemoveExtension(Source), true)
                 : FStringView(In.DestinationFolder);
@@ -540,10 +550,11 @@ namespace Lumina
             }
         }
 
-        const FFixedString Destination = AssetMoveDestination(In);
+        const FFixedString Source = AssetMoveSource(In.Path);
+        const FFixedString Destination = AssetMoveDestination(Source, In);
         const FStringView Final(*Destination, Destination.Len());
 
-        const AssetOps::FPathOpResult Result = AssetOps::MovePath(FStringView(In.Path), Final);
+        const AssetOps::FPathOpResult Result = AssetOps::MovePath(FStringView(Source), Final);
         if (!Result.bSucceeded)
         {
             return Result.Error;

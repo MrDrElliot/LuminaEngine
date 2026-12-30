@@ -143,6 +143,17 @@ TEST_F(MCPAssetToolsTest, MoveRefusesASourceOutsideScannedContent)
         "/Game/Content");
 }
 
+TEST_F(MCPAssetToolsTest, MoveRenamesAnAssetNamedWithoutItsExtension)
+{
+    const FString Guid(Create("CPhysicsMaterial", Name)["Guid"].AsString());
+    const FJsonValue Moved = Succeed("assets.move", Format(R"({{"Path":"/Game/Content/Props/{}","NewName":"{}_Renamed"}})", Name, Name));
+    const FString Path = Format("/Game/Content/Props/{}_Renamed.lasset", Name);
+
+    EXPECT_EQ(FString(Moved["Path"].AsString()), Path);
+    EXPECT_TRUE(VFS::Exists(FStringView(Path)));
+    EXPECT_EQ(Resolve<CPhysicsMaterial>(Guid), Resolve<CPhysicsMaterial>(Path));
+}
+
 TEST_F(MCPAssetToolsTest, CreateSavesARegisteredAssetOfTheNamedClass)
 {
     const FJsonValue Info = Create("CPhysicsMaterial", Name);
