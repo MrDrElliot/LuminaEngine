@@ -81,7 +81,6 @@ namespace Lumina
         FString Text;
         if (!Filesystem::Exists(Path) || !Filesystem::ReadFile(Text, Path))
         {
-            CaptureCurrentDisplay();
             return;
         }
 
@@ -90,7 +89,6 @@ namespace Lumina
         if (!FJsonValue::Parse(Text.View(), Saved, &Error))
         {
             LOG_WARN("User settings at {} could not be read ({}); starting from the defaults.", *Path, Error.Message);
-            CaptureCurrentDisplay();
             return;
         }
         FJsonStructuredArchive::LoadStruct(Saved, StaticClass(), this);
@@ -210,20 +208,9 @@ namespace Lumina
         #endif
     }
 
-    void CGameUserSettings::CaptureCurrentDisplay()
-    {
-        if (const FWindow* Window = Windowing::TryGetPrimaryWindowHandle())
-        {
-            WindowMode = Window->GetWindowMode();
-        }
-        bVSync = RHI::GetPresentMode() == EPresentMode::FIFO;
-        FrameRateLimit = GetDefault<CRendererSettings>()->MaxFPS;
-        HDROutput = GetDefault<CRendererSettings>()->HDROutput;
-    }
-
     void CGameUserSettings::ResetToDefaults()
     {
-        WindowMode = EWindowMode::Windowed;
+        WindowMode = GetDefault<CProjectSettings>()->WindowMode;
         ResolutionWidth = 0;
         ResolutionHeight = 0;
         RefreshRate = 0;

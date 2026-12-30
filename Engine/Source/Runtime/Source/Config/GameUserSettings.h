@@ -92,7 +92,7 @@ namespace Lumina
         // The project's Saved folder while it runs from its project, the user's app data once packaged.
         static FString GetSettingsFilePath();
 
-        // With no saved file, starts from what the game currently runs with, so a menu opens on the truth.
+        // With no saved file, starts from the project's own settings.
         void Load();
         void Save() const;
 
@@ -122,7 +122,6 @@ namespace Lumina
 
         void ApplyDisplay();
         void ApplyAntiAliasing();
-        void CaptureCurrentDisplay();
 
         EQualityLevel& QualitySlot(EScalabilityGroup Group);
 

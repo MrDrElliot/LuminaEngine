@@ -6,6 +6,7 @@
 #include "Config/DeveloperSettings.h"
 #include "Containers/Vector.h"
 #include "Containers/String.h"
+#include "Core/Windows/WindowMode.h"
 #include "Input/Key.h"
 #include "Physics/PhysicsTypes.h"
 #include "Renderer/HDROutput.h"
@@ -45,6 +46,10 @@ namespace Lumina
         // PNG the game window shows as its icon, given relative to the project or as a /Game path. Empty keeps the Lumina icon.
         PROPERTY(Editable, FilePath, Category = "Project")
         FString Icon;
+
+        // How the game's window opens until the player picks for themselves.
+        PROPERTY(Editable, Category = "Project")
+        EWindowMode WindowMode = EWindowMode::Windowed;
 
         /** World loaded when the standalone game starts. */
         PROPERTY(Editable, Category = "Maps")
