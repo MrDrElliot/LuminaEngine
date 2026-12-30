@@ -47,11 +47,7 @@ namespace Lumina
             RebuildUniformsFromOverrides();
         }
 
-        AcquireOrUploadMaterialSlot();
-        SetReadyForRender(true);
-
-        // A loaded instance may name a permutation the root has never built, and nothing else asks for it.
-        RequestStaticSwitchPermutation();
+        MakeDrawable();
 
         // Surfaces that fell back to the default still record this as a dependency, so they wake here.
         FMeshResolveCache::InvalidateDependency(this);
@@ -147,6 +143,14 @@ namespace Lumina
         }
 
         RefreshSubtree();
+        if (NewParent != nullptr)
+        {
+            MakeDrawable();
+        }
+        else
+        {
+            SetReadyForRender(false);
+        }
 
         // A new parent can mean a new root, so the shaders and blend mode a surface resolved are stale.
         FMeshResolveCache::InvalidateDependency(this);
@@ -160,11 +164,15 @@ namespace Lumina
         if (!SetParentMaterial(EditedParent) || Material == nullptr)
         {
             SetReadyForRender(false);
-            return;
         }
+    }
 
+    void CMaterialInstance::MakeDrawable()
+    {
         AcquireOrUploadMaterialSlot();
         SetReadyForRender(true);
+
+        // An instance may name a permutation the root has never built, and nothing else asks for it.
         RequestStaticSwitchPermutation();
     }
 

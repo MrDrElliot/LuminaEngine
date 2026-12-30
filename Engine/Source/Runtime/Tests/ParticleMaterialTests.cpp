@@ -99,6 +99,21 @@ namespace Lumina
         EXPECT_EQ(Emitter->GetRenderMaterial(), Instance.Get());
     }
 
+    // One made while the game runs is never loaded, so nothing but its parent can make it drawable.
+    TEST(MaterialInstance, IsReadyOnceItHasAReadyParent)
+    {
+        CMaterial* Master = MakeMaterial(EMaterialType::PBR);
+
+        TStrongObjectPtr<CMaterialInstance> Instance = NewObject<CMaterialInstance>();
+        EXPECT_FALSE(Instance->IsReadyForRender());
+
+        Instance->SetParentMaterial(Master);
+        EXPECT_TRUE(Instance->IsReadyForRender());
+
+        Instance->SetParentMaterial(nullptr);
+        EXPECT_FALSE(Instance->IsReadyForRender());
+    }
+
     TEST(ParticleMaterial, InstanceOfASurfaceMasterIsRejected)
     {
         CMaterial* Master = MakeMaterial(EMaterialType::PBR);

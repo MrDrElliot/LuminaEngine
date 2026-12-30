@@ -142,6 +142,8 @@ namespace Lumina
 
         // The details panel writes the parent field directly, so the registration that SetParentMaterial does is redone.
         void AdoptEditedParent();
+        // Claims a uniform slot and marks this level ready, which an instance made while running gets from nowhere else.
+        void MakeDrawable();
 
         // Requests the new permutation and invalidates this level's resolves, then does the same down the subtree.
         void OnStaticSwitchesChanged();
