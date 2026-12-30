@@ -466,6 +466,30 @@ public sealed class MsvcToolchain : CppToolchain
         Arguments.Add($"/USEPROFILE:PGD={PathUtils.Quote(Database)}");
     }
 
+    private const long SmallestOutgrownPdb = 64L << 20;
+
+    // Incremental links only append to a PDB, and a fresh one is about as large as the .ilk beside it.
+    internal static void DiscardOutgrownPdb(string PdbFile)
+    {
+        FileInfo Pdb = new(PdbFile);
+        FileInfo LinkState = new(Path.ChangeExtension(PdbFile, ".ilk"));
+
+        if (!Pdb.Exists || !LinkState.Exists || Pdb.Length < SmallestOutgrownPdb || Pdb.Length < LinkState.Length * 4)
+        {
+            return;
+        }
+
+        try
+        {
+            Pdb.Delete();
+            LinkState.Delete();
+        }
+        catch (Exception Ex) when (Ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Verbose("'{0}' is in use, so it keeps growing until a later link ({1})", Pdb.Name, Ex.Message);
+        }
+    }
+
     /// <summary>The set MSBuild's C++ rules put on every link line by default.</summary>
     private static readonly string[] DefaultSystemLibraries =
     {
@@ -690,6 +714,7 @@ public sealed class MsvcToolchain : CppToolchain
         };
 
         Action.PrerequisiteItems.AddRange(ObjectFiles);
+        Action.BeforeRun = () => DiscardOutgrownPdb(Path.ChangeExtension(Module.OutputFile, ".pdb"));
 
         if (ManifestFile.Length > 0)
         {

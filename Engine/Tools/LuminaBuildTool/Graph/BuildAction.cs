@@ -108,6 +108,9 @@ public sealed class BuildAction
 
     public bool bDeleteOutputsBeforeRun { get; set; }
 
+    // Clears away files the tool would otherwise build on, called only when the action is about to run.
+    public Action? BeforeRun { get; set; }
+
     /// <summary>Work performed in process rather than by launching a tool.</summary>
     public BuildOperation? Operation { get; set; }
 

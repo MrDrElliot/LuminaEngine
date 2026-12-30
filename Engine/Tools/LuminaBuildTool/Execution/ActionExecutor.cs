@@ -495,6 +495,8 @@ public sealed class ActionExecutor
             PathUtils.EnsureDirectory(Action.WorkingDirectory);
         }
 
+        Action.BeforeRun?.Invoke();
+
         // A dependency list left over from an earlier build must never be mistaken for this run's.
         if (Action.DependencyListFile is not null && File.Exists(Action.DependencyListFile))
         {
