@@ -214,7 +214,7 @@ namespace Lumina
 
     void FEngine::PruneDerivedData(uint64 MaxBytes)
     {
-        Jobs::Spawn(Jobs::EJobPriority::Background, [](const FDerivedDataStore* Store, uint64 Budget) -> Jobs::TTask<void>
+        Jobs::Spawn(Jobs::EJobPriority::Background, [](FDerivedDataStore* Store, uint64 Budget) -> Jobs::TTask<void>
         {
             constexpr int32 kMaxIdleDays = 30;
             const FDerivedDataPruneResult Result = Store->Prune(Budget, kMaxIdleDays);
