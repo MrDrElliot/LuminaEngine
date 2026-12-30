@@ -10,6 +10,7 @@
 namespace Lumina
 {
     class CPhysicsAsset;
+    struct FSkeletonResource;
     struct FPhysicsRagdollHandle;
 
     /** How the ragdoll system treats the skeletal mesh. */
@@ -72,6 +73,12 @@ namespace Lumina
         PROPERTY(Editable, Category = "Ragdoll|Muscles", ClampMin = 0.0f, ClampMax = 10.0f, EditCondition = "RootDrive == FollowEntity", ToolTip = "Force the root may use to follow the entity, as a multiple of the ragdoll's weight.")
         float RootFollowStrength = 2.0f;
 
+        PROPERTY(Editable, Category = "Ragdoll", ClampMin = 0.0f, ClampMax = 3.0f, Units = "s", ToolTip = "How long a body that leaves physics takes to go from where it lay back to its animation. Zero snaps.")
+        float RecoverTime = 0.25f;
+
+        // Lays the pose the body left physics in over the animation's, fading it out over Recover Time.
+        void EaseOntoAnimation(const FSkeletonResource& Skeleton, TVector<FMatrix4>& SkinningMatrices, const FMatrix4& EntityToWorld, float DeltaTime);
+
         /** Live ragdoll, created on demand by the ragdoll system. */
         TSharedPtr<FPhysicsRagdollHandle> Ragdoll;
 
@@ -81,5 +88,9 @@ namespace Lumina
         // Component-space bone transforms the muscles chase, taken from each fresh animation pose or the bind pose.
         TVector<FMatrix4> TargetGlobals;
         uint32 CapturedPoseSerial = 0;
+
+        // Where physics left each bone, in the world, and how much longer it shows.
+        TVector<FMatrix4> LeftPose;
+        float RecoverLeft = 0.0f;
     };
 }

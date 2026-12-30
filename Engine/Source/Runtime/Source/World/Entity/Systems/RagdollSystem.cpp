@@ -57,6 +57,23 @@ namespace Lumina
         Ragdoll.CapturedPoseSerial = Mesh.PoseSerial;
     }
 
+    // Notes where each bone lies as the bodies are taken away, for the animation to take over from.
+    static void LeavePhysics(SRagdollComponent& Ragdoll, const SSkeletalMeshComponent& Mesh, Physics::IPhysicsQueries& Queries, const FMatrix4& EntityToWorld)
+    {
+        CSkeleton* SkeletonAsset = ResolveSkeletonAsset(Mesh);
+        const FSkeletonResource* Skeleton = SkeletonAsset != nullptr ? SkeletonAsset->GetSkeletonResource() : nullptr;
+        if (Skeleton == nullptr || Ragdoll.RecoverTime <= 0.0f || !Ragdoll.Ragdoll || !Queries.IsRagdollReady(*Ragdoll.Ragdoll))
+        {
+            return;
+        }
+        Queries.ReadRagdollPose(*Ragdoll.Ragdoll, Math::Inverse(EntityToWorld), Skeleton, Ragdoll.LeftPose);
+        for (int32 Bone = 0; Bone < Ragdoll.LeftPose.Num(); ++Bone)
+        {
+            Ragdoll.LeftPose[Bone] = EntityToWorld * Ragdoll.LeftPose[Bone] * AnimPose::GetBindGlobalMatrix(Skeleton, Bone);
+        }
+        Ragdoll.RecoverLeft = Ragdoll.RecoverTime;
+    }
+
     void CRagdollSystem::Configure()
     {
         RequireUpdate(EUpdateStage::PrePhysics);
@@ -146,6 +163,7 @@ namespace Lumina
                 // Out of physics, so tear the bodies down.
                 else if (Ragdoll.State == ERagdollState::Inactive && Ragdoll.RealizedState != ERagdollState::Inactive)
                 {
+                    LeavePhysics(RagdollMut.GetMut(), Mesh, *PhysicsQueries, Transform.Transform.GetMatrix());
                     Context.Defer([Entity](const SExclusiveContext& Exclusive)
                     {
                         Physics::IPhysicsScene* Scene = Exclusive.GetPhysicsScene();
@@ -159,6 +177,19 @@ namespace Lumina
                         Live->Ragdoll = nullptr;
                         Live->RealizedState = ERagdollState::Inactive;
                     });
+                }
+
+                if (Ragdoll.State == ERagdollState::Inactive && Ragdoll.RecoverLeft > 0.0f)
+                {
+                    const CSkeleton* SkeletonAsset = ResolveSkeletonAsset(Mesh);
+                    if (const FSkeletonResource* Skeleton = SkeletonAsset != nullptr ? SkeletonAsset->GetSkeletonResource() : nullptr)
+                    {
+                        SSkeletalMeshComponent& Posed = *PoseTargets.TryGetUntracked<SSkeletalMeshComponent>(Entity);
+                        RagdollMut.GetMut().EaseOntoAnimation(*Skeleton, Posed.BoneTransforms, Transform.Transform.GetMatrix(), Context.GetDeltaTime());
+                        // The animation has to write its pose afresh next frame, even one that repeats.
+                        Posed.bLastRecipeValid = false;
+                        Posed.bRenderBonesDirty = true;
+                    }
                 }
             });
         }

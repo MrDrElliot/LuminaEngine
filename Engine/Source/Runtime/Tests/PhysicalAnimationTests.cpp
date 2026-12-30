@@ -519,3 +519,34 @@ TEST_F(PhysicalAnimation, ScaledRagdollRestsOnShapesTheSizeOfItsMesh)
     EXPECT_GT(Limb("head").Position.y, HeadRadius * CharacterScale * 0.75f) << "the head rests on its scaled sphere";
     EXPECT_LT(Limb("head").Position.y, 1.0f) << "the body has fallen";
 }
+
+TEST_F(PhysicalAnimation, ABodyEasesFromWherePhysicsLeftItOntoItsAnimation)
+{
+    const int32 NumBones = Skeleton.GetNumBones();
+    const FMatrix4 EntityToWorld = Math::Translate(FMatrix4(1.0f), FVector3(3.0f, 0.0f, 0.0f));
+    const FVector3 Fallen(1.0f, -0.5f, 0.0f);
+
+    SRagdollComponent Body;
+    Body.RecoverTime = Body.RecoverLeft = 0.5f;
+    for (const FMatrix4& Global : BindGlobals)
+    {
+        Body.LeftPose.Add(EntityToWorld * Math::Translate(FMatrix4(1.0f), Fallen) * Global);
+    }
+
+    const auto OffOf = [&]()
+    {
+        TVector<FMatrix4> Pose;
+        Pose.Init(FMatrix4(1.0f), NumBones);
+        Body.EaseOntoAnimation(Skeleton, Pose, EntityToWorld, 0.1f);
+        return FVector3(Pose[1][3]);
+    };
+    EXPECT_NEAR(Math::Distance(OffOf(), Fallen), 0.0f, 1e-3f) << "it starts exactly where it lay";
+    float Last = Math::Length(Fallen);
+    while (Body.RecoverLeft > 0.05f)
+    {
+        const float Off = Math::Length(OffOf());
+        EXPECT_LT(Off, Last);
+        Last = Off;
+    }
+    EXPECT_LT(Last, 0.2f);
+}
