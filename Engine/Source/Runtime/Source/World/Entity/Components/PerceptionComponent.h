@@ -14,6 +14,20 @@
 
 namespace Lumina
 {
+    // Something in the air that sight only carries a little way through, such as smoke or a bank of fog.
+    REFLECT(Component, Replicated, Category = "AI")
+    struct RUNTIME_API SSightVeilComponent
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable, Category = "AI|Perception|Sight", ClampMin = 0.0f, Units = "m")
+        float Radius = 3.0f;
+
+        /** How far into it anything can still be made out. */
+        PROPERTY(Editable, Category = "AI|Perception|Sight", ClampMin = 0.0f, Units = "m")
+        float SeenThrough = 1.5f;
+    };
+
     // Gives an entity AI senses, with PerceivedTargets filled each tick and OnTargetPerceived and OnTargetLost firing on transitions.
     REFLECT(Component, Category = "AI")
     struct RUNTIME_API SPerceptionComponent

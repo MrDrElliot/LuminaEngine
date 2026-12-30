@@ -35,6 +35,7 @@ namespace Lumina
         ECS::TQuery<ECS::Write<SPerceptionComponent>, ECS::Read<SGlobalTransformComponent>> Perceivers;
         ECS::TQuery<ECS::Read<SAIStimuliSourceComponent>, ECS::Read<SGlobalTransformComponent>> Sources;
         ECS::TQuery<ECS::Read<SAIStimuliSourceComponent>, ECS::Allow<SInheritedDisabledTag>> Instigators;
+        ECS::TQuery<ECS::Read<SSightVeilComponent>, ECS::Read<SGlobalTransformComponent>> Veils;
         ECS::TEventWriter<SPerceptionEvent> PerceptionEvents;
         TResMut<FPerceptionWorldState> PerceptionState;
         TRes<FSignificanceState> SignificanceState;

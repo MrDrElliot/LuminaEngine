@@ -226,6 +226,12 @@ namespace Lumina
             State.SourceGrid.Sources.Add(PS);
         });
 
+        State.Veils.Reset();
+        Veils.ForEach([&](ECS::FEntity, const SSightVeilComponent& Veil, const SGlobalTransformComponent& Xf)
+        {
+            State.Veils.Add({ Xf.GetLocation(), Veil.Radius, Veil.SeenThrough });
+        });
+
         float MaxSightRange = 1.0f;
         Perceivers.ForEach([&](const SPerceptionComponent& C, const SGlobalTransformComponent&)
         {
@@ -311,6 +317,11 @@ namespace Lumina
                     {
                         return;
                     }
+                }
+
+                if (Algo::AnyOf(State.Veils, [&](const FSightVeil& Veil) { return Veil.Hides(Eye, Src.AimPoint); }))
+                {
+                    return;
                 }
 
                 SRayCastSettings Ray;

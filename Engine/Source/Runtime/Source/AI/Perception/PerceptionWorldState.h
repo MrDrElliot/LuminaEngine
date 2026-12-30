@@ -56,10 +56,40 @@ namespace Lumina
         }
     };
 
+    // A ball of something sight only carries a little way through.
+    struct FSightVeil
+    {
+        FVector3 Center = FVector3(0.0f);
+        float    Radius = 0.0f;
+        float    SeenThrough = 0.0f;
+
+        // Whether too much of the line between the two lies inside.
+        bool Hides(const FVector3& From, const FVector3& To) const
+        {
+            const FVector3 Way = To - From;
+            const float Length = Math::Length(Way);
+            if (Length < 1e-4f)
+            {
+                return false;
+            }
+            const FVector3 Dir     = Way / Length;
+            const float    Nearest = Math::Dot(Center - From, Dir);
+            const float    Aside   = Math::LengthSquared(Center - From) - Nearest * Nearest;
+            const float    Reach   = Radius * Radius - Aside;
+            if (Reach <= 0.0f)
+            {
+                return false;
+            }
+            const float Half = Math::Sqrt(Reach);
+            return Math::Min(Nearest + Half, Length) - Math::Max(Nearest - Half, 0.0f) > SeenThrough;
+        }
+    };
+
     // Per-world perception scratch in the registry context, out-of-line because FMutex is non-movable.
     struct FPerceptionWorldState : ECS::FResource
     {
         FPerceptionGrid             SourceGrid;
+        TVector<FSightVeil>         Veils;
         TVector<FAIStimulusEvent>   PendingStimuli;   // drained (swap-and-clear) by CPerceptionSystem each tick.
         FMutex                  StimuliMutex;     // guards PendingStimuli across the (rare) cross-thread push.
     };

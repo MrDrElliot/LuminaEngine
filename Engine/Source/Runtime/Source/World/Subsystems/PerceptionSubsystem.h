@@ -48,6 +48,10 @@ namespace Lumina
         FUNCTION()
         bool HasLineOfSight(ECS::FEntity From, ECS::FEntity To);
 
+        /** Whether smoke or anything else sight does not carry through hangs between the two points. */
+        FUNCTION()
+        bool IsVeiled(const FVector3& From, const FVector3& To);
+
         /** Heard by every perceiver in range that detects the instigator's affiliation. */
         FUNCTION()
         void ReportNoise(FVector3 Location, float Loudness, ECS::FEntity Instigator);

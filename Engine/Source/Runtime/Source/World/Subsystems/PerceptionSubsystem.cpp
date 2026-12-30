@@ -113,6 +113,11 @@ namespace Lumina
             End = End + Source->SightTargetOffset;
         }
 
+        if (IsVeiled(Start, End))
+        {
+            return false;
+        }
+
         SRayCastSettings Ray;
         Ray.Start = Start;
         Ray.End = End;
@@ -125,6 +130,24 @@ namespace Lumina
 
         const TOptional<SRayResult> Hit = Scene->CastRay(Ray);
         return !Hit.IsSet() || Hit->Entity == To.Value;
+    }
+
+    bool CPerceptionSubsystem::IsVeiled(const FVector3& From, const FVector3& To)
+    {
+        CWorld* World = GetWorld();
+        if (World == nullptr)
+        {
+            return false;
+        }
+        for (const ECS::FEntity Entity : World->View<ECS::Read<SSightVeilComponent>>())
+        {
+            const SSightVeilComponent& Veil = World->GetComponent<ECS::Read<SSightVeilComponent>>(Entity);
+            if (FSightVeil{ World->GetEntityTransform(Entity).GetLocation(), Veil.Radius, Veil.SeenThrough }.Hides(From, To))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     void CPerceptionSubsystem::ReportNoise(FVector3 Location, float Loudness,

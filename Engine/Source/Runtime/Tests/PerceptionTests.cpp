@@ -101,6 +101,27 @@ TEST(Perception, ATargetBehindTheGuardIsLostInsideTheLoseSightRadius)
     EXPECT_FALSE(W.Sees()) << "behind the guard is outside the lose-sight cone even though it is well inside LoseSightRadius";
 }
 
+TEST(Perception, SmokeBetweenThemHidesTheTargetUntilTheyAreCloseInsideIt)
+{
+    FSightWorld W;
+    const FVector3 Forward = W.Forward();
+    W.PlaceTarget(Forward * 10.0f);
+    ASSERT_TRUE(W.Sees());
+
+    const ECS::FEntity Smoke = W.Registry().Create();
+    W.Registry().Emplace<STransformComponent>(Smoke).SetLocation(Forward * 5.0f);
+    W.Registry().Emplace<SSightVeilComponent>(Smoke).Radius = 3.0f;
+    EXPECT_FALSE(W.Sees()) << "the line runs through six meters of smoke";
+    EXPECT_FALSE(W.World->GetPerception()->HasLineOfSight(W.Guard, W.Target));
+
+    W.PlaceTarget(Forward * 3.0f);
+    EXPECT_TRUE(W.Sees()) << "a target standing in the near edge of it can still be made out";
+
+    W.Registry().Get<STransformComponent>(Smoke).SetLocation(Forward * 5.0f + FVector3(0.0f, 4.0f, 0.0f));
+    W.PlaceTarget(Forward * 10.0f);
+    EXPECT_TRUE(W.Sees()) << "smoke that hangs above the line hides nothing";
+}
+
 // The lose-sight cone is wider than the acquire cone, so a seen target just past the acquire edge is still held.
 TEST(Perception, ASeenTargetJustOutsideTheAcquireConeIsHeld)
 {
