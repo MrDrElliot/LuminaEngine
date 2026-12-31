@@ -4,7 +4,7 @@
 
 // Implements the material-codegen surface for the UI domain without SceneGlobals.
 
-// Mirror of FUIMaterialBrushArgs in RmlUiRenderer.cpp; relaxed block layout forbids a vector straddling a 16-byte boundary.
+// Mirror of FBrushArgs in UIRenderer.cpp; relaxed block layout forbids a vector straddling a 16-byte boundary.
 struct FUIMaterialArgs
 {
     FMaterialTable Materials;       // 0

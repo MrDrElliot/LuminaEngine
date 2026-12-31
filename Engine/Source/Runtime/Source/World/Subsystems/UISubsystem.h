@@ -15,6 +15,7 @@
 namespace Lumina
 {
     class CEntityScript;
+    class FUIObjectModel;
 
     // One element event as a native handler sees it, with its elements as handles the UI library takes.
     struct FUIEvent
@@ -23,6 +24,7 @@ namespace Lumina
         SUIElement Target;
         FVector2   Mouse = FVector2(0.0f);
         int32      MouseButton = -1;
+        // An EKey.
         int32      KeyIdentifier = 0;
         bool       bCtrl = false;
         bool       bShift = false;
@@ -40,7 +42,7 @@ namespace Lumina
 
     public:
 
-        /** UI pixel size of the world's screen context, which in the editor is the panel, not the target. */
+        /** The size pages are laid out in, which in the editor is that of the panel and not of the picture. */
         FUNCTION()
         FVector2 GetLayoutSize();
 
@@ -58,7 +60,7 @@ namespace Lumina
 
         //~ Documents
 
-        /** Loads a virtual path into the world's screen context. The document starts hidden. */
+        /** Loads the page at a virtual path onto the world's screen. It starts hidden. */
         FUNCTION()
         SUIDocument LoadDocument(const FString& Path);
 
@@ -99,10 +101,14 @@ namespace Lumina
 
         struct FBoundObject
         {
-            void*                     Model = nullptr;
-            TStrongObjectPtr<CObject> Object;
+            uint64                     Handle = 0;
+            TSharedPtr<FUIObjectModel> Model;
+            TStrongObjectPtr<CObject>  Object;
         };
 
+        void Release(FBoundObject& Bound);
+
         TVector<FBoundObject> BoundObjects;
+        uint64                NextBoundObject = 1;
     };
 }

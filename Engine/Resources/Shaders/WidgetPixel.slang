@@ -9,7 +9,7 @@ struct FragmentInput
     nointerpolation uint EntityID       : ENTITY_ID;
 };
 
-// Drawn after tone mapping onto the display-referred target, so RmlUi's sRGB colors are written as-is.
+// Drawn after tone mapping onto the display-referred target, so the page's sRGB colors are written as they are.
 [shader("fragment")]
 float4 FragmentMain(FragmentInput Input) : SV_Target0
 {

@@ -4400,15 +4400,13 @@ namespace Lumina
             FFixedString NewWidgetPath = SelectedPath + "/" + "NewWidget.rml";
             NewWidgetPath = VFS::MakeUniqueFilePath(NewWidgetPath);
 
-            // RmlUi has no user-agent stylesheet, so every element is inline until a rule says otherwise.
             VFS::WriteFile(NewWidgetPath,
                 "<rml>\n"
                 "<head>\n"
                 "    <title>New Widget</title>\n"
                 "    <style>\n"
-                "        /* RmlUi has no HTML-like default stylesheet: EVERY element starts as\n"
-                "           display:inline, so containers must be made block (or flex) or they\n"
-                "           collapse and ignore width/padding/margin. */\n"
+                "        /* An element is inline until a rule says otherwise, and an inline element\n"
+                "           ignores width, padding and margin, so containers are block or flex. */\n"
                 "        div { display: block; box-sizing: border-box; }\n"
                 "\n"
                 "        /* Fill the view and center the panel. 'dp' scales with the display. */\n"
@@ -4422,7 +4420,7 @@ namespace Lumina
                 "</head>\n"
                 "<body>\n"
                 "    <div class=\"panel\">\n"
-                "        <div>Hello from RmlUi.</div>\n"
+                "        <div>Hello.</div>\n"
                 "    </div>\n"
                 "</body>\n"
                 "</rml>\n");

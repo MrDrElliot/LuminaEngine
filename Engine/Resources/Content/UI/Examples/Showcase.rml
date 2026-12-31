@@ -20,7 +20,7 @@
 </head>
 
 <!-- Everything here binds to the ShowcaseModel that UIShowcaseExample.cs registers as "showcase". -->
-<!-- AddModel MUST run before LoadDocument: RmlUi resolves data bindings once, while parsing. -->
+<!-- The data model has to exist before this page is loaded, which looks for it once. -->
 <body data-model="showcase">
 <div class="shell panel anim-rise">
 

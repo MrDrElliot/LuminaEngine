@@ -18,7 +18,7 @@
 <div class="panel">
 
     <div id="div2" class="h1">Clip masks</div>
-    <div id="div3" class="muted">A scissor rectangle cannot describe a rounded corner, and a rotated box is not axis-aligned to begin with. RmlUi asks for a clip mask in both cases. The renderer answers with a signed-distance test against a rounded rect in the pixel shader, so the document still draws in one call.</div>
+    <div id="div3" class="muted">A scissor rectangle cannot describe a rounded corner, and a rotated box is not axis-aligned to begin with. Both cases need a clip mask. The renderer answers with a signed-distance test against a rounded rect in the pixel shader, so the document still draws in one call.</div>
 
     <div id="div4" class="divider"/>
 

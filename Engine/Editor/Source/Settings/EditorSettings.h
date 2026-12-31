@@ -330,7 +330,7 @@ namespace Lumina
         FString Name = "Dark";
     };
 
-    // Options every code editor shares, in the Code workspace, the RmlUi editor and the material Custom node.
+    // Options every code editor shares, in the Code workspace, the UI document editor and the material Custom node.
     REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Code Editor", Category = "Editor")
     class CCodeEditorSettings : public CDeveloperSettings
     {
@@ -687,9 +687,9 @@ namespace Lumina
         bool bSortAscending = true;
     };
 
-    // RmlUi editor preferences beyond the shared Code Editor ones.
-    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "RmlUi Editor", Category = "Editor")
-    class CRmlUiEditorSettings : public CDeveloperSettings
+    // UI document editor preferences beyond the shared Code Editor ones.
+    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "UI Document Editor", Category = "Editor")
+    class CUIDocumentEditorSettings : public CDeveloperSettings
     {
         GENERATED_BODY()
     public:

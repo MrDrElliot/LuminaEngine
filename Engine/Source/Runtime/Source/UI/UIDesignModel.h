@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
+#include "Memory/SmartPtr.h"
 #include "UI/UITypes.h"
 
 namespace Lumina
@@ -99,4 +101,13 @@ namespace Lumina
         FString DocumentPath;
         bool    bScript = false;
     };
+
+    class FUIValueModel;
+    struct FUIData;
+
+    // A model holding the described values, for pages shown without the game that fills them.
+    NODISCARD RUNTIME_API TSharedPtr<FUIValueModel> MakeDesignModel(const FUIDesignModel& Design);
+    // Adds a command the way the page calls it, up to a limit nobody reads past.
+    void RecordFiredCommand(TVector<FString>& Out, FStringView Name, TSpan<const FUIData> Arguments);
+    RUNTIME_API void SetDesignRows(FUIValueModel& Model, int32 List, const TVector<TVector<FString>>& Rows);
 }

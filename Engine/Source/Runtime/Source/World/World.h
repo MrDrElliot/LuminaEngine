@@ -32,7 +32,7 @@
 
 #include "Physics/PhysicsScene.h"
 #include "Scripting/EntityScript.h"
-#include "UI/WorldUIContext.h"
+#include "UI/WorldUI.h"
 #include "Simulation/Simulation.h"
 
 #include "Containers/Name.h"
@@ -767,8 +767,8 @@ namespace Lumina
 
         NODISCARD auto& GetRenderCallbacks(this auto& Self);
 
-        // The Rml context and documents, created in InitializeWorld and freed in TeardownWorld.
-        FWorldUIContext* GetUIContext() const { return UIContext.get(); }
+        // Null before the world is initialized and once it is torn down.
+        FWorldUI* GetUIState() const { return UIState.Get(); }
 
         //~ Render target painting, queued here and run during the next render.
 
@@ -922,7 +922,7 @@ namespace Lumina
 
         CGeometryCollection* FindOrGenerateFracture(CStaticMesh* Mesh, const SDestructibleComponent& Destructible, ECS::FEntity Entity, const FVector3& LocalImpact);
         void TrackFragment(ECS::FEntity Fragment);
-        TUniquePtr<FWorldUIContext>         UIContext;
+        TUniquePtr<FWorldUI>                UIState;
         TUniquePtr<FSimulation>             Simulation;
 
         //~ System schedule.

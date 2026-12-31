@@ -27,7 +27,7 @@
 #include "Renderer/RenderManager.h"
 #include "Renderer/TextureStreamingManager.h"
 #include "TaskSystem/TaskSystem.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 #include "World/World.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/BillboardComponent.h"

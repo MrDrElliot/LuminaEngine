@@ -157,7 +157,7 @@ namespace Lumina
                 ECS::Utils::RemapEntityReferences(Script.Get(), ToStaging, /*bClearUnmapped*/ true);
 
                 // The document belongs to the old world's UI, which goes with it.
-                const bool bUIHidden = UIScripts::GetDocument(Script.Get()) != nullptr && !UIScripts::IsShown(Script.Get());
+                const bool bUIHidden = UIScripts::GetDocument(Script.Get()).Handle != 0 && !UIScripts::IsShown(Script.Get());
                 UIScripts::Close(Script.Get());
                 Scripts.Emplace(Move(Script), ToStaging[Entity], bUIHidden);
             }

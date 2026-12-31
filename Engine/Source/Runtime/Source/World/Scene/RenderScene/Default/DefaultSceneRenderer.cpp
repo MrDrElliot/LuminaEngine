@@ -467,10 +467,11 @@ namespace Lumina
 
         RHI::CmdBeginMarker(CL, "RenderView Geometry");
 
+        if (FUIManager* Pages = FUIManager::TryGet())
         {
             // World-space widget RTs rasterize before the scene's widget pass samples them.
-            SCENE_GPU_SCOPE(CL, "RmlUi Widgets");
-            RmlUi::RenderWorldWidgets(World, CL);
+            SCENE_GPU_SCOPE(CL, "UI Widgets");
+            Pages->RenderWidgets(*World, CL);
         }
 
         ResetPass_Render(CL);
@@ -886,10 +887,11 @@ namespace Lumina
 
         ReflectionProbeBakePass(CL);
 
+        if (FUIManager* Pages = FUIManager::TryGet())
         {
             // Screen-space world UI composites onto the primary display-referred output.
-            SCENE_GPU_SCOPE(CL, "RmlUi World UI");
-            RmlUi::RenderWorldUI(World, CL);
+            SCENE_GPU_SCOPE(CL, "UI");
+            Pages->RenderWorld(*World, CL);
         }
 
         Barriers::RasterToRead(CL);

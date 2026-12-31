@@ -1,0 +1,105 @@
+#pragma once
+
+#include "Containers/HashTable.h"
+#include "Containers/String.h"
+#include "Containers/Vector.h"
+#include "Core/Delegates/Delegate.h"
+#include "Core/Threading/Mutex.h"
+#include "Memory/SmartPtr.h"
+#include "Renderer/RHI.h"
+#include "UI/UITypes.h"
+
+namespace Lumina
+{
+    class CWorld;
+    class FUIPreview;
+    class FUIRenderer;
+    class FUIResources;
+    struct FUIDiagnostic;
+    struct FUIScreen;
+    struct FWidgetRuntime;
+    struct FWorldUI;
+    struct SWidgetComponent;
+
+    // Every page on screen, on widgets in worlds and in editor previews, together with the fonts and pictures they share.
+    class RUNTIME_API FUIManager
+    {
+    public:
+
+        // Without a renderer pages behave the same and are never seen.
+        explicit FUIManager(bool bWithRenderer);
+        ~FUIManager();
+        FUIManager(const FUIManager&) = delete;
+        FUIManager& operator=(const FUIManager&) = delete;
+
+        // Null in a process without user interface.
+        NODISCARD static FUIManager* TryGet();
+
+        void TickWorld(CWorld& World);
+        void TickPreviews();
+        // Drops everything the world shows.
+        void ForgetWorld(CWorld& World);
+        void ReleaseWidget(CWorld& World, FWidgetRuntime& Widget);
+
+        void RenderWorld(const CWorld& World, RHI::FCmdListH List);
+        void RenderWidgets(const CWorld& World, RHI::FCmdListH List);
+        void RenderPreviews(RHI::FCmdListH List);
+
+        // Loads the fonts the project's settings name, as far as they are not loaded yet.
+        void LoadProjectFonts();
+
+        // Shows markup that is in no file in place of what this showed before, where nothing takes it away.
+        bool ShowInlinePage(CWorld& World, FStringView Markup, FStringView Path);
+        // In pixels of the layout.
+        NODISCARD FUIntVector2 GetLayoutSize(const CWorld& World);
+        // Whether the pointer is over a page or was pressed on one.
+        NODISCARD bool WantsMouse(const CWorld& World);
+        // Whether somebody is typing in a page, or changing one of its controls.
+        NODISCARD bool WantsKeyboard(const CWorld& World);
+
+    private:
+
+        friend class FUIPageLock;
+        friend class FUIPreview;
+        friend struct FUIScreen;
+
+        FUIScreen* CreateScreen();
+        void DestroyScreen(uint32 Id);
+        // Null for zero and for a screen that is gone.
+        NODISCARD FUIScreen* FindScreen(uint32 Id) const;
+        NODISCARD FUIScreen* FindScreen(const CWorld* World) const;
+        FUIScreen* OpenScreen(CWorld* World);
+
+        void TickWidgets(CWorld& World, FWorldUI& UI);
+        void TickWidget(CWorld& World, FWorldUI& UI, SWidgetComponent& Widget);
+        void TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio);
+        void DrawTo(FUIScreen& Screen, RHI::FCmdListH List, RHI::FTextureH Target, FUIntVector2 Size, bool bClear);
+
+        bool LoadFont(FStringView Path, FName Family, uint16 Weight, bool bItalic, bool bFallback);
+        void FileChanged(FStringView Path);
+        void ReloadChangedFiles();
+        // Tells the author of the pages and empties the list.
+        void Report(TVector<FUIDiagnostic>& Problems);
+
+        // Events on a page run code that uses pages again.
+        FRecursiveMutex                            PageLock;
+        // Held while a picture is drawn or handed over, so pages never wait for a whole frame.
+        FMutex                                     DrawLock;
+        TUniquePtr<FUIResources>                   Resources;
+        TUniquePtr<FUIRenderer>                    Renderer;
+        // Changed with both locks held.
+        THashMap<uint32, TUniquePtr<FUIScreen>>    Screens;
+        TVector<FUIPreview*>                       Previews;
+        uint32                                     LastScreen = 0;
+        double                                     StartTime = 0.0;
+        TVector<FString>                           ProjectFonts;
+        FString                                    OwnClipboard;
+
+        TMutex<TVector<FString>>                   ChangedPages;
+        // When a page or sheet was last saved, zero once that was taken care of.
+        TAtomic<uint64>                            LastFileChange{ 0 };
+        FDelegateHandle                            FileChangedHandle;
+        // When each problem was last shown, so that one repeated every frame is not.
+        THashMap<FString, double>                  ShownProblems;
+    };
+}

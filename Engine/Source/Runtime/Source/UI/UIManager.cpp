@@ -1,0 +1,597 @@
+#include "UI/UIManager.h"
+
+#include "Assets/AssetRegistry/AssetData.h"
+#include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetTypes/Font/Font.h"
+#include "Config/UISettings.h"
+#include "Containers/Algorithm.h"
+#include "Core/Console/ConsoleVariable.h"
+#include "Core/Delegates/CoreDelegates.h"
+#include "Core/Engine/Engine.h"
+#include "Core/Object/Class.h"
+#include "Core/Object/ObjectCore.h"
+#include "Core/Profiler/Profile.h"
+#include "Core/Windows/Window.h"
+#include "FileSystem/FileSystem.h"
+#include "Log/Log.h"
+#include "Platform/Time/PlatformTime.h"
+#include "Renderer/RHITexture.h"
+#include "Scripting/DotNet/DotNetUI.h"
+#include "UI/Core/UIControl.h"
+#include "UI/UIPreview.h"
+#include "UI/UIScreen.h"
+#include "UI/UIScript.h"
+#include "UI/WorldUI.h"
+#include "World/Entity/Components/WidgetComponent.h"
+#include "World/Scene/RenderScene/RenderScene.h"
+#include "World/World.h"
+#include "World/WorldManager.h"
+
+#if USING(WITH_EDITOR)
+#include "Tools/UI/ImGui/ImGuiX.h"
+#endif
+
+namespace Lumina
+{
+    static TConsoleVar<int32> CVarWidgetMaxRendersPerFrame("UI.Widget.MaxRendersPerFrame", 8,
+        "How many widgets in a world are drawn per frame at most, while the others show what they showed before. 0 for no limit.");
+
+    namespace
+    {
+        // Editors save a file in several steps, so a page is read again only once nothing changed for this long.
+        constexpr double kReloadQuietSeconds = 0.5;
+        // One density independent pixel is one pixel at this height.
+        constexpr float kNominalHeight = 1080.0f;
+        constexpr const char* kDefaultFamily = "Lumina";
+
+        // A font can be an asset as well as a plain file.
+        bool ReadFont(FStringView Path, TVector<uint8>& Out)
+        {
+            const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(Path);
+            if (Data != nullptr && Data->AssetClass == CFont::StaticClass()->GetName())
+            {
+                CFont* Font = LoadObject<CFont>(Path);
+                if (Font && Font->IsValid())
+                {
+                    Out = Font->GetFontData();
+                    return true;
+                }
+            }
+            return VFS::ReadFile(Out, Path);
+        }
+
+        struct FWorldPicture
+        {
+            RHI::FTextureH Texture;
+            FUIntVector2   Size{ 0, 0 };
+        };
+
+        FWorldPicture FindWorldPicture(const CWorld& World)
+        {
+            const IRenderScene* Scene = World.GetRenderer();
+            const RHI::FTextureH Texture = Scene ? Scene->GetDisplayTexture() : RHI::FTextureH{};
+            if (!RHI::IsValid(Texture))
+            {
+                return {};
+            }
+            const RHI::FTextureDesc Desc = RHI::GetTextureDesc(Texture);
+            return { Texture, FUIntVector2(Desc.Dimension.x, Desc.Dimension.y) };
+        }
+
+        FUIntVector2 LayoutSizeOf(const FWorldUI& UI, FUIntVector2 PictureSize)
+        {
+            return UI.DisplaySize.x > 0 && UI.DisplaySize.y > 0 ? UI.DisplaySize : PictureSize;
+        }
+
+        #if !defined(LE_SHIPPING)
+        // Finds text that spills out of its lines, which is easy to miss while writing a page.
+        void CheckLineHeights(const FUIDocument& Document)
+        {
+            constexpr float kLeastOfFont = 0.75f;
+            constexpr int32 kMostWarnings = 8;
+            int32 Warnings = 0;
+            Document.Root->ForEachBelow([&](const FUIElement& Element)
+            {
+                const FUIElement* Owner = Element.bText && !Element.Text.View().TrimStartAndEnd().IsEmpty() ? Element.Parent : nullptr;
+                const FUIFont* Font = Owner ? Owner->Font : nullptr;
+                const float FontHeight = Font ? Font->Ascent + Font->Descent : 0.0f;
+                if (Font && Owner->Style.Font.LineHeight < FontHeight * kLeastOfFont && Warnings++ < kMostWarnings)
+                {
+                    LOG_WARN("[UI] {}: '{}{}{}' has a {:.0f}px line-height but its font is {:.0f}px tall, so the text spills out of its box. Raise line-height or lower font-size.",
+                        Document.Path, Owner->Tag, Owner->Id.IsNone() ? "" : "#", Owner->Id.IsNone() ? FName("") : Owner->Id, Owner->Style.Font.LineHeight, FontHeight);
+                }
+            });
+        }
+        #endif
+    }
+
+    FUIManager* FUIManager::TryGet()
+    {
+        return Global::GEngine ? Global::GEngine->GetUserInterface() : nullptr;
+    }
+
+    FUIManager::FUIManager(bool bWithRenderer) : Resources(MakeUnique<FUIResources>()), StartTime(PlatformTime::Seconds())
+    {
+        Resources->BaseSheet = "/Engine/Resources/UI/Default.rcss";
+        Resources->Fonts.Reader = &ReadFont;
+        // Without a window there is no desktop to share a clipboard with.
+        Resources->ReadClipboard = [this] { return Windowing::TryGetPrimaryWindowHandle() ? Windowing::GetClipboardText() : OwnClipboard; };
+        Resources->WriteClipboard = [this](FStringView Text)
+        {
+            if (Windowing::TryGetPrimaryWindowHandle())
+            {
+                Windowing::SetClipboardText(FString(Text));
+            }
+            else
+            {
+                OwnClipboard = FString(Text);
+            }
+        };
+        if (bWithRenderer)
+        {
+            Renderer = MakeUnique<FUIRenderer>(*Resources);
+        }
+
+        constexpr const char* kDefaultFonts[] = { "/Engine/Resources/UI/Fonts/LatoLatin-Regular.ttf", "/Engine/Resources/Fonts/Lexend/Lexend-Regular.ttf" };
+        const bool bHasFont = Algo::AnyOf(kDefaultFonts, [this](const char* Path) { return LoadFont(Path, kDefaultFamily, 0, false, true); });
+        if (!bHasFont)
+        {
+            LOG_ERROR("[UI] There is no default font, so pages that do not name their own show no text. Check that the engine's content is mounted.");
+        }
+        LoadFont("/Engine/Resources/Fonts/JetbrainsMono/JetBrainsMono-ExtraBold.ttf", FName(), 0, false, false);
+        LoadFont("/Engine/Resources/Fonts/JetbrainsMono/JetBrainsMono-Bold.ttf", FName(), 0, false, false);
+        LoadProjectFonts();
+        FileChangedHandle = FCoreDelegates::OnContentFileModified.AddLambda([this](FStringView Path) { FileChanged(Path); });
+    }
+
+    FUIManager::~FUIManager()
+    {
+        FCoreDelegates::OnContentFileModified.Remove(FileChangedHandle);
+        Screens.Reset();
+    }
+
+    bool FUIManager::LoadFont(FStringView Path, FName Family, uint16 Weight, bool bItalic, bool bFallback)
+    {
+        FUIFontFace Face;
+        Face.Path = FString(Path);
+        Face.Family = Family;
+        Face.Weight = Weight;
+        Face.bItalic = bItalic;
+        Face.bFallback = bFallback;
+        TVector<FUIDiagnostic> Problems;
+        const bool bLoaded = Resources->Fonts.Load(Face, Problems);
+        Report(Problems);
+        return bLoaded;
+    }
+
+    void FUIManager::LoadProjectFonts()
+    {
+        constexpr uint16 kNormal = 400;
+        constexpr uint16 kBold = 700;
+        FRecursiveScopeLock Guard(PageLock);
+        const int32 NumBefore = ProjectFonts.Num();
+        for (const SUIFontFace& Face : GetDefault<CUISettings>()->FontFaces)
+        {
+            FString Key = Format("{}|{}|{}|{}", Face.Path, Face.Family, Face.bBold, Face.bItalic);
+            if (Face.Path.IsEmpty() || ProjectFonts.Contains(Key))
+            {
+                continue;
+            }
+            LoadFont(Face.Path, FName(Face.Family), Face.bBold ? kBold : kNormal, Face.bItalic, false);
+            ProjectFonts.Add(Move(Key));
+        }
+        if (ProjectFonts.Num() != NumBefore)
+        {
+            for (const auto& [Id, Screen] : Screens)
+            {
+                Screen->Context.ReloadStyles();
+            }
+        }
+    }
+
+    void FUIManager::Report(TVector<FUIDiagnostic>& Problems)
+    {
+        for (const FUIDiagnostic& Problem : Problems)
+        {
+            Problem.bError ? LOG_ERROR("[UI] {}", Problem.Message) : LOG_WARN("[UI] {}", Problem.Message);
+            #if USING(WITH_EDITOR)
+            constexpr double kMutedSeconds = 10.0;
+            constexpr int32 kMostRemembered = 64;
+            const double Now = PlatformTime::Seconds();
+            const double* Last = ShownProblems.Find(Problem.Message);
+            if (!Last || Now - *Last > kMutedSeconds)
+            {
+                if (ShownProblems.Num() >= kMostRemembered)
+                {
+                    ShownProblems.Reset();
+                }
+                ShownProblems[Problem.Message] = Now;
+                ImGuiX::Notifications::NotifyInternal(Problem.bError ? ImGuiX::Notifications::EType::Error : ImGuiX::Notifications::EType::Warning, Problem.Message);
+            }
+            #endif
+        }
+        Problems.Reset();
+    }
+
+    FUIScreen* FUIManager::FindScreen(uint32 Id) const
+    {
+        const TUniquePtr<FUIScreen>* Found = Screens.Find(Id);
+        return Found ? Found->Get() : nullptr;
+    }
+
+    FUIScreen* FUIManager::FindScreen(const CWorld* World) const
+    {
+        const FWorldUI* UI = World ? World->GetUIState() : nullptr;
+        return UI ? FindScreen(UI->Screen) : nullptr;
+    }
+
+    FUIScreen* FUIManager::OpenScreen(CWorld* World)
+    {
+        FWorldUI* UI = World ? World->GetUIState() : nullptr;
+        if (!UI)
+        {
+            return nullptr;
+        }
+        if (FUIScreen* Existing = FindScreen(UI->Screen))
+        {
+            return Existing;
+        }
+        FUIScreen* Screen = CreateScreen();
+        UI->Screen = Screen->Id;
+        return Screen;
+    }
+
+    FUIScreen* FUIManager::CreateScreen()
+    {
+        LUMINA_ASSERT(Screens.Num() + 1 < int32(FUIContext::kMostSlots));
+        FScopeLock Guard(DrawLock);
+        // Numbers are used again as late as possible, since a stale handle may still name the old one.
+        do
+        {
+            LastScreen = LastScreen % (FUIContext::kMostSlots - 1) + 1;
+        }
+        while (Screens.Contains(LastScreen));
+        TUniquePtr<FUIScreen>& Screen = Screens.FindOrAdd(LastScreen);
+        Screen = MakeUnique<FUIScreen>(*this, LastScreen);
+        return Screen.Get();
+    }
+
+    void FUIManager::DestroyScreen(uint32 Id)
+    {
+        TUniquePtr<FUIScreen> Gone;
+        {
+            FScopeLock Guard(DrawLock);
+            if (TUniquePtr<FUIScreen>* Found = Screens.Find(Id))
+            {
+                Gone = Move(*Found);
+                Screens.Remove(Id);
+            }
+        }
+    }
+
+    void FUIManager::ForgetWorld(CWorld& World)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        UIScripts::ForgetWorld(&World);
+        if (FWorldUI* UI = World.GetUIState())
+        {
+            DestroyScreen(UI->Screen);
+            UI->Screen = 0;
+            UI->InlinePage = 0;
+        }
+    }
+
+    void FUIManager::FileChanged(FStringView Path)
+    {
+        const bool bPage = Path.EndsWith(".rml");
+        if (bPage || Path.EndsWith(".rcss"))
+        {
+            if (bPage)
+            {
+                ChangedPages.Lock()->AddUnique(FString(Path));
+            }
+            LastFileChange = PlatformTime::Cycles();
+        }
+    }
+
+    void FUIManager::ReloadChangedFiles()
+    {
+        const uint64 Changed = LastFileChange;
+        if (Changed == 0 || PlatformTime::ToSeconds(PlatformTime::Cycles() - Changed) < kReloadQuietSeconds)
+        {
+            return;
+        }
+        LastFileChange = 0;
+        Resources->ForgetFiles();
+        for (const auto& [Id, Screen] : Screens)
+        {
+            Screen->Context.ReloadStyles();
+        }
+        TVector<FString> Pages;
+        {
+            auto Waiting = ChangedPages.Lock();
+            std::swap(Pages, *Waiting);
+        }
+        if (Pages.Num() > 0 && Global::GWorldManager)
+        {
+            Global::GWorldManager->ForEachWorld([&](CWorld& World)
+            {
+                World.View<SWidgetComponent>().ForEach([&](ECS::FEntity, SWidgetComponent& Widget)
+                {
+                    if (Pages.Contains(Widget.Runtime.LoadedPath))
+                    {
+                        Widget.Runtime.LoadedPath.Reset();
+                    }
+                });
+            });
+        }
+        for (const FString& Page : Pages)
+        {
+            UIScripts::DocumentChanged(Page);
+        }
+    }
+
+    void FUIManager::TickWorld(CWorld& World)
+    {
+        LUMINA_PROFILE_SCOPE();
+        FRecursiveScopeLock Guard(PageLock);
+        FWorldUI* UI = World.GetUIState();
+        if (!UI)
+        {
+            return;
+        }
+        ReloadChangedFiles();
+        if (Renderer && Renderer->RefreshImages())
+        {
+            for (const auto& [Id, Screen] : Screens)
+            {
+                Screen->Context.ImagesChanged();
+            }
+        }
+
+        UIScripts::Tick(&World);
+        DotNetUI::PollModels(&World);
+        if (FUIScreen* Screen = FindScreen(UI->Screen))
+        {
+            Screen->PollObjects();
+            const FWorldPicture Picture = FindWorldPicture(World);
+            const FUIntVector2 Size = RHI::IsValid(Picture.Texture) ? LayoutSizeOf(*UI, Picture.Size) : FUIntVector2(uint32(Screen->Context.Size.x), uint32(Screen->Context.Size.y));
+            TickScreen(*Screen, Size, Math::Max(1.0f, float(Size.y) / kNominalHeight));
+        }
+        TickWidgets(World, *UI);
+    }
+
+    void FUIManager::TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio)
+    {
+        FUIContext& Context = Screen.Context;
+        Context.Resize(FVector2(float(Size.x), float(Size.y)), DpRatio);
+        if (const double Now = PlatformTime::Seconds() - StartTime; Context.NeedsUpdate(Now))
+        {
+            LUMINA_PROFILE_SECTION("UI::Update");
+            Context.Update(Now);
+            #if !defined(LE_SHIPPING)
+            for (const uint64 Page : Screen.Unchecked)
+            {
+                if (const FUIDocument* Document = Context.ResolveDocument(Page))
+                {
+                    CheckLineHeights(*Document);
+                }
+            }
+            #endif
+            Screen.Unchecked.Reset();
+        }
+        if (Context.Problems.Num() > 0)
+        {
+            Report(Context.Problems);
+        }
+        if (Renderer && Context.Generation != Screen.RecordedGeneration)
+        {
+            LUMINA_PROFILE_SECTION("UI::Record");
+            Screen.Recorder.Record(Context, Screen.Recorded);
+            Screen.RecordedGeneration = Context.Generation;
+            FScopeLock Guard(DrawLock);
+            std::swap(Screen.Surface.List, Screen.Recorded);
+            Screen.Surface.MarkChanged();
+            Screen.bNeedsDraw = true;
+        }
+    }
+
+    void FUIManager::DrawTo(FUIScreen& Screen, RHI::FCmdListH List, RHI::FTextureH Target, FUIntVector2 Size, bool bClear)
+    {
+        const FVector4 Transparent(0.0f, 0.0f, 0.0f, 0.0f);
+        Renderer->Draw(List, Screen.Surface, { .Texture = Target, .Size = Size, .Clear = bClear ? &Transparent : nullptr });
+        Screen.bNeedsDraw = false;
+    }
+
+    void FUIManager::RenderWorld(const CWorld& World, RHI::FCmdListH List)
+    {
+        FScopeLock Guard(DrawLock);
+        FUIScreen* Screen = Renderer ? FindScreen(&World) : nullptr;
+        const FWorldPicture Picture = Screen ? FindWorldPicture(World) : FWorldPicture{};
+        if (RHI::IsValid(Picture.Texture) && Screen->Surface.List.Commands.Num() > 0)
+        {
+            DrawTo(*Screen, List, Picture.Texture, Picture.Size, false);
+        }
+    }
+
+    void FUIManager::TickWidgets(CWorld& World, FWorldUI& UI)
+    {
+        UI.WidgetJobs.Reset();
+        if (Renderer)
+        {
+            World.View<SWidgetComponent>().ForEach([&](ECS::FEntity, SWidgetComponent& Widget) { TickWidget(World, UI, Widget); });
+        }
+    }
+
+    void FUIManager::TickWidget(CWorld& World, FWorldUI& UI, SWidgetComponent& Widget)
+    {
+        FWidgetRuntime& Runtime = Widget.Runtime;
+        FUIScreen* Screen = FindScreen(Runtime.Screen);
+        if (Screen && !Runtime.bVisible)
+        {
+            return;
+        }
+        const FUIntVector2 Size(uint32(Math::Max(1, Widget.DrawWidth)), uint32(Math::Max(1, Widget.DrawHeight)));
+        if (!Screen || Runtime.BuiltSize != Size)
+        {
+            ReleaseWidget(World, Runtime);
+            Runtime.Target = RHI::Textures::Create({ .Width = Size.x, .Height = Size.y, .Format = EFormat::RGBA8_UNORM, .bRenderTarget = true, .DebugName = "UI.Widget" });
+            if (!Runtime.Target.IsValid())
+            {
+                return;
+            }
+            Screen = CreateScreen();
+            Runtime.Screen = Screen->Id;
+            Runtime.ResourceID = int32(Runtime.Target.SampledSlot);
+            Runtime.BuiltSize = Size;
+        }
+
+        const FStringView Path = Widget.DocumentPath.ResolvePath();
+        if (Runtime.LoadedPath.View() != Path)
+        {
+            if (FUIDocument* Before = Screen->Context.ResolveDocument(Runtime.Document))
+            {
+                Screen->Context.Unload(*Before);
+            }
+            Runtime.LoadedPath = FString(Path);
+            FUIDocument* Page = Path.IsEmpty() ? nullptr : Screen->Load(FName(Path));
+            Runtime.Document = Page ? Page->Root->Handle : 0;
+            if (Page)
+            {
+                Page->Root->SetProperty("width", "100%");
+                Page->Root->SetProperty("height", "100%");
+                Screen->Context.Show(*Page);
+            }
+        }
+
+        constexpr float kLeastRatio = 0.1f;
+        TickScreen(*Screen, Size, Math::Max(kLeastRatio, float(Size.y) / kNominalHeight));
+        if (Screen->bNeedsDraw || Screen->Surface.HasBrushes())
+        {
+            UI.WidgetJobs.Emplace(Runtime.Screen, Runtime.Target.Texture, Size);
+        }
+    }
+
+    void FUIManager::RenderWidgets(const CWorld& World, RHI::FCmdListH List)
+    {
+        FScopeLock Guard(DrawLock);
+        FWorldUI* UI = Renderer ? World.GetUIState() : nullptr;
+        if (!UI || UI->WidgetJobs.IsEmpty())
+        {
+            return;
+        }
+        const int32 NumJobs = UI->WidgetJobs.Num();
+        const int32 Budget = CVarWidgetMaxRendersPerFrame.GetValue();
+        const int32 NumDrawn = Budget > 0 ? Math::Min(NumJobs, Budget) : NumJobs;
+        const uint32 Start = UI->NextWidgetRenderStart(uint32(NumJobs));
+        // The frame before may still be reading what is drawn over here.
+        RHI::CmdBarrier(List, RHI::EStageFlags::PixelShader, RHI::EStageFlags::RasterColorOut);
+        for (int32 Index = 0; Index < NumDrawn; ++Index)
+        {
+            const FWidgetRenderJob& Job = UI->WidgetJobs[int32((Start + uint32(Index)) % uint32(NumJobs))];
+            if (FUIScreen* Screen = FindScreen(Job.Screen))
+            {
+                DrawTo(*Screen, List, Job.Target, Job.Size, true);
+            }
+        }
+        RHI::CmdBarrier(List, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::PixelShader);
+    }
+
+    void FUIManager::ReleaseWidget(CWorld& World, FWidgetRuntime& Widget)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        if (FWorldUI* UI = World.GetUIState())
+        {
+            FScopeLock Drawing(DrawLock);
+            UI->WidgetJobs.RemoveAll([&](const FWidgetRenderJob& Job) { return Job.Screen == Widget.Screen; });
+        }
+        DestroyScreen(Widget.Screen);
+        if (Widget.Target.IsValid())
+        {
+            RHI::Textures::Release(Widget.Target);
+        }
+        const bool bVisible = Widget.bVisible;
+        Widget = FWidgetRuntime();
+        Widget.bVisible = bVisible;
+    }
+
+    void FUIManager::TickPreviews()
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        for (FUIPreview* Preview : Previews)
+        {
+            if (FUIScreen* Screen = FindScreen(Preview->Screen); Screen && RHI::IsValid(Preview->Target))
+            {
+                Screen->PollObjects();
+                TickScreen(*Screen, Preview->Size, Preview->Scale);
+            }
+        }
+    }
+
+    void FUIManager::RenderPreviews(RHI::FCmdListH List)
+    {
+        FScopeLock Guard(DrawLock);
+        bool bDrawn = false;
+        for (const FUIPreview* Preview : Previews)
+        {
+            FUIScreen* Screen = Renderer ? FindScreen(Preview->Screen) : nullptr;
+            if (Screen && RHI::IsValid(Preview->Target) && (Screen->bNeedsDraw || Screen->Surface.HasBrushes()))
+            {
+                if (!bDrawn)
+                {
+                    RHI::CmdBarrier(List, RHI::EStageFlags::PixelShader, RHI::EStageFlags::RasterColorOut);
+                }
+                DrawTo(*Screen, List, Preview->Target, Preview->Size, true);
+                bDrawn = true;
+            }
+        }
+        if (bDrawn)
+        {
+            RHI::CmdBarrier(List, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::PixelShader);
+        }
+    }
+
+    bool FUIManager::ShowInlinePage(CWorld& World, FStringView Markup, FStringView Path)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        FUIScreen* Screen = Markup.IsEmpty() ? FindScreen(&World) : OpenScreen(&World);
+        if (!Screen)
+        {
+            return false;
+        }
+        FWorldUI& UI = *World.GetUIState();
+        if (FUIDocument* Before = Screen->Context.ResolveDocument(UI.InlinePage))
+        {
+            Screen->Context.Unload(*Before);
+        }
+        FUIDocument* Page = Markup.IsEmpty() ? nullptr : Screen->LoadMarkup(Markup, FName(Path));
+        UI.InlinePage = Page ? Page->Root->Handle : 0;
+        if (Page)
+        {
+            Screen->Context.Show(*Page);
+        }
+        return Page != nullptr;
+    }
+
+    FUIntVector2 FUIManager::GetLayoutSize(const CWorld& World)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        const FWorldUI* UI = World.GetUIState();
+        return UI ? LayoutSizeOf(*UI, FindWorldPicture(World).Size) : FUIntVector2(0, 0);
+    }
+
+    bool FUIManager::WantsMouse(const CWorld& World)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        const FUIScreen* Screen = FindScreen(&World);
+        return Screen && Screen->Context.IsUsingMouse();
+    }
+
+    bool FUIManager::WantsKeyboard(const CWorld& World)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        const FUIScreen* Screen = FindScreen(&World);
+        const FUIElement* Focused = Screen ? Screen->Context.GetFocused() : nullptr;
+        return Focused && Focused->Control && Focused->Control->HasValue();
+    }
+}

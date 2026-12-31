@@ -1,4 +1,4 @@
-/* Merged beneath every document, since RmlUi itself leaves every element inline. */
+/* Beneath every page, since an element is inline until a rule says otherwise. */
 body, div, p, h1, h2, h3, h4, h5, h6, header, footer, section, nav, form, ul, ol, li, blockquote, pre, hr
 {
     display: block;
@@ -17,3 +17,5 @@ table { display: table; }
 tr { display: table-row; }
 td, th { display: table-cell; }
 th { font-weight: bold; }
+
+option { display: block; clip: auto; }

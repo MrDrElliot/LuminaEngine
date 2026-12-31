@@ -5,7 +5,7 @@
 #include <imgui.h>
 #include "RmlKnowledge.h"
 #include "Containers/StringFormat.h"
-#include "UI/Tools/AssetEditors/RmlUiEditor/RmlBindingAnalysis.h"
+#include "UI/Tools/AssetEditors/UIDocumentEditor/RmlBindingAnalysis.h"
 
 namespace Lumina
 {
@@ -257,7 +257,7 @@ namespace Lumina
             return ImGui::ColorConvertFloat4ToU32(ImVec4(Table[Index % 6][0] + M, Table[Index % 6][1] + M, Table[Index % 6][2] + M, Alpha));
         }
 
-        // Reads rgb(), rgba(), hsl() or hsla() arguments the way RmlUi does, where rgba alpha runs from 0 to 255.
+        // Reads rgb(), rgba(), hsl() or hsla() arguments the way pages do, where rgba alpha runs from 0 to 255.
         bool ParseColorFunction(FStringView Name, FStringView Arguments, uint32& OutColor)
         {
             float Values[4] = { 0.0f, 0.0f, 0.0f, -1.0f };

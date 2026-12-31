@@ -153,7 +153,6 @@ public sealed class UIShowcaseExample : CEntityScript
             Score = 0;
         }
 
-        // Set() only pushes on a real change, and RmlUi relayouts the WHOLE document on any change,
         public void Tick(float Time)
         {
             int Seconds = (int)Time;
@@ -196,7 +195,7 @@ public sealed class UIShowcaseExample : CEntityScript
     {
         _Model = new ShowcaseModel();
 
-        // Must precede LoadDocument: RmlUi resolves data bindings while parsing, and never retries.
+        // The model has to exist before the document is loaded, which looks for it once.
         _Binding = new UIDataModel(World, "showcase", _Model);
         if (!_Binding.IsValid)
         {

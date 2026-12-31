@@ -22,7 +22,7 @@ public readonly unsafe struct UIElement
     // False if a query missed or the owning document was closed.
     public bool IsValid => Handle.IsValid;
 
-    // The setter escapes its value, while the getter returns inner RML markup.
+    // The setter escapes its value, while the getter returns the markup inside.
     public string Text
     {
         get => Rml;
@@ -63,7 +63,7 @@ public readonly unsafe struct UIElement
         }
     }
 
-    // A length in density independent pixels, the unit RML layouts are written in.
+    // A length in density independent pixels, the unit pages are written in.
     public void SetDp(string Property, float Value) => SetStyle(Property, Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "dp");
 
     // A length as a percentage of the parent, where 50 is half.
@@ -176,7 +176,7 @@ public readonly unsafe struct UIElement
         // A struct can't be captured by a lambda, so copy the world handle into a local first.
         ulong WorldId = World;
 
-        // RmlUi dispatches outside every script callback, so the handler re-enters the subscriber's context.
+        // Pages send events outside every script callback, so the handler re-enters the subscriber's context.
         Lumina.CEntityScript? Owner = Engine.ActiveScript;
 
         Lumina.SUIEventListener Listener = UIWorld.FromHandle(WorldId).UI.AddEventListener(Handle, EventType);

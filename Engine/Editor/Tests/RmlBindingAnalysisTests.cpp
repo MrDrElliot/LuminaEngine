@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "UI/Tools/AssetEditors/RmlUiEditor/RmlBindingAnalysis.h"
+#include "UI/Tools/AssetEditors/UIDocumentEditor/RmlBindingAnalysis.h"
 
 using namespace Lumina;
 

@@ -1,5 +1,5 @@
 <template name="statbar" content="statbar-body">
-<!-- A labelled bar built on the stock progress element, so the fill sizing is RmlUi's job, not ours. -->
+<!-- A labelled bar built on the stock progress element, which sizes its own fill. -->
 <head>
     <style>
         div { display: block; box-sizing: border-box; }

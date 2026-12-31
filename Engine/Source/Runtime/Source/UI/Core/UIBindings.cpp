@@ -1,0 +1,1052 @@
+#include "UI/Core/UIBindings.h"
+
+#include "Containers/Algorithm.h"
+#include "TaskSystem/TaskSystem.h"
+#include "UI/Core/UIControl.h"
+#include "UI/Core/UIResources.h"
+
+namespace Lumina
+{
+    namespace
+    {
+        // Values can feed each other through a control, which has to come to an end.
+        constexpr int32  kMostRounds = 10;
+        constexpr uint32 kFewestViewsToSplit = 256;
+        constexpr int32  kHiddenKeyword = 1;
+        constexpr FStringView kBindingPrefix = "data-";
+
+        bool CanNameVariable(FName Name)
+        {
+            constexpr FStringView kTaken[] = { "ev", "true", "false" };
+            const FStringView Text = *Name;
+            const auto IsLetter = [](char C) { return C == '_' || (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z'); };
+            return !Text.IsEmpty() && IsLetter(Text[0]) && !Algo::AnyOf(kTaken, [&](FStringView Taken) { return EqualsIgnoreCase(Taken, Text); })
+                && Algo::AllOf(Text, [&](char C) { return IsLetter(C) || (C >= '0' && C <= '9'); });
+        }
+
+        int32 DepthOf(const FUIElement& Element)
+        {
+            int32 Depth = 0;
+            for (const FUIElement* Above = Element.Parent; Above; Above = Above->Parent)
+            {
+                ++Depth;
+            }
+            return Depth;
+        }
+
+        FUIData ReadEvent(FName Member, const FUIElementEvent& Event)
+        {
+            const auto Is = [Member](FStringView Name) { return EqualsIgnoreCase(Name, *Member); };
+            if (Is("mouse_x"))        { return FUIData(double(Event.Mouse.x)); }
+            if (Is("mouse_y"))        { return FUIData(double(Event.Mouse.y)); }
+            if (Is("button"))         { return FUIData(int32(Event.Button)); }
+            if (Is("wheel_delta_x"))  { return FUIData(double(Event.Wheel.x)); }
+            if (Is("wheel_delta_y"))  { return FUIData(double(Event.Wheel.y)); }
+            if (Is("key_identifier")) { return FUIData(int32(Event.Key)); }
+            if (Is("ctrl_key"))       { return FUIData(Event.Has(UIControlKey)); }
+            if (Is("shift_key"))      { return FUIData(Event.Has(UIShiftKey)); }
+            if (Is("alt_key"))        { return FUIData(Event.Has(UIAltKey)); }
+            if (Is("meta_key"))       { return FUIData(Event.Has(UIMetaKey)); }
+            if (Is("value") || Is("text")) { return FUIData(Event.Text); }
+            return FUIData();
+        }
+    }
+
+    int32 FUIModel::AddVariable(FName Variable)
+    {
+        if (!CanNameVariable(Variable) || FindVariable(Variable) >= 0)
+        {
+            return -1;
+        }
+        Variables.AddDefaultedGetRef().Name = Variable;
+        return Variables.Num() - 1;
+    }
+
+    int32 FUIModel::AddCommand(FName Command)
+    {
+        if (!CanNameVariable(Command) || FindCommand(Command) >= 0)
+        {
+            return -1;
+        }
+        Commands.Add(Command);
+        return Commands.Num() - 1;
+    }
+
+    int32 FUIModel::FindVariable(FName Variable) const
+    {
+        return Variables.IndexOfByPredicate([&](const FVariable& Entry) { return Entry.Name == Variable; });
+    }
+
+    int32 FUIModel::FindCommand(FName Command) const
+    {
+        return Commands.IndexOfByPredicate([&](FName Entry) { return Entry == Command; });
+    }
+
+    void FUIModel::Touch(int32 Variable)
+    {
+        FVariable& Entry = Variables[Variable];
+        Entry.bEverything = Entry.bTouched = bTouched = true;
+    }
+
+    void FUIModel::TouchRow(int32 Variable, int32 Row)
+    {
+        FVariable& Entry = Variables[Variable];
+        if (Row >= Entry.Rows.Num())
+        {
+            Entry.Rows.SetNum(Row + 1);
+        }
+        Entry.Rows[Row] = Entry.bTouched = bTouched = true;
+    }
+
+    void FUIModel::TouchCount(int32 Variable)
+    {
+        FVariable& Entry = Variables[Variable];
+        Entry.bCount = Entry.bTouched = bTouched = true;
+    }
+
+    void FUIModel::TouchAll()
+    {
+        for (int32 Variable = 0; Variable < Variables.Num(); ++Variable)
+        {
+            Touch(Variable);
+        }
+    }
+
+    int32 FUIValueModel::AddValue(FName Value, EUIVarType Type)
+    {
+        const int32 Variable = AddVariable(Value);
+        if (Variable >= 0)
+        {
+            Slots.AddDefaultedGetRef().Type = Type;
+            Type == EUIVarType::String ? SetText(Variable, {}) : SetNumber(Variable, 0.0);
+        }
+        return Variable;
+    }
+
+    int32 FUIValueModel::AddList(FName List)
+    {
+        const int32 Variable = AddVariable(List);
+        if (Variable >= 0)
+        {
+            Slots.AddDefaultedGetRef().List = MakeUnique<FList>();
+        }
+        return Variable;
+    }
+
+    int32 FUIValueModel::AddListMember(int32 List, FName Member)
+    {
+        FList* Found = FindList(List);
+        if (!Found || Member.IsNone())
+        {
+            return -1;
+        }
+        Found->Members.Add(Member);
+        return Found->Members.Num() - 1;
+    }
+
+    void FUIValueModel::SetNumber(int32 Value, double Number)
+    {
+        if (!Slots.IsValidIndex(Value) || Slots[Value].List)
+        {
+            return;
+        }
+        FSlot& Slot = Slots[Value];
+        switch (Slot.Type)
+        {
+        case EUIVarType::Bool:   Slot.Value = FUIData(Number != 0.0); break;
+        case EUIVarType::Int:    Slot.Value = FUIData(FUIData(Number).AsInt()); break;
+        case EUIVarType::Float:  Slot.Value = FUIData(double(float(Number))); break;
+        case EUIVarType::Double: Slot.Value = FUIData(Number); break;
+        case EUIVarType::String: Slot.Value = FUIData(FUIData(Number).AsText()); break;
+        }
+    }
+
+    void FUIValueModel::SetText(int32 Value, FStringView Text)
+    {
+        if (!Slots.IsValidIndex(Value) || Slots[Value].List)
+        {
+            return;
+        }
+        if (Slots[Value].Type == EUIVarType::String)
+        {
+            Slots[Value].Value = FUIData(Text);
+        }
+        else
+        {
+            SetNumber(Value, FUIData(Text).AsNumber());
+        }
+    }
+
+    FString FUIValueModel::GetText(int32 Value) const
+    {
+        return Slots.IsValidIndex(Value) ? Slots[Value].Value.AsText() : FString();
+    }
+
+    void FUIValueModel::ResizeList(int32 List, int32 Rows)
+    {
+        if (FList* Found = FindList(List))
+        {
+            if (!Found->bResized)
+            {
+                Found->Shown = Move(Found->Cells);
+                Found->NumShown = Found->NumRows;
+                Found->bResized = true;
+            }
+            Found->NumRows = Math::Max(Rows, 0);
+            Found->Cells.Reset();
+            Found->Cells.SetNum(Found->NumRows * Found->Width());
+        }
+    }
+
+    void FUIValueModel::SetCell(int32 List, int32 Row, int32 Column, FStringView Text)
+    {
+        FList* Found = FindList(List);
+        if (!Found || Row < 0 || Row >= Found->NumRows || Column < 0 || Column >= Found->Width())
+        {
+            return;
+        }
+        FString& Cell = Found->Cells[Row * Found->Width() + Column];
+        if (Cell.View() != Text)
+        {
+            Cell = FString(Text);
+            if (!Found->bResized)
+            {
+                TouchRow(List, Row);
+            }
+        }
+    }
+
+    void FUIValueModel::TouchList(int32 List)
+    {
+        FList* Found = FindList(List);
+        if (!Found || !Found->bResized)
+        {
+            return;
+        }
+        Found->bResized = false;
+        if (Found->NumRows != Found->NumShown)
+        {
+            TouchCount(List);
+        }
+        const int32 Width = Found->Width();
+        for (int32 Row = 0; Row < Math::Min(Found->NumRows, Found->NumShown); ++Row)
+        {
+            const FString* Now = Found->Cells.GetData() + Row * Width;
+            const FString* Before = Found->Shown.GetData() + Row * Width;
+            if (!Algo::Equal(TSpan<const FString>(Now, Width), TSpan<const FString>(Before, Width)))
+            {
+                TouchRow(List, Row);
+            }
+        }
+        Found->Shown.Reset();
+    }
+
+    void FUIValueModel::Read(int32 Variable, TSpan<const FUIPathStep> Path, FUIData& Out) const
+    {
+        const FList* List = FindList(Variable);
+        if (!List)
+        {
+            if (Path.IsEmpty())
+            {
+                Out = Slots[Variable].Value;
+            }
+            return;
+        }
+        if (Path.IsEmpty())
+        {
+            return;
+        }
+        if (Path[0].Index < 0)
+        {
+            if (EqualsIgnoreCase(FStringView(*Path[0].Member), "size"))
+            {
+                Out = FUIData(List->NumRows);
+            }
+            return;
+        }
+        const int32 Column = Path.Num() < 2 ? 0 : List->Members.IndexOfByPredicate([&](FName Member) { return Member == Path[1].Member; });
+        if (Path[0].Index < List->NumRows && Column >= 0)
+        {
+            Out = FUIData(List->Cells[Path[0].Index * List->Width() + Column]);
+        }
+    }
+
+    int32 FUIValueModel::Num(int32 Variable, TSpan<const FUIPathStep> Path) const
+    {
+        const FList* List = FindList(Variable);
+        return List && Path.IsEmpty() ? List->NumRows : 0;
+    }
+
+    bool FUIValueModel::Write(int32 Variable, TSpan<const FUIPathStep> Path, const FUIData& Value)
+    {
+        if (!Path.IsEmpty() || Slots[Variable].List)
+        {
+            return false;
+        }
+        FUIData Before = Slots[Variable].Value;
+        Slots[Variable].Type == EUIVarType::String ? SetText(Variable, Value.AsText()) : SetNumber(Variable, Value.AsNumber());
+        if (Slots[Variable].Value == Before)
+        {
+            return false;
+        }
+        if (OnWritten)
+        {
+            OnWritten(Variable, Slots[Variable].Value);
+        }
+        return true;
+    }
+
+    void FUIValueModel::Run(int32 Command, TSpan<const FUIData> Arguments)
+    {
+        if (OnCommand)
+        {
+            OnCommand(Command, Arguments);
+        }
+    }
+
+    // Reads and writes a model from one place on a page.
+    struct FUIModels::FScope final : public FUIExpression::IScope
+    {
+        FScope(FUIContext& InContext, FUIModel& InModel, TSpan<const FBound> InBound, const FUIElementEvent* InEvent = nullptr)
+            : Context(InContext), Model(InModel), Bound(InBound), Event(InEvent) {}
+
+        template<typename F>
+        void Follow(int32 Reference, TSpan<const int64> Computed, F&& Function)
+        {
+            const FBound& Place = Bound[Reference];
+            if (Computed.IsEmpty())
+            {
+                Function(Place.Variable, TSpan<const FUIPathStep>(Place.Steps));
+                return;
+            }
+            TVector<FUIPathStep, 4> Steps(Place.Steps.GetData(), Place.Steps.GetData() + Place.Steps.Num());
+            int32 Next = 0;
+            for (FUIPathStep& Step : Steps)
+            {
+                if (Step.Index == FUIPathStep::kComputed)
+                {
+                    // A place before the start is as empty as one past the end.
+                    const int64 Index = Computed[Next++];
+                    Step.Index = Index >= 0 && Index < TNumericLimits<int32>::Max() ? int32(Index) : TNumericLimits<int32>::Max();
+                }
+            }
+            Function(Place.Variable, TSpan<const FUIPathStep>(Steps));
+        }
+
+        void Read(int32 Reference, TSpan<const int64> Computed, FUIData& Out) override
+        {
+            Follow(Reference, Computed, [&](int32 Variable, TSpan<const FUIPathStep> Steps)
+            {
+                if (Variable >= 0)
+                {
+                    Model.Read(Variable, Steps, Out);
+                }
+                else if (Variable == FBound::kNumber)
+                {
+                    Out = FUIData(Steps[0].Index);
+                }
+                else if (Variable == FBound::kEvent && Event)
+                {
+                    Out = ReadEvent(Steps[0].Member, *Event);
+                }
+            });
+        }
+
+        void Write(int32 Reference, TSpan<const int64> Computed, const FUIData& Value) override
+        {
+            Follow(Reference, Computed, [&](int32 Variable, TSpan<const FUIPathStep> Steps)
+            {
+                if (Variable >= 0 && !Model.bClosed && Model.Write(Variable, Steps, Value))
+                {
+                    Model.Touch(Variable);
+                }
+            });
+        }
+
+        void Run(FName Command, TSpan<const FUIData> Arguments) override
+        {
+            const int32 Found = Model.FindCommand(Command);
+            if (Found < 0)
+            {
+                Context.Problems.Add({ false, Format("Data model '{}' has no command '{}'", Model.GetName(), Command) });
+            }
+            else if (!Model.bClosed)
+            {
+                Model.Run(Found, Arguments);
+            }
+        }
+
+        FUIContext&        Context;
+        FUIModel&          Model;
+        TSpan<const FBound> Bound;
+        const FUIElementEvent*    Event;
+    };
+
+    bool FUIModels::Add(TSharedPtr<FUIModel> Model)
+    {
+        if (Find(Model->GetName()))
+        {
+            return false;
+        }
+        Models.Add(Move(Model));
+        return true;
+    }
+
+    void FUIModels::Remove(FUIModel& Model)
+    {
+        Model.bClosed = true;
+        for (int32 Index = 0; Index < Views.Num(); ++Index)
+        {
+            if (Views[Index]->Model.Get() == &Model)
+            {
+                if (FNode* Node = Nodes.Find(Views[Index]->Element))
+                {
+                    Node->Views.Remove(Index);
+                }
+                FreeView(Index);
+            }
+        }
+        for (auto& [Element, Node] : Nodes)
+        {
+            if (Node.Model.Get() == &Model)
+            {
+                Node.Model.Reset();
+            }
+        }
+        Models.RemoveAll([&](const TSharedPtr<FUIModel>& Entry) { return Entry.Get() == &Model; });
+    }
+
+    FUIModel* FUIModels::Find(FName Name) const
+    {
+        const int32 Index = Models.IndexOfByPredicate([&](const TSharedPtr<FUIModel>& Model) { return Model->GetName() == Name; });
+        return Index >= 0 ? Models[Index].Get() : nullptr;
+    }
+
+    bool FUIModels::IsDirty() const
+    {
+        return !Queued.IsEmpty() || Algo::AnyOf(Models, [](const TSharedPtr<FUIModel>& Model) { return Model->bTouched; });
+    }
+
+    void FUIModels::Update()
+    {
+        if (!IsDirty())
+        {
+            return;
+        }
+        LUMINA_PROFILE_SECTION("UI Bindings");
+        TVector<TPair<int32, uint32>> Late;
+        TVector<FView*> Round;
+        TVector<FUIData> Values;
+        const auto TakeAlive = [this, &Round](TVector<TPair<int32, uint32>>& From, auto&& Wanted)
+        {
+            Round.Reset();
+            for (const TPair<int32, uint32>& Entry : From)
+            {
+                FView& View = *Views[Entry.Key];
+                if (View.Serial == Entry.Value && View.Element && Wanted(View))
+                {
+                    View.bQueued = false;
+                    Round.Add(&View);
+                }
+            }
+        };
+        const auto ShowRound = [&]
+        {
+            Algo::StableSort(Round, [](const FView* A, const FView* B) { return A->Kind < B->Kind; });
+            Values.Reset();
+            Values.SetNum(Round.Num());
+            Jobs::ParallelForOrSerial(uint32(Round.Num()), kFewestViewsToSplit, [&](uint32 Index)
+            {
+                FView& View = *Round[int32(Index)];
+                FScope Scope(Context, *View.Model, View.Bound);
+                View.Expression->Evaluate(Scope, Values[int32(Index)]);
+            });
+            for (int32 Index = 0; Index < Round.Num(); ++Index)
+            {
+                // New markup can take away elements that were still waiting for their turn.
+                if (Round[Index]->Element)
+                {
+                    Apply(*Round[Index], Move(Values[Index]));
+                }
+            }
+        };
+
+        for (int32 Rounds = 0; Rounds < kMostRounds; ++Rounds)
+        {
+            QueueTouched();
+            if (Queued.IsEmpty())
+            {
+                if (Late.IsEmpty())
+                {
+                    break;
+                }
+                TakeAlive(Late, [](const FView&) { return true; });
+                Late.Reset();
+                ShowRound();
+                continue;
+            }
+            TVector<TPair<int32, uint32>> Now = Move(Queued);
+            Queued.Reset();
+            TakeAlive(Now, [](const FView& View) { return View.Kind == EView::For; });
+            Algo::StableSort(Round, [](const FView* A, const FView* B) { return DepthOf(*A->Element) < DepthOf(*B->Element); });
+            for (int32 Index = 0; Index < Round.Num(); ++Index)
+            {
+                if (Round[Index]->Element)
+                {
+                    UpdateRows(*Round[Index]);
+                }
+            }
+            // A chosen value may only exist once the rows it is chosen from do.
+            for (const TPair<int32, uint32>& Entry : Now)
+            {
+                const FView& View = *Views[Entry.Key];
+                if (View.Serial == Entry.Value && View.Element && View.Kind >= EView::Value)
+                {
+                    Late.Add(Entry);
+                }
+            }
+            TakeAlive(Now, [](const FView& View) { return View.Kind != EView::For && View.Kind < EView::Value; });
+            ShowRound();
+        }
+        ++Context.Generation;
+    }
+
+    void FUIModels::QueueTouched()
+    {
+        for (const TSharedPtr<FUIModel>& Model : Models)
+        {
+            if (!Model->bTouched)
+            {
+                continue;
+            }
+            Model->bTouched = false;
+            for (FUIModel::FVariable& Variable : Model->Variables)
+            {
+                if (!Variable.bTouched)
+                {
+                    continue;
+                }
+                for (int32 Index = 0; Index < Variable.Readers.Num();)
+                {
+                    const FUIModel::FReader& Reader = Variable.Readers[Index];
+                    if (Views[Reader.View]->Serial != Reader.Serial)
+                    {
+                        Variable.Readers.RemoveAtSwap(Index);
+                        continue;
+                    }
+                    const bool bReads = Variable.bEverything || Reader.Part == FUIModel::kEverything
+                        || (Reader.Part == FUIModel::kCount ? Variable.bCount : Reader.Part < Variable.Rows.Num() && Variable.Rows[Reader.Part]);
+                    if (bReads)
+                    {
+                        Queue(Reader.View);
+                    }
+                    ++Index;
+                }
+                Variable.Rows.Reset();
+                Variable.bEverything = Variable.bCount = Variable.bTouched = false;
+            }
+        }
+    }
+
+    void FUIModels::Queue(int32 View)
+    {
+        if (!Views[View]->bQueued)
+        {
+            Views[View]->bQueued = true;
+            Queued.Add({ View, Views[View]->Serial });
+        }
+    }
+
+    TSharedPtr<FUIModel> FUIModels::ModelOf(const FUIElement& Element) const
+    {
+        for (const FUIElement* Above = &Element; Above; Above = Above->Parent)
+        {
+            const FNode* Node = Above->bHasBinding ? Nodes.Find(Above) : nullptr;
+            if (Node && Node->Model)
+            {
+                return Node->Model;
+            }
+        }
+        return nullptr;
+    }
+
+    TSharedPtr<const FUIExpression> FUIModels::FindExpression(const FUIElement& Element, FStringView Text, FUIExpression::EForm Form)
+    {
+        THashMap<FString, TSharedPtr<const FUIExpression>>& Known = Expressions[int32(Form)];
+        if (const TSharedPtr<const FUIExpression>* Found = Known.Find(FString(Text)))
+        {
+            return *Found;
+        }
+        FString Problem;
+        TSharedPtr<const FUIExpression> Parsed = FUIExpression::Parse(Text, Form, Problem);
+        if (!Parsed)
+        {
+            Warn(Element, Move(Problem));
+        }
+        Known[FString(Text)] = Parsed;
+        return Parsed;
+    }
+
+    bool FUIModels::Resolve(const FUIElement& Element, const FUIModel& Model, const FUIExpression::FReference& Reference, FBound& Out) const
+    {
+        if (*Reference.Root == FStringView("ev"))
+        {
+            Out.Variable = FBound::kEvent;
+            Out.Steps = Reference.Steps;
+            return Reference.Steps.Num() == 1;
+        }
+        Out.Variable = Model.FindVariable(Reference.Root);
+        if (Out.Variable >= 0)
+        {
+            Out.Steps = Reference.Steps;
+            return true;
+        }
+        for (const FUIElement* Above = &Element; Above; Above = Above->Parent)
+        {
+            const FNode* Node = Above->bHasBinding ? Nodes.Find(Above) : nullptr;
+            if (!Node)
+            {
+                continue;
+            }
+            for (const FAlias& Alias : Node->Aliases)
+            {
+                if (Alias.Name == Reference.Root)
+                {
+                    Out = Alias.Means;
+                    Out.Steps.Append(Reference.Steps.GetData(), Reference.Steps.Num());
+                    return true;
+                }
+            }
+            if (Node->Model)
+            {
+                break;
+            }
+        }
+        return false;
+    }
+
+    bool FUIModels::ResolveAll(const FUIElement& Element, const FUIModel& Model, const FUIExpression& Expression, TVector<FBound, 2>& Out) const
+    {
+        for (const FUIExpression::FReference& Reference : Expression.GetReferences())
+        {
+            if (!Resolve(Element, Model, Reference, Out.AddDefaultedGetRef()))
+            {
+                Warn(Element, Format("Data model '{}' has no variable '{}'", Model.GetName(), Reference.Root));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void FUIModels::Watch(int32 View, const FBound& Bound, bool bCountOnly)
+    {
+        if (Bound.Variable < 0)
+        {
+            return;
+        }
+        const bool bOneRow = !Bound.Steps.IsEmpty() && Bound.Steps[0].Index >= 0;
+        const int32 Part = bOneRow ? Bound.Steps[0].Index : bCountOnly && Bound.Steps.IsEmpty() ? FUIModel::kCount : FUIModel::kEverything;
+        Views[View]->Model->Variables[Bound.Variable].Readers.Add({ View, Views[View]->Serial, Part });
+    }
+
+    FUIModels::FView* FUIModels::AddView(FUIElement& Element, const TSharedPtr<FUIModel>& Model, EView Kind, FName Target, FStringView Text)
+    {
+        TVector<FBound, 2> Bound;
+        TSharedPtr<const FUIExpression> Expression;
+        if (Kind != EView::For)
+        {
+            const bool bWritten = Kind == EView::Text && Target.IsNone();
+            Expression = FindExpression(Element, Text, bWritten ? FUIExpression::EForm::Text : FUIExpression::EForm::Value);
+            if (!Expression || !ResolveAll(Element, *Model, *Expression, Bound))
+            {
+                return nullptr;
+            }
+        }
+        if (FreeViews.IsEmpty())
+        {
+            FreeViews.Add(Views.Num());
+            Views.Add(MakeUnique<FView>());
+        }
+        const int32 Index = FreeViews.Last();
+        FreeViews.Pop();
+        FView& View = *Views[Index];
+        View.Element = &Element;
+        View.Kind = Kind;
+        View.Target = Target;
+        View.Model = Model;
+        View.Expression = Move(Expression);
+        View.Bound = Move(Bound);
+        for (const FBound& Place : View.Bound)
+        {
+            Watch(Index, Place, false);
+        }
+        Element.bHasBinding = true;
+        Nodes[&Element].Views.Add(Index);
+        Queue(Index);
+        return &View;
+    }
+
+    void FUIModels::FreeView(int32 Index)
+    {
+        FView& View = *Views[Index];
+        View.Element = nullptr;
+        ++View.Serial;
+        View.bQueued = View.bShown = false;
+        View.Model.Reset();
+        View.Expression.Reset();
+        View.Bound.Reset();
+        View.Value = FUIData();
+        View.Rows.Reset();
+        FreeViews.Add(Index);
+    }
+
+    void FUIModels::AddHandler(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FName Event, FStringView Text)
+    {
+        const TSharedPtr<const FUIExpression> Expression = FindExpression(Element, Text, FUIExpression::EForm::Commands);
+        TSharedPtr<FHandler> Handler = MakeShared<FHandler>();
+        if (!Expression || !ResolveAll(Element, *Model, *Expression, Handler->Bound))
+        {
+            return;
+        }
+        Handler->Model = Model;
+        Handler->Expression = Expression;
+        // The handler may take its own element away.
+        std::ignore = Context.Listen(Element, UIEvents::Find(*Event), [&Context = Context, Handler](FUIElementEvent& Sent)
+        {
+            FScope Scope(Context, *Handler->Model, Handler->Bound, &Sent);
+            FUIData Unused;
+            Handler->Expression->Evaluate(Scope, Unused);
+        }, false, Event);
+    }
+
+    void FUIModels::AddWriter(FUIElement& Element, const TSharedPtr<FUIModel>& Model, const FView& View)
+    {
+        if (!View.Expression->IsVariable())
+        {
+            return;
+        }
+        const bool bChecked = View.Kind == EView::Checked;
+        std::ignore = Context.Listen(Element, EUIEvent::Change, [&Context = Context, Model, Bound = View.Bound, bChecked, Handle = Element.Handle](FUIElementEvent& Sent)
+        {
+            if (!Sent.Target || Sent.Target->Handle != Handle)
+            {
+                return;
+            }
+            FScope Scope(Context, *Model, Bound, &Sent);
+            FUIData Now;
+            Scope.Read(0, {}, Now);
+            const bool bSwitch = bChecked && !Now.IsText();
+            Scope.Write(0, {}, bSwitch ? FUIData(Sent.Target->FindAttribute(Context.Resources.Names.Checked) != nullptr) : FUIData(Sent.Text));
+        });
+    }
+
+    bool FUIModels::AddRows(FUIElement& Element, const TSharedPtr<FUIModel>& Model, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FStringView Text)
+    {
+        FStringView Names;
+        FStringView List = Text;
+        if (const int32 Colon = Text.Find(':'); Colon >= 0)
+        {
+            Names = Text.Left(Colon).TrimStartAndEnd();
+            List = Text.Mid(Colon + 1);
+        }
+        const int32 Comma = Names.Find(',');
+        const FStringView Item = Comma < 0 ? Names : Names.Left(Comma).TrimStartAndEnd();
+        const FStringView Index = Comma < 0 ? FStringView() : Names.Mid(Comma + 1).TrimStartAndEnd();
+
+        const TSharedPtr<const FUIExpression> Expression = FindExpression(Element, List, FUIExpression::EForm::Value);
+        TVector<FBound, 2> Bound;
+        if (!Expression || !ResolveAll(Element, *Model, *Expression, Bound))
+        {
+            return false;
+        }
+        if (!Expression->IsVariable() || Bound[0].Variable < 0 || Algo::AnyOf(Bound[0].Steps, [](const FUIPathStep& Step) { return Step.Index == FUIPathStep::kComputed; }))
+        {
+            Warn(Element, Format("'{}' is not a list that rows can be made from", List.TrimStartAndEnd()));
+            return false;
+        }
+        FView* View = AddView(Element, Model, EView::For, FName(), {});
+        View->Rows = MakeUnique<FRows>();
+        View->Rows->Node = &Node;
+        View->Rows->Owner = Owner;
+        View->Rows->Item = FName(Item.IsEmpty() ? FStringView("it") : Item);
+        View->Rows->Index = FName(Index.IsEmpty() ? FStringView("it_index") : Index);
+        View->Rows->List = Move(Bound[0]);
+        Watch(Nodes[&Element].Views.Last(), View->Rows->List, true);
+        return true;
+    }
+
+    void FUIModels::UpdateRows(FView& View)
+    {
+        FRows& Rows = *View.Rows;
+        const int32 Wanted = View.Model->Num(Rows.List.Variable, Rows.List.Steps);
+        while (Rows.Elements.Num() > Wanted)
+        {
+            if (FUIElement* Last = Context.Resolve(Rows.Elements.Last()))
+            {
+                Context.Destroy(*Last);
+            }
+            Rows.Elements.Pop();
+        }
+        while (Rows.Elements.Num() < Wanted)
+        {
+            BuildingRows = &Rows;
+            BuildingRow = Rows.Elements.Num();
+            const FUIElement* Row = Context.Build(*View.Element->Parent, *Rows.Node, Rows.Owner, View.Element);
+            BuildingRows = nullptr;
+            Rows.Elements.Add(Row ? Row->Handle : 0);
+        }
+    }
+
+    bool FUIModels::Attach(FUIElement& Element, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner)
+    {
+        const FUINames& Names = Context.Resources.Names;
+        const bool bRow = BuildingRows && BuildingRows->Node == &Node;
+        if (bRow)
+        {
+            Element.bHasBinding = true;
+            FNode& Entry = Nodes[&Element];
+            FBound Item = BuildingRows->List;
+            Item.Steps.Add({ FName(), BuildingRow });
+            Entry.Aliases.Add({ BuildingRows->Item, Move(Item) });
+            FBound Index;
+            Index.Variable = FBound::kNumber;
+            Index.Steps.Add({ FName(), BuildingRow });
+            Entry.Aliases.Add({ BuildingRows->Index, Move(Index) });
+            BuildingRows = nullptr;
+        }
+        const FString* Rows = bRow ? nullptr : Node.FindAttribute(Names.DataFor);
+        if (const FString* Written = Node.FindAttribute(Names.DataModel); Written && !Rows)
+        {
+            FName Name(*Written);
+            if (Name == Element.Document->ModelFrom && !Name.IsNone())
+            {
+                Name = Element.Document->ModelTo;
+            }
+            const int32 Index = Models.IndexOfByPredicate([&](const TSharedPtr<FUIModel>& Model) { return Model->GetName() == Name; });
+            if (Index < 0)
+            {
+                Context.Problems.Add({ true, Format("There is no data model '{}' for {}", Name, Element.Document->Path) });
+            }
+            else
+            {
+                Element.bHasBinding = true;
+                Nodes[&Element].Model = Models[Index];
+            }
+        }
+
+        const TSharedPtr<FUIModel> Model = ModelOf(Element);
+        if (Rows)
+        {
+            Element.SetProperty(EUIProp::Display, FUIValue::MakeKeyword(int32(EUIDisplay::None)));
+            if (Model)
+            {
+                AddRows(Element, Model, Node, Owner, *Rows);
+            }
+            return false;
+        }
+        if (Model)
+        {
+            // What a control writes back has to be in the model before any command that looks at it.
+            for (const bool bTwoWay : { true, false })
+            {
+                for (const FUIAttribute& Entry : Node.Attributes)
+                {
+                    const FStringView Name = *Entry.Name;
+                    if (StartsWithIgnoreCase(Name, kBindingPrefix) && bTwoWay == (EqualsIgnoreCase(Name, "data-value") || EqualsIgnoreCase(Name, "data-checked")))
+                    {
+                        AttachAttribute(Element, Model, Name.Mid(kBindingPrefix.Len()), Entry.Value);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    void FUIModels::AttachAttribute(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FStringView Kind, FStringView Text)
+    {
+        const int32 Dash = Kind.Find('-');
+        const FName Target = Dash < 0 ? FName() : FName(Kind.Mid(Dash + 1));
+        const auto Is = [Base = Dash < 0 ? Kind : Kind.Left(Dash)](FStringView Name) { return EqualsIgnoreCase(Base, Name); };
+        if (Target.IsNone())
+        {
+            if (Is("if"))
+            {
+                AddView(Element, Model, EView::If, FName(), Text);
+            }
+            else if (Is("visible"))
+            {
+                AddView(Element, Model, EView::Visible, FName(), Text);
+            }
+            else if (Is("rml"))
+            {
+                AddView(Element, Model, EView::Markup, FName(), Text);
+            }
+            else if (Is("text"))
+            {
+                FUIElement* Inside = Context.Create(FName());
+                Inside->bText = true;
+                Inside->bMatchDirty = Inside->bComputeDirty = Inside->bBelowStyleDirty = false;
+                Element.InsertChild(Inside);
+                AddView(*Inside, Model, EView::Text, Context.Resources.Names.Value, Text);
+            }
+            else if (Is("value") || Is("checked"))
+            {
+                if (const FView* View = AddView(Element, Model, Is("value") ? EView::Value : EView::Checked, FName(), Text))
+                {
+                    AddWriter(Element, Model, *View);
+                }
+            }
+            return;
+        }
+        if (Is("event"))
+        {
+            AddHandler(Element, Model, Target, Text);
+        }
+        else if (Is("class"))
+        {
+            AddView(Element, Model, EView::Class, Target, Text);
+        }
+        else if (Is("style"))
+        {
+            AddView(Element, Model, EView::Style, Target, Text);
+        }
+        else if (Is("attr"))
+        {
+            AddView(Element, Model, EView::Attribute, Target, Text);
+        }
+        else if (Is("attrif"))
+        {
+            AddView(Element, Model, EView::AttributeIf, Target, Text);
+        }
+        else if (Is("alias"))
+        {
+            const TSharedPtr<const FUIExpression> Expression = FindExpression(Element, Text, FUIExpression::EForm::Value);
+            TVector<FBound, 2> Bound;
+            if (Expression && Expression->IsVariable() && ResolveAll(Element, *Model, *Expression, Bound))
+            {
+                Element.bHasBinding = true;
+                Nodes[&Element].Aliases.Add({ Target, Move(Bound[0]) });
+            }
+        }
+    }
+
+    void FUIModels::AttachText(FUIElement& Element)
+    {
+        if (const TSharedPtr<FUIModel> Model = ModelOf(Element))
+        {
+            AddView(Element, Model, EView::Text, FName(), FString(Element.Text));
+        }
+    }
+
+    void FUIModels::Detach(FUIElement& Element)
+    {
+        if (const FNode* Node = Nodes.Find(&Element))
+        {
+            for (const int32 View : Node->Views)
+            {
+                FreeView(View);
+            }
+            Nodes.Remove(&Element);
+        }
+        Element.bHasBinding = false;
+    }
+
+    void FUIModels::Apply(FView& View, FUIData Value)
+    {
+        FUIElement& Element = *View.Element;
+        const auto Toggle = [&Element, bOn = Value.AsBool()](EUIProp Prop, int32 Off)
+        {
+            if (bOn)
+            {
+                Element.RemoveProperty(Prop);
+            }
+            else
+            {
+                Element.SetProperty(Prop, FUIValue::MakeKeyword(Off));
+            }
+        };
+        const auto SetAttributeText = [&Element](FName Name, const FString& Text)
+        {
+            const FString* Now = Element.FindAttribute(Name);
+            if (!Now || *Now != Text)
+            {
+                Element.SetAttribute(Name, Text);
+            }
+        };
+        const auto SetFlag = [&Element](FName Name, bool bOn)
+        {
+            if ((Element.FindAttribute(Name) != nullptr) != bOn)
+            {
+                bOn ? Element.SetAttribute(Name, {}) : Element.RemoveAttribute(Name);
+            }
+        };
+
+        switch (View.Kind)
+        {
+        case EView::If:
+            Toggle(EUIProp::Display, int32(EUIDisplay::None));
+            return;
+        case EView::Visible:
+            Toggle(EUIProp::Visibility, kHiddenKeyword);
+            return;
+        case EView::Class:
+            if (Element.HasClass(View.Target) != Value.AsBool())
+            {
+                Element.SetClass(View.Target, Value.AsBool());
+            }
+            return;
+        case EView::Attribute:
+            SetAttributeText(View.Target, Value.AsText());
+            return;
+        case EView::AttributeIf:
+            SetFlag(View.Target, Value.AsBool());
+            return;
+        case EView::Checked:
+        {
+            const FUINames& Names = Context.Resources.Names;
+            SetFlag(Names.Checked, Value.IsText() ? !Value.Text.IsEmpty() && Element.Attribute(Names.Value) == Value.Text : Value.AsBool());
+            return;
+        }
+        case EView::Value:
+        {
+            const bool bControl = Element.Control && Element.Control->HasValue();
+            const FString Now = bControl ? Element.Control->GetValue() : FString(Element.Attribute(Context.Resources.Names.Value));
+            // A number that is half typed, such as 1., must not be rewritten under the cursor.
+            const bool bSameNumber = !Value.IsText() && (!Now.IsEmpty() || Context.GetFocused() == &Element) && FUIData(FStringView(Now)).AsNumber() == Value.AsNumber();
+            const FString Wanted = Value.AsText();
+            if (!bSameNumber && Now != Wanted)
+            {
+                bControl ? Element.Control->SetValue(Wanted) : Element.SetAttribute(Context.Resources.Names.Value, Wanted);
+            }
+            return;
+        }
+        default:
+            break;
+        }
+
+        if (View.bShown && View.Value == Value)
+        {
+            return;
+        }
+        View.bShown = true;
+        View.Value = Move(Value);
+        if (View.Kind == EView::Text)
+        {
+            Element.SetText(View.Value.AsText());
+        }
+        else if (View.Kind == EView::Markup)
+        {
+            // The new markup may contain this very view when an element is filled from itself.
+            Element.SetInnerMarkup(View.Value.AsText());
+        }
+        else if (!Element.SetProperty(*View.Target, View.Value.AsText()))
+        {
+            Warn(Element, Format("'{}' is not a value for '{}'", View.Value.AsText(), View.Target));
+        }
+    }
+
+    void FUIModels::Warn(const FUIElement& Element, FString Message) const
+    {
+        Context.Problems.Add({ false, Format("{} (in {} of {})", Message, Element.bText ? FStringView("text") : FStringView(*Element.Tag), Element.Document->Path) });
+    }
+}

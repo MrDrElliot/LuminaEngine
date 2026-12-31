@@ -4,7 +4,7 @@
 #include "Containers/HashTable.h"
 #include "Containers/Span.h"
 #include "Core/Object/Class.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/WorldUI.h"
 #include "World/Entity/Components/SingletonEntityComponent.h"
 #include "World/Entity/Systems/EntitySystem.h"
 #include "World/Subsystems/WorldSettings.h"
@@ -69,8 +69,8 @@ namespace Lumina
             World.EntityRegistry.Emplace<FSingletonEntityTag>(World.SingletonEntity);
         }
 
-        // Registers the world with the UI bridge the way InitializeWorld does, without an Rml context when RmlUi is not running.
-        static void CreateUIContext(CWorld& World) { World.UIContext = RmlUi::CreateWorldUI(&World); }
+        // Lets the world show pages the way InitializeWorld does.
+        static void CreateUIState(CWorld& World) { World.UIState = MakeUnique<FWorldUI>(); }
 
         static void TickStage(CWorld& World, EUpdateStage Stage, double DeltaSeconds)
         {

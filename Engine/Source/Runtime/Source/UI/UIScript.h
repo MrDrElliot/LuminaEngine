@@ -110,7 +110,7 @@ namespace Lumina
         RUNTIME_API void Show(CEntityScript* Script);
         RUNTIME_API void Hide(CEntityScript* Script);
         RUNTIME_API bool IsShown(const CEntityScript* Script);
-        RUNTIME_API void* GetDocument(const CEntityScript* Script);
+        RUNTIME_API SUIDocument GetDocument(const CEntityScript* Script);
 
         // Once a frame per world before its UI updates, so a script reload rebinds against the reminted class.
         RUNTIME_API void Tick(CWorld* World);

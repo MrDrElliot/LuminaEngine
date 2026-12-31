@@ -25,8 +25,8 @@ namespace Lumina
         RUNTIME_API ~FInputViewport();
         LE_NO_COPYMOVE(FInputViewport);
 
-        // A new world brings a new UI context that has never seen the cursor, so the move dedupe starts over.
-        RUNTIME_API void   SetWorld(CWorld* InWorld) { World = InWorld; LastRmlMouseX = -1.0; LastRmlMouseY = -1.0; }
+        // The pages of a new world have never seen the cursor.
+        RUNTIME_API void   SetWorld(CWorld* InWorld) { World = InWorld; LastPageMouse = FVector2(-1.0f, -1.0f); }
         RUNTIME_API CWorld* GetWorld() const { return World; }
 
         RUNTIME_API void SetWindowRect(int MinX, int MinY, int MaxX, int MaxY);
@@ -44,13 +44,12 @@ namespace Lumina
 
     private:
 
-        bool ForwardKeyEventToRmlUi(FEvent& Event);
-        bool ForwardMouseEventToRmlUi(FEvent& Event);
+        bool SendKeyToPages(FEvent& Event);
+        bool SendMouseToPages(FEvent& Event);
 
         // The window reports moves that go nowhere, and each one would wake the UI for a frame of layout and drawing.
-        double LastRmlMouseX = -1.0;
-        double LastRmlMouseY = -1.0;
-        bool   bLastRmlMoveConsumed = false;
+        FVector2 LastPageMouse{ -1.0f, -1.0f };
+        bool     bLastPageMoveUsed = false;
 
         TUniquePtr<FInputContext> Context;
         CWorld* World = nullptr;

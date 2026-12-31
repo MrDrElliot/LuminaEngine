@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace LuminaSharp;
 
-// Mirrors Lumina::RmlUi::FUIEventData byte for byte.
+// Mirrors Lumina::FUIEventData byte for byte.
 [NativeLayout("FUIEventData")]
 [StructLayout(LayoutKind.Sequential)]
 internal struct UIEventData
@@ -20,7 +20,7 @@ internal struct UIEventData
     public int Pad;
 }
 
-// Values mirror the RmlUi EventId in ID.h.
+// Mirrors Lumina::EUIEvent.
 public enum UIEventType
 {
     Invalid = 0,
@@ -60,7 +60,10 @@ public readonly struct UIEvent
 
     public float MouseY => Data.MouseY;
 
-    // RmlUi key identifier, 0 for a non-key event.
+    // The key that was pressed or released, 0 for a non-key event.
+    public Lumina.EKey Key => (Lumina.EKey)Data.KeyIdentifier;
+
+    // The same as a number.
     public int KeyIdentifier => Data.KeyIdentifier;
 
     public bool Ctrl  => (Data.Modifiers & 0x1) != 0;

@@ -21,7 +21,7 @@
 #include "Core/Plugin/PluginManager.h"
 #include "Core/Serialization/Package/PackageSaver.h"
 #include "Cooker/Analyzers/CSharpAssetScan.h"
-#include "Cooker/Analyzers/RmlUiAssetScan.h"
+#include "Cooker/Analyzers/UIAssetScan.h"
 #include "Cooker/CookCache.h"
 #include "Cooker/PackageLog.h"
 #include "Cooker/PackageSteps.h"
@@ -962,7 +962,7 @@ namespace Lumina
 
         // VFS walk order is OS-dependent, so sort resolved paths before adding to keep the cook reproducible.
         {
-            FRmlUiAssetScan::FResult UiScan = FRmlUiAssetScan::ScanRoots(
+            FUIAssetScan::FResult UiScan = FUIAssetScan::ScanRoots(
                 ContentRoots, FAssetRegistry::Get(), Log);
             Algo::Sort(UiScan.AssetPaths);
             if (UiScan.FilesScanned > 0)

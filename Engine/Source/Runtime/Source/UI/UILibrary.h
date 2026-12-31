@@ -11,7 +11,7 @@ namespace Lumina
 {
     class CEntityScript;
 
-    // The script-facing half of the RmlUi bridge, reflected so C# binds it instead of hand-written thunks.
+    // Everything script does with pages. A handle to something that is gone is accepted and does nothing.
     namespace UI
     {
         //~ UI scripts, callable on any CUIScript from either language
@@ -99,9 +99,9 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API int32 BindScalar(SUIDataModel Model, const FString& Name, EUIVarType Type);
 
-        /** Registers a callback bound by data-event-*, dispatched back under CommandId. */
+        /** Registers a command for data-event-* and returns the id it is passed back under, or -1 on failure. */
         FUNCTION()
-        RUNTIME_API void BindCommand(SUIDataModel Model, const FString& Name, int32 CommandId);
+        RUNTIME_API int32 BindCommand(SUIDataModel Model, const FString& Name);
 
         FUNCTION()
         RUNTIME_API void SetNumber(SUIDataModel Model, int32 Field, double Value);
@@ -109,7 +109,7 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API void SetString(SUIDataModel Model, int32 Field, const FString& Value);
 
-        /** Marks a variable dirty so RmlUi refreshes its views on the next context update. */
+        /** Shows the variable's new value on the next update. */
         FUNCTION()
         RUNTIME_API void MarkDirty(SUIDataModel Model, int32 Field);
 
@@ -118,11 +118,11 @@ namespace Lumina
 
         //~ Data model lists, the array-of-struct variables data-for iterates
 
-        /** Returns a list field id in its own index space, separate from the scalar fields, or -1. */
+        /** Returns the list's field id, or -1. */
         FUNCTION()
         RUNTIME_API int32 BindList(SUIDataModel Model, const FString& Name);
 
-        /** Adds a named column reachable in RML as {{ item.Name }} and returns its index. */
+        /** Adds a named column that a page reads as {{ item.Name }} and returns its index. */
         FUNCTION()
         RUNTIME_API int32 BindListMember(SUIDataModel Model, int32 ListField, const FString& MemberName);
 

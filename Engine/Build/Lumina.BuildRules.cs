@@ -50,7 +50,6 @@ public abstract class LuminaTargetRules : TargetRules
             "_SILENCE_CXX23_ALIGNED_UNION_DEPRECATION_WARNING",
             "_SILENCE_CXX23_ALIGNED_STORAGE_DEPRECATION_WARNING",
             "IMGUI_DEFINE_MATH_OPERATORS",
-            "RMLUI_STATIC_LIB",
             "__AVX__",
 
             // The runtime resolves plugin and project binaries from these, so they must stay Windows, 64, Windows64 and .dll.

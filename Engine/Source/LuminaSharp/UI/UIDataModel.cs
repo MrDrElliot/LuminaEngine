@@ -63,7 +63,7 @@ internal sealed unsafe class UIDataEventClosure : ScriptClosure
     }
 }
 
-// Binds a ViewModel's or CUIScript's Bind members to a named RmlUi data model, comparing them once a frame so plain assignments reach the view.
+// Binds a ViewModel's or CUIScript's Bind members to a named data model, comparing them once a frame so plain assignments reach the view.
 public sealed unsafe class UIDataModel : IDisposable
 {
     private static readonly Dictionary<(ulong World, string Name), UIDataModel> Registry = new();
@@ -77,6 +77,9 @@ public sealed unsafe class UIDataModel : IDisposable
     // Native field id per scalar and per list, parallel to the shape's lists. Negative when the bind failed.
     private readonly int[] _scalarField;
     private readonly int[] _listField;
+
+    // By native command id.
+    private readonly List<UIModelShape.FCommand> _commands = new();
 
     // What the view last received, so a frame where nothing changed pushes nothing.
     private readonly double[] _lastNumber;
@@ -175,7 +178,10 @@ public sealed unsafe class UIDataModel : IDisposable
 
         for (int Index = 0; Index < _shape.Commands.Count; ++Index)
         {
-            Lumina.UI.BindCommand(_native, _shape.Commands[Index].Name, Index);
+            if (Lumina.UI.BindCommand(_native, _shape.Commands[Index].Name) >= 0)
+            {
+                _commands.Add(_shape.Commands[Index]);
+            }
         }
     }
 
@@ -371,11 +377,11 @@ public sealed unsafe class UIDataModel : IDisposable
 
     internal void InvokeCommand(int CommandId, int ArgCount, UIArg* Args)
     {
-        if (CommandId < 0 || CommandId >= _shape.Commands.Count)
+        if (CommandId < 0 || CommandId >= _commands.Count)
         {
             return;
         }
-        UIModelShape.FCommand Command = _shape.Commands[CommandId];
+        UIModelShape.FCommand Command = _commands[CommandId];
 
         object?[] Call = Command.Parameters.Length == 0 ? Array.Empty<object?>() : new object?[Command.Parameters.Length];
         for (int Index = 0; Index < Call.Length; ++Index)
@@ -454,7 +460,7 @@ public sealed unsafe class UIDataModel : IDisposable
         }
     }
 
-    // Drops the models belonging to one world as it tears down, since its Rml context goes with it.
+    // Drops the models belonging to one world as it tears down, since its pages go with it.
     internal static void RemoveForWorld(ulong World)
     {
         foreach (UIDataModel Model in SnapshotRegistry())

@@ -1,0 +1,1502 @@
+#include "UIContext.h"
+
+#include "Containers/Algorithm.h"
+#include "TaskSystem/TaskSystem.h"
+#include "UI/Core/UIAnimation.h"
+#include "UI/Core/UIBindings.h"
+#include "UI/Core/UIControl.h"
+#include "UI/Core/UILayout.h"
+#include "UI/Core/UIResources.h"
+#include "UI/Core/UIStylePass.h"
+
+namespace Lumina
+{
+    namespace
+    {
+        constexpr double kDoubleClickTime = 0.5;
+        constexpr float  kDoubleClickDistance = 3.0f;
+        constexpr float  kWheelStep = 80.0f;
+        constexpr uint64 kIndexMask = (uint64(1) << 20) - 1;
+
+        FUIElement* FocusableFrom(FUIElement* Element)
+        {
+            if (!Element || !Element->Document->Root->Style.Ink.bFocusable)
+            {
+                return nullptr;
+            }
+            while (Element && (Element->bText || !Element->Style.Ink.bFocusable))
+            {
+                Element = Element->Parent;
+            }
+            return Element;
+        }
+
+        FUIElement* FocusLeaf(FUIElement& Element)
+        {
+            FUIElement* Leaf = &Element;
+            while (Leaf->FocusChild)
+            {
+                Leaf = Leaf->FocusChild;
+            }
+            return Leaf;
+        }
+
+        bool IsHidden(const FUIElement& Element)
+        {
+            return Element.bText || Element.Style.Box.Display == EUIDisplay::None || !Element.Style.Paint.bVisible;
+        }
+
+        enum class EFocusStop : uint8 { Yes, No, NothingInside };
+
+        EFocusStop StopsFocus(const FUIElement& Element)
+        {
+            if (IsHidden(Element) || !Element.Style.Ink.bFocusable)
+            {
+                return EFocusStop::NothingInside;
+            }
+            return Element.Style.Paint.bTabStop ? EFocusStop::Yes : EFocusStop::No;
+        }
+
+        FUIElement* FirstStop(FUIElement& Element, bool bForward);
+
+        FUIElement* FirstStopInside(FUIElement& Element, bool bForward)
+        {
+            for (FUIElement* Child = bForward ? Element.FirstChild : Element.LastChild; Child; Child = bForward ? Child->Next : Child->Prev)
+            {
+                FUIElement* Found = Child->bInternal ? nullptr : FirstStop(*Child, bForward);
+                if (Found)
+                {
+                    return Found;
+                }
+            }
+            return nullptr;
+        }
+
+        FUIElement* FirstStop(FUIElement& Element, bool bForward)
+        {
+            const EFocusStop Stop = StopsFocus(Element);
+            return Stop == EFocusStop::Yes ? &Element : Stop == EFocusStop::No ? FirstStopInside(Element, bForward) : nullptr;
+        }
+
+        FUIElement* NextStop(FUIElement& From, bool bForward, bool bWrap = true)
+        {
+            FUIElement& Root = *From.Document->Root;
+            if (bForward || &From == &Root)
+            {
+                if (FUIElement* Found = FirstStopInside(From, bForward))
+                {
+                    return Found;
+                }
+            }
+            for (FUIElement* Element = &From; Element != &Root; Element = Element->Parent)
+            {
+                for (FUIElement* Sibling = bForward ? Element->Next : Element->Prev; Sibling; Sibling = bForward ? Sibling->Next : Sibling->Prev)
+                {
+                    FUIElement* Found = Sibling->bInternal ? nullptr : FirstStop(*Sibling, bForward);
+                    if (Found)
+                    {
+                        return Found;
+                    }
+                }
+            }
+            if (!bWrap)
+            {
+                return nullptr;
+            }
+            return &From != &Root && StopsFocus(Root) == EFocusStop::Yes ? &Root : FirstStopInside(Root, bForward);
+        }
+
+        // Finds the stop that is closest in one direction, where being out of line counts far more than distance.
+        void NearestStop(FUIElement& Inside, const FUIElement& From, EUISide Side, FUIElement*& Best, float& BestCost)
+        {
+            constexpr float kOffAxisCost = 10000.0f;
+            for (FUIElement* Child = Inside.FirstChild; Child; Child = Child->Next)
+            {
+                if (Child == &From || Child->bInternal)
+                {
+                    continue;
+                }
+                const EFocusStop Stop = StopsFocus(*Child);
+                if (Stop == EFocusStop::NothingInside)
+                {
+                    continue;
+                }
+                if (Stop == EFocusStop::Yes)
+                {
+                    const FVector2 A = From.Absolute;
+                    const FVector2 AEnd = A + From.Box.BorderSize();
+                    const FVector2 B = Child->Absolute;
+                    const FVector2 BEnd = B + Child->Box.BorderSize();
+                    const bool bVertical = Side == UITop || Side == UIBottom;
+                    const float Ahead = Side == UITop ? A.y - BEnd.y : Side == UIBottom ? B.y - AEnd.y : Side == UIRight ? B.x - AEnd.x : A.x - BEnd.x;
+                    const float Aside = bVertical ? Math::Max(B.x - AEnd.x, 0.0f) + Math::Max(A.x - BEnd.x, 0.0f) : Math::Max(B.y - AEnd.y, 0.0f) + Math::Max(A.y - BEnd.y, 0.0f);
+                    const float Cost = Math::Trunc(Ahead) + kOffAxisCost * Math::Trunc(Aside);
+                    if (Ahead >= 0.0f && Cost < BestCost)
+                    {
+                        Best = Child;
+                        BestCost = Cost;
+                    }
+                }
+                NearestStop(*Child, From, Side, Best, BestCost);
+            }
+        }
+    }
+
+    bool FUIDocument::IsDirty() const
+    {
+        return bStylesDirty || bOffsetsDirty || bPaintDirty || Root->bMatchDirty || Root->bComputeDirty || Root->bBelowStyleDirty
+            || Root->bChildrenMatchDirty || Root->bChildrenComputeDirty || Root->bLayoutDirty;
+    }
+
+    FUIContext::FUIContext(FUIResources& InResources, uint32 InSlot) : Resources(InResources), Models(MakeUnique<FUIModels>(*this)), Slot(InSlot) {}
+
+    FUIContext::~FUIContext()
+    {
+        while (!Documents.IsEmpty())
+        {
+            Unload(*Documents.Last());
+        }
+        ReleaseDestroyed();
+    }
+
+    // Pages
+
+    FUIDocument* FUIContext::Load(FName Path, const FUILoadOptions& Options)
+    {
+        TVector<FUIDiagnostic>& Out = Options.Problems ? *Options.Problems : Problems;
+        const TSharedPtr<const FUIMarkup> Markup = Resources.FindMarkup(Path, Out);
+        return Markup ? LoadMarkup(Markup, Options) : nullptr;
+    }
+
+    FUIDocument* FUIContext::LoadMarkup(const TSharedPtr<const FUIMarkup>& Markup, const FUILoadOptions& Options)
+    {
+        TVector<FUIDiagnostic>& Out = Options.Problems ? *Options.Problems : Problems;
+        FUIDocument& Document = *Documents.AddGetRef(MakeUnique<FUIDocument>(*this));
+        Document.Path = Markup->Path;
+        Document.Title = Markup->Title;
+        Document.ModelFrom = Options.ModelFrom;
+        Document.ModelTo = Options.ModelTo;
+        for (const FName TemplatePath : Markup->Templates)
+        {
+            if (const TSharedPtr<const FUIMarkup> Template = Resources.FindMarkup(TemplatePath, Out))
+            {
+                Document.Templates.Add(Template);
+                Document.Sources.Append(Template->Styles.GetData(), Template->Styles.Num());
+            }
+        }
+        Document.Sources.Append(Markup->Styles.GetData(), Markup->Styles.Num());
+        GatherSheets(Document, Out);
+
+        Document.Root = Create(Resources.Names.Body);
+        Document.Root->Document = &Document;
+        Document.Root->bOwnStack = true;
+        for (const FUIAttribute& Entry : Markup->Body.Attributes)
+        {
+            Document.Root->SetAttribute(Entry.Name, Entry.Value);
+        }
+        if (!Document.Root->Inline.ContainsByPredicate([](const FUIPropertyDecl& Decl) { return Decl.Prop == EUIProp::Position; }))
+        {
+            Document.Root->SetProperty(EUIProp::Position, FUIValue::MakeKeyword(int32(EUIPosition::Absolute)));
+        }
+        Models->Attach(*Document.Root, Markup->Body, Markup);
+        FUIElement* Inside = Document.Root;
+        if (const FString* Name = Markup->Body.FindAttribute(Resources.Names.Template))
+        {
+            Inside = BuildTemplate(*Document.Root, FName(*Name));
+        }
+        BuildChildren(*Inside, Markup->Body, Markup);
+        // Problems that turn up while building belong to whoever asked for the page.
+        if (Options.Problems)
+        {
+            Out.Append(Problems.GetData(), Problems.Num());
+            Problems.Reset();
+        }
+
+        FUIElementEvent Event;
+        Event.Id = EUIEvent::Load;
+        Dispatch(*Document.Root, Event);
+        return &Document;
+    }
+
+    void FUIContext::GatherSheets(FUIDocument& Document, TVector<FUIDiagnostic>& Out)
+    {
+        Document.Sheets.Reset();
+        if (!Resources.BaseSheet.IsNone())
+        {
+            if (TSharedPtr<const FUIStyleSheet> Sheet = Resources.FindSheet(Resources.BaseSheet, Out))
+            {
+                Document.Sheets.Add(std::move(Sheet));
+            }
+        }
+        for (const FUIStyleSource& Source : Document.Sources)
+        {
+            if (TSharedPtr<const FUIStyleSheet> Sheet = Source.Sheet ? Source.Sheet : Resources.FindSheet(Source.Path, Out))
+            {
+                Document.Sheets.Add(std::move(Sheet));
+            }
+        }
+        for (const TSharedPtr<const FUIStyleSheet>& Sheet : Document.Sheets)
+        {
+            for (const FUIFontFace& Face : Sheet->FontFaces)
+            {
+                Resources.Fonts.Load(Face, Out);
+            }
+        }
+        Document.bStylesDirty = true;
+    }
+
+    void FUIContext::ReloadStyles()
+    {
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            GatherSheets(*Document, Problems);
+        }
+    }
+
+    void FUIContext::Unload(FUIDocument& Document)
+    {
+        FUIElementEvent Event;
+        Event.Id = EUIEvent::Unload;
+        Dispatch(*Document.Root, Event);
+        Hide(Document);
+        Destroy(*Document.Root);
+        const int32 Index = Documents.IndexOfByPredicate([&](const TUniquePtr<FUIDocument>& Entry) { return Entry.Get() == &Document; });
+        // Elements still waiting to be freed point at their page.
+        Unloaded.Add(std::move(Documents[Index]));
+        Documents.RemoveAt(Index);
+        ++Generation;
+        if (DispatchDepth == 0)
+        {
+            ReleaseDestroyed();
+        }
+    }
+
+    void FUIContext::Show(FUIDocument& Document, bool bModal, bool bFocus)
+    {
+        const uint64 Handle = Document.Root->Handle;
+        Document.bVisible = true;
+        Document.bModal = bModal;
+        Document.bPaintDirty = true;
+        RequestUpdate();
+        if (bFocus)
+        {
+            // Whether something can take the focus is part of its style.
+            UpdateDocument(Document);
+            FUIElement* Target = Document.Root;
+            Document.Root->ForEachBelow([&](FUIElement& Element)
+            {
+                if (Target == Document.Root && Element.FindAttribute(Resources.Names.Autofocus) && StopsFocus(Element) == EFocusStop::Yes && Element.IsShown())
+                {
+                    Target = &Element;
+                }
+            });
+            Focus(*Target, true);
+        }
+        if (FUIElement* Root = Resolve(Handle))
+        {
+            FUIElementEvent Event;
+            Event.Id = EUIEvent::Show;
+            Dispatch(*Root, Event);
+        }
+    }
+
+    void FUIContext::Hide(FUIDocument& Document)
+    {
+        if (!Document.bVisible)
+        {
+            return;
+        }
+        const uint64 Handle = Document.Root->Handle;
+        Document.bVisible = false;
+        ++Generation;
+        FUIElementEvent Event;
+        Event.Id = EUIEvent::Hide;
+        Dispatch(*Document.Root, Event);
+
+        FocusHistory.Remove(Handle);
+        if (Focused && Focused->Document == &Document)
+        {
+            // A hidden modal page no longer holds on to the focus.
+            Document.bModal = false;
+            FUIDocument* Previous = FocusHistory.IsEmpty() ? nullptr : ResolveDocument(FocusHistory.Last());
+            if (!Previous || !Focus(*FocusLeaf(*Previous->Root)))
+            {
+                FChain Chain;
+                GatherChain(Focused, Chain);
+                Focused = nullptr;
+                Event = FUIElementEvent();
+                Event.Id = EUIEvent::Blur;
+                SendDifference(Chain, {}, Event);
+            }
+        }
+        if (bMouseInside)
+        {
+            UpdateHover(Mouse, 0);
+        }
+    }
+
+    void FUIContext::PullToFront(FUIDocument& Document)
+    {
+        const int32 Index = Documents.IndexOfByPredicate([&](const TUniquePtr<FUIDocument>& Entry) { return Entry.Get() == &Document; });
+        if (Index != Documents.Num() - 1)
+        {
+            TUniquePtr<FUIDocument> Moved = std::move(Documents[Index]);
+            Documents.RemoveAt(Index);
+            Documents.Add(std::move(Moved));
+            Document.bPaintDirty = true;
+            ++Generation;
+        }
+    }
+
+    FUIDocument* FUIContext::ResolveDocument(uint64 Handle) const
+    {
+        FUIElement* Element = Resolve(Handle);
+        return Element && Element->Document && Element->Document->Root == Element ? Element->Document : nullptr;
+    }
+
+    void FUIContext::GatherVisible(TVector<FUIDocument*>& Out) const
+    {
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            if (Document->bVisible)
+            {
+                Out.Add(Document.Get());
+            }
+        }
+        Algo::StableSort(Out, [](const FUIDocument* A, const FUIDocument* B) { return A->Root->Style.Paint.ZIndex < B->Root->Style.Paint.ZIndex; });
+    }
+
+    // Elements
+
+    FUIElement* FUIContext::Create(FName Tag)
+    {
+        FUIElement* Element = Memory::New<FUIElement>(*this, Tag);
+        FScopeLock Guard(Lock);
+        if (FreeSlots.IsEmpty())
+        {
+            FreeSlots.Add(uint32(Slots.Num()));
+            Slots.AddDefaultedGetRef();
+        }
+        const uint32 Index = FreeSlots.Last();
+        FreeSlots.Pop();
+        LUMINA_ASSERT(Index <= kIndexMask);
+        Slots[int32(Index)].Element = Element;
+        Element->Handle = uint64(Slot) << kSlotShift | uint64(Index) << 32 | Slots[int32(Index)].Generation;
+        return Element;
+    }
+
+    FUIElement* FUIContext::CreateChild(FUIElement& Parent, FName Tag, bool bInternal)
+    {
+        FUIElement* Child = Create(Tag);
+        Child->bInternal = bInternal;
+        Parent.InsertChild(Child);
+        return Child;
+    }
+
+    FUIElement* FUIContext::Resolve(uint64 Handle) const
+    {
+        const int32 Index = int32(Handle >> 32 & kIndexMask);
+        return Slots.IsValidIndex(Index) && Slots[Index].Generation == uint32(Handle) ? Slots[Index].Element : nullptr;
+    }
+
+    void FUIContext::Destroy(FUIElement& Element)
+    {
+        Element.ForEachBelow([&](FUIElement& Below) { Forget(Below); });
+        Element.Remove();
+        FScopeLock Guard(Lock);
+        Element.ForEachBelow([&](FUIElement& Below)
+        {
+            const int32 Index = int32(Below.Handle >> 32 & kIndexMask);
+            FSlot& Freed = Slots[Index];
+            Freed.Element = nullptr;
+            // Zero would make the very first handle invalid.
+            Freed.Generation = Math::Max(Freed.Generation + 1, 1u);
+            FreeSlots.Add(uint32(Index));
+        });
+        Destroyed.Add(&Element);
+    }
+
+    void FUIContext::Forget(FUIElement& Element)
+    {
+        if (Element.bHasBinding)
+        {
+            Models->Detach(Element);
+        }
+        if (Element.bHasListeners)
+        {
+            for (const FListenerEntry& Entry : Listeners[Element.Handle])
+            {
+                ListenerOwners.Remove(Entry.Id);
+            }
+            Listeners.Remove(Element.Handle);
+        }
+        if (Element.Animation)
+        {
+            Element.Document->Animated.Remove(&Element);
+        }
+        if (Element.Control)
+        {
+            Element.Document->Controls.Remove(&Element);
+        }
+        Hovered = Hovered == &Element ? nullptr : Hovered;
+        Focused = Focused == &Element ? nullptr : Focused;
+        Pressed = Pressed == &Element ? nullptr : Pressed;
+        DragHovered = DragHovered == &Element ? nullptr : DragHovered;
+        DragClone = DragClone == &Element ? nullptr : DragClone;
+        if (Dragging == &Element)
+        {
+            Dragging = DragHovered = nullptr;
+            DragChain.Reset();
+        }
+        if (Scroll.Target == &Element)
+        {
+            Scroll = FScroll();
+        }
+        FocusHistory.Remove(Element.Handle);
+    }
+
+    void FUIContext::ReleaseDestroyed()
+    {
+        while (!Destroyed.IsEmpty())
+        {
+            FUIElement* Element = Destroyed.Last();
+            Destroyed.Pop();
+            Memory::Delete(Element);
+        }
+        Unloaded.Reset();
+    }
+
+    FUIElement* FUIContext::Build(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FUIElement* Before)
+    {
+        FUIElement* Inside = Parent.Control ? Parent.Control->ParentOf(Node) : &Parent;
+        if (!Inside)
+        {
+            return nullptr;
+        }
+        if (Node.Tag == Resources.Names.Template)
+        {
+            const FString* Name = Node.FindAttribute(Resources.Names.Src);
+            BuildChildren(*BuildTemplate(*Inside, Name ? FName(*Name) : FName()), Node, Owner);
+            return nullptr;
+        }
+
+        FUIElement* Element = Create(Node.Tag);
+        if (Node.Tag.IsNone())
+        {
+            Element->bText = true;
+            Element->bMatchDirty = Element->bComputeDirty = Element->bBelowStyleDirty = false;
+            Element->Text = Node.Text;
+            Inside->InsertChild(Element, Before);
+            if (Node.bBound)
+            {
+                Models->AttachText(*Element);
+            }
+            return Element;
+        }
+        Element->Document = Inside->Document;
+        for (const FUIAttribute& Entry : Node.Attributes)
+        {
+            Element->SetAttribute(Entry.Name, Entry.Value);
+        }
+        Inside->InsertChild(Element, Before);
+        if (Node.bBound && !Models->Attach(*Element, Node, Owner))
+        {
+            return Element;
+        }
+        AddControl(*Element);
+        BuildChildren(*Element, Node, Owner);
+        if (Element->Control)
+        {
+            Element->Control->Finish();
+        }
+        return Element;
+    }
+
+    void FUIContext::AddControl(FUIElement& Element)
+    {
+        Element.Control = Element.bText ? nullptr : FUIControl::Make(Element);
+        if (Element.Control)
+        {
+            {
+                FScopeLock Guard(Lock);
+                Element.Document->Controls.Add(&Element);
+            }
+            Element.Control->Begin();
+        }
+    }
+
+    void FUIContext::BuildChildren(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner)
+    {
+        for (const FUIMarkupNode& Child : Node.Children)
+        {
+            Build(Parent, Child, Owner);
+        }
+    }
+
+    FUIElement* FUIContext::BuildTemplate(FUIElement& Parent, FName Name)
+    {
+        for (const TSharedPtr<const FUIMarkup>& Template : Parent.Document->Templates)
+        {
+            if (Template->TemplateName == Name)
+            {
+                BuildChildren(Parent, Template->Body, Template);
+                FUIElement* Content = Template->TemplateContent.IsNone() ? nullptr : Parent.FindById(Template->TemplateContent);
+                return Content ? Content : &Parent;
+            }
+        }
+        Problems.Add({ true, Format("Template '{}' is not linked by {}", Name, Parent.Document->Path) });
+        return &Parent;
+    }
+
+    FUIElement* FUIContext::Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal)
+    {
+        FUIElement* Copy = Create(Element.Tag);
+        Copy->bText = Element.bText;
+        Copy->bInternal = bInternal;
+        Copy->Text = Element.Text;
+        Copy->Document = Parent.Document;
+        for (const FUIAttribute& Entry : Element.Attributes)
+        {
+            Copy->SetAttribute(Entry.Name, Entry.Value);
+        }
+        Copy->Classes = Element.Classes;
+        Copy->Inline = Element.Inline;
+        Parent.InsertChild(Copy);
+        AddControl(*Copy);
+        for (const FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
+        {
+            if (!Child->bInternal)
+            {
+                Clone(*Child, *Copy);
+            }
+        }
+        if (Copy->Control)
+        {
+            Copy->Control->Finish();
+        }
+        return Copy;
+    }
+
+    // Frame
+
+    void FUIContext::Resize(FVector2 InSize, float InDpRatio)
+    {
+        if (Size == InSize && DpRatio == InDpRatio)
+        {
+            return;
+        }
+        Size = InSize;
+        DpRatio = InDpRatio;
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            Document->bStylesDirty = true;
+            Document->Root->bLayoutDirty = true;
+        }
+        RequestUpdate();
+    }
+
+    bool FUIContext::NeedsUpdate(double AtTime) const
+    {
+        return AtTime >= NextUpdate || !Queued.IsEmpty() || Models->IsDirty()
+            || Algo::AnyOf(Documents, [](const TUniquePtr<FUIDocument>& Document) { return Document->bVisible && Document->IsDirty(); });
+    }
+
+    void FUIContext::Update(double InTime)
+    {
+        Time = InTime;
+        NextUpdate = TNumericLimits<double>::Max();
+        Models->Update();
+        AdvanceScroll();
+        UpdateDocuments();
+        if (bMouseInside)
+        {
+            UpdateHover(Mouse, 0);
+        }
+        FlushQueue();
+        // Whatever the listeners changed shows in this same frame.
+        Models->Update();
+        UpdateDocuments();
+    }
+
+    void FUIContext::UpdateDocuments()
+    {
+        TVector<FUIDocument*, 8> Dirty;
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            if (!Document->bVisible)
+            {
+                continue;
+            }
+            if (!Document->Animated.IsEmpty())
+            {
+                UIAnimation::Advance(*Document);
+            }
+            for (int32 Index = 0; Index < Document->Controls.Num(); ++Index)
+            {
+                Document->Controls[Index]->Control->Tick();
+            }
+            if (Document->IsDirty())
+            {
+                Dirty.Add(Document.Get());
+            }
+        }
+        if (Dirty.IsEmpty())
+        {
+            return;
+        }
+        const auto PrepareAll = [&] { Jobs::ParallelForOrSerial(uint32(Dirty.Num()), 2, [&](uint32 Index) { PrepareDocument(*Dirty[int32(Index)]); }); };
+        PrepareAll();
+        if (!AwaitingImages.IsEmpty())
+        {
+            DeliverImages();
+            PrepareAll();
+        }
+        ++Generation;
+        if (Algo::AnyOf(Dirty, [](const FUIDocument* Document) { return !Document->Animated.IsEmpty(); }))
+        {
+            RequestUpdate();
+        }
+    }
+
+    void FUIContext::UpdateDocument(FUIDocument& Document)
+    {
+        Models->Update();
+        PrepareDocument(Document);
+        if (!AwaitingImages.IsEmpty())
+        {
+            DeliverImages();
+            PrepareDocument(Document);
+        }
+    }
+
+    const FUIImage* FUIContext::FindImage(FUIElement& For, FName Path)
+    {
+        const FUIImage* Image = Resources.FindImage(Path);
+        if (!Image)
+        {
+            FScopeLock Guard(Lock);
+            AwaitingImages.AddUnique(For.Handle);
+        }
+        return Image;
+    }
+
+    void FUIContext::ImagesChanged()
+    {
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            Document->Root->ForEachBelow([](FUIElement& Element)
+            {
+                Element.DirtyLayout();
+                Element.DirtyPaint();
+            });
+        }
+    }
+
+    bool FUIContext::LoadMissingImages()
+    {
+        if (AwaitingImages.IsEmpty())
+        {
+            return false;
+        }
+        DeliverImages();
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            if (Document->bVisible && Document->IsDirty())
+            {
+                PrepareDocument(*Document);
+            }
+        }
+        return true;
+    }
+
+    void FUIContext::DeliverImages()
+    {
+        Resources.LoadWantedImages();
+        for (const uint64 Handle : AwaitingImages)
+        {
+            if (FUIElement* Element = Resolve(Handle))
+            {
+                Element->DirtyLayout();
+                Element->DirtyPaint();
+            }
+        }
+        AwaitingImages.Reset();
+    }
+
+    void FUIContext::PrepareDocument(FUIDocument& Document)
+    {
+        UIStylePass::Run(Document);
+        UILayout::Run(Document);
+        if (Document.bOffsetsDirty)
+        {
+            UIPlacement::Run(Document);
+        }
+    }
+
+    // Events
+
+    uint64 FUIContext::Listen(FUIElement& Element, EUIEvent Event, FListener Handler, bool bCapture, FName CustomName)
+    {
+        const uint64 Id = uint64(Slot) << kSlotShift | NextListener++;
+        Listeners.FindOrAdd(Element.Handle).Add({ Id, Event, bCapture, Event == EUIEvent::Custom ? CustomName : FName(), MakeShared<FListener>(std::move(Handler)) });
+        ListenerOwners[Id] = Element.Handle;
+        Element.bHasListeners = true;
+        return Id;
+    }
+
+    void FUIContext::Unlisten(uint64 Listener)
+    {
+        const uint64* Owner = ListenerOwners.Find(Listener);
+        if (!Owner)
+        {
+            return;
+        }
+        TVector<FListenerEntry>& Entries = Listeners[*Owner];
+        Entries.RemoveAll([&](const FListenerEntry& Entry) { return Entry.Id == Listener; });
+        if (Entries.IsEmpty())
+        {
+            Listeners.Remove(*Owner);
+            if (FUIElement* Element = Resolve(*Owner))
+            {
+                Element->bHasListeners = false;
+            }
+        }
+        ListenerOwners.Remove(Listener);
+    }
+
+    bool FUIContext::Dispatch(FUIElement& Target, FUIElementEvent& Event)
+    {
+        struct FCall
+        {
+            uint64                Element = 0;
+            uint64                Id = 0;
+            EUIPhase              Phase = EUIPhase::Target;
+            TSharedPtr<FListener> Handler;
+        };
+
+        FChain Chain;
+        GatherChain(&Target, Chain);
+        TVector<FCall, 8> Calls;
+        const auto Collect = [&](int32 Level, EUIPhase Phase)
+        {
+            const FUIElement* Element = Resolve(Chain[Level]);
+            if (!Element->bHasListeners)
+            {
+                return;
+            }
+            for (const FListenerEntry& Entry : Listeners[Chain[Level]])
+            {
+                if (Entry.Event == Event.Id && Entry.Name == Event.Name && (Phase == EUIPhase::Target || Entry.bCapture == (Phase == EUIPhase::Capture)))
+                {
+                    Calls.Add({ Chain[Level], Entry.Id, Phase, Entry.Handler });
+                }
+            }
+        };
+        for (int32 Level = Chain.Num() - 1; Level > 0; --Level)
+        {
+            Collect(Level, EUIPhase::Capture);
+        }
+        Collect(0, EUIPhase::Target);
+        const bool bBubbles = UIEvents::Bubbles(Event.Id);
+        for (int32 Level = 1; bBubbles && Level < Chain.Num(); ++Level)
+        {
+            Collect(Level, EUIPhase::Bubble);
+        }
+
+        ++DispatchDepth;
+        Event.Target = &Target;
+        uint64 Previous = 0;
+        bool bActed = false;
+        const auto ActFirst = [&]
+        {
+            FUIElement* Element = Resolve(Chain[0]);
+            if (!bActed && !Event.bStoppedNow && Element && Element->Control && Element->Control->ActsFirst(Event.Id))
+            {
+                bActed = true;
+                Event.Current = Element;
+                Event.Phase = EUIPhase::Target;
+                Element->Control->OnEvent(Event);
+            }
+        };
+        for (const FCall& Call : Calls)
+        {
+            if (Call.Phase == EUIPhase::Bubble)
+            {
+                ActFirst();
+            }
+            if (Event.bStoppedNow || (Event.bStopped && Call.Element != Previous))
+            {
+                break;
+            }
+            Previous = Call.Element;
+            Event.Current = Resolve(Call.Element);
+            Event.Phase = Call.Phase;
+            if (Event.Current && ListenerOwners.Contains(Call.Id))
+            {
+                (*Call.Handler)(Event);
+            }
+        }
+        ActFirst();
+        for (int32 Level = 0; Level < (bBubbles ? Chain.Num() : 1) && !Event.bStopped; ++Level)
+        {
+            Event.Current = Resolve(Chain[Level]);
+            Event.Phase = Level == 0 ? EUIPhase::Target : EUIPhase::Bubble;
+            if (Event.Current)
+            {
+                DefaultAction(*Event.Current, Event, Level > 0 || !bActed);
+            }
+        }
+        if (--DispatchDepth == 0)
+        {
+            ReleaseDestroyed();
+        }
+        return !Event.bStopped;
+    }
+
+    void FUIContext::Queue(FUIElement& Target, FUIElementEvent Event)
+    {
+        FScopeLock Guard(Lock);
+        if (!Queued.ContainsByPredicate([&](const FQueuedEvent& Other) { return Other.Target == Target.Handle && Other.Event.Id == Event.Id && Other.Event.Text == Event.Text; }))
+        {
+            Queued.Add({ Target.Handle, std::move(Event) });
+        }
+    }
+
+    void FUIContext::FlushQueue()
+    {
+        TVector<FQueuedEvent> Ready;
+        std::swap(Ready, Queued);
+        for (FQueuedEvent& Entry : Ready)
+        {
+            if (FUIElement* Target = Resolve(Entry.Target))
+            {
+                Dispatch(*Target, Entry.Event);
+            }
+        }
+    }
+
+    void FUIContext::DefaultAction(FUIElement& Element, FUIElementEvent& Event, bool bWithControl)
+    {
+        const uint64 Handle = Element.Handle;
+        if (Element.Control && bWithControl)
+        {
+            Element.Control->OnEvent(Event);
+            if (Event.bStopped || Resolve(Handle) != &Element)
+            {
+                return;
+            }
+        }
+        if (Event.Id == EUIEvent::MouseDown && Event.Button == 0 && !Element.bText && Element.Contains(Event.Mouse))
+        {
+            Element.SetPseudo(EUIPseudo::Active, true);
+        }
+        if (Event.Phase == EUIPhase::Target)
+        {
+            switch (Event.Id)
+            {
+            case EUIEvent::MouseOver:
+            case EUIEvent::MouseOut:
+                Element.SetPseudo(EUIPseudo::Hover, Event.Id == EUIEvent::MouseOver);
+                break;
+            case EUIEvent::Focus:
+            case EUIEvent::Blur:
+                Element.SetPseudo(EUIPseudo::Focus, Event.Id == EUIEvent::Focus);
+                Element.SetPseudo(EUIPseudo::FocusVisible, Event.Id == EUIEvent::Focus && Event.bFocusVisible);
+                break;
+            default:
+                break;
+            }
+        }
+        if (Event.Id == EUIEvent::KeyDown && Element.Document && Element.Document->Root == &Element)
+        {
+            DocumentAction(*Element.Document, Event);
+        }
+    }
+
+    void FUIContext::DocumentAction(FUIDocument& Document, FUIElementEvent& Event)
+    {
+        FUIElement* Next = nullptr;
+        switch (Event.Key)
+        {
+        case EKey::Tab:
+            Next = NextStop(*Event.Target, !Event.Has(UIShiftKey));
+            break;
+        case EKey::Up:
+        case EKey::Right:
+        case EKey::Down:
+        case EKey::Left:
+        {
+            const EUISide Side = Event.Key == EKey::Up ? UITop : Event.Key == EKey::Right ? UIRight : Event.Key == EKey::Down ? UIBottom : UILeft;
+            FUIElement* From = FocusLeaf(*Document.Root);
+            while (From != Document.Root && StopsFocus(*From) != EFocusStop::Yes)
+            {
+                From = From->Parent;
+            }
+            Next = NavigateFrom(*From, Side);
+            break;
+        }
+        case EKey::Enter:
+        case EKey::KPEnter:
+        case EKey::Space:
+        {
+            FUIElement* Leaf = FocusLeaf(*Document.Root);
+            if (Leaf->Style.Paint.bTabStop)
+            {
+                Click(*Leaf);
+                Event.Stop();
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        if (Next && Focus(*Next, true))
+        {
+            Next->ScrollIntoView();
+            Event.Stop();
+        }
+    }
+
+    FUIElement* FUIContext::NavigateFrom(FUIElement& From, EUISide Side)
+    {
+        const FUIPaintStyle& Style = From.Style.Paint;
+        const bool bSideways = Side == UILeft || Side == UIRight;
+        switch (Style.Nav[Side])
+        {
+        case EUINavigation::None:       return nullptr;
+        case EUINavigation::Auto:       break;
+        case EUINavigation::Horizontal: if (!bSideways) { return nullptr; } break;
+        case EUINavigation::Vertical:   if (bSideways) { return nullptr; } break;
+        case EUINavigation::TreeOrder:  return NextStop(From, Side == UIBottom || Side == UIRight, false);
+        case EUINavigation::Target:
+        {
+            const FStringView Target(*Style.NavTarget[Side]);
+            FUIElement* Found = Target.StartsWith("#") ? From.Document->Root->FindById(FName(Target.RightChop(1))) : nullptr;
+            if (!Found)
+            {
+                Problems.Add({ false, Format("Trying to navigate to '{}', but there is no such element", Target) });
+            }
+            return Found;
+        }
+        }
+        if (!From.Parent)
+        {
+            return NextStop(From, Side == UIBottom || Side == UIRight);
+        }
+        FUIElement* Inside = From.Parent;
+        while (Inside->Parent && !Inside->Style.Box.IsScrollContainer())
+        {
+            Inside = Inside->Parent;
+        }
+        FUIElement* Best = nullptr;
+        float Cost = TNumericLimits<float>::Max();
+        NearestStop(*Inside, From, Side, Best, Cost);
+        return Best;
+    }
+
+    // Focus
+
+    void FUIContext::GatherChain(FUIElement* Element, FChain& Out) const
+    {
+        for (; Element; Element = Element->Parent)
+        {
+            Out.Add(Element->Handle);
+        }
+    }
+
+    void FUIContext::SendDifference(const FChain& From, const FChain& Without, const FUIElementEvent& Event)
+    {
+        for (const uint64 Handle : From)
+        {
+            FUIElement* Element = Without.Contains(Handle) ? nullptr : Resolve(Handle);
+            if (Element)
+            {
+                FUIElementEvent Copy = Event;
+                Dispatch(*Element, Copy);
+            }
+        }
+    }
+
+    bool FUIContext::Focus(FUIElement& Element, bool bVisible)
+    {
+        FUIDocument* Page = Element.Document;
+        if (!Page || Element.bText || !Element.Style.Ink.bFocusable || (Focused && Focused->Document != Page && Focused->Document->bModal && !Page->bModal))
+        {
+            return false;
+        }
+        const uint64 Handle = Element.Handle;
+        FChain Before;
+        FChain After;
+        GatherChain(Focused, Before);
+        GatherChain(&Element, After);
+        const FUIDocument* OldPage = Focused ? Focused->Document : nullptr;
+
+        FUIElementEvent Event;
+        Event.Id = EUIEvent::Blur;
+        SendDifference(Before, After, Event);
+        Event.Id = EUIEvent::Focus;
+        Event.bFocusVisible = bVisible;
+        SendDifference(After, Before, Event);
+        if (Resolve(Handle) != &Element)
+        {
+            return false;
+        }
+        Focused = &Element;
+        if (Page->Root->Style.Paint.bZIndexAuto)
+        {
+            PullToFront(*Page);
+        }
+        if (OldPage != Page)
+        {
+            FocusHistory.Remove(Page->Root->Handle);
+            FocusHistory.Add(Page->Root->Handle);
+        }
+        Element.FocusChild = nullptr;
+        for (FUIElement* Child = &Element; Child->Parent; Child = Child->Parent)
+        {
+            Child->Parent->FocusChild = Child;
+        }
+        return true;
+    }
+
+    void FUIContext::Blur(FUIElement& Element)
+    {
+        if (Focused == &Element && Element.Parent)
+        {
+            Focus(*Element.Parent);
+        }
+        else if (Element.Parent && Element.Parent->FocusChild == &Element)
+        {
+            Element.Parent->FocusChild = nullptr;
+        }
+    }
+
+    void FUIContext::Click(FUIElement& Element)
+    {
+        FUIElementEvent Event = MouseEvent(EUIEvent::Click, 0, 0);
+        Dispatch(Element, Event);
+    }
+
+    // Input
+
+    FUIElementEvent FUIContext::MouseEvent(EUIEvent Id, uint8 Modifiers, int32 Button) const
+    {
+        FUIElementEvent Event;
+        Event.Id = Id;
+        Event.Modifiers = Modifiers;
+        Event.Button = int8(Button);
+        Event.Mouse = Mouse;
+        Event.Dragged = Dragging;
+        return Event;
+    }
+
+    FUIElement* FUIContext::ElementAt(FVector2 Point, const FUIElement* Ignore)
+    {
+        TVector<FUIDocument*> Visible;
+        GatherVisible(Visible);
+        const FUIDocument* Modal = Focused && Focused->Document->bModal ? Focused->Document : nullptr;
+        for (int32 Index = Visible.Num() - 1; Index >= 0; --Index)
+        {
+            FUIDocument& Document = *Visible[Index];
+            if ((Modal && Modal != &Document) || !Document.Styles)
+            {
+                continue;
+            }
+            if (FUIElement* Found = UIPlacement::ElementAt(*Document.Root, Point, Ignore))
+            {
+                return Found;
+            }
+        }
+        return nullptr;
+    }
+
+    void FUIContext::UpdateHover(FVector2 OldMouse, uint8 Modifiers)
+    {
+        if (Dragging && Mouse != OldMouse)
+        {
+            if (!bDragStarted)
+            {
+                bDragStarted = true;
+                FUIElementEvent Start = MouseEvent(EUIEvent::DragStart, Modifiers);
+                Start.Mouse = OldMouse;
+                Dispatch(*Dragging, Start);
+                if (Dragging && Dragging->Style.Paint.Drag == EUIDrag::Clone)
+                {
+                    BeginClone(OldMouse);
+                }
+            }
+            if (Dragging)
+            {
+                FUIElementEvent Drag = MouseEvent(EUIEvent::Drag, Modifiers);
+                Dispatch(*Dragging, Drag);
+            }
+            MoveClone();
+        }
+
+        Hovered = bMouseInside ? ElementAt(Mouse, DragClone) : nullptr;
+        const FUIElement* CursorOwner = Dragging ? Dragging : Hovered;
+        Cursor = CursorOwner ? CursorOwner->Style.Ink.Cursor : FName();
+
+        FChain NewChain;
+        GatherChain(Hovered, NewChain);
+        SendDifference(HoverChain, NewChain, MouseEvent(EUIEvent::MouseOut, Modifiers));
+        SendDifference(NewChain, HoverChain, MouseEvent(EUIEvent::MouseOver, Modifiers));
+        HoverChain = NewChain;
+
+        if (Dragging && bMouseInside)
+        {
+            DragHovered = ElementAt(Mouse, DragClone ? DragClone : Dragging);
+            FChain NewDragChain;
+            GatherChain(DragHovered, NewDragChain);
+            if (bDragStarted && bDragTellsOthers)
+            {
+                SendDifference(DragChain, NewDragChain, MouseEvent(EUIEvent::DragOut, Modifiers));
+                SendDifference(NewDragChain, DragChain, MouseEvent(EUIEvent::DragOver, Modifiers));
+            }
+            DragChain = NewDragChain;
+        }
+    }
+
+    bool FUIContext::MouseMove(FVector2 At, uint8 Modifiers)
+    {
+        const FVector2 OldMouse = Mouse;
+        const bool bMoved = At != Mouse || !bMouseInside;
+        Mouse = At;
+        bMouseInside = true;
+        UpdateHover(OldMouse, Modifiers);
+        if (bMoved && Hovered)
+        {
+            FUIElementEvent Move = MouseEvent(EUIEvent::MouseMove, Modifiers);
+            Dispatch(*Hovered, Move);
+            if (DragHovered && bDragTellsOthers)
+            {
+                FUIElementEvent Drag = MouseEvent(EUIEvent::DragMove, Modifiers);
+                Dispatch(*DragHovered, Drag);
+            }
+        }
+        return IsUsingMouse();
+    }
+
+    bool FUIContext::MouseButton(int32 Button, bool bDown, uint8 Modifiers)
+    {
+        return bDown ? MouseDown(Button, Modifiers) : MouseUp(Button, Modifiers);
+    }
+
+    bool FUIContext::MouseDown(int32 Button, uint8 Modifiers)
+    {
+        bool bGoesOn = true;
+        const auto Send = [&](EUIEvent Id)
+        {
+            FUIElementEvent Event = MouseEvent(Id, Modifiers, Button);
+            return !Hovered || Dispatch(*Hovered, Event);
+        };
+        if (Button == 0)
+        {
+            FUIElement* NewFocus = FocusableFrom(Hovered);
+            if (NewFocus && NewFocus != Focused && !Focus(*NewFocus))
+            {
+                return IsUsingMouse();
+            }
+            // Listeners of the focus change may have removed it again.
+            Pressed = NewFocus && Focused == NewFocus ? NewFocus : nullptr;
+            bGoesOn = Send(EUIEvent::MouseDown);
+            if (bGoesOn)
+            {
+                const uint64 PressedHandle = Pressed ? Pressed->Handle : 0;
+                const FVector2 Moved = Mouse - LastClickAt;
+                const float Reach = kDoubleClickDistance * DpRatio;
+                if (PressedHandle == LastClicked && Time - LastClickTime < kDoubleClickTime && Math::Dot(Moved, Moved) < Reach * Reach)
+                {
+                    bGoesOn = Send(EUIEvent::DoubleClick);
+                    LastClicked = 0;
+                    LastClickTime = 0.0;
+                }
+                else
+                {
+                    LastClicked = PressedHandle;
+                    LastClickTime = Time;
+                }
+            }
+            LastClickAt = Mouse;
+            PressChain.Append(HoverChain.GetData(), HoverChain.Num());
+            if (bGoesOn)
+            {
+                bDragStarted = false;
+                Dragging = Hovered;
+                while (Dragging && (Dragging->bText || Dragging->Style.Paint.Drag == EUIDrag::None))
+                {
+                    Dragging = Dragging->Parent;
+                }
+                Dragging = Dragging && Dragging->Style.Paint.Drag == EUIDrag::Block ? nullptr : Dragging;
+                bDragTellsOthers = Dragging && Dragging->Style.Paint.Drag != EUIDrag::Drag;
+            }
+        }
+        else
+        {
+            bGoesOn = Send(EUIEvent::MouseDown);
+        }
+
+        if (Scroll.Mode == EScrollMode::Auto)
+        {
+            Scroll = FScroll();
+        }
+        else if (Button == 2 && Hovered && bGoesOn && Send(EUIEvent::MouseScroll))
+        {
+            if (FUIElement* Target = Hovered ? Hovered->ScrollableAncestor() : nullptr)
+            {
+                Scroll = FScroll();
+                Scroll.Mode = EScrollMode::Auto;
+                Scroll.Target = Target;
+                Scroll.Start = Mouse;
+                Scroll.LastTime = Time;
+                RequestUpdate();
+            }
+        }
+        return IsUsingMouse();
+    }
+
+    bool FUIContext::MouseUp(int32 Button, uint8 Modifiers)
+    {
+        const bool bUsed = IsUsingMouse();
+        const auto Send = [&](FUIElement* Target, EUIEvent Id)
+        {
+            if (Target)
+            {
+                FUIElementEvent Event = MouseEvent(Id, Modifiers, Button);
+                Dispatch(*Target, Event);
+            }
+        };
+        Send(Hovered, EUIEvent::MouseUp);
+        if (Button == 0)
+        {
+            if (Hovered && Pressed && Pressed == FocusableFrom(Hovered))
+            {
+                Send(Pressed, EUIEvent::Click);
+            }
+            for (const uint64 Handle : PressChain)
+            {
+                if (FUIElement* Element = Resolve(Handle))
+                {
+                    Element->SetPseudo(EUIPseudo::Active, false);
+                }
+            }
+            PressChain.Reset();
+            Pressed = nullptr;
+            if (Dragging)
+            {
+                EndDrag(Modifiers);
+            }
+        }
+        if (Scroll.Mode == EScrollMode::Auto && Scroll.bMoved)
+        {
+            Scroll = FScroll();
+        }
+        return bUsed;
+    }
+
+    void FUIContext::EndDrag(uint8 Modifiers)
+    {
+        if (bDragStarted)
+        {
+            for (const EUIEvent Id : { EUIEvent::DragDrop, EUIEvent::DragOut })
+            {
+                if (DragHovered && bDragTellsOthers)
+                {
+                    FUIElementEvent Event = MouseEvent(Id, Modifiers);
+                    Dispatch(*DragHovered, Event);
+                }
+            }
+            if (Dragging)
+            {
+                FUIElementEvent Event = MouseEvent(EUIEvent::DragEnd, Modifiers);
+                Dispatch(*Dragging, Event);
+            }
+            if (DragClone)
+            {
+                Destroy(*DragClone);
+                ReleaseDestroyed();
+            }
+        }
+        Dragging = DragHovered = nullptr;
+        bDragStarted = bDragTellsOthers = false;
+        DragChain.Reset();
+        MouseMove(Mouse, Modifiers);
+    }
+
+    void FUIContext::BeginClone(FVector2 At)
+    {
+        FVector2 Grabbed = At;
+        if (Dragging->Parent && !Dragging->Parent->Project(Grabbed))
+        {
+            Grabbed = At;
+        }
+        CloneOffset = Dragging->Absolute - Grabbed;
+        DragClone = Clone(*Dragging, *Dragging->Document->Root, true);
+        DragClone->SetProperty("position", "absolute");
+        DragClone->SetProperty("margin", "0px");
+        DragClone->SetProperty("z-index", "1000000");
+        DragClone->SetProperty("pointer-events", "none");
+        DragClone->SetPseudo(EUIPseudo::Drag, true);
+    }
+
+    void FUIContext::MoveClone()
+    {
+        if (DragClone)
+        {
+            const FUIElement& Root = *DragClone->Document->Root;
+            const FVector2 At = Mouse + CloneOffset - Root.Absolute - Root.Box.PaddingOffset();
+            DragClone->SetProperty(EUIProp::Left, FUIValue::MakeNumber(At.x, EUIUnit::Px));
+            DragClone->SetProperty(EUIProp::Top, FUIValue::MakeNumber(At.y, EUIUnit::Px));
+        }
+    }
+
+    bool FUIContext::MouseLeave()
+    {
+        bMouseInside = false;
+        UpdateHover(Mouse, 0);
+        return IsUsingMouse();
+    }
+
+    bool FUIContext::MouseWheel(FVector2 Lines, uint8 Modifiers)
+    {
+        if (Scroll.Mode == EScrollMode::Auto || !Hovered)
+        {
+            const bool bUsed = Scroll.Mode == EScrollMode::Auto;
+            Scroll = FScroll();
+            return bUsed;
+        }
+        FUIElementEvent Event = MouseEvent(EUIEvent::MouseScroll, Modifiers);
+        Event.Wheel = Lines;
+        if (!Dispatch(*Hovered, Event))
+        {
+            return true;
+        }
+        FUIElement* Target = Hovered ? Hovered->ScrollableAncestor() : nullptr;
+        if (!Target)
+        {
+            return false;
+        }
+        ScrollBy(*Target, Lines * kWheelStep * DpRatio);
+        return true;
+    }
+
+    bool FUIContext::Key(EKey Key, bool bDown, uint8 Modifiers)
+    {
+        if (!Focused)
+        {
+            return false;
+        }
+        FUIElementEvent Event = MouseEvent(bDown ? EUIEvent::KeyDown : EUIEvent::KeyUp, Modifiers);
+        Event.Key = Key;
+        return !Dispatch(*Focused, Event);
+    }
+
+    bool FUIContext::TextInput(FStringView Text)
+    {
+        if (!Focused)
+        {
+            return false;
+        }
+        FUIElementEvent Event;
+        Event.Id = EUIEvent::TextInput;
+        Event.Text = FString(Text);
+        return !Dispatch(*Focused, Event);
+    }
+
+    // Scrolling
+
+    void FUIContext::ScrollBy(FUIElement& Element, FVector2 Distance)
+    {
+        if (Scroll.Mode != EScrollMode::Smooth || Scroll.Target != &Element)
+        {
+            Scroll = FScroll();
+            Scroll.Mode = EScrollMode::Smooth;
+            Scroll.Target = &Element;
+            Scroll.LastTime = Time;
+        }
+        const FVector2 Most = Element.ScrollSize() - Element.ClientSize();
+        for (int32 Axis = 0; Axis < 2; ++Axis)
+        {
+            if (Distance[Axis] * (Scroll.Wanted[Axis] - Scroll.Done[Axis]) < 0.0f)
+            {
+                Scroll.Wanted[Axis] = Scroll.Done[Axis] = Scroll.Fraction[Axis] = 0.0f;
+            }
+            const float Reached = Element.ScrollOffset[Axis] + Scroll.Wanted[Axis] - Scroll.Done[Axis];
+            Scroll.Wanted[Axis] += Math::Clamp(Reached + Distance[Axis], 0.0f, Math::Max(Most[Axis], 0.0f)) - Reached;
+        }
+        RequestUpdate();
+    }
+
+    void FUIContext::ScrollTargetBy(FVector2 Distance)
+    {
+        const FUIBoxStyle& Style = Scroll.Target->Style.Box;
+        Distance.x = Style.OverflowX >= EUIOverflow::Auto ? Distance.x : 0.0f;
+        Distance.y = Style.OverflowY >= EUIOverflow::Auto ? Distance.y : 0.0f;
+        if (Distance.x != 0.0f || Distance.y != 0.0f)
+        {
+            Scroll.Target->ScrollTo(Scroll.Target->ScrollOffset + Distance);
+        }
+    }
+
+    void FUIContext::AdvanceScroll()
+    {
+        if (Scroll.Mode == EScrollMode::None)
+        {
+            return;
+        }
+        constexpr float kLongestStep = 1.0f / 15.0f;
+        constexpr float kFirstStep = 1.0f / 100.0f;
+        constexpr float kArrived = 0.1f;
+        float Step = Math::Min(float(Time - Scroll.LastTime), kLongestStep);
+        Scroll.LastTime = Time;
+        FVector2 Whole(0.0f, 0.0f);
+        if (Scroll.Mode == EScrollMode::Auto)
+        {
+            constexpr float kDeadZone = 10.0f;
+            constexpr float kSpeed = 0.09f;
+            for (int32 Axis = 0; Axis < 2; ++Axis)
+            {
+                const float Pull = (Mouse[Axis] - Scroll.Start[Axis]) / DpRatio;
+                const float Speed = Math::Abs(Pull) < kDeadZone ? 0.0f : kSpeed * Pull * Math::Abs(Pull);
+                Scroll.bMoved |= Speed != 0.0f;
+                Scroll.Fraction[Axis] += Speed * Step;
+                Whole[Axis] = Math::Trunc(Scroll.Fraction[Axis]);
+                Scroll.Fraction[Axis] -= Whole[Axis];
+            }
+            ScrollTargetBy(Whole);
+            RequestUpdate();
+            return;
+        }
+
+        // Starts gently, speeds up with the distance that is left and slows down before the end.
+        constexpr float kEaseWindow = 100.0f;
+        constexpr float kSlowest = 800.0f;
+        constexpr float kFastest = 10000.0f;
+        constexpr float kPerDistance = 0.05f;
+        constexpr FUITween kEase{ EUITweenShape::None, EUITweenShape::Exponential };
+        if (Scroll.Done.x == 0.0f && Scroll.Done.y == 0.0f)
+        {
+            Step = Math::Max(Step, kFirstStep);
+        }
+        FVector2 Left = Scroll.Wanted - Scroll.Done;
+        for (int32 Axis = 0; Axis < 2; ++Axis)
+        {
+            const float Distance = Math::Abs(Left[Axis]) / DpRatio;
+            const float Window = 0.35f + 0.65f * kEase(Math::Min(Math::Abs(Scroll.Done[Axis]) / DpRatio / kEaseWindow, 1.0f)) * kEase(Math::Min(Distance / kEaseWindow, 1.0f));
+            const float Speed = DpRatio * Window * Math::Min(kSlowest + kPerDistance * Distance * Distance, kFastest);
+            const float Moved = (Left[Axis] > 0.0f ? Speed : Left[Axis] < 0.0f ? -Speed : 0.0f) * Step + Scroll.Fraction[Axis];
+            Whole[Axis] = Math::Trunc(Moved);
+            Scroll.Fraction[Axis] = Moved - Whole[Axis];
+            Whole[Axis] = Left[Axis] > 0.0f ? Math::Min(Whole[Axis], Left[Axis]) : Left[Axis] < 0.0f ? Math::Max(Whole[Axis], Left[Axis]) : 0.0f;
+        }
+        Scroll.Done += Whole;
+        ScrollTargetBy(Whole);
+        Left = Scroll.Wanted - Scroll.Done;
+        if (Math::Dot(Left, Left) < kArrived)
+        {
+            Scroll = FScroll();
+            return;
+        }
+        RequestUpdate();
+    }
+}

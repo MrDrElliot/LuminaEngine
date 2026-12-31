@@ -9,64 +9,47 @@
 #include "Renderer/RenderLayers.h"
 #include "WidgetComponent.generated.h"
 
-namespace Rml
-{
-    class Context;
-    class ElementDocument;
-}
-
 namespace Lumina
 {
-    // Per-instance live widget state, rebuilt on demand, where copies start empty so a duplicate never aliases the source.
+    // What a widget shows right now, which a copy starts without.
     struct FWidgetRuntime
     {
-        Rml::Context*         Context = nullptr;
-        Rml::ElementDocument* Document = nullptr;
-        RHI::FManagedTexture  Target;
-        FUIntVector2          BuiltSize{0, 0};
-        FString               LoadedPath;
-        int64                 DocWriteTime = 0;   // last-seen .rml mtime, for hot-reload
-        uint64                SeenUIFileChangeSerial = 0;
-        uint64                SeenUIReloadSerial = 0;
-        int32                 ResourceID   = -1;  // global-heap id of Target, read by the gather
-        bool                  bVisible     = true;// set by the render gather (frustum); gates Update/rasterize
-        bool                  bRmlIdle     = false;// last Update reported no pending animation/transition (GetNextUpdateDelay infinite)
+        // The UI manager's screen and page, both zero until the widget is first shown.
+        uint32               Screen = 0;
+        uint64               Document = 0;
+        RHI::FManagedTexture Target;
+        FUIntVector2         BuiltSize{0, 0};
+        FString              LoadedPath;
+        // Where shaders find Target.
+        int32                ResourceID = -1;
+        // Whether a camera could see it last frame.
+        bool                 bVisible = true;
 
         FWidgetRuntime() = default;
         ~FWidgetRuntime() = default;
-
         FWidgetRuntime(const FWidgetRuntime&) {}
         FWidgetRuntime& operator=(const FWidgetRuntime&) { return *this; }
-
         FWidgetRuntime(FWidgetRuntime&& Other) noexcept { *this = Move(Other); }
         FWidgetRuntime& operator=(FWidgetRuntime&& Other) noexcept
         {
-            Context      = Other.Context;
-            Document     = Other.Document;
-            Target       = Other.Target;
-            BuiltSize    = Other.BuiltSize;
-            LoadedPath   = Move(Other.LoadedPath);
-            DocWriteTime = Other.DocWriteTime;
-            SeenUIFileChangeSerial = Other.SeenUIFileChangeSerial;
-            SeenUIReloadSerial = Other.SeenUIReloadSerial;
-            ResourceID   = Other.ResourceID;
-            bVisible     = Other.bVisible;
-            bRmlIdle     = Other.bRmlIdle;
-            Other.Context    = nullptr;
-            Other.Document   = nullptr;
-            Other.Target     = {};
-            Other.ResourceID = -1;
+            Screen = std::exchange(Other.Screen, 0);
+            Document = std::exchange(Other.Document, 0);
+            Target = std::exchange(Other.Target, {});
+            BuiltSize = Other.BuiltSize;
+            LoadedPath = Move(Other.LoadedPath);
+            ResourceID = std::exchange(Other.ResourceID, -1);
+            bVisible = Other.bVisible;
             return *this;
         }
     };
 
-    // Renders an RmlUi document onto a world-space quad through Runtime.Target each frame.
+    // Shows a page on a quad in the world.
     REFLECT(Component, Replicated, Category = "UI")
     struct RUNTIME_API SWidgetComponent
     {
         GENERATED_BODY()
 
-        /** RML document to display, e.g. "/Game/UI/MyWidget.rml". Empty = nothing drawn. Rename-safe. */
+        /** The page to show, such as "/Game/UI/MyWidget.rml". Nothing is drawn without one. */
         PROPERTY(Editable, Category = "Widget")
         SUIDocumentRef DocumentPath;
 

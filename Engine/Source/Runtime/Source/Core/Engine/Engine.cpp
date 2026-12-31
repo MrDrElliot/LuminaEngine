@@ -44,7 +44,7 @@
 #include "Tools/PrimitiveManager/PrimitiveManager.h"
 #include "Tools/UI/DevelopmentToolUI.h"
 #include "Tools/UI/DevUI/GameDevUI.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
 #include "World/WorldManager.h"
@@ -440,8 +440,8 @@ namespace Lumina
             return;
         }
 
-        RmlUi::Initialize();
-        Boot.Mark("RmlUi::Initialize");
+        UserInterface = MakeUnique<FUIManager>(true);
+        Boot.Mark("UserInterface");
 
         // The editor started its own tools as a stage before this one.
         #if USING(WITH_DEV_UI) && !USING(WITH_EDITOR)
@@ -472,10 +472,7 @@ namespace Lumina
         {
             RHI::WaitDeviceIdle();
         }
-        if (!Global::GIsHeadless)
-        {
-            RmlUi::Shutdown();
-        }
+        UserInterface.Reset();
 
         #if USING(WITH_DEV_UI)
         if (DeveloperToolUI)
@@ -766,7 +763,7 @@ namespace Lumina
                 
                 if (!Global::GIsHeadless)
                 {
-                    RmlUi::TickEditorContexts();
+                    UserInterface->TickPreviews();
 
                     // The latched view is built from this read, so the latency plots start here.
                     if (FInputViewportRegistry::Get().PumpLateMouseLook())

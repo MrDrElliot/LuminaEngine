@@ -28,7 +28,7 @@
 #include "Assets/AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
 #include "UI/Tools/NodeGraph/Material/MaterialGraphCompile.h"
 #include "UI/Tools/NodeGraph/Material/MaterialNodeGraph.h"
@@ -215,7 +215,7 @@ namespace Lumina
 
         if (MaterialType != EMaterialType::UI)
         {
-            RmlUi::SetWorldInlineDocument(World.Get(), FStringView(), FStringView());
+            FUIManager::TryGet()->ShowInlinePage(*World, {}, {});
         }
         if (!bHidesPreviewMesh && StaticMeshComponent.GetStaticMesh() == nullptr)
         {
@@ -262,7 +262,7 @@ namespace Lumina
                 Body.Append("<body><img src=\"material:");
                 Body.Append(*Data->Path);
                 Body.Append("\"/></body></rml>");
-                RmlUi::SetWorldInlineDocument(World.Get(), FStringView(*Body, Body.Len()), FStringView("material_preview.rml"));
+                FUIManager::TryGet()->ShowInlinePage(*World, Body, "material_preview.rml");
             }
             else
             {

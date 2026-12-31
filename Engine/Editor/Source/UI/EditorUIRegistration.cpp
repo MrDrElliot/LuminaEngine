@@ -74,7 +74,7 @@
 #include "Tools/AssetEditors/MeshEditor/SkeletonEditorTool.h"
 #include "Tools/AssetEditors/ParticleSystemEditor/ParticleSystemEditorTool.h"
 #include "Tools/AssetEditors/PrefabEditor/PrefabEditorTool.h"
-#include "Tools/AssetEditors/RmlUiEditor/RmlUiEditorTool.h"
+#include "Tools/AssetEditors/UIDocumentEditor/UIDocumentEditorTool.h"
 #include "Tools/AssetEditors/TextureEditor/TextureEditorTool.h"
 #include "Tools/AssetEditors/FontEditor/FontEditorTool.h"
 #include "Tools/AssetEditors/SpriteSheetEditor/SpriteSheetEditorTool.h"
@@ -214,6 +214,6 @@ namespace Lumina
         Registry.RegisterAssetEditor<CStateTree,          FStateTreeEditorTool>(Owner);
 
         // File editors, keyed by extension (CObject-less, raw content).
-        Registry.RegisterFileEditor<FRmlUiEditorTool>({ ".rml", ".rcss" }, Owner);
+        Registry.RegisterFileEditor<FUIDocumentEditorTool>({ ".rml", ".rcss" }, Owner);
     }
 }

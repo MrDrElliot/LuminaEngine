@@ -12,7 +12,7 @@ namespace Lumina::RmlKnowledge
         // The attributes this element reads beyond the global ones, separated by spaces.
         const char* Attributes = "";
         bool        bVoid = false;
-        // Scrollbar and slider parts RmlUi generates, which RCSS styles but markup never writes.
+        // Scrollbar and slider parts the engine generates, which RCSS styles but markup never writes.
         bool        bStyleOnly = false;
     };
 

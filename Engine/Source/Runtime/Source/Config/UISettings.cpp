@@ -1,14 +1,25 @@
 #include "RuntimePCH.h"
 #include "UISettings.h"
 
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 
 namespace Lumina
 {
+    namespace
+    {
+        void LoadFontsIntoUI()
+        {
+            if (FUIManager* Manager = FUIManager::TryGet())
+            {
+                Manager->LoadProjectFonts();
+            }
+        }
+    }
+
     void CUISettings::PostInitSettings()
     {
         Super::PostInitSettings();
-        RmlUi::RegisterProjectFonts();
+        LoadFontsIntoUI();
     }
 
     const SHardwareCursor* CUISettings::FindHardwareCursor(EMouseCursor Cursor) const
@@ -26,6 +37,6 @@ namespace Lumina
     void CUISettings::PostPropertyChange(FProperty* ChangedProperty)
     {
         Super::PostPropertyChange(ChangedProperty);
-        RmlUi::RegisterProjectFonts();
+        LoadFontsIntoUI();
     }
 }

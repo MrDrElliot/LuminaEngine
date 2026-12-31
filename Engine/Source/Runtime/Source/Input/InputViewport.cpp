@@ -13,12 +13,9 @@
 #include "Events/Event.h"
 #include "Input/InputActionMap.h"
 #include "Input/InputContext.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIScreen.h"
 #include "World/Entity/Systems/SystemSingletons.h"
 #include "World/World.h"
-
-#include <RmlUi/Core/Context.h>
-#include <RmlUi/Core/Input.h>
 
 namespace Lumina
 {
@@ -58,105 +55,32 @@ namespace Lumina
             return ESystemCursor::Arrow;
         }
 
-        Rml::Input::KeyIdentifier ToRmlKey(EKey Key)
-        {
-            using K = Rml::Input::KeyIdentifier;
-
-            // Digits, letters, function keys and the numpad run contiguously in both enums.
-            auto InRange = [Key](EKey First, EKey Last) { return Key >= First && Key <= Last; };
-            auto Offset  = [Key](EKey First, K RmlFirst) { return K(int(RmlFirst) + (int(Key) - int(First))); };
-            if (InRange(EKey::D0, EKey::D9))   { return Offset(EKey::D0, K::KI_0); }
-            if (InRange(EKey::A, EKey::Z))     { return Offset(EKey::A, K::KI_A); }
-            if (InRange(EKey::F1, EKey::F24))  { return Offset(EKey::F1, K::KI_F1); }
-            if (InRange(EKey::KP0, EKey::KP9)) { return Offset(EKey::KP0, K::KI_NUMPAD0); }
-
-            switch (Key)
-            {
-            case EKey::Space:        return K::KI_SPACE;
-            case EKey::Enter:        return K::KI_RETURN;
-            case EKey::Tab:          return K::KI_TAB;
-            case EKey::Backspace:    return K::KI_BACK;
-            case EKey::Escape:       return K::KI_ESCAPE;
-            case EKey::Delete:       return K::KI_DELETE;
-            case EKey::Insert:       return K::KI_INSERT;
-            case EKey::Home:         return K::KI_HOME;
-            case EKey::End:          return K::KI_END;
-            case EKey::PageUp:       return K::KI_PRIOR;
-            case EKey::PageDown:     return K::KI_NEXT;
-            case EKey::Up:           return K::KI_UP;
-            case EKey::Down:         return K::KI_DOWN;
-            case EKey::Left:         return K::KI_LEFT;
-            case EKey::Right:        return K::KI_RIGHT;
-            case EKey::LeftShift:    return K::KI_LSHIFT;
-            case EKey::RightShift:   return K::KI_RSHIFT;
-            case EKey::LeftControl:  return K::KI_LCONTROL;
-            case EKey::RightControl: return K::KI_RCONTROL;
-            case EKey::LeftAlt:      return K::KI_LMENU;
-            case EKey::RightAlt:     return K::KI_RMENU;
-            case EKey::Comma:        return K::KI_OEM_COMMA;
-            case EKey::Period:       return K::KI_OEM_PERIOD;
-            case EKey::Minus:        return K::KI_OEM_MINUS;
-            case EKey::Equal:        return K::KI_OEM_PLUS;
-            case EKey::Slash:        return K::KI_OEM_2;
-            case EKey::Backslash:    return K::KI_OEM_5;
-            case EKey::Apostrophe:   return K::KI_OEM_7;
-            case EKey::Semicolon:    return K::KI_OEM_1;
-            case EKey::LeftBracket:  return K::KI_OEM_4;
-            case EKey::RightBracket: return K::KI_OEM_6;
-            case EKey::GraveAccent:  return K::KI_OEM_3;
-            case EKey::World1:       return K::KI_OEM_102;
-            case EKey::KPEnter:      return K::KI_NUMPADENTER;
-            case EKey::KPDecimal:    return K::KI_DECIMAL;
-            case EKey::KPAdd:        return K::KI_ADD;
-            case EKey::KPSubtract:   return K::KI_SUBTRACT;
-            case EKey::KPMultiply:   return K::KI_MULTIPLY;
-            case EKey::KPDivide:     return K::KI_DIVIDE;
-            case EKey::KPEqual:      return K::KI_OEM_NEC_EQUAL;
-            case EKey::LeftSuper:    return K::KI_LWIN;
-            case EKey::RightSuper:   return K::KI_RWIN;
-            case EKey::Menu:         return K::KI_APPS;
-            case EKey::CapsLock:     return K::KI_CAPITAL;
-            case EKey::NumLock:      return K::KI_NUMLOCK;
-            case EKey::ScrollLock:   return K::KI_SCROLL;
-            case EKey::PrintScreen:  return K::KI_SNAPSHOT;
-            case EKey::Pause:        return K::KI_PAUSE;
-            default:                 return K::KI_UNKNOWN;
-            }
-        }
-
-        int ToRmlMouseButton(EMouseKey Button)
+        int32 ToPageButton(EMouseKey Button)
         {
             switch (Button)
             {
             case EMouseKey::ButtonLeft:   return 0;
             case EMouseKey::ButtonRight:  return 1;
             case EMouseKey::ButtonMiddle: return 2;
-            default:                      return int(Button);
+            default:                      return int32(Button);
             }
         }
 
-        int ModifiersFromContext(const FInputContext& Context)
+        uint8 ToPageModifiers(bool bControl, bool bShift, bool bAlt, bool bMeta)
         {
-            using namespace Rml::Input;
-            int Mods = 0;
-            if (Context.IsCtrlDownRaw())  Mods |= KM_CTRL;
-            if (Context.IsShiftDownRaw()) Mods |= KM_SHIFT;
-            if (Context.IsAltDownRaw())   Mods |= KM_ALT;
-            if (Context.IsKeyDownRaw(EKey::LeftSuper) || Context.IsKeyDownRaw(EKey::RightSuper)) Mods |= KM_META;
-            return Mods;
+            return uint8((bControl ? UIControlKey : 0) | (bShift ? UIShiftKey : 0)
+                | (bAlt ? UIAltKey : 0) | (bMeta ? UIMetaKey : 0));
         }
 
-        int ModifiersFromKeyEvent(const FKeyEvent& KeyEvent)
+        uint8 HeldModifiers(const FInputContext& Context)
         {
-            using namespace Rml::Input;
-            int Mods = 0;
-            if (KeyEvent.IsCtrlDown())  Mods |= KM_CTRL;
-            if (KeyEvent.IsShiftDown()) Mods |= KM_SHIFT;
-            if (KeyEvent.IsAltDown())   Mods |= KM_ALT;
-            if (KeyEvent.IsSuperDown()) Mods |= KM_META;
-            // GLFW lock mods never reach us; with num lock off no char event follows, so nothing is typed.
-            if (KeyEvent.GetKeyCode() >= EKey::KP0 && KeyEvent.GetKeyCode() <= EKey::KPDecimal) Mods |= KM_NUMLOCK;
-            return Mods;
+            const bool bMeta = Context.IsKeyDownRaw(EKey::LeftSuper) || Context.IsKeyDownRaw(EKey::RightSuper);
+            return ToPageModifiers(Context.IsCtrlDownRaw(), Context.IsShiftDownRaw(), Context.IsAltDownRaw(), bMeta);
+        }
+
+        uint8 HeldModifiers(const FKeyEvent& Event)
+        {
+            return ToPageModifiers(Event.IsCtrlDown(), Event.IsShiftDown(), Event.IsAltDown(), Event.IsSuperDown());
         }
     }
 
@@ -198,103 +122,82 @@ namespace Lumina
 
         if (Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>() || Event.IsA<FCharInputEvent>())
         {
-            return ForwardKeyEventToRmlUi(Event);
+            return SendKeyToPages(Event);
         }
 
         // A move or press outside the panel is not the UI's, while a release always goes through so a drag can finish.
         if (Event.IsA<FMouseMovedEvent>())
         {
             const FMouseMovedEvent& Move = Event.As<FMouseMovedEvent>();
-            return ContainsWindowPoint(int(Move.GetX()), int(Move.GetY())) && ForwardMouseEventToRmlUi(Event);
+            return ContainsWindowPoint(int(Move.GetX()), int(Move.GetY())) && SendMouseToPages(Event);
         }
         if (Event.IsA<FMouseButtonPressedEvent>())
         {
             const FMouseButtonEvent& Press = Event.As<FMouseButtonPressedEvent>();
-            return ContainsWindowPoint(int(Press.GetX()), int(Press.GetY())) && ForwardMouseEventToRmlUi(Event);
+            return ContainsWindowPoint(int(Press.GetX()), int(Press.GetY())) && SendMouseToPages(Event);
         }
-        return ForwardMouseEventToRmlUi(Event);
+        return SendMouseToPages(Event);
     }
 
-    bool FInputViewport::ForwardMouseEventToRmlUi(FEvent& Event)
+    bool FInputViewport::SendMouseToPages(FEvent& Event)
     {
-        if (Event.IsA<FMouseMovedEvent>() && Context->GetMouseXRaw() == LastRmlMouseX && Context->GetMouseYRaw() == LastRmlMouseY)
+        const FVector2 Mouse(float(Context->GetMouseXRaw()), float(Context->GetMouseYRaw()));
+        const bool bMoved = Event.IsA<FMouseMovedEvent>();
+        if (bMoved && Mouse == LastPageMouse)
         {
-            return bLastRmlMoveConsumed;
+            return bLastPageMoveUsed;
         }
 
-        // Event listeners can mutate the DOM that render reads concurrently, so hold the lock throughout.
-        RmlUi::FLockedWorldContext Ctx(World);
-        if (!Ctx)
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.FindScreen(World);
+        if (!Screen)
         {
             return false;
         }
 
-        const int Mods = ModifiersFromContext(*Context);
-
-        if (Event.IsA<FMouseMovedEvent>())
+        FUIContext& UI = Screen->Context;
+        const uint8 Modifiers = HeldModifiers(*Context);
+        if (bMoved)
         {
-            // Raw accessors bypass UI-mode 0-pin; rescale RT space -> context space (panel stretches RT).
-            const double Cx = Context->GetMouseXRaw();
-            const double Cy = Context->GetMouseYRaw();
-            const auto   Dims = Ctx->GetDimensions();
-            const uint32 RTW  = Context->GetRenderTargetWidth();
-            const uint32 RTH  = Context->GetRenderTargetHeight();
-            const double Px = (RTW > 0) ? (Cx / double(RTW)) * double(Dims.x) : Cx;
-            const double Py = (RTH > 0) ? (Cy / double(RTH)) * double(Dims.y) : Cy;
-            bLastRmlMoveConsumed = !Ctx->ProcessMouseMove(int(Px), int(Py), Mods);
-            LastRmlMouseX = Cx;
-            LastRmlMouseY = Cy;
-            return bLastRmlMoveConsumed;
+            // The picture may be stretched to the panel that pages are laid out in.
+            const FVector2 Picture(float(Context->GetRenderTargetWidth()), float(Context->GetRenderTargetHeight()));
+            const bool bSized = Picture.x > 0.0f && Picture.y > 0.0f;
+            LastPageMouse = Mouse;
+            bLastPageMoveUsed = UI.MouseMove(bSized ? Mouse * UI.Size / Picture : Mouse, Modifiers);
+            return bLastPageMoveUsed;
         }
         if (Event.IsA<FMouseButtonPressedEvent>())
         {
-            FMouseButtonEvent& E = Event.As<FMouseButtonPressedEvent>();
-            return !Ctx->ProcessMouseButtonDown(ToRmlMouseButton(E.GetButton()), Mods);
+            return UI.MouseButton(ToPageButton(Event.As<FMouseButtonPressedEvent>().GetButton()), true, Modifiers);
         }
         if (Event.IsA<FMouseButtonReleasedEvent>())
         {
-            FMouseButtonEvent& E = Event.As<FMouseButtonReleasedEvent>();
-            return !Ctx->ProcessMouseButtonUp(ToRmlMouseButton(E.GetButton()), Mods);
+            return UI.MouseButton(ToPageButton(Event.As<FMouseButtonReleasedEvent>().GetButton()), false, Modifiers);
         }
         if (Event.IsA<FMouseScrolledEvent>())
         {
-            FMouseScrolledEvent& E = Event.As<FMouseScrolledEvent>();
-            // Rml expects positive=down.
-            return !Ctx->ProcessMouseWheel(-E.GetOffset(), Mods);
+            // Turning the wheel away scrolls up.
+            return UI.MouseWheel(FVector2(0.0f, -float(Event.As<FMouseScrolledEvent>().GetOffset())), Modifiers);
         }
-
         return false;
     }
 
-    bool FInputViewport::ForwardKeyEventToRmlUi(FEvent& Event)
+    bool FInputViewport::SendKeyToPages(FEvent& Event)
     {
-        RmlUi::FLockedWorldContext Ctx(World);
-        if (!Ctx)
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.FindScreen(World);
+        if (!Screen)
         {
             return false;
         }
-
-        if (Event.IsA<FKeyPressedEvent>())
-        {
-            FKeyPressedEvent& E = Event.As<FKeyPressedEvent>();
-            const Rml::Input::KeyIdentifier RmlKey = ToRmlKey(E.GetKeyCode());
-            if (RmlKey == Rml::Input::KI_UNKNOWN) return false;
-            return !Ctx->ProcessKeyDown(RmlKey, ModifiersFromKeyEvent(E));
-        }
-        if (Event.IsA<FKeyReleasedEvent>())
-        {
-            FKeyReleasedEvent& E = Event.As<FKeyReleasedEvent>();
-            const Rml::Input::KeyIdentifier RmlKey = ToRmlKey(E.GetKeyCode());
-            if (RmlKey == Rml::Input::KI_UNKNOWN) return false;
-            return !Ctx->ProcessKeyUp(RmlKey, ModifiersFromKeyEvent(E));
-        }
         if (Event.IsA<FCharInputEvent>())
         {
-            FCharInputEvent& E = Event.As<FCharInputEvent>();
-            return !Ctx->ProcessTextInput(Rml::Character(E.GetCodepoint()));
+            FString Text;
+            StringUtils::AppendUtf8(Text, Event.As<FCharInputEvent>().GetCodepoint());
+            return Screen->Context.TextInput(Text);
         }
-
-        return false;
+        const FKeyEvent& Key = Event.As<FKeyEvent>();
+        return Screen->Context.Key(Key.GetKeyCode(), Event.IsA<FKeyPressedEvent>(), HeldModifiers(Key));
     }
 
     FInputViewportRegistry::FInputViewportRegistry()

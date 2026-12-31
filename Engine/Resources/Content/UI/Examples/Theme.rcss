@@ -1,7 +1,7 @@
 /* Shared look for every sample here. Pull it in with <link type="text/rcss" href="Theme.rcss"/>. */
 /* RCSS has no @import and no var(); a <link> per stylesheet and classes in place of variables. */
 
-/* RmlUi ships no user-agent stylesheet, so EVERY element starts as display:inline. */
+/* An element is inline until a rule says otherwise. */
 /* Skip this and panels collapse into a smashed inline box that ignores width, padding and margin. */
 div { display: block; box-sizing: border-box; }
 span, img, input, select, textarea { box-sizing: border-box; }
@@ -154,7 +154,7 @@ progress { width: 100%; height: 14dp; background-color: #11111b; border-radius: 
 progress fill { height: 14dp; decorator: linear-gradient(to right, #a6e3a1, #94e2d5); border-radius: 7dp; }
 progress.warn fill { decorator: linear-gradient(to right, #fab387, #f38ba8); }
 
-/* Tabs. RmlUi routes <tab>/<panel> into the tabset's own tabs/panels containers. */
+/* Tabs. Each <tab> and <panel> ends up in the tabset's own tabs and panels containers. */
 tabset { display: block; }
 tabs { display: flex; flex-direction: row; gap: 6dp; margin-bottom: 16dp; }
 tab

@@ -17,6 +17,7 @@ namespace Lumina
     class FPrimitiveManager;
     class FSaveStorageOwner;
     class FContentPacks;
+    class FUIManager;
     class CFont;
     class FAssetRegistry;
     class FRenderManager;
@@ -111,6 +112,8 @@ namespace Lumina
         NODISCARD RUNTIME_API FTerrainStoreRegistry& GetTerrainStores() { return TerrainStores; }
         NODISCARD FSaveStorageOwner& GetSaveStorage() const { return *SaveStorage; }
         NODISCARD FContentPacks& GetContentPacks() const { return *ContentPacks; }
+        // Null in a process without user interface.
+        NODISCARD FUIManager* GetUserInterface() const { return UserInterface.Get(); }
         NODISCARD RUNTIME_API FFixedString GetProjectContentDirectory() const;
         NODISCARD RUNTIME_API FFixedString GetProjectScriptsDirectory() const;
         NODISCARD RUNTIME_API FFixedString GetProjectShadersDirectory() const;
@@ -262,6 +265,7 @@ namespace Lumina
         TUniquePtr<FPrimitiveManager> PrimitiveManager;
         TUniquePtr<FSaveStorageOwner> SaveStorage;
         TUniquePtr<FContentPacks>     ContentPacks;
+        TUniquePtr<FUIManager>        UserInterface;
         TStrongObjectPtr<CFont>       DefaultFont;
         
         FString                     ProjectName;

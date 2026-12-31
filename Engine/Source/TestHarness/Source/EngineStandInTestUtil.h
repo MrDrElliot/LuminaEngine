@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Engine/Engine.h"
+#include "UI/UIManager.h"
 
 namespace Lumina::TestUtil
 {
@@ -16,6 +17,10 @@ namespace Lumina::TestUtil
         }
 
         ~FEngineStandIn() override { Global::GEngine = Previous; }
+
+        // Pages behave as they do in a game and are never drawn.
+        void StartUserInterface() { UserInterface = MakeUnique<FUIManager>(false); }
+        void StopUserInterface() { UserInterface.Reset(); }
 
     private:
 

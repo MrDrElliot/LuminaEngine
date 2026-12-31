@@ -1,0 +1,626 @@
+#include "UIElement.h"
+
+#include "Containers/Algorithm.h"
+#include "UI/Core/UIContext.h"
+#include "UI/Core/UIControl.h"
+#include "UI/Core/UIAnimation.h"
+#include "UI/Core/UILayout.h"
+#include "UI/Core/UIPaint.h"
+#include "UI/Core/UIResources.h"
+
+namespace Lumina
+{
+    FUIElement::FUIElement(FUIContext& InContext, FName InTag) : Tag(InTag), Context(InContext) {}
+
+    FUIElement::~FUIElement()
+    {
+        for (FUIElement* Child = FirstChild; Child;)
+        {
+            FUIElement* Following = Child->Next;
+            Memory::Delete(Child);
+            Child = Following;
+        }
+    }
+
+    const FString* FUIElement::FindAttribute(FName Name) const
+    {
+        const int32 Index = Attributes.IndexOfByPredicate([&](const FUIAttribute& Entry) { return Entry.Name == Name; });
+        return Index >= 0 ? &Attributes[Index].Value : nullptr;
+    }
+
+    FStringView FUIElement::Attribute(FName Name, FStringView Default) const
+    {
+        const FString* Value = FindAttribute(Name);
+        return Value ? Value->View() : Default;
+    }
+
+    float FUIElement::NumberAttribute(FName Name, float Default) const
+    {
+        float Number = Default;
+        const FString* Value = FindAttribute(Name);
+        return Value && UIStyle::ParseFloat(Value->View(), Number) > 0 ? Number : Default;
+    }
+
+    void FUIElement::SetAttribute(FName Name, FStringView Value)
+    {
+        const int32 Index = Attributes.IndexOfByPredicate([&](const FUIAttribute& Entry) { return Entry.Name == Name; });
+        if (Index >= 0 && Attributes[Index].Value.View() == Value)
+        {
+            return;
+        }
+        FUIAttribute& Entry = Index >= 0 ? Attributes[Index] : Attributes.AddDefaultedGetRef();
+        const FString Old = std::move(Entry.Value);
+        Entry.Name = Name;
+        Entry.Value = FString(Value);
+        AttributeChanged(Name, Old, Value);
+    }
+
+    void FUIElement::AttributeChanged(FName Name, FStringView Old, FStringView Value)
+    {
+        if (Name == Context.Resources.Names.Id)
+        {
+            Id = FName(Value);
+        }
+        else if (Name == Context.Resources.Names.Class)
+        {
+            SetClasses(Value);
+        }
+        else if (Name == Context.Resources.Names.Style)
+        {
+            TVector<FUIPropertyDecl> Before;
+            TVector<FUIPropertyDecl> After;
+            TVector<FUIDiagnostic> Ignored;
+            const FName File = Document ? Document->Path : FName();
+            FUIStyleSheet::ParseInline(Old, File, Before, Ignored);
+            FUIStyleSheet::ParseInline(Value, File, After, Context.Problems);
+            for (const FUIPropertyDecl& Decl : Before)
+            {
+                if (!After.ContainsByPredicate([&](const FUIPropertyDecl& Other) { return Other.Prop == Decl.Prop; }))
+                {
+                    RemoveProperty(Decl.Prop);
+                }
+            }
+            for (const FUIPropertyDecl& Decl : After)
+            {
+                SetProperty(Decl.Prop, Decl.Value);
+            }
+        }
+        DirtyMatch();
+        if (Document && Document->Styles && Document->Styles->ReachesOthers(Name == Context.Resources.Names.Id ? Id : Name))
+        {
+            bChildrenMatchDirty = true;
+        }
+        if (Control)
+        {
+            Control->OnAttribute(Name);
+        }
+    }
+
+    void FUIElement::RemoveAttribute(FName Name)
+    {
+        const int32 Index = Attributes.IndexOfByPredicate([&](const FUIAttribute& Entry) { return Entry.Name == Name; });
+        if (Index >= 0)
+        {
+            const FString Old = std::move(Attributes[Index].Value);
+            Attributes.RemoveAt(Index);
+            AttributeChanged(Name, Old, {});
+        }
+    }
+
+
+    void FUIElement::SetClass(FName Name, bool bOn)
+    {
+        if (Name.IsNone() || HasClass(Name) == bOn)
+        {
+            return;
+        }
+        if (bOn)
+        {
+            Classes.Add(Name);
+        }
+        else
+        {
+            Classes.Remove(Name);
+        }
+        DirtyMatch();
+        if (Document && Document->Styles && Document->Styles->ReachesOthers(Name))
+        {
+            bChildrenMatchDirty = true;
+        }
+    }
+
+    void FUIElement::SetClasses(FStringView Names)
+    {
+        TVector<FName, 8> Wanted;
+        StringUtils::ForEachPart(Names, ' ', [&](FStringView Name)
+        {
+            if (!Name.TrimStartAndEnd().IsEmpty())
+            {
+                Wanted.AddUnique(FName(Name.TrimStartAndEnd()));
+            }
+            return true;
+        });
+        const TVector<FName, 4> Before = Classes;
+        for (const FName Name : Before)
+        {
+            SetClass(Name, Wanted.Contains(Name));
+        }
+        for (const FName Name : Wanted)
+        {
+            SetClass(Name, true);
+        }
+    }
+
+    void FUIElement::SetPseudo(EUIPseudo State, bool bOn)
+    {
+        if (HasPseudo(State) == bOn)
+        {
+            return;
+        }
+        Pseudo = uint16(bOn ? Pseudo | uint16(State) : Pseudo & ~uint16(State));
+        DirtyMatch();
+        if (Document && Document->Styles && Document->Styles->ReachesOthers(State))
+        {
+            bChildrenMatchDirty = true;
+        }
+    }
+
+    const FUIValue* FUIElement::FindProperty(EUIProp Prop) const
+    {
+        const int32 Index = Inline.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; });
+        return Index >= 0 ? &Inline[Index].Value : Definition ? Definition->Find(Prop) : nullptr;
+    }
+
+    void FUIElement::SetProperty(EUIProp Prop, const FUIValue& Value)
+    {
+        const int32 Index = Inline.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; });
+        if (Index >= 0)
+        {
+            if (Inline[Index].Value == Value)
+            {
+                return;
+            }
+            Inline[Index].Value = Value;
+        }
+        else
+        {
+            Inline.Add({ Prop, Value });
+        }
+        DirtyCompute();
+    }
+
+    bool FUIElement::SetProperty(FStringView Name, FStringView Value)
+    {
+        TVector<FUIPropertyDecl> Decls;
+        if (!UIStyle::ParseDeclaration(Name, Value, Decls, Document ? Document->Path : FName()))
+        {
+            return false;
+        }
+        for (const FUIPropertyDecl& Decl : Decls)
+        {
+            SetProperty(Decl.Prop, Decl.Value);
+        }
+        return true;
+    }
+
+    void FUIElement::RemoveProperty(EUIProp Prop)
+    {
+        if (Inline.RemoveAll([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; }) > 0)
+        {
+            DirtyCompute();
+        }
+    }
+
+    bool FUIElement::RemoveProperty(FStringView Name)
+    {
+        TVector<EUIProp> Props;
+        if (!UIStyle::ExpandProperty(Name, Props))
+        {
+            return false;
+        }
+        for (const EUIProp Prop : Props)
+        {
+            RemoveProperty(Prop);
+        }
+        return true;
+    }
+
+    void FUIElement::SetText(FStringView NewText)
+    {
+        if (Text.View() != NewText)
+        {
+            Text = FString(NewText);
+            bPaintDirty = true;
+            DirtyLayout();
+        }
+    }
+
+    void FUIElement::SetInnerMarkup(FStringView Markup)
+    {
+        RemoveChildren();
+        if (!Markup.IsEmpty())
+        {
+            const TSharedPtr<const FUIMarkup> Parsed = FUIMarkup::ParseFragment(Markup, Document ? Document->Path : FName(), Context.Problems);
+            Context.BuildChildren(*this, Parsed->Body, Parsed);
+        }
+    }
+
+    FString FUIElement::InnerMarkup() const
+    {
+        FString Out;
+        for (const FUIElement* Child = FirstChild; Child; Child = Child->Next)
+        {
+            if (!Child->bInternal)
+            {
+                Child->WriteMarkup(Out);
+            }
+        }
+        return Out;
+    }
+
+    void FUIElement::WriteMarkup(FString& Out) const
+    {
+        if (bText)
+        {
+            Out.Append(UIMarkup::Encode(Text));
+            return;
+        }
+        Out.AppendChar('<');
+        Out.Append(*Tag);
+        for (const FUIAttribute& Entry : Attributes)
+        {
+            if (Entry.Name != Context.Resources.Names.Class)
+            {
+                Out.Append(Format(" {}=\"{}\"", Entry.Name, UIMarkup::Encode(Entry.Value)));
+            }
+        }
+        if (!Classes.IsEmpty())
+        {
+            Out.Append(" class=\"");
+            for (int32 Index = 0; Index < Classes.Num(); ++Index)
+            {
+                Out.Append(Index > 0 ? " " : "");
+                Out.Append(*Classes[Index]);
+            }
+            Out.AppendChar('"');
+        }
+        const FString Inside = InnerMarkup();
+        if (Inside.IsEmpty())
+        {
+            Out.Append(" />");
+            return;
+        }
+        Out.Append(Format(">{}</{}>", Inside, Tag));
+    }
+
+    void FUIElement::InsertChild(FUIElement* Child, FUIElement* Before)
+    {
+        LUMINA_ASSERT(!Child->Parent && (!Before || Before->Parent == this));
+        if (!Before && !Child->bInternal)
+        {
+            Before = LastChild;
+            while (Before && Before->bInternal && Before->Prev && Before->Prev->bInternal)
+            {
+                Before = Before->Prev;
+            }
+            Before = Before && Before->bInternal ? Before : nullptr;
+        }
+        Child->Parent = this;
+        Child->Next = Before;
+        Child->Prev = Before ? Before->Prev : LastChild;
+        (Child->Prev ? Child->Prev->Next : FirstChild) = Child;
+        (Before ? Before->Prev : LastChild) = Child;
+        if (Child->Document != Document)
+        {
+            Child->ForEachBelow([&](FUIElement& Element) { Element.Document = Document; });
+        }
+
+        Child->bMatchDirty = false;
+        Child->DirtyMatch();
+        Child->bChildrenMatchDirty = Child->FirstChild != nullptr;
+        if (Document && Document->Styles && Document->Styles->HasSiblingRules())
+        {
+            DirtyMatch();
+            bChildrenMatchDirty = true;
+        }
+        Child->bLayoutDirty = true;
+        if (!Child->bInternal)
+        {
+            DirtyLayout();
+        }
+        DirtyStack();
+    }
+
+    void FUIElement::Remove()
+    {
+        if (!Parent)
+        {
+            return;
+        }
+        FUIElement* Old = Parent;
+        (Prev ? Prev->Next : Old->FirstChild) = Next;
+        (Next ? Next->Prev : Old->LastChild) = Prev;
+        if (Old->FocusChild == this)
+        {
+            Old->FocusChild = nullptr;
+        }
+        Parent = Next = Prev = nullptr;
+        OffsetParent = nullptr;
+        if (Document && Document->Styles && Document->Styles->HasSiblingRules())
+        {
+            Old->DirtyMatch();
+            Old->bChildrenMatchDirty = true;
+        }
+        if (!bInternal)
+        {
+            Old->DirtyLayout();
+        }
+        Old->DirtyStack();
+    }
+
+    void FUIElement::RemoveChildren()
+    {
+        for (FUIElement* Child = FirstChild; Child;)
+        {
+            FUIElement* Following = Child->Next;
+            if (!Child->bInternal)
+            {
+                Context.Destroy(*Child);
+            }
+            Child = Following;
+        }
+    }
+
+    FUIElement* FUIElement::FirstElement() const
+    {
+        FUIElement* Child = FirstChild;
+        while (Child && (Child->bText || Child->bInternal))
+        {
+            Child = Child->Next;
+        }
+        return Child;
+    }
+
+    FUIElement* FUIElement::NextElement() const
+    {
+        FUIElement* Sibling = Next;
+        while (Sibling && (Sibling->bText || Sibling->bInternal))
+        {
+            Sibling = Sibling->Next;
+        }
+        return Sibling;
+    }
+
+    FUIElement* FUIElement::PreviousElement() const
+    {
+        FUIElement* Sibling = Prev;
+        while (Sibling && (Sibling->bText || Sibling->bInternal))
+        {
+            Sibling = Sibling->Prev;
+        }
+        return Sibling;
+    }
+
+    FUIElement* FUIElement::FindById(FName InId)
+    {
+        FUIElement* Found = nullptr;
+        ForEachBelow([&](FUIElement& Element) { Found = !Found && Element.Id == InId ? &Element : Found; });
+        return Found;
+    }
+
+    FUIElement* FUIElement::Query(FStringView Selectors)
+    {
+        TVector<FUISelector> Parsed;
+        if (!FUIStyleSheet::ParseSelectors(Selectors, Parsed))
+        {
+            Context.Problems.Add({ false, Format("Query selector '{}' is empty or malformed", Selectors) });
+            return nullptr;
+        }
+        FUIElement* Found = nullptr;
+        ForEachBelow([&](FUIElement& Element)
+        {
+            if (!Found && &Element != this && !Element.bText && Algo::AnyOf(Parsed, [&](const FUISelector& Selector) { return Selector.Matches(Element, this); }))
+            {
+                Found = &Element;
+            }
+        });
+        return Found;
+    }
+
+    bool FUIElement::IsInside(const FUIElement* Ancestor) const
+    {
+        for (const FUIElement* Element = this; Element; Element = Element->Parent)
+        {
+            if (Element == Ancestor)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool FUIElement::IsShown() const
+    {
+        for (const FUIElement* Element = this; Element; Element = Element->Parent)
+        {
+            if (!Element->bText && (Element->Style.Box.Display == EUIDisplay::None || !Element->Style.Paint.bVisible))
+            {
+                return false;
+            }
+        }
+        return Document && Document->bVisible;
+    }
+
+    void FUIElement::DirtyMatch()
+    {
+        if (bText)
+        {
+            return;
+        }
+        bMatchDirty = true;
+        for (FUIElement* Ancestor = Parent; Ancestor && !Ancestor->bBelowStyleDirty; Ancestor = Ancestor->Parent)
+        {
+            Ancestor->bBelowStyleDirty = true;
+        }
+    }
+
+    void FUIElement::DirtyCompute()
+    {
+        bComputeDirty = true;
+        for (FUIElement* Ancestor = Parent; Ancestor && !Ancestor->bBelowStyleDirty; Ancestor = Ancestor->Parent)
+        {
+            Ancestor->bBelowStyleDirty = true;
+        }
+    }
+
+    void FUIElement::DirtyLayout()
+    {
+        for (FUIElement* Element = this; Element; Element = Element->Parent)
+        {
+            Element->bLayoutDirty = true;
+            // Nothing inside of what is not displayed can be seen, and it is laid out in full once it is.
+            if (Element->bStyled && Element->Style.Box.Display == EUIDisplay::None)
+            {
+                return;
+            }
+        }
+    }
+
+    void FUIElement::DirtyPaint()
+    {
+        bPaintDirty = true;
+        if (Document)
+        {
+            Document->bPaintDirty = true;
+        }
+    }
+
+    void FUIElement::DirtyStack()
+    {
+        for (FUIElement* Element = this; Element; Element = Element->Parent)
+        {
+            if (Element->bOwnStack || !Element->Parent)
+            {
+                Element->bStackDirty = true;
+                break;
+            }
+        }
+        DirtyOffsets();
+    }
+
+    void FUIElement::DirtyOffsets()
+    {
+        if (Document)
+        {
+            Document->bOffsetsDirty = true;
+            Document->bPaintDirty = true;
+        }
+    }
+
+    FUIUnits FUIElement::Units() const
+    {
+        const FUIElement& Styled = bText && Parent ? *Parent : *this;
+        FUIUnits Units;
+        Units.FontSize = Styled.Style.Font.Size;
+        Units.RootFontSize = Document && Document->Root ? Document->Root->Style.Font.Size : Units.RootFontSize;
+        Units.DpRatio = Context.DpRatio;
+        Units.ViewWidth = Context.Size.x;
+        Units.ViewHeight = Context.Size.y;
+        return Units;
+    }
+
+    void FUIElement::ScrollTo(FVector2 To)
+    {
+        const FVector2 Most = ScrollSize() - ClientSize();
+        const FVector2 Clamped(Math::Clamp(Math::Round(To.x), 0.0f, Math::Max(Most.x, 0.0f)), Math::Clamp(Math::Round(To.y), 0.0f, Math::Max(Most.y, 0.0f)));
+        if (Clamped != ScrollOffset)
+        {
+            ScrollOffset = Clamped;
+            DirtyOffsets();
+            FUIElementEvent Event;
+            Event.Id = EUIEvent::Scroll;
+            Context.Queue(*this, Event);
+        }
+    }
+
+    void FUIElement::ScrollIntoView()
+    {
+        const FVector2 Extent = Box.BorderSize();
+        const auto Nearest = [](float Start, float End)
+        {
+            if (Start >= 0.0f && End <= 0.0f)
+            {
+                return 0.0f;
+            }
+            return Math::Abs(Start) < Math::Abs(End) ? Start : End;
+        };
+        for (FUIElement* Outer = Parent; Outer; Outer = Outer->Parent)
+        {
+            const bool bX = Outer->Style.Box.OverflowX >= EUIOverflow::Auto;
+            const bool bY = Outer->Style.Box.OverflowY >= EUIOverflow::Auto;
+            const FVector2 Client = Outer->ClientSize();
+            const FVector2 Start = Absolute - Outer->Absolute - Outer->Box.PaddingOffset();
+            const FVector2 End = Start + Extent - Client;
+            const FVector2 Delta(bX ? Nearest(Start.x, End.x) : 0.0f, bY ? Nearest(Start.y, End.y) : 0.0f);
+            if (Delta.x != 0.0f || Delta.y != 0.0f)
+            {
+                Outer->ScrollTo(Outer->ScrollOffset + Delta);
+                Context.UpdateDocument(*Document);
+            }
+        }
+    }
+
+    bool FUIElement::Project(FVector2& Point) const
+    {
+        if (!Transform)
+        {
+            return true;
+        }
+        if (!Transform->bInvertible)
+        {
+            return false;
+        }
+        // The point is a line into the page, which is followed to where it meets the plane of the element.
+        const FVector4 Near = Transform->Inverse * FVector4(Point.x, Point.y, -10.0f, 1.0f);
+        const FVector4 Far = Transform->Inverse * FVector4(Point.x, Point.y, 10.0f, 1.0f);
+        const FVector3 From = FVector3(Near.x, Near.y, Near.z) / Near.w;
+        const FVector3 Ray = FVector3(Far.x, Far.y, Far.z) / Far.w - From;
+        if (Math::Abs(Ray.z) <= 1.0f)
+        {
+            return false;
+        }
+        const FVector3 Hit = From + Ray * (-From.z / Ray.z);
+        Point = FVector2(Hit.x, Hit.y);
+        return true;
+    }
+
+    bool FUIElement::Contains(FVector2 Point) const
+    {
+        if (!Project(Point))
+        {
+            return false;
+        }
+        const auto Hits = [&](const FUIBox& Area, FVector2 Corner)
+        {
+            const FVector2 End = Corner + Area.BorderSize();
+            return Point.x >= Corner.x && Point.x <= End.x && Point.y >= Corner.y && Point.y <= End.y;
+        };
+        return Hits(Box, Absolute) || Algo::AnyOf(ExtraBoxes, [&](const FUIPlacedBox& Extra) { return Hits(Extra.Box, Absolute + Extra.Offset); });
+    }
+
+    FUIElement* FUIElement::ScrollableAncestor()
+    {
+        for (FUIElement* Element = this; Element; Element = Element->Parent)
+        {
+            const FVector2 Client = Element->ClientSize();
+            const FVector2 Whole = Element->ScrollSize();
+            const bool bX = Element->Style.Box.OverflowX >= EUIOverflow::Auto && Whole.x > Client.x;
+            const bool bY = Element->Style.Box.OverflowY >= EUIOverflow::Auto && Whole.y > Client.y;
+            if (bX || bY || Element->Style.Paint.bOverscrollContain)
+            {
+                return Element;
+            }
+        }
+        return nullptr;
+    }
+}

@@ -1,6 +1,6 @@
 #include "Includes/UIMaterialGlobals.slang"
 
-// Output is premultiplied to match RmlUi's (One, OneMinusSrcAlpha) blend.
+// Output is premultiplied, as everything a page draws is.
 
 struct PSInput
 {

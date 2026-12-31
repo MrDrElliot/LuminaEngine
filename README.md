@@ -424,7 +424,6 @@ build without regenerating anything.
 | -------------------- | ------------------------------------------ | ---------------------------------------- |
 | `Tracy` | Tracy CPU/GPU profiler (`LUMINA_PROFILE_*`) | Debug + Development; **off** in Shipping |
 | `GpuProfiling` | GPU timing query pools and their readback | Debug + Development; **off** in Shipping |
-| `RmlUiProfiling` | RmlUi's own Tracy zones, one per element, property and text run | **off**; needs `Tracy` |
 | `Validation` | Vulkan validation + sync layers | Debug only |
 | `GpuValidation` | GPU-assisted validation inside every shader | **off** everywhere; `--gpuvalidation` toggles at runtime |
 | `Aftermath` | NVIDIA Nsight Aftermath GPU crash dumps | NVIDIA hosts, Debug + Development |
@@ -563,7 +562,7 @@ Listed alphabetically.
 | BugSplat | Crash and minidump upload to the engine's crash database |
 | DPDK | Source of the vectorized memcpy in `Engine/Source/Runtime/Source/Memory/Memcpy.h`; vendored for its license only |
 | ENet | Reliable UDP transport behind the networking plugin |
-| FreeType | Font outlines for RmlUi, world-space text, and editor text |
+| FreeType | Font outlines for user interface, world-space text, and editor text |
 | GLFW | Multi-platform window and input library for OpenGL and Vulkan |
 | GoogleTest | C++ testing framework with assertions, fixtures, and test discovery |
 | ImGui | Immediate-mode GUI for rapid tool development |
@@ -576,7 +575,6 @@ Listed alphabetically.
 | NVIDIA Nsight Perf | GPU counter collection behind the hardware profiler plugin |
 | Recast & Detour | Navigation mesh generation and pathfinding |
 | RenderDoc | Graphics debugger integration for frame capture and analysis |
-| RmlUi | Retained HTML/CSS-style UI for game interfaces |
 | Slang | Modern shader language and compiler with SPIR-V / HLSL output |
 | stb_image | Single-header image loading library |
 | Tracy | Real-time frame profiler with sampling, GPU zones, and lock contention tracking |

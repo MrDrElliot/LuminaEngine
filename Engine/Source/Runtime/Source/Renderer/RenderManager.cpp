@@ -26,7 +26,7 @@
 #include "Core/Windows/Window.h"
 #include "Core/Profiler/Profile.h"
 #include "Tools/UI/ImGui/ImGuiRenderer.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 #include "World/Scene/RenderScene/RenderScene.h"
@@ -891,7 +891,10 @@ namespace Lumina
             {
                 LUMINA_PROFILE_SECTION_COLORED("Editor UI", tracy::Color::SlateBlue1);
                 RHI::CmdBeginMarker(CL, "Editor UI");
-                RmlUi::RenderEditorContexts(CL);
+                if (FUIManager* Pages = FUIManager::TryGet())
+                {
+                    Pages->RenderPreviews(CL);
+                }
                 RHI::CmdEndMarker(CL);
             }
             #endif

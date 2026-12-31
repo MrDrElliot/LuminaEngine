@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 
-#include "UI/WorldUIContext.h"
+#include "UI/WorldUI.h"
 
 using namespace Lumina;
 
 TEST(WidgetRenderCursor, RotatesIndependentlyPerWorld)
 {
-    FWorldUIContext WorldA;
-    FWorldUIContext WorldB;
+    FWorldUI WorldA;
+    FWorldUI WorldB;
     constexpr uint32 JobCount = 3;
 
     EXPECT_EQ(WorldA.NextWidgetRenderStart(JobCount), 0u);
@@ -22,7 +22,7 @@ TEST(WidgetRenderCursor, RotatesIndependentlyPerWorld)
 
 TEST(WidgetRenderCursor, ClampsWhenJobCountShrinks)
 {
-    FWorldUIContext World;
+    FWorldUI World;
     World.NextWidgetRenderStart(5);
     World.NextWidgetRenderStart(5);
     World.NextWidgetRenderStart(5);

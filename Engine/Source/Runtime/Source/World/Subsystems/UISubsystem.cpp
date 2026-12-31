@@ -1,20 +1,50 @@
 #include "World/Subsystems/UISubsystem.h"
-#include "UI/UIScript.h"
 
-#include "Core/Delegates/ScriptDelegate.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIObjectModel.h"
+#include "UI/UIScreen.h"
+#include "UI/UIScript.h"
 #include "World/Subsystems/CameraSubsystem.h"
 #include "World/World.h"
 
 namespace Lumina
 {
-    using RmlUi::AsPtr;
-    using RmlUi::FromPtr;
+    namespace
+    {
+        void PassWritten(FScriptCallbackOwner& Callback, const FUIValueModel& Model, int32 Value, const FUIData& Written)
+        {
+            const EUIVarType Type = Model.GetType(Value);
+            const FString Text = Type == EUIVarType::String ? Written.AsText() : FString();
+            FUIDataSet Set;
+            Set.Field = Value;
+            Set.Type = int32(Type);
+            Set.Number = Type == EUIVarType::String ? 0.0 : Written.AsNumber();
+            Set.Str = *Text;
+            Set.StrLen = Text.Len();
+            Callback.Invoke(reinterpret_cast<uint64>(&Set));
+        }
+
+        void PassCommand(FScriptCallbackOwner& Callback, int32 Command, TSpan<const FUIData> Arguments)
+        {
+            TVector<FString, 8> Texts;
+            TVector<FUIArg, 8> Args;
+            for (const FUIData& Argument : Arguments)
+            {
+                Texts.Add(Argument.AsText());
+            }
+            for (const FString& Text : Texts)
+            {
+                Args.Add({ *Text, Text.Len() });
+            }
+            const FUIDataEvent Event{ Command, Args.Num(), Args.GetData() };
+            Callback.Invoke(reinterpret_cast<uint64>(&Event));
+        }
+    }
 
     FVector2 CUISubsystem::GetLayoutSize()
     {
-        const FUIntVector2 Size = RmlUi::GetWorldLayoutSize(GetWorld());
-        return FVector2((float)Size.x, (float)Size.y);
+        FUIManager* Manager = FUIManager::TryGet();
+        const FUIntVector2 Size = Manager ? Manager->GetLayoutSize(*GetWorld()) : FUIntVector2(0, 0);
+        return FVector2(float(Size.x), float(Size.y));
     }
 
     FVector2 CUISubsystem::ScreenToLayout(FVector2 ScreenPosition)
@@ -34,101 +64,142 @@ namespace Lumina
 
     bool CUISubsystem::IsCursorOverUI()
     {
-        return RmlUi::IsCursorOverWorldUI(GetWorld());
+        const FUIPageLock Pages;
+        const FUIScreen* Screen = Pages.FindScreen(GetWorld());
+        const FUIElement* Hovered = Screen ? Screen->Context.GetHovered() : nullptr;
+        // The page itself covers the whole screen.
+        return Hovered && Hovered != Hovered->Document->Root;
     }
 
     SUIDocument CUISubsystem::LoadDocument(const FString& Path)
     {
-        return FromPtr<SUIDocument>(RmlUi::LoadScreenDocument(GetWorld(), Path));
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.OpenScreen(GetWorld());
+        const FUIDocument* Page = Screen ? Screen->Load(FName(Path)) : nullptr;
+        return { Page ? Page->Root->Handle : 0 };
     }
 
     SUIDocument CUISubsystem::LoadDocumentFromMemory(const FString& Rml, const FString& SourceUrl)
     {
-        return FromPtr<SUIDocument>(RmlUi::LoadScreenDocumentFromMemory(GetWorld(), Rml, SourceUrl));
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.OpenScreen(GetWorld());
+        const FUIDocument* Page = Screen ? Screen->LoadMarkup(Rml, FName(SourceUrl)) : nullptr;
+        return { Page ? Page->Root->Handle : 0 };
     }
 
     void CUISubsystem::UnloadDocument(SUIDocument Document)
     {
-        RmlUi::UnloadScreenDocument(GetWorld(), AsPtr(Document));
+        const FUIPageLock Pages;
+        if (FUIDocument* Page = Pages.Find(Document))
+        {
+            Page->Context.Unload(*Page);
+        }
     }
 
     SUIEventListener CUISubsystem::AddEventListener(SUIElement Element, const FString& EventType)
     {
-        return FromPtr<SUIEventListener>(RmlUi::AddElementEventListener(GetWorld(), AsPtr(Element), EventType));
+        const FUIPageLock Pages;
+        FUIElement* Target = Pages.Find(Element);
+        return Target ? Pages.ScreenOf(Element.Handle)->Listen(*Target, EventType) : SUIEventListener();
     }
 
     void CUISubsystem::RemoveEventListener(SUIEventListener Listener)
     {
-        RmlUi::RemoveElementEventListener(GetWorld(), AsPtr(Listener));
+        const FUIPageLock Pages;
+        if (FUIScreen* Screen = Pages.ScreenOf(Listener.Handle))
+        {
+            Screen->Unlisten(Listener);
+        }
     }
 
     SUIEventListener CUISubsystem::AddEventHandler(SUIElement Element, const FString& EventType, FUIEventHandler Handler)
     {
-        void* Listener = Handler ? RmlUi::AddElementEventListener(GetWorld(), AsPtr(Element), EventType) : nullptr;
-        if (Listener == nullptr)
+        const FUIPageLock Pages;
+        const SUIEventListener Listener = Handler ? AddEventListener(Element, EventType) : SUIEventListener();
+        if (Listener.Handle == 0)
         {
             return {};
         }
-
-        auto* Event = static_cast<TScriptDelegate<RmlUi::FUIEventData>*>(static_cast<FScriptDelegateBase*>(RmlUi::GetElementEventListenerDelegate(Listener)));
-        Event->AddLambda([Handler = Move(Handler)](const RmlUi::FUIEventData& Data)
+        Pages.ScreenOf(Listener.Handle)->Listeners.Find(Listener.Handle)->Get()->AddLambda([Handler = Move(Handler)](const FUIEventData& Data)
         {
+            const auto Holds = [&Data](EUIModifier Modifier) { return (Data.Modifiers & Modifier) != 0; };
             FUIEvent Native;
-            Native.Current       = FromPtr<SUIElement>(Data.CurrentElement);
-            Native.Target        = FromPtr<SUIElement>(Data.TargetElement);
+            Native.Current       = Data.CurrentElement;
+            Native.Target        = Data.TargetElement;
             Native.Mouse         = FVector2(Data.MouseX, Data.MouseY);
             Native.MouseButton   = Data.MouseButton;
             Native.KeyIdentifier = Data.KeyIdentifier;
-            Native.bCtrl         = (Data.Modifiers & 0x1) != 0;
-            Native.bShift        = (Data.Modifiers & 0x2) != 0;
-            Native.bAlt          = (Data.Modifiers & 0x4) != 0;
-            Native.bMeta         = (Data.Modifiers & 0x8) != 0;
+            Native.bCtrl         = Holds(UIControlKey);
+            Native.bShift        = Holds(UIShiftKey);
+            Native.bAlt          = Holds(UIAltKey);
+            Native.bMeta         = Holds(UIMetaKey);
             Handler(Native);
         });
-        return FromPtr<SUIEventListener>(Listener);
+        return Listener;
     }
 
     SUIDataModel CUISubsystem::BindObject(CObject* Object, const FString& Name)
     {
-        Rml::Context* Context = RmlUi::GetContextForWorld(GetWorld());
-        if (Object == nullptr || Context == nullptr)
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Object ? Pages.OpenScreen(GetWorld()) : nullptr;
+        if (!Screen)
         {
             return {};
         }
-
         const FString ModelName = Name.IsEmpty() ? UIBinding::ModelName(Object->GetClass()) : Name;
-        void* Model = RmlUi::CreateObjectModel(Context, FStringView(*ModelName, ModelName.Len()), Object, false);
-        if (Model == nullptr)
+        const auto Model = MakeShared<FUIObjectModel>(FName(ModelName), *Object, false);
+        if (!Screen->AddObject(Model))
         {
             return {};
         }
-        BoundObjects.Add({ Model, TStrongObjectPtr<CObject>(Object) });
-        return FromPtr<SUIDataModel>(Model);
+        const uint64 Handle = NextBoundObject++;
+        BoundObjects.Add({ Handle, Model, TStrongObjectPtr<CObject>(Object) });
+        return { Handle };
+    }
+
+    void CUISubsystem::Release(FBoundObject& Bound)
+    {
+        const FUIPageLock Pages;
+        Bound.Model->Release();
+        if (FUIScreen* Screen = Pages.FindScreen(GetWorld()))
+        {
+            Screen->RemoveObject(*Bound.Model);
+        }
     }
 
     void CUISubsystem::UnbindObject(SUIDataModel Model)
     {
-        void* Ptr = AsPtr(Model);
-        const int32 Index = BoundObjects.IndexOfByPredicate([Ptr](const FBoundObject& Bound) { return Bound.Model == Ptr; });
-        if (Index == Constants::kIndexNone)
+        const int32 Index = BoundObjects.IndexOfByPredicate([&](const FBoundObject& Bound) { return Bound.Handle == Model.Handle; });
+        if (Index != Constants::kIndexNone)
         {
-            return;
+            Release(BoundObjects[Index]);
+            BoundObjects.RemoveAtSwap(Index);
         }
-        RmlUi::DestroyObjectModel(Ptr);
-        BoundObjects.RemoveAtSwap(Index);
     }
 
     void CUISubsystem::OnTeardown()
     {
-        for (const FBoundObject& Bound : BoundObjects)
+        for (FBoundObject& Bound : BoundObjects)
         {
-            RmlUi::DestroyObjectModel(Bound.Model);
+            Release(Bound);
         }
         BoundObjects.Reset();
     }
 
     SUIDataModel CUISubsystem::CreateDataModel(const FString& Name, SScriptCallback OnSet, SScriptCallback OnEvent)
     {
-        return FromPtr<SUIDataModel>(RmlUi::CreateDataModel(GetWorld(), Name, OnSet, OnEvent));
+        // These let go of the script's side whether or not a model comes of it.
+        const auto Set = MakeShared<FScriptCallbackOwner>(OnSet);
+        const auto Event = MakeShared<FScriptCallbackOwner>(OnEvent);
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.OpenScreen(GetWorld());
+        if (!Screen)
+        {
+            return {};
+        }
+        const auto Model = MakeShared<FUIValueModel>(FName(Name));
+        Model->OnWritten = [Set, &Values = *Model](int32 Value, const FUIData& Written) { PassWritten(*Set, Values, Value, Written); };
+        Model->OnCommand = [Event](int32 Command, TSpan<const FUIData> Arguments) { PassCommand(*Event, Command, Arguments); };
+        return Screen->AddModel(Model);
     }
 }

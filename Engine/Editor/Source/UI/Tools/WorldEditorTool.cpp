@@ -36,7 +36,7 @@
 #include "Input/InputActionMap.h"
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 #include "Memory/SmartPtr.h"
 #include "Core/Math/Math.h"
 #include "Scripting/DotNet/DotNetHost.h"
@@ -1552,7 +1552,7 @@ namespace Lumina
         }
 
         // The camera-preview grip flag is set by the overlay below, so it lags one frame.
-        if (!bModeOwnsInput && !bCameraOwnsInput && !CameraPreview.bMouseOver && !AreVisualizersCapturingInput() && ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) && !RmlUi::WorldUIWantsMouse(World.Get()))
+        if (!bModeOwnsInput && !bCameraOwnsInput && !CameraPreview.bMouseOver && !AreVisualizersCapturingInput() && ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) && !FUIManager::TryGet()->WantsMouse(*World))
         {
             uint32 PickerWidth = World->GetRenderer()->GetRenderExtent().x;
             uint32 PickerHeight = World->GetRenderer()->GetRenderExtent().y;

@@ -1,0 +1,2354 @@
+﻿#include "UIDocumentEditorTool.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
+#include "Config/Config.h"
+#include "Core/Delegates/CoreDelegates.h"
+#include "Core/Object/ObjectCore.h"
+#include "Settings/EditorSettings.h"
+#include "UI/CodeEditor/CodeDrop.h"
+#include "UI/Tools/EditorToolContext.h"
+#include "FileSystem/FileSystem.h"
+#include "Log/Log.h"
+#include "Renderer/RenderManager.h"
+#include "Renderer/RHITexture.h"
+#include "Tools/UI/ImGui/ImGuiFonts.h"
+#include "Tools/UI/ImGui/ImGuiRenderer.h"
+#include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiXNumeric.h"
+#include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "UI/Core/UIStyleSheet.h"
+#include "UI/UIPreview.h"
+#include "UI/CodeEditor/CodeEditorPreferences.h"
+#include "UI/CodeEditor/Languages/RmlKnowledge.h"
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <climits>
+#include <cmath>
+#include "Containers/StringFormat.h"
+#include "Tools/UI/ImGui/EditorColors.h"
+
+namespace Lumina
+{
+    namespace UIDocumentEditorInternal
+    {
+        const char* RmlEditorWindowName    = "RmlEditor";
+        const char* RmlPreviewWindowName   = "RmlPreview";
+        const char* RmlHierarchyWindowName = "RmlHierarchy";
+        const char* RmlInspectorWindowName = "RmlInspector";
+        const char* RmlDataWindowName      = "RmlData";
+
+        // Section headings were an ImVec4 literal repeated at every call site.
+        constexpr ImVec4 kSectionHeader{0.60f, 0.85f, 1.00f, 1.00f};
+
+        void SectionHeader(const char* Icon, const char* Label)
+        {
+            ImGui::TextColored(kSectionHeader, "%s %s", Icon, Label);
+        }
+
+        FString DisplayNameFromPath(FStringView Path)
+        {
+            const FStringView Name = VFS::FileName(Path);
+            return FString(Name.GetData(), Name.Len());
+        }
+
+        // Standard 16 by 9 game-UI resolutions plus 4K, with index 0 meaning fit to pane.
+        struct FResolutionPreset
+        {
+            const char* Label;
+            uint32      Width;
+            uint32      Height;
+        };
+        const FResolutionPreset ResolutionPresets[] =
+        {
+            { "Fit to pane",   0u,    0u    },
+            { "1280x720",      1280u, 720u  },
+            { "1920x1080",     1920u, 1080u },
+            { "2560x1440",     2560u, 1440u },
+            { "3840x2160",     3840u, 2160u },
+            { "Custom",        0u,    0u    },
+        };
+        constexpr int CustomPresetIndex = (int)(sizeof(ResolutionPresets) / sizeof(ResolutionPresets[0])) - 1;
+
+
+        // SourceUrl stays the .rcss path, so relative references resolve from its own folder.
+        std::string BuildStylesheetSpecimen(const std::string& Rcss)
+        {
+            std::string Doc;
+            Doc.reserve(Rcss.size() + 2400);
+            Doc += "<rml><head>\n<style>\n";
+            Doc += Rcss;
+            Doc +=
+                "\n</style>\n<style>\n"
+                // The context root already carries the default family, and naming an unregistered one logs per frame.
+                "body { padding: 22dp; }\n"
+                ".spec-label { display:block; font-size:11dp; color:#6c7086; text-transform:uppercase; letter-spacing:1dp; margin-top:16dp; margin-bottom:6dp; }\n"
+                ".spec-row { display:flex; flex-direction:row; align-items:center; }\n"
+                ".spec-row > * { margin-right:8dp; }\n"
+                "</style>\n</head>\n<body>\n"
+                "<div class=\"h1\">Heading One</div>\n"
+                "<div class=\"h2\">Heading Two</div>\n"
+                "<p>The quick brown fox jumps. "
+                "<span class=\"text-primary\">primary</span> "
+                "<span class=\"text-success\">success</span> "
+                "<span class=\"text-warning\">warning</span> "
+                "<span class=\"text-danger\">danger</span> "
+                "<span class=\"text-muted\">muted</span></p>\n"
+                "<div class=\"spec-label\">Buttons</div>\n"
+                "<div class=\"spec-row\">"
+                "<button class=\"btn\">Default</button>"
+                "<button class=\"btn btn-primary\">Primary</button>"
+                "<button class=\"btn btn-danger\">Danger</button>"
+                "<button class=\"btn btn-ghost\">Ghost</button></div>\n"
+                "<div class=\"spec-label\">Badges</div>\n"
+                "<div class=\"spec-row\">"
+                "<span class=\"badge\">default</span>"
+                "<span class=\"badge badge-primary\">primary</span>"
+                "<span class=\"badge badge-success\">success</span>"
+                "<span class=\"badge badge-warning\">warning</span>"
+                "<span class=\"badge badge-danger\">danger</span></div>\n"
+                "<div class=\"spec-label\">Panel + bars</div>\n"
+                "<div class=\"panel\">"
+                "<div class=\"hud-title\">Panel Title</div>"
+                "<div class=\"bar hp\" style=\"margin-top:10dp;\"><div class=\"fill\" style=\"width:72%;\"/></div>"
+                "<div class=\"bar\" style=\"margin-top:8dp;\"><div class=\"fill\" style=\"width:48%;\"/></div>"
+                "<div class=\"bar mana\" style=\"margin-top:8dp;\"><div class=\"fill\" style=\"width:90%;\"/></div></div>\n"
+                "<div class=\"spec-label\">Keys</div>\n"
+                "<div class=\"spec-row\"><span class=\"kbd\">Ctrl</span><span class=\"kbd\">S</span></div>\n"
+                "</body></rml>\n";
+            return Doc;
+        }
+
+        // A template root is reusable chrome, and LoadDocumentFromMemory trips the injection handler.
+        bool IsTemplateDocument(const std::string& Body)
+        {
+            size_t i = 0;
+            while (i < Body.size() && static_cast<unsigned char>(Body[i]) <= ' ')
+            {
+                ++i;
+            }
+            static const char* Tag = "<template";
+            const size_t N = std::strlen(Tag);
+            return (Body.size() - i >= N) && (Memory::Memcmp(Body.data() + i, Tag, N) == 0);
+        }
+
+        // Swaps the template wrapper for rml so the framed body previews with an empty content slot.
+        std::string BuildTemplatePreview(const std::string& Body)
+        {
+            std::string Doc = Body;
+            const size_t Open = Doc.find("<template");
+            if (Open != std::string::npos)
+            {
+                const size_t Close = Doc.find('>', Open);
+                if (Close != std::string::npos)
+                {
+                    Doc.replace(Open, Close - Open + 1, "<rml>");
+                }
+            }
+            const size_t End = Doc.find("</template>");
+            if (End != std::string::npos)
+            {
+                Doc.replace(End, std::strlen("</template>"), "</rml>");
+            }
+            return Doc;
+        }
+
+        // Composition designer buffer parsing and edit helpers, operating on the raw .rml text.
+
+        // Quote-aware, so an attribute value containing a closing angle bracket does not fool it.
+        struct FSlotTagLoc
+        {
+            bool        bFound = false;
+            size_t      TagStart = 0;        // index of '<'
+            size_t      TagEnd = 0;          // index of the open tag's closing '>'
+            bool        bSelfClosing = false;
+            std::string TagName;
+        };
+
+        FSlotTagLoc LocateSlotTag(const std::string& Text, const std::string& Id)
+        {
+            FSlotTagLoc Loc;
+            if (Id.empty())
+            {
+                return Loc;
+            }
+
+            const std::string Needles[2] = { "id=\"" + Id + "\"", "id='" + Id + "'" };
+            size_t IdPos = std::string::npos;
+            for (const std::string& N : Needles)
+            {
+                const size_t P = Text.find(N);
+                if (P != std::string::npos && (IdPos == std::string::npos || P < IdPos))
+                {
+                    IdPos = P;
+                }
+            }
+            if (IdPos == std::string::npos)
+            {
+                return Loc;
+            }
+
+            const size_t Lt = Text.rfind('<', IdPos);
+            if (Lt == std::string::npos)
+            {
+                return Loc;
+            }
+
+            bool InSingle = false, InDouble = false;
+            size_t Gt = std::string::npos;
+            for (size_t i = Lt + 1; i < Text.size(); ++i)
+            {
+                const char C = Text[i];
+                if (InSingle) { if (C == '\'') InSingle = false; continue; }
+                if (InDouble) { if (C == '"')  InDouble = false; continue; }
+                if (C == '\'') { InSingle = true; continue; }
+                if (C == '"')  { InDouble = true; continue; }
+                if (C == '>')  { Gt = i; break; }
+            }
+            if (Gt == std::string::npos)
+            {
+                return Loc;
+            }
+
+            Loc.bFound = true;
+            Loc.TagStart = Lt;
+            Loc.TagEnd = Gt;
+            Loc.bSelfClosing = (Gt > Lt + 1) && (Text[Gt - 1] == '/');
+
+            size_t N = Lt + 1;
+            while (N < Gt && !std::isspace((unsigned char)Text[N]) && Text[N] != '/' && Text[N] != '>')
+            {
+                ++N;
+            }
+            Loc.TagName = Text.substr(Lt + 1, N - (Lt + 1));
+            return Loc;
+        }
+
+        // Reads a slotted template's src back out of the buffer, since the directive leaves no DOM element.
+        std::string ParseSlotAssignment(const std::string& Text, const std::string& Id)
+        {
+            const FSlotTagLoc Loc = LocateSlotTag(Text, Id);
+            if (!Loc.bFound || Loc.bSelfClosing)
+            {
+                return {};
+            }
+            size_t i = Loc.TagEnd + 1;
+            while (i < Text.size() && (unsigned char)Text[i] <= ' ')
+            {
+                ++i;
+            }
+            static const char* Tpl = "<template";
+            const size_t TplLen = std::strlen(Tpl);
+            if (i + TplLen > Text.size() || Text.compare(i, TplLen, Tpl) != 0)
+            {
+                return {};
+            }
+            const size_t End = Text.find('>', i);
+            if (End == std::string::npos)
+            {
+                return {};
+            }
+            const std::string Tag = Text.substr(i, End - i);
+            const size_t Sp = Tag.find("src=");
+            if (Sp == std::string::npos || Sp + 4 >= Tag.size())
+            {
+                return {};
+            }
+            const char Quote = Tag[Sp + 4];
+            if (Quote != '"' && Quote != '\'')
+            {
+                return {};
+            }
+            const size_t ValStart = Sp + 5;
+            const size_t ValEnd = Tag.find(Quote, ValStart);
+            if (ValEnd == std::string::npos)
+            {
+                return {};
+            }
+            return Tag.substr(ValStart, ValEnd - ValStart);
+        }
+
+        bool ContainsCI(const FString& Haystack, const char* Needle)
+        {
+            if (Needle == nullptr || *Needle == '\0')
+            {
+                return true;
+            }
+            std::string H(*Haystack, Haystack.Len());
+            std::string N(Needle);
+            Algo::Transform(H, H.begin(), [](unsigned char C){ return (char)std::tolower(C); });
+            Algo::Transform(N, N.begin(), [](unsigned char C){ return (char)std::tolower(C); });
+            return H.find(N) != std::string::npos;
+        }
+
+        std::string TrimStr(const std::string& S)
+        {
+            size_t A = 0, B = S.size();
+            while (A < B && (unsigned char)S[A] <= ' ') ++A;
+            while (B > A && (unsigned char)S[B - 1] <= ' ') --B;
+            return S.substr(A, B - A);
+        }
+
+        // Splits an inline style value into ordered key and value pairs.
+        std::vector<std::pair<std::string, std::string>> ParseStyle(const std::string& Style)
+        {
+            std::vector<std::pair<std::string, std::string>> Out;
+            size_t i = 0;
+            while (i < Style.size())
+            {
+                const size_t Semi = Style.find(';', i);
+                const std::string Decl = Style.substr(i, (Semi == std::string::npos ? Style.size() : Semi) - i);
+                const size_t Colon = Decl.find(':');
+                if (Colon != std::string::npos)
+                {
+                    const std::string Key = TrimStr(Decl.substr(0, Colon));
+                    const std::string Val = TrimStr(Decl.substr(Colon + 1));
+                    if (!Key.empty())
+                    {
+                        Out.push_back({ Key, Val });
+                    }
+                }
+                if (Semi == std::string::npos) break;
+                i = Semi + 1;
+            }
+            return Out;
+        }
+
+        // Value of one inline style property on a slot element ("" if absent).
+        std::string GetInlineStyleProp(const std::string& Text, const std::string& Id, const char* Prop)
+        {
+            const FSlotTagLoc Loc = LocateSlotTag(Text, Id);
+            if (!Loc.bFound)
+            {
+                return {};
+            }
+            for (const char* Key : { "style=\"", "style='" })
+            {
+                const size_t P = Text.find(Key, Loc.TagStart);
+                if (P != std::string::npos && P < Loc.TagEnd)
+                {
+                    const char Quote = Key[6];
+                    const size_t VS = P + 7;
+                    const size_t VE = Text.find(Quote, VS);
+                    if (VE != std::string::npos && VE <= Loc.TagEnd)
+                    {
+                        for (const auto& KV : ParseStyle(Text.substr(VS, VE - VS)))
+                        {
+                            if (KV.first == Prop) return KV.second;
+                        }
+                    }
+                    return {};
+                }
+            }
+            return {};
+        }
+
+        // sscanf reads each component's leading number and ignores the unit, and we only author dp.
+        ImVec2 ParseTranslateDp(const std::string& Transform)
+        {
+            const size_t Open = Transform.find('(');
+            if (Open == std::string::npos)
+            {
+                return ImVec2(0.0f, 0.0f);
+            }
+            const size_t Close = Transform.find(')', Open);
+            if (Close == std::string::npos)
+            {
+                return ImVec2(0.0f, 0.0f);
+            }
+            const std::string Inner = Transform.substr(Open + 1, Close - Open - 1);
+            float X = 0.0f, Y = 0.0f;
+            std::sscanf(Inner.c_str(), "%f", &X);
+            const size_t Comma = Inner.find(',');
+            if (Comma != std::string::npos)
+            {
+                std::sscanf(Inner.c_str() + Comma + 1, "%f", &Y);
+            }
+            return ImVec2(X, Y);
+        }
+
+        // Depth-aware over the same tag name, so a nested same-tag open raises depth.
+        struct FCloseTagLoc { size_t Start = std::string::npos; size_t End = std::string::npos; };
+        FCloseTagLoc FindMatchingClose(const std::string& Text, const FSlotTagLoc& Open)
+        {
+            FCloseTagLoc Out;
+            if (Open.bSelfClosing)
+            {
+                return Out;
+            }
+            const std::string& Tag = Open.TagName;
+            int Depth = 1;
+            size_t Pos = Open.TagEnd + 1;
+            auto Boundary = [&](size_t After) { return After >= Text.size() || Text[After] == '>' || Text[After] == '/' || std::isspace((unsigned char)Text[After]); };
+
+            while (Pos < Text.size())
+            {
+                const size_t Lt = Text.find('<', Pos);
+                if (Lt == std::string::npos) break;
+
+                if (Lt + 1 < Text.size() && Text[Lt + 1] == '/')
+                {
+                    const size_t N = Lt + 2;
+                    if (Text.compare(N, Tag.size(), Tag) == 0 && (N + Tag.size() >= Text.size() || Text[N + Tag.size()] == '>'))
+                    {
+                        if (--Depth == 0)
+                        {
+                            const size_t Gt = Text.find('>', Lt);
+                            Out.Start = Lt;
+                            Out.End = (Gt == std::string::npos) ? Text.size() : Gt + 1;
+                            return Out;
+                        }
+                    }
+                    Pos = Lt + 2;
+                    continue;
+                }
+
+                const size_t N = Lt + 1;
+                if (Text.compare(N, Tag.size(), Tag) == 0 && Boundary(N + Tag.size()))
+                {
+                    bool InS = false, InD = false;
+                    size_t Gt = std::string::npos;
+                    for (size_t i = N + Tag.size(); i < Text.size(); ++i)
+                    {
+                        const char C = Text[i];
+                        if (InS) { if (C == '\'') InS = false; continue; }
+                        if (InD) { if (C == '"')  InD = false; continue; }
+                        if (C == '\'') { InS = true; continue; }
+                        if (C == '"')  { InD = true; continue; }
+                        if (C == '>')  { Gt = i; break; }
+                    }
+                    if (Gt != std::string::npos)
+                    {
+                        if (!((Gt > N) && Text[Gt - 1] == '/')) ++Depth;  // not self-closing -> nests
+                        Pos = Gt + 1;
+                        continue;
+                    }
+                }
+                Pos = Lt + 1;
+            }
+            return Out;
+        }
+
+        
+        // Position-keyed rather than id-keyed, for walking siblings that may carry no id.
+        FSlotTagLoc ParseElementAt(const std::string& Text, size_t Lt)
+        {
+            FSlotTagLoc Loc;
+            if (Lt >= Text.size() || Text[Lt] != '<')
+            {
+                return Loc;
+            }
+            bool InS = false, InD = false;
+            size_t Gt = std::string::npos;
+            for (size_t i = Lt + 1; i < Text.size(); ++i)
+            {
+                const char C = Text[i];
+                if (InS) { if (C == '\'') InS = false; continue; }
+                if (InD) { if (C == '"')  InD = false; continue; }
+                if (C == '\'') { InS = true; continue; }
+                if (C == '"')  { InD = true; continue; }
+                if (C == '>')  { Gt = i; break; }
+            }
+            if (Gt == std::string::npos)
+            {
+                return Loc;
+            }
+            Loc.bFound = true;
+            Loc.TagStart = Lt;
+            Loc.TagEnd = Gt;
+            Loc.bSelfClosing = (Gt > Lt + 1) && Text[Gt - 1] == '/';
+            size_t N = Lt + 1;
+            while (N < Gt && !std::isspace((unsigned char)Text[N]) && Text[N] != '/' && Text[N] != '>')
+            {
+                ++N;
+            }
+            Loc.TagName = Text.substr(Lt + 1, N - (Lt + 1));
+            return Loc;
+        }
+
+        // Not self-closing, no child elements, and either a text-ish tag or already holding text.
+        bool GetEditableInnerText(const std::string& Text, const std::string& Id, std::string& OutInner)
+        {
+            const FSlotTagLoc Open = LocateSlotTag(Text, Id);
+            if (!Open.bFound || Open.bSelfClosing)
+            {
+                return false;
+            }
+            const FCloseTagLoc Close = FindMatchingClose(Text, Open);
+            if (Close.Start == std::string::npos)
+            {
+                return false;
+            }
+            const std::string Inner = Text.substr(Open.TagEnd + 1, Close.Start - (Open.TagEnd + 1));
+            if (Inner.find('<') != std::string::npos)
+            {
+                return false; // has child elements
+            }
+            static const char* const TextTags[] = { "span","p","button","label","a","h1","h2","h3","h4","h5","h6","li","td","th","strong","em","b","i" };
+            bool bTextTag = false;
+            for (const char* T : TextTags) { if (Open.TagName == T) { bTextTag = true; break; } }
+            if (!bTextTag && TrimStr(Inner).empty())
+            {
+                return false; // a plain empty container -> don't clutter the inspector with a text field
+            }
+            OutInner = TrimStr(Inner);
+            return true;
+        }
+
+        // The id attribute on an element's open tag, or "" if none.
+        std::string ParseIdAttr(const std::string& Text, const FSlotTagLoc& Tag)
+        {
+            for (const char* Key : { "id=\"", "id='" })
+            {
+                const size_t P = Text.find(Key, Tag.TagStart);
+                if (P != std::string::npos && P < Tag.TagEnd)
+                {
+                    const char Q = Key[3];
+                    const size_t VS = P + 4;
+                    const size_t VE = Text.find(Q, VS);
+                    if (VE != std::string::npos && VE <= Tag.TagEnd)
+                    {
+                        return Text.substr(VS, VE - VS);
+                    }
+                }
+            }
+            return {};
+        }
+
+        // Parsed from the SOURCE, so it shows exactly what the user can edit and hides widget internals.
+        struct FRmlHierarchyItem
+        {
+            std::string Tag;
+            std::string Id;      // empty when the element has no id, which keeps it out of the live DOM
+            size_t      OpenLt = 0;
+            bool        bIsBody = false;
+        };
+
+
+        struct FSourceNode
+        {
+            std::string Tag;
+            std::string Id;        // "" if the element has no id yet
+            size_t      OpenLt;    // byte offset of '<' in the source
+            int         Depth;     // nesting depth under <body>
+        };
+
+        // Depth is an open and close counter, which assumes the well-formed nesting the preview validates.
+        void ParseSourceElements(const std::string& Text, std::vector<FSourceNode>& Out)
+        {
+            Out.clear();
+            const size_t BodyOpen = Text.find("<body");
+            if (BodyOpen == std::string::npos) return;
+            size_t Pos = Text.find('>', BodyOpen);
+            if (Pos == std::string::npos) return;
+            ++Pos;
+
+            int Depth = 0;
+            while (Pos < Text.size())
+            {
+                const size_t Lt = Text.find('<', Pos);
+                if (Lt == std::string::npos) break;
+
+                if (Text.compare(Lt, 4, "<!--") == 0)
+                {
+                    const size_t E = Text.find("-->", Lt);
+                    Pos = (E == std::string::npos) ? Text.size() : E + 3;
+                    continue;
+                }
+                if (Lt + 1 < Text.size() && (Text[Lt + 1] == '!' || Text[Lt + 1] == '?'))
+                {
+                    const size_t E = Text.find('>', Lt);
+                    Pos = (E == std::string::npos) ? Text.size() : E + 1;
+                    continue;
+                }
+                if (Lt + 1 < Text.size() && Text[Lt + 1] == '/')
+                {
+                    const size_t Gt = Text.find('>', Lt);
+                    if (Gt == std::string::npos) break;
+                    size_t N = Lt + 2, E = N;
+                    while (E < Gt && !std::isspace((unsigned char)Text[E]) && Text[E] != '>') ++E;
+                    if (Text.compare(N, E - N, "body") == 0) break;
+                    if (Depth > 0) --Depth;
+                    Pos = Gt + 1;
+                    continue;
+                }
+
+                const FSlotTagLoc T = ParseElementAt(Text, Lt);
+                if (!T.bFound)
+                {
+                    Pos = Lt + 1;
+                    continue;
+                }
+                FSourceNode Node;
+                Node.Tag = T.TagName;
+                Node.Id = ParseIdAttr(Text, T);
+                Node.OpenLt = Lt;
+                Node.Depth = Depth;
+                Out.push_back(Move(Node));
+                if (!T.bSelfClosing) ++Depth;
+                Pos = T.TagEnd + 1;
+            }
+        }
+
+    }
+
+    FUIDocumentEditorTool::FUIDocumentEditorTool(IEditorToolContext* Context, FStringView InVirtualPath)
+        : FAssetEditorTool(Context, UIDocumentEditorInternal::DisplayNameFromPath(InVirtualPath))
+        , VirtualPath(InVirtualPath.GetData(), InVirtualPath.Len())
+        , Language(InVirtualPath.EndsWith(".rcss"))
+    {
+        const FStringView ParentView = VFS::Parent(InVirtualPath, true);
+        ParentDir = FString(ParentView.GetData(), ParentView.Len());
+
+        bIsStylesheet = (VirtualPath.Len() >= 5) &&
+            (FStringView(*VirtualPath, VirtualPath.Len()).Mid(VirtualPath.Len() - 5) == FStringView(".rcss"));
+
+        PullSettings();
+    }
+
+    void FUIDocumentEditorTool::PullSettings()
+    {
+        bAutoReload = GetDefault<CUIDocumentEditorSettings>()->bAutoReload;
+    }
+
+    void FUIDocumentEditorTool::OnInitialize()
+    {
+        FAssetEditorTool::OnInitialize();
+
+        CodeEditor.SetLanguage(&Language);
+        CodeEditor.SetDropHandler([this](const DragDrop::FPayload& Payload, bool bDeclare)
+        {
+            return CodeDrop::MakeText(VirtualPath, Payload, bDeclare);
+        });
+        ConfigureAutoComplete();
+        LoadFromDisk();
+
+        // Retarget our path when the file is renamed/moved so a later save hits the new file.
+        FileRenamedHandle = FCoreDelegates::OnContentFileRenamed.AddLambda([this](FStringView Old, FStringView New)
+        {
+            if (Old != FStringView(*VirtualPath, VirtualPath.Len()))
+            {
+                return;
+            }
+            VirtualPath = FStringView(New.GetData(), New.Len());
+            const FStringView ParentView = VFS::Parent(New, true);
+            ParentDir = FStringView(ParentView.GetData(), ParentView.Len());
+            FileWatcher.Stop();
+            StartWatching();
+        });
+
+        // The preview instances belong to classes the reload is about to replace, and the next frame rebuilds them.
+        ScriptsWillReloadHandle = FCoreDelegates::OnScriptsWillReload.AddLambda([this]
+        {
+            ReleaseDesignObjects();
+        });
+
+        SettingsSavedHandle = FCoreDelegates::OnSettingsSaved.AddLambda([this](CClass* Class)
+        {
+            if (Class == CUIDocumentEditorSettings::StaticClass())
+            {
+                PullSettings();
+            }
+        });
+
+        PagePreview = MakeUnique<FUIPreview>();
+        PagePreview->SetScale(PreviewDpiScale);
+
+        ReloadDocument();
+        StartWatching();
+
+        // Kept long enough that typing a path does not reload mid-word, and ignores programmatic SetText.
+        CodeEditor.SetChangeCallback([this]
+        {
+            const FString Current = CodeEditor.GetText();
+            if (Current.View() == FStringView(LastSyncedText.data(), IntCastChecked<int32>(LastSyncedText.size())))
+            {
+                return;
+            }
+            bBufferDirty = true;
+            if (bAutoReload)
+            {
+                ReloadDocument();
+            }
+        }, 0.9f);
+
+        CreateToolWindow(UIDocumentEditorInternal::RmlEditorWindowName, [this](bool bFocused)
+        {
+            DrawEditorToolbar();
+            ImGui::Separator();
+
+            const ImVec2 Avail = ImGui::GetContentRegionAvail();
+            const float StatusBarHeight = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+            const ImVec2 EditorSize(Avail.x, Math::Max(32.0f, Avail.y - StatusBarHeight));
+
+            CodeEditor.Render("##rml_text", EditorSize);
+
+            if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+            {
+                HandleEditorShortcuts();
+            }
+
+            DrawEditorStatusBar();
+        });
+
+        CreateToolWindow(UIDocumentEditorInternal::RmlPreviewWindowName, [this](bool bFocused)
+        {
+            DrawPreviewToolbar();
+            ImGui::Separator();
+            DrawPreviewCanvas();
+        });
+
+        HierarchyContext.IndentPerDepth = 14.0f;
+
+        HierarchyContext.RebuildTreeFunction = [this](FTreeListView& Tree)
+        {
+            RebuildHierarchyTree(Tree);
+        };
+
+        // The assigned-widget name is a chip rather than part of the label, so it does not widen the search.
+        HierarchyContext.FilterFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        {
+            if (HierarchySearch[0] == '\0')
+            {
+                return true;
+            }
+
+            const UIDocumentEditorInternal::FRmlHierarchyItem& Data = Tree.Get<UIDocumentEditorInternal::FRmlHierarchyItem>(Item);
+            return UIDocumentEditorInternal::ContainsCI(FString(Data.Tag.c_str(), IntCastChecked<int32>(Data.Tag.size())), HierarchySearch)
+                || (!Data.Id.empty() && UIDocumentEditorInternal::ContainsCI(FString(Data.Id.c_str(), IntCastChecked<int32>(Data.Id.size())), HierarchySearch));
+        };
+
+        HierarchyContext.ItemSelectedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, bool)
+        {
+            if (!Item.IsValid())
+            {
+                return;
+            }
+
+            const UIDocumentEditorInternal::FRmlHierarchyItem& Data = Tree.Get<UIDocumentEditorInternal::FRmlHierarchyItem>(Item);
+
+            // The open-tag offset addresses an element the live DOM cannot, since only ids reach a slot.
+            SelectedSlotId = Data.bIsBody ? FString() : FString(Data.Id.c_str(), IntCastChecked<int32>(Data.Id.size()));
+            SelectedTag    = Data.bIsBody ? FString("body") : FString(Data.Tag.c_str(), IntCastChecked<int32>(Data.Tag.size()));
+            SelectedOpenLt = Data.bIsBody ? ~size_t(0) : Data.OpenLt;
+        };
+
+        HierarchyContext.HoveredFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        {
+            const UIDocumentEditorInternal::FRmlHierarchyItem& Data = Tree.Get<UIDocumentEditorInternal::FRmlHierarchyItem>(Item);
+            if (!Data.bIsBody && !Data.Id.empty())
+            {
+                PendingHoveredSlotId = FString(Data.Id.c_str(), IntCastChecked<int32>(Data.Id.size()));
+            }
+        };
+
+        CreateToolWindow(UIDocumentEditorInternal::RmlHierarchyWindowName, [this](bool bFocused)
+        {
+            DrawHierarchyPanel();
+        });
+
+        CreateToolWindow(UIDocumentEditorInternal::RmlInspectorWindowName, [this](bool bFocused)
+        {
+            DrawInspectorPanel();
+        });
+
+        CreateToolWindow(UIDocumentEditorInternal::RmlDataWindowName, [this](bool bFocused)
+        {
+            DrawDataPanel();
+        });
+    }
+
+    void FUIDocumentEditorTool::OnScriptsReloaded(const Scripting::FScriptReload& Reload)
+    {
+        FAssetEditorTool::OnScriptsReloaded(Reload);
+
+        // A reload can add or rename model members, so the preview picks the new model up on its next poll.
+        bScriptsReloaded = true;
+    }
+
+    void FUIDocumentEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
+    {
+        FCoreDelegates::OnContentFileRenamed.Remove(FileRenamedHandle);
+        FCoreDelegates::OnSettingsSaved.Remove(SettingsSavedHandle);
+        FCoreDelegates::OnScriptsWillReload.Remove(ScriptsWillReloadHandle);
+        FileWatcher.Stop();
+        TearDownPreview();
+    }
+
+    void FUIDocumentEditorTool::Update(const FUpdateContext& UpdateContext)
+    {
+        FAssetEditorTool::Update(UpdateContext);
+
+        // Promoted here because the hierarchy publishes its hover a frame before the overlay reads it.
+        HoveredSlotId = PendingHoveredSlotId;
+        PendingHoveredSlotId.Reset();
+
+        if (bExternalChangePending.exchange(false, Atomic::MemoryOrderAcquire))
+        {
+            if (!bBufferDirty)
+            {
+                // Someone saved the file in another editor, which is as deliberate an act as saving here.
+                bDiskChangedWhileDirty = false;
+                LoadFromDisk();
+                ReloadDocument(/*bAlwaysReport*/ true);
+            }
+            else if (!bDiskChangedWhileDirty)
+            {
+                bDiskChangedWhileDirty = true;
+                ImGuiX::Notifications::NotifyWarning("'{0}' changed on disk while it has unsaved edits here. Saving will ask before overwriting.", *VirtualPath);
+            }
+        }
+
+        RefreshCompositionSlots();
+        PollDesignActivity();
+    }
+
+    void FUIDocumentEditorTool::DrawHelpMenu()
+    {
+        DrawHelpTextRow("Pages",
+            "User interface is written in markup much like HTML and CSS. Documents live as plain .rml files "
+            "alongside their .rcss stylesheets, no asset packaging.");
+        DrawHelpTextRow("Live Preview",
+            "Saving (Ctrl+S) reloads the document on the right pane. Auto Reload watches the file on disk "
+            "and refreshes when external editors save.");
+        DrawHelpTextRow("Decorators",
+            "Backgrounds can be images, sprites, nine-slices, materials and gradients (linear, radial and conic), "
+            "several at a time.");
+        DrawHelpTextRow("Resolution / Safe Zones",
+            "Use the toolbar to lock canvas size to a target resolution. Safe zone overlays help align "
+            "controls on TVs / consoles where overscan trims the edges.");
+    }
+
+    void FUIDocumentEditorTool::OnSave()
+    {
+        if (!ToolContext->ConfirmWritable({ FString(*VirtualPath) }, [this] { OnSave(); }))
+        {
+            return;
+        }
+
+        if (!bDiskChangedWhileDirty)
+        {
+            WriteBufferToDisk();
+            return;
+        }
+
+        ToolContext->PushModal("File Changed On Disk", ImVec2(520.0f, 0.0f), [this]() -> bool
+        {
+            ImGui::TextWrapped("'%s' was changed by another program after you started editing it here.", *VirtualPath);
+            ImGui::Spacing();
+            if (ImGui::Button("Overwrite"))
+            {
+                bDiskChangedWhileDirty = false;
+                WriteBufferToDisk();
+                return true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Reload From Disk"))
+            {
+                bDiskChangedWhileDirty = false;
+                LoadFromDisk();
+                ReloadDocument(true);
+                return true;
+            }
+            ImGui::SameLine();
+            return ImGui::Button("Cancel");
+        });
+    }
+
+    void FUIDocumentEditorTool::WriteBufferToDisk()
+    {
+        if (GetDefault<CCodeEditorSettings>()->bTrimTrailingWhitespaceOnSave)
+        {
+            CodeEditor.TrimTrailingWhitespace();
+        }
+
+        const FString Body = CodeEditor.GetText();
+        const FStringView View = Body.View();
+
+        if (!VFS::WriteFile(FStringView(*VirtualPath, VirtualPath.Len()), View))
+        {
+            ImGuiX::Notifications::NotifyError("Failed to save '{0}'.", *VirtualPath);
+            return;
+        }
+
+        LastSyncedText.assign(*Body, Body.Len());
+        bBufferDirty = false;
+        ImGuiX::Notifications::NotifySuccess("Saved '{0}'.", *VirtualPath);
+
+        ReloadDocument(/*bAlwaysReport*/ true);
+    }
+
+    void FUIDocumentEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const
+    {
+        ImGui::DockBuilderRemoveNodeChildNodes(InDockspaceID);
+
+        ImGuiID LeftDockID = 0, RightDockID = 0;
+        ImGui::DockBuilderSplitNode(InDockspaceID, ImGuiDir_Right, 0.6f, &RightDockID, &LeftDockID);
+
+        // Carve the designer column off the far right of the preview half.
+        ImGuiID DesignerDockID = 0, PreviewDockID = 0;
+        ImGui::DockBuilderSplitNode(RightDockID, ImGuiDir_Right, 0.34f, &DesignerDockID, &PreviewDockID);
+
+        ImGuiID HierarchyDockID = 0, LowerDockID = 0;
+        ImGui::DockBuilderSplitNode(DesignerDockID, ImGuiDir_Down, 0.66f, &LowerDockID, &HierarchyDockID);
+
+        ImGuiID DataDockID = 0, InspectorDockID = 0;
+        ImGui::DockBuilderSplitNode(LowerDockID, ImGuiDir_Down, 0.45f, &InspectorDockID, &DataDockID);
+
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlEditorWindowName), LeftDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlPreviewWindowName), PreviewDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlHierarchyWindowName), HierarchyDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlInspectorWindowName), InspectorDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlDataWindowName), DataDockID);
+    }
+
+    void FUIDocumentEditorTool::DrawEditorToolbar()
+    {
+        const CCodeEditorShortcuts& Keys = *GetDefault<CCodeEditorShortcuts>();
+        ImGuiX::Font::PushFont(ImGuiX::Font::EFont::Large);
+        ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "%s", *VirtualPath);
+        ImGuiX::Font::PopFont();
+
+        if (bBufferDirty)
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "  *unsaved");
+        }
+
+        ImGui::Spacing();
+
+        if (ImGui::Button(LE_ICON_CONTENT_SAVE " Save"))
+        {
+            OnSave();
+        }
+        ImGuiX::TextTooltip("Write the buffer to disk (Ctrl+S).");
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_REFRESH " Reload"))
+        {
+            LoadFromDisk();
+            ReloadDocument(/*bAlwaysReport*/ true);
+        }
+        ImGuiX::TextTooltip("Discard buffer changes and reload from disk.");
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        ImGui::BeginDisabled(!CodeEditor.CanUndo());
+        if (ImGui::Button(LE_ICON_UNDO_VARIANT " Undo")) CodeEditor.Undo();
+        ImGuiX::TextTooltip("Undo last change (Ctrl+Z).");
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!CodeEditor.CanRedo());
+        if (ImGui::Button(LE_ICON_REDO_VARIANT " Redo")) CodeEditor.Redo();
+        ImGuiX::TextTooltip("Redo last undone change (Ctrl+Y).");
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        if (ImGui::Button(LE_ICON_PLAY " Re-render"))
+        {
+            ReloadDocument(/*bAlwaysReport*/ true);
+        }
+        ImGuiX::TextTooltip("Re-parse the current buffer into the preview.");
+
+        ImGui::SameLine();
+        ImGui::Checkbox("Auto", &bAutoReload);
+        ImGuiX::TextTooltip("Re-parse the buffer ~250ms after each edit.");
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_MAGNIFY " Find"))
+        {
+            CodeEditor.OpenFind(false);
+        }
+        ImGui::SetItemTooltip("Open the find bar (%s), or find and replace (%s).", *Keys.Find.GetLabel(), *Keys.Replace.GetLabel());
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_FORMAT_LINE_SPACING " Goto"))
+        {
+            bRequestOpenGoto = true;
+        }
+        ImGui::SetItemTooltip("Jump to a specific line number (%s).", *Keys.GoToLine.GetLabel());
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_CODE_BRACES " Snippets"))
+        {
+            ImGui::OpenPopup("##rml_snippets");
+        }
+        ImGuiX::TextTooltip("Insert a tag or RCSS rule at the cursor.");
+        DrawSnippetsPopup();
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_AUTO_FIX " Format"))
+        {
+            ImGui::OpenPopup("##rml_format");
+        }
+        ImGuiX::TextTooltip("Whitespace and case transforms.");
+        DrawFormatPopup();
+
+        ImGui::SameLine();
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        if (ImGui::Button(LE_ICON_HELP_CIRCLE " Help"))
+        {
+            ImGui::OpenPopup("##rml_help");
+        }
+        ImGuiX::TextTooltip("Quick RML / RCSS reference.");
+        DrawHelpPopup();
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_COG " Settings"))
+        {
+            ImGui::OpenPopup("##rml_editor_settings");
+        }
+
+        if (ImGui::BeginPopup("##rml_editor_settings"))
+        {
+            CodeEditorPreferences::DrawQuickSettings(ToolContext);
+            ImGui::Separator();
+            ImGui::Checkbox("Read-only", &CodeEditor.GetSettings().bReadOnly);
+            ImGui::EndPopup();
+        }
+
+        if (bRequestOpenGoto)
+        {
+            ImGui::OpenPopup("##rml_goto_line");
+            bRequestOpenGoto = false;
+            GotoLineBuffer = CodeEditor.GetCursor().Line + 1;
+        }
+        DrawGotoLinePopup();
+    }
+
+    void FUIDocumentEditorTool::DrawSnippetsPopup()
+    {
+        if (!ImGui::BeginPopup("##rml_snippets"))
+        {
+            return;
+        }
+
+        auto DrawSection = [this](const char* Title, TSpan<const RmlKnowledge::FRmlNamed> Snippets)
+        {
+            ImGui::TextDisabled("%s", Title);
+            ImGui::Separator();
+            for (const RmlKnowledge::FRmlNamed& Snippet : Snippets)
+            {
+                if (ImGui::MenuItem(Snippet.Name))
+                {
+                    InsertSnippet(Snippet.Insert);
+                }
+                ImGui::SetItemTooltip("%s", Snippet.Documentation);
+            }
+        };
+        DrawSection("RML elements", RmlKnowledge::DocumentSnippets());
+        ImGui::Spacing();
+        DrawSection("RCSS rules", RmlKnowledge::StyleSnippets());
+
+        ImGui::EndPopup();
+    }
+
+    void FUIDocumentEditorTool::InsertSnippet(const char* Snippet)
+    {
+        if (Snippet == nullptr || *Snippet == '\0')
+        {
+            return;
+        }
+        CodeEditor.InsertSnippet(Snippet);
+    }
+
+    void FUIDocumentEditorTool::DrawFormatPopup()
+    {
+        if (!ImGui::BeginPopup("##rml_format"))
+        {
+            return;
+        }
+
+        ImGui::TextDisabled("Document");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Strip trailing whitespace")) CodeEditor.TrimTrailingWhitespace();
+        if (ImGui::MenuItem("Tabs to spaces"))            CodeEditor.ConvertIndentation(true);
+        if (ImGui::MenuItem("Spaces to tabs"))            CodeEditor.ConvertIndentation(false);
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Lines");
+        ImGui::Separator();
+        const CCodeEditorShortcuts& Keys = *GetDefault<CCodeEditorShortcuts>();
+        if (ImGui::MenuItem("Indent",          *Keys.Indent.GetLabel()))             CodeEditor.Indent();
+        if (ImGui::MenuItem("Outdent",         *Keys.Outdent.GetLabel()))            CodeEditor.Outdent();
+        if (ImGui::MenuItem("Move up",         *Keys.MoveLinesUp.GetLabel()))        CodeEditor.MoveLines(-1);
+        if (ImGui::MenuItem("Move down",       *Keys.MoveLinesDown.GetLabel()))      CodeEditor.MoveLines(1);
+        if (ImGui::MenuItem("Duplicate",       *Keys.DuplicateLinesDown.GetLabel())) CodeEditor.DuplicateLines(1);
+        if (ImGui::MenuItem("Toggle comment",  *Keys.ToggleLineComment.GetLabel()))  CodeEditor.ToggleLineComment();
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Selection");
+        ImGui::Separator();
+        ImGui::BeginDisabled(!CodeEditor.HasSelection());
+        if (ImGui::MenuItem("To upper case")) CodeEditor.ChangeCase(true);
+        if (ImGui::MenuItem("To lower case")) CodeEditor.ChangeCase(false);
+        ImGui::EndDisabled();
+
+        ImGui::EndPopup();
+    }
+
+    void FUIDocumentEditorTool::DrawGotoLinePopup()
+    {
+        if (!ImGui::BeginPopup("##rml_goto_line"))
+        {
+            return;
+        }
+
+        ImGui::TextDisabled("Goto line (1 - %d)", CodeEditor.GetLineCount());
+        ImGui::Separator();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SetKeyboardFocusHere();
+        const bool bSubmit = ImGui::InputInt("##rml_goto_input", &GotoLineBuffer, 1, 10, ImGuiInputTextFlags_EnterReturnsTrue);
+
+        ImGui::SameLine();
+        const bool bGo = ImGui::Button("Go");
+
+        if (bSubmit || bGo)
+        {
+            const int32 Target = Math::Clamp(GotoLineBuffer, 1, CodeEditor.GetLineCount()) - 1;
+            CodeEditor.SetCursor({ Target, 0 });
+            CodeEditor.Focus();
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+
+    void FUIDocumentEditorTool::DrawHelpPopup()
+    {
+        if (!ImGui::BeginPopup("##rml_help"))
+        {
+            return;
+        }
+
+        ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "RML / RCSS Quick Reference");
+        ImGui::Separator();
+
+        if (ImGui::CollapsingHeader("Editor shortcuts", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            if (ImGui::BeginTable("##rml_help_keys", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+            {
+                auto Row = [&](const char* Key, const char* Desc)
+                {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.45f, 1.0f), "%s", Key);
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(Desc);
+                };
+                Row("Ctrl+S",               "Save");
+                Row("Alt+Click",            "Add a cursor");
+                Row("Ctrl+Click a color",   "Open the color picker");
+                Row("Ctrl+Wheel",           "Zoom the font");
+                ImGui::EndTable();
+            }
+            CodeEditorPreferences::DrawShortcutReference();
+        }
+        if (ImGui::CollapsingHeader("Preview shortcuts"))
+        {
+            if (ImGui::BeginTable("##rml_help_preview", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+            {
+                auto Row = [&](const char* Key, const char* Desc)
+                {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.45f, 1.0f), "%s", Key);
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(Desc);
+                };
+                Row("Ctrl+Wheel",  "Zoom canvas (centered on mouse)");
+                Row("Middle-drag", "Pan");
+                Row("Double-click","Reset view");
+                ImGui::EndTable();
+            }
+        }
+        if (ImGui::CollapsingHeader("RML basics"))
+        {
+            ImGui::TextWrapped(
+                "<rml> is the document root.\n"
+                "<head> holds <title>, <style>, <link>; <body> holds visible elements.\n"
+                "Inline RCSS goes inside a <style> block; external sheets via:\n"
+                "    <link rel=\"stylesheet\" type=\"text/rcss\" href=\"...\"/>\n"
+                "Use id=\"\" / class=\"\" to target with selectors. data-model / data-bind\n"
+                "drive Rml's data binding system.");
+        }
+        if (ImGui::CollapsingHeader("RCSS units"))
+        {
+            ImGui::TextWrapped(
+                "px - raw pixels\n"
+                "dp - density-independent (scales with DPI slider)\n"
+                "%%  - percentage of parent\n"
+                "em - relative to current font size\n"
+                "vw / vh - viewport width / height percent");
+        }
+        if (ImGui::CollapsingHeader("Layout, flex"))
+        {
+            ImGui::TextWrapped(
+                "display: flex;\n"
+                "flex-direction: row | column;\n"
+                "justify-content: flex-start | center | space-between | ...\n"
+                "align-items: stretch | center | flex-start | ...\n"
+                "gap: 8dp;\n"
+                "Children: flex: 1; flex-grow / flex-shrink / flex-basis.");
+        }
+        if (ImGui::CollapsingHeader("Decorators & font effects"))
+        {
+            ImGui::TextWrapped(
+                "decorator: image( url );\n"
+                "decorator: gradient( vertical #1f2a36 #0e1620 );\n"
+                "decorator: tiled-box( ... );\n"
+                "font-effect: outline(1dp #000);\n"
+                "font-effect: shadow(0dp 1dp #000a);\n"
+                "font-effect: glow(2dp 0dp 0dp #4af);");
+        }
+        if (ImGui::CollapsingHeader("Pseudo-classes"))
+        {
+            ImGui::TextWrapped(
+                ":hover :active :focus :checked :disabled\n"
+                ":nth-child(n) :first-child :last-child\n"
+                "Combine: button:hover.primary { ... }");
+        }
+        if (ImGui::CollapsingHeader("Color literals"))
+        {
+            ImGui::TextWrapped(
+                "#rgb / #rgba / #rrggbb / #rrggbbaa hex literals, rgba() and named colors.\n"
+                "Each shows its color under it. Ctrl+Click one to open the color picker.");
+        }
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextDisabled("The preview reloads shortly after you stop typing.");
+        ImGui::EndPopup();
+    }
+
+    void FUIDocumentEditorTool::HandleEditorShortcuts()
+    {
+        if (GetDefault<CCodeEditorShortcuts>()->GoToLine.IsPressed(0, ImGuiInputFlags_RouteAlways))
+        {
+            bRequestOpenGoto = true;
+        }
+    }
+
+    void FUIDocumentEditorTool::DrawEditorStatusBar()
+    {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(20, 20, 25, 200));
+        if (ImGui::BeginChild("##rml_editor_status", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding))
+        {
+            const FCodeEditorSettings& Editor = CodeEditor.GetSettings();
+            const FCodePosition Pos = CodeEditor.GetCursor();
+            const int32 Column = CodeText::VisualColumn(CodeEditor.GetDocument().GetLineView(Pos.Line), Pos.Column, Editor.TabSize);
+            const int LineCount = CodeEditor.GetLineCount();
+            const size_t Bytes = CodeEditor.GetDocument().GetByteSize();
+
+            ImGui::Text("Ln %d, Col %d", Pos.Line + 1, Column + 1);
+
+            if (CodeEditor.HasSelection())
+            {
+                const FCodeRange Selection = CodeEditor.GetSelection();
+                const int32 SelectionLines = Selection.End.Line - Selection.Start.Line + 1;
+                ImGui::SameLine(0, 12);
+                ImGui::TextColored(ImVec4(0.85f, 0.75f, 0.45f, 1.0f), "(sel %d chars / %d lines)", CodeEditor.GetSelectedText().Len(), SelectionLines);
+            }
+            if (CodeEditor.GetCursorCount() > 1)
+            {
+                ImGui::SameLine(0, 12);
+                ImGui::TextColored(ImVec4(0.85f, 0.75f, 0.45f, 1.0f), "%d cursors", CodeEditor.GetCursorCount());
+            }
+
+            ImGui::SameLine(0, 20);
+            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.65f, 1.0f), "%d lines", LineCount);
+            ImGui::SameLine(0, 20);
+            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.65f, 1.0f), "%s", *ImGuiX::FormatSize(Bytes));
+
+            ImGui::SameLine(0, 20);
+            ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%s", *FString(Language.GetName()));
+
+            ImGui::SameLine(0, 20);
+            ImGui::TextColored(ImVec4(0.55f, 0.65f, 0.85f, 1.0f), "%s : %d",
+                Editor.bInsertSpaces ? "Spaces" : "Tabs", Editor.TabSize);
+            ImGuiX::TextTooltip("Indent mode and tab size. Toggle in Settings.");
+
+            if (Editor.bReadOnly)
+            {
+                ImGui::SameLine(0, 20);
+                ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "READ-ONLY");
+            }
+
+            if (bBufferDirty)
+            {
+                ImGui::SameLine(0, 20);
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "modified");
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+
+
+    void FUIDocumentEditorTool::DrawPreviewToolbar()
+    {
+        // Resolution preset.
+        ImGui::TextUnformatted("Canvas:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+
+        const char* Items[IM_ARRAYSIZE(UIDocumentEditorInternal::ResolutionPresets)];
+        for (int i = 0; i < IM_ARRAYSIZE(UIDocumentEditorInternal::ResolutionPresets); ++i) Items[i] = UIDocumentEditorInternal::ResolutionPresets[i].Label;
+
+        if (ImGui::Combo("##rml_resolution", &ResolutionPreset, Items, IM_ARRAYSIZE(Items)))
+        {
+            if (ResolutionPreset != UIDocumentEditorInternal::CustomPresetIndex)
+            {
+                CanvasWidth = UIDocumentEditorInternal::ResolutionPresets[ResolutionPreset].Width;
+                CanvasHeight = UIDocumentEditorInternal::ResolutionPresets[ResolutionPreset].Height;
+            }
+        }
+        ImGuiX::TextTooltip("Render canvas resolution. The preview pane scales the canvas to fit; use View Zoom for 1:1 inspection.");
+
+        if (ResolutionPreset == UIDocumentEditorInternal::CustomPresetIndex)
+        {
+            ImGui::SameLine();
+            int W = (int)CanvasWidth, H = (int)CanvasHeight;
+            ImGui::SetNextItemWidth(70.0f);
+            if (ImGuiX::DragInt("##rml_w", &W, 4.0f, 16, 7680, "W %d")) CanvasWidth  = (uint32)Math::Max(16, W);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(70.0f);
+            if (ImGuiX::DragInt("##rml_h", &H, 4.0f, 16, 4320, "H %d")) CanvasHeight = (uint32)Math::Max(16, H);
+        }
+
+        // Only meaningful when both dimensions are set.
+        if (CanvasWidth > 0 && CanvasHeight > 0)
+        {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(LE_ICON_PHONE_ROTATE_PORTRAIT "##rml_swap"))
+            {
+                Memory::Swap(CanvasWidth, CanvasHeight);
+                ResolutionPreset = UIDocumentEditorInternal::CustomPresetIndex;
+            }
+            ImGuiX::TextTooltip("Swap width and height (portrait/landscape).");
+        }
+
+        ImGui::SameLine();
+        ImGui::TextUnformatted("|  DPI:");
+        ImGui::SameLine();
+        ImGui::Checkbox("Auto##rml_dpi_auto", &bAutoDpi);
+        ImGuiX::TextTooltip("Match the engine dp convention (canvas height / 1080) so dp-sized UI previews at in-game scale.");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        ImGui::BeginDisabled(bAutoDpi);
+        if (ImGuiX::SliderFloat("##rml_dpi", &PreviewDpiScale, 0.25f, 4.0f, "%.2fx"))
+        {
+            PagePreview->SetScale(PreviewDpiScale);
+        }
+        ImGui::EndDisabled();
+        ImGuiX::TextTooltip("Density-independent pixel ratio. Turn off Auto to set it manually.");
+
+        ImGui::SameLine();
+        ImGui::TextUnformatted("|  View:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        ImGuiX::SliderFloat("##rml_view", &ViewZoom, 0.1f, 4.0f, "%.2fx");
+        ImGuiX::TextTooltip("Pan with middle-drag, zoom with Ctrl+wheel, double-click to reset.");
+
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset View"))
+        {
+            ViewZoom = 1.0f;
+            ViewPan = ImVec2(0, 0);
+        }
+
+        // Second row.
+        ImGui::Spacing();
+
+        if (ImGui::Button(LE_ICON_PALETTE " Background"))
+        {
+            ImGui::OpenPopup("##rml_bg_popup");
+        }
+        if (ImGui::BeginPopup("##rml_bg_popup"))
+        {
+            int Mode = (int)BgMode;
+            const char* Modes[] = { "Checker", "Solid", "Transparent" };
+            if (ImGui::Combo("Mode", &Mode, Modes, IM_ARRAYSIZE(Modes))) BgMode = (EBgMode)Mode;
+            if (BgMode == EBgMode::Solid)
+            {
+                ImGui::ColorEdit4("Color", &BgColor.x, ImGuiColorEditFlags_NoInputs);
+            }
+            ImGui::EndPopup();
+        }
+
+        ImGui::SameLine();
+        ImGui::Checkbox("Grid", &bShowGrid);
+        if (bShowGrid)
+        {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(70.0f);
+            ImGuiX::DragFloat("##rml_grid_size", &GridSize, 1.0f, 4.0f, 512.0f, "%.0fpx");
+            ImGui::SameLine();
+            ImGui::ColorEdit4("##rml_grid_color", &GridColor.x, ImGuiColorEditFlags_NoInputs);
+            ImGuiX::TextTooltip("Canvas-space grid for layout alignment.");
+        }
+
+        ImGui::SameLine();
+        ImGui::TextUnformatted("|");
+        ImGui::SameLine();
+        ImGui::Checkbox("Safe zones", &bShowSafeZones);
+        if (bShowSafeZones)
+        {
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(80.0f);
+            ImGuiX::SliderFloat("##rml_safe_action", &SafeZoneAction, 0.50f, 1.0f, "Act %.2f");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(80.0f);
+            ImGuiX::SliderFloat("##rml_safe_title", &SafeZoneTitle, 0.50f, 1.0f, "Tit %.2f");
+            ImGui::SameLine();
+            ImGui::ColorEdit4("##rml_safe_color", &SafeZoneColor.x, ImGuiColorEditFlags_NoInputs);
+            ImGuiX::TextTooltip("Inner rectangle: title-safe (text/HUD). Outer: action-safe (interactive elements).");
+        }
+
+        ImGui::SameLine();
+        ImGui::TextUnformatted("|");
+        ImGui::SameLine();
+        ImGui::Checkbox("Rulers", &bShowRulers);
+    }
+
+    void FUIDocumentEditorTool::DrawPreviewCanvas()
+    {
+        const ImVec2 Pane = ImGui::GetContentRegionAvail();
+        if (Pane.x < 16.0f || Pane.y < 16.0f)
+        {
+            return;
+        }
+
+        // Scrollable / pan child for the canvas.
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(18, 18, 22, 255));
+        ImGui::BeginChild("##rml_canvas_view", ImVec2(0, 0), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse);
+
+        const ImVec2 PaneMin = ImGui::GetWindowPos();
+        const ImVec2 PaneSize = ImGui::GetWindowSize();
+        ImDrawList* DL = ImGui::GetWindowDrawList();
+
+        if (ImGui::IsWindowHovered())
+        {
+            ImGuiIO& Io = ImGui::GetIO();
+            if (Io.KeyCtrl && Io.MouseWheel != 0.0f)
+            {
+                const float Old = ViewZoom;
+                ViewZoom = Math::Clamp(ViewZoom * (1.0f + Io.MouseWheel * 0.1f), 0.1f, 8.0f);
+                // Pan-correct so zoom is centered on the mouse cursor.
+                const ImVec2 Mouse = Io.MousePos;
+                const ImVec2 Center(PaneMin.x + PaneSize.x * 0.5f, PaneMin.y + PaneSize.y * 0.5f);
+                ViewPan.x = (ViewPan.x - (Mouse.x - Center.x)) * (ViewZoom / Old) + (Mouse.x - Center.x);
+                ViewPan.y = (ViewPan.y - (Mouse.y - Center.y)) * (ViewZoom / Old) + (Mouse.y - Center.y);
+            }
+            if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle))
+            {
+                const ImVec2 D = Io.MouseDelta;
+                ViewPan.x += D.x;
+                ViewPan.y += D.y;
+            }
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            {
+                ViewZoom = 1.0f;
+                ViewPan = ImVec2(0, 0);
+            }
+        }
+
+        // Zero by zero means fit to pane, which adopts the pane's own aspect and never letterboxes.
+        const uint32 EffW = (CanvasWidth  != 0 && CanvasHeight != 0) ? CanvasWidth  : (uint32)Math::Max(16.0f, PaneSize.x);
+        const uint32 EffH = (CanvasWidth  != 0 && CanvasHeight != 0) ? CanvasHeight : (uint32)Math::Max(16.0f, PaneSize.y);
+
+        // Fit the canvas inside the pane at View=1.0, then scale by ViewZoom.
+        const float CanvasAspect = float(EffW) / float(EffH);
+        const float PaneAspect   = PaneSize.x / Math::Max(1.0f, PaneSize.y);
+        ImVec2 FitSize;
+        if (CanvasAspect > PaneAspect)
+        {
+            FitSize.x = PaneSize.x;
+            FitSize.y = PaneSize.x / CanvasAspect;
+        }
+        else
+        {
+            FitSize.y = PaneSize.y;
+            FitSize.x = PaneSize.y * CanvasAspect;
+        }
+
+        // Rasterize at the size we DISPLAY at, so one context pixel is one screen pixel and never resamples.
+        const float WantW = Math::Max(16.0f, std::floor(FitSize.x * ViewZoom));
+        const float WantH = Math::Max(16.0f, std::floor(FitSize.y * ViewZoom));
+
+        // Applied as ONE factor so the aspect is preserved, since clamping axes apart would stretch.
+        const float MaxRasterW = Math::Min(4096.0f, Math::Max(PaneSize.x * 2.0f, 512.0f));
+        const float MaxRasterH = Math::Min(4096.0f, Math::Max(PaneSize.y * 2.0f, 512.0f));
+        const float Shrink     = Math::Min(1.0f, Math::Min(MaxRasterW / WantW, MaxRasterH / WantH));
+
+        const int CanvasPxW = (int)Math::Max(16.0f, std::floor(WantW * Shrink));
+        const int CanvasPxH = (int)Math::Max(16.0f, std::floor(WantH * Shrink));
+
+        EnsurePreviewTarget((uint32)CanvasPxW, (uint32)CanvasPxH);
+
+        // Keyed off the DISPLAYED height, which is what makes dp content occupy the right fraction.
+        if (bAutoDpi && PreviewHeight > 0)
+        {
+            const float AutoDpi = Math::Clamp(float(PreviewHeight) / 1080.0f, 0.25f, 4.0f);
+            if (std::abs(AutoDpi - PreviewDpiScale) > 0.001f)
+            {
+                PreviewDpiScale = AutoDpi;
+                PagePreview->SetScale(PreviewDpiScale);
+            }
+        }
+
+        if (!PreviewTarget.IsValid())
+        {
+            ImGui::EndChild();
+            ImGui::PopStyleColor();
+            ImGui::TextDisabled("Preview unavailable.");
+            return;
+        }
+
+        PagePreview->SetTarget(PreviewTarget.Texture, FUIntVector2(PreviewWidth, PreviewHeight));
+
+        // Unclamped the display rect IS the raster, and clamped the smaller raster scales up into it.
+        const ImVec2 CanvasSize = (Shrink >= 1.0f)
+            ? ImVec2((float)CanvasPxW, (float)CanvasPxH)
+            : ImVec2(WantW, WantH);
+        const ImVec2 PaneCenter(PaneMin.x + PaneSize.x * 0.5f, PaneMin.y + PaneSize.y * 0.5f);
+        // Texel centers must land on pixel centers, or a half-pixel offset blurs text just as badly.
+        const ImVec2 CanvasMin(
+            std::floor(PaneCenter.x - CanvasSize.x * 0.5f + ViewPan.x),
+            std::floor(PaneCenter.y - CanvasSize.y * 0.5f + ViewPan.y));
+        const ImVec2 CanvasMax(CanvasMin.x + CanvasSize.x, CanvasMin.y + CanvasSize.y);
+
+        if (BgMode == EBgMode::Checker)
+        {
+            const float Cell = 12.0f;
+            const ImU32 A = IM_COL32(48, 48, 52, 255);
+            const ImU32 B = IM_COL32(36, 36, 40, 255);
+            // Clip to canvas rect.
+            DL->PushClipRect(CanvasMin, CanvasMax, true);
+            for (float y = CanvasMin.y; y < CanvasMax.y; y += Cell)
+            {
+                for (float x = CanvasMin.x; x < CanvasMax.x; x += Cell)
+                {
+                    const bool Even = (int((x - CanvasMin.x) / Cell) + int((y - CanvasMin.y) / Cell)) & 1;
+                    DL->AddRectFilled(ImVec2(x, y), ImVec2(x + Cell, y + Cell), Even ? A : B);
+                }
+            }
+            DL->PopClipRect();
+        }
+        else if (BgMode == EBgMode::Solid)
+        {
+            DL->AddRectFilled(CanvasMin, CanvasMax, EditorColors::U32(BgColor));
+        }
+        // Transparent, draw nothing, the pane background shows through.
+
+        // The texture is padded up to a block so a resize drag reuses one allocation.
+        const ImTextureID Tex = (ImTextureID)(uint64)PreviewTarget.SampledSlot;
+        const ImVec2 Uv1(
+            float(PreviewWidth)  / float(Math::Max(1u, PreviewRTWidth)),
+            float(PreviewHeight) / float(Math::Max(1u, PreviewRTHeight)));
+        DL->AddImage(Tex, CanvasMin, CanvasMax, ImVec2(0.0f, 0.0f), Uv1);
+        DL->AddRect(CanvasMin, CanvasMax, IM_COL32(80, 80, 95, 255), 0.0f, 1.0f, 0);
+
+        // The preview is only a texture, so scrollbars and hover states are dead until input is forwarded.
+        {
+            ImGuiIO& InputIo = ImGui::GetIO();
+            const bool bOverCanvas = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
+                && ImGui::IsMouseHoveringRect(CanvasMin, CanvasMax);
+
+            if (bOverCanvas && !InputIo.KeyCtrl)
+            {
+                const float CanvasScale = (CanvasSize.x > 0.0f) ? (float(PreviewWidth) / CanvasSize.x) : 1.0f;
+                const FVector2 Local(
+                    (InputIo.MousePos.x - CanvasMin.x) * CanvasScale,
+                    (InputIo.MousePos.y - CanvasMin.y) * CanvasScale);
+
+                const bool bLeft  = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+                const bool bRight = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+
+                PagePreview->MoveMouse(Local, InputIo.MouseWheel, bLeft, bRight);
+                bPreviewHovered = true;
+
+                // Consumed here, or the pane scrolls behind the document.
+                InputIo.MouseWheel = 0.0f;
+            }
+            else if (bPreviewHovered)
+            {
+                PagePreview->LeaveMouse();
+                bPreviewHovered = false;
+            }
+        }
+
+        // 1.0 by construction, but kept computed so the overlay math holds if the two ever diverge.
+        const float ScalePx = CanvasSize.x / float(Math::Max(1u, PreviewWidth));
+
+        if (bShowGrid && GridSize > 0.0f)
+        {
+            const ImU32 GridU = EditorColors::U32(GridColor);
+            const float Step = GridSize * ScalePx;
+            DL->PushClipRect(CanvasMin, CanvasMax, true);
+            for (float x = CanvasMin.x + Step; x < CanvasMax.x; x += Step)
+            {
+                DL->AddLine(ImVec2(x, CanvasMin.y), ImVec2(x, CanvasMax.y), GridU);
+            }
+            for (float y = CanvasMin.y + Step; y < CanvasMax.y; y += Step)
+            {
+                DL->AddLine(ImVec2(CanvasMin.x, y), ImVec2(CanvasMax.x, y), GridU);
+            }
+            DL->PopClipRect();
+        }
+
+        if (bShowSafeZones)
+        {
+            const ImU32 SafeU = EditorColors::U32(SafeZoneColor);
+            auto DrawSafe = [&](float Frac)
+            {
+                const ImVec2 Sz(CanvasSize.x * Frac, CanvasSize.y * Frac);
+                const ImVec2 A(CanvasMin.x + (CanvasSize.x - Sz.x) * 0.5f,
+                               CanvasMin.y + (CanvasSize.y - Sz.y) * 0.5f);
+                const ImVec2 B(A.x + Sz.x, A.y + Sz.y);
+                DL->AddRect(A, B, SafeU, 0.0f, 1.5f, 0);
+            };
+            DrawSafe(SafeZoneAction);
+            DrawSafe(SafeZoneTitle);
+        }
+
+        if (bShowRulers)
+        {
+            // Tick marks every 100 canvas px along top + left edges.
+            const ImU32 RU = IM_COL32(180, 180, 200, 200);
+            DL->PushClipRect(PaneMin, ImVec2(PaneMin.x + PaneSize.x, PaneMin.y + PaneSize.y), true);
+            const float TickStep = 100.0f * ScalePx;
+            for (float x = CanvasMin.x; x <= CanvasMax.x; x += TickStep)
+            {
+                DL->AddLine(ImVec2(x, CanvasMin.y - 6.0f), ImVec2(x, CanvasMin.y), RU);
+            }
+            for (float y = CanvasMin.y; y <= CanvasMax.y; y += TickStep)
+            {
+                DL->AddLine(ImVec2(CanvasMin.x - 6.0f, y), ImVec2(CanvasMin.x, y), RU);
+            }
+            DL->PopClipRect();
+        }
+
+        // Slot composition overlays sit on top of everything else (and own their hit-testing).
+        DrawSlotOverlays(CanvasMin, ScalePx);
+
+        // HUD line (bottom-left).
+        const float HudY = PaneMin.y + PaneSize.y - ImGui::GetTextLineHeightWithSpacing();
+        DL->AddText(ImVec2(PaneMin.x + 8.0f, HudY),
+                    IM_COL32(170, 170, 190, 220),
+                    // Both sizes, since the layout resolution and the rasterized pixel count now differ.
+                    *Format("{}x{}  raster {}x{}  view {:.2f}x  dpi {:.2f}x",
+                            EffW, EffH, PreviewWidth, PreviewHeight, ViewZoom, PreviewDpiScale));
+
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+
+
+    void FUIDocumentEditorTool::LoadFromDisk()
+    {
+        FString Body;
+        if (!VFS::ReadFile(Body, FStringView(*VirtualPath, VirtualPath.Len())))
+        {
+            LOG_WARN("[UIDocumentEditor] Could not read '{}'.", *VirtualPath);
+            CodeEditor.SetText("");
+            LastSyncedText.clear();
+            bBufferDirty = false;
+            return;
+        }
+
+        // Skipping SetText when disk matches preserves cursor, selection, scroll and undo.
+        if (static_cast<size_t>(Body.Len()) == LastSyncedText.size()
+            && Memory::Memcmp(Body.GetData(), LastSyncedText.data(), Body.Len()) == 0)
+        {
+            bBufferDirty = false;
+            return;
+        }
+
+        CodeEditor.SetText(Body.View());
+        LastSyncedText.assign(*Body, Body.Len());
+        bBufferDirty = false;
+    }
+
+    void FUIDocumentEditorTool::ReloadDocument(bool bAlwaysReport)
+    {
+        const FString Text = CodeEditor.GetText();
+        const std::string Body(*Text, Text.Len());
+        LastSyncedText = Body;
+
+        if (Body.empty())
+        {
+            PagePreview->ClearPage();
+            return;
+        }
+
+        // A .rcss is wrapped in a specimen and a template file is shown as its own chrome.
+        std::string Doc;
+        if (bIsStylesheet)
+        {
+            Doc = UIDocumentEditorInternal::BuildStylesheetSpecimen(Body);
+        }
+        else if (UIDocumentEditorInternal::IsTemplateDocument(Body))
+        {
+            Doc = UIDocumentEditorInternal::BuildTemplatePreview(Body);
+        }
+        else
+        {
+            Doc = Body;
+        }
+
+        // The stand-in models have to exist before the page, which looks for them while it loads.
+        if (!bIsStylesheet)
+        {
+            RefreshDesignModels(Body);
+        }
+
+        const FStringView View(Doc.data(), IntCastChecked<int32>(Doc.size()));
+        const FStringView SourceUrl(*VirtualPath, VirtualPath.Len());
+
+        TVector<FUIDiagnostic> Diagnostics;
+        const bool bLoaded = PagePreview->ShowPage(View, SourceUrl, Diagnostics);
+
+        if (!bLoaded)
+        {
+            LOG_WARN("[UIDocumentEditor] Failed to parse buffer for '{}'.", *VirtualPath);
+        }
+
+        ReportReloadDiagnostics(bLoaded, Diagnostics, bAlwaysReport);
+    }
+
+    void FUIDocumentEditorTool::ReportReloadDiagnostics(bool bLoaded, const TVector<FUIDiagnostic>& Diagnostics,
+        bool bAlwaysReport)
+    {
+        int32 ErrorCount = 0;
+        const FString* FirstError = nullptr;
+
+        for (const FUIDiagnostic& Diagnostic : Diagnostics)
+        {
+            if (!Diagnostic.bError)
+            {
+                continue;
+            }
+            ++ErrorCount;
+            if (FirstError == nullptr)
+            {
+                FirstError = &Diagnostic.Message;
+            }
+        }
+
+        const int32 WarningCount = Diagnostics.Num() - ErrorCount;
+
+        FString Headline;
+        if (FirstError != nullptr)
+        {
+            Headline = *FirstError;
+        }
+        else if (!Diagnostics.IsEmpty())
+        {
+            Headline = Diagnostics[0].Message;
+        }
+
+        // The toast has no room for a full virtual path, and the tool's tab already says which file.
+        const int32 Slash = VirtualPath.FindLastOf('/');
+        const FString Name = Slash == Constants::kIndexNone ? VirtualPath : VirtualPath.Mid(Slash + 1);
+
+        // Keyed on the outcome, so a problem is reported once and again only when it changes or clears.
+        FString Signature;
+        Signature = Format("{}|{}|{}|{}", bLoaded ? 1 : 0, ErrorCount, WarningCount, *Headline);
+
+        const bool bUnchanged = (Signature == LastReloadDiagnosticSignature);
+        if (bUnchanged && !bAlwaysReport)
+        {
+            return;
+        }
+
+        const bool bWasClean = LastReloadDiagnosticSignature.IsEmpty() || bLastReloadWasClean;
+        LastReloadDiagnosticSignature = Signature;
+        bLastReloadWasClean = bLoaded && Diagnostics.IsEmpty();
+
+        if (!bLoaded)
+        {
+            if (Headline.IsEmpty())
+            {
+                ImGuiX::Notifications::NotifyError("{} failed to parse.", *Name);
+            }
+            else
+            {
+                ImGuiX::Notifications::NotifyError("{} failed to parse: {}", *Name, *Headline);
+            }
+            return;
+        }
+
+        if (Diagnostics.IsEmpty())
+        {
+            // Only worth saying when it is news, since a clean reload is the normal case.
+            if (!bWasClean)
+            {
+                ImGuiX::Notifications::NotifySuccess("{} reloaded cleanly.", *Name);
+            }
+            return;
+        }
+
+        FString Suffix;
+        if (Diagnostics.Num() > 1)
+        {
+            Suffix = Format(" (+{} more)", Diagnostics.Num() - 1);
+        }
+
+        if (ErrorCount > 0)
+        {
+            ImGuiX::Notifications::NotifyError("{}: {}{}", *Name, *Headline, *Suffix);
+        }
+        else
+        {
+            ImGuiX::Notifications::NotifyWarning("{}: {}{}", *Name, *Headline, *Suffix);
+        }
+    }
+
+    void FUIDocumentEditorTool::EnsurePreviewTarget(uint32 Width, uint32 Height)
+    {
+        if (Width == 0 || Height == 0)
+        {
+            return;
+        }
+
+        // Only the texture is quantized, so a resize or zoom drag still reuses one allocation.
+        PreviewWidth  = Width;
+        PreviewHeight = Height;
+
+        constexpr uint32 Block = 64u;
+        const uint32 RTWidth  = ((Width  + Block - 1) / Block) * Block;
+        const uint32 RTHeight = ((Height + Block - 1) / Block) * Block;
+
+        if (PreviewTarget.IsValid() && PreviewRTWidth == RTWidth && PreviewRTHeight == RTHeight)
+        {
+            return;
+        }
+
+        if (PreviewTarget.IsValid())
+        {
+            RHI::Textures::Release(PreviewTarget);
+        }
+
+        PreviewTarget = RHI::Textures::Create(RHI::FManagedTextureDesc
+        {
+            .Width  = RTWidth,
+            .Height = RTHeight,
+            .Format = EFormat::RGBA8_UNORM,
+            .bRenderTarget = true,
+            .DebugName = "UI.Preview",
+        });
+        PreviewRTWidth  = RTWidth;
+        PreviewRTHeight = RTHeight;
+
+        // The content is unchanged on a resize, and the context reflows to the new size automatically.
+    }
+
+    void FUIDocumentEditorTool::TearDownPreview()
+    {
+        PagePreview.Reset();
+        DesignObjectModels.Reset();
+        DesignObjects.Reset();
+
+        if (PreviewTarget.IsValid())
+        {
+            RHI::Textures::Release(PreviewTarget);
+        }
+        PreviewWidth = 0;
+        PreviewHeight = 0;
+        PreviewRTWidth = 0;
+        PreviewRTHeight = 0;
+    }
+
+    void FUIDocumentEditorTool::StartWatching()
+    {
+        if (ParentDir.IsEmpty())
+        {
+            return;
+        }
+
+        FFixedString DiskParentDir;
+        const FStringView TargetVirtual(*VirtualPath, VirtualPath.Len());
+        VFS::DirectoryIterator(FStringView(*ParentDir, ParentDir.Len()),
+            [&](const VFS::FFileInfo& Info)
+            {
+                if (!DiskParentDir.IsEmpty())
+                {
+                    return;
+                }
+                if (FStringView(*Info.VirtualPath, Info.VirtualPath.Len()) != TargetVirtual)
+                {
+                    return;
+                }
+                FStringView Source(*Info.PathSource, Info.PathSource.Len());
+                const int32 Slash = Source.FindLastOf('/');
+                const int32 BackSlash = Source.FindLastOf('\\');
+                int32 Cut = Constants::kIndexNone;
+                if (Slash != Constants::kIndexNone)
+                {
+                    Cut = Slash;
+                }
+                if (BackSlash != Constants::kIndexNone && (Cut == Constants::kIndexNone || BackSlash > Cut))
+                {
+                    Cut = BackSlash;
+                }
+                if (Cut == Constants::kIndexNone)
+                {
+                    return;
+                }
+                DiskParentDir = FStringView(Source.GetData(), Cut);
+            });
+
+        if (DiskParentDir.IsEmpty())
+        {
+            return;
+        }
+
+        const FStringView FileNameView = VFS::FileName(TargetVirtual);
+        const FString FileName(FileNameView.GetData(), FileNameView.Len());
+
+        FileWatcher.Watch(DiskParentDir, [this, FileName](const FFileEvent& Event)
+        {
+            if (Event.Action != EFileAction::Modified && Event.Action != EFileAction::Added)
+            {
+                return;
+            }
+
+            FStringView EventPath(*Event.Path, Event.Path.Len());
+            if (EventPath.Len() < FileName.Len())
+            {
+                return;
+            }
+            const FStringView Tail = EventPath.Mid(EventPath.Len() - FileName.Len());
+            if (Tail != FStringView(*FileName, FileName.Len()))
+            {
+                return;
+            }
+
+            bExternalChangePending.store(true, Atomic::MemoryOrderRelease);
+        }, false);
+    }
+
+    // Composition designer.
+
+    void FUIDocumentEditorTool::RefreshCompositionSlots()
+    {
+        CompSlots.Reset();
+        TVector<FUISlot> Slots;
+        PagePreview->GatherSlots(Slots);
+
+        const uint64 Version = CodeEditor.GetVersion();
+        if (Version != CompAssignVersion || bCompAssignDirty)
+        {
+            const FString Text = CodeEditor.GetText();
+            CompAssignText.assign(*Text, Text.Len());
+            CompAssignVersion = Version;
+            bCompAssignDirty = false;
+
+            // Rebuilt here rather than per frame, so the widget keeps expansion state across non-markup edits.
+            bHierarchyDirty = true;
+        }
+
+        CompSlots.Reserve(Slots.Num());
+        for (const FUISlot& Src : Slots)
+        {
+            FCompSlot Slot;
+            Slot.Id         = Src.Id;
+            Slot.Tag        = Src.Tag;
+            Slot.OffsetPx   = ImVec2(Src.Offset.x, Src.Offset.y);
+            Slot.SizePx     = ImVec2(Src.Size.x, Src.Size.y);
+            Slot.Depth      = Src.Depth;
+            Slot.ChildCount = Src.NumChildren;
+
+            const std::string Id(*Src.Id, Src.Id.Len());
+            const std::string Assigned = UIDocumentEditorInternal::ParseSlotAssignment(CompAssignText, Id);
+            Slot.AssignedSrc = FString(Assigned.c_str(), IntCastChecked<int32>(Assigned.size()));
+
+            // The offset leaves out the element's transform, so it is added back for the overlay to sit right.
+            const std::string Tf = UIDocumentEditorInternal::GetInlineStyleProp(CompAssignText, Id, "transform");
+            if (!Tf.empty())
+            {
+                const ImVec2 TDp = UIDocumentEditorInternal::ParseTranslateDp(Tf);
+                const float Dpi = Math::Max(0.01f, PreviewDpiScale);
+                Slot.OffsetPx.x += TDp.x * Dpi;
+                Slot.OffsetPx.y += TDp.y * Dpi;
+            }
+            CompSlots.Add(Move(Slot));
+        }
+    }
+
+    const FUIDocumentEditorTool::FCompSlot* FUIDocumentEditorTool::FindSlot(const FString& Id) const
+    {
+        for (const FCompSlot& Slot : CompSlots)
+        {
+            if (Slot.Id == Id)
+            {
+                return &Slot;
+            }
+        }
+        return nullptr;
+    }
+
+    void FUIDocumentEditorTool::RebuildHierarchyTree(FTreeListView& Tree)
+    {
+        Tree.ClearTree();
+
+        // The body is a real node, so the document folds as one and nothing-selected is expressible.
+        const FTreeNodeID Body = Tree.CreateNode(InvalidTreeNode, LE_ICON_FOLDER "  body (root)");
+        {
+            FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Body);
+            Display.TooltipText = "The document body. New elements land here when nothing else is selected.";
+
+            UIDocumentEditorInternal::FRmlHierarchyItem& Item = Tree.EmplaceUserData<UIDocumentEditorInternal::FRmlHierarchyItem>(Body);
+            Item.bIsBody = true;
+
+            Tree.Get<FTreeNodeState>(Body).bExpanded = true;
+        }
+
+        std::vector<UIDocumentEditorInternal::FSourceNode> Nodes;
+        UIDocumentEditorInternal::ParseSourceElements(CompAssignText, Nodes);
+
+        // One stack indexed by depth turns the parser's flat list back into a tree.
+        TVector<FTreeNodeID> ParentAtDepth;
+        ParentAtDepth.Add(Body);
+
+        for (const UIDocumentEditorInternal::FSourceNode& Node : Nodes)
+        {
+            if (Node.Tag == "template")
+            {
+                continue;   // an assignment directive, shown as its parent's badge rather than its own row
+            }
+
+            const int32 Depth = Math::Max(0, Node.Depth);
+            if (ParentAtDepth.Num() <= Depth)
+            {
+                ParentAtDepth.SetNum(Depth + 1, Body);
+            }
+
+            const FTreeNodeID Parent = ParentAtDepth[Depth];
+            const bool bHasId = !Node.Id.empty();
+
+            const std::string Assigned = bHasId ? UIDocumentEditorInternal::ParseSlotAssignment(CompAssignText, Node.Id) : std::string();
+            const bool bAssigned = !Assigned.empty();
+
+            const char* Icon = bAssigned ? LE_ICON_PUZZLE
+                             : (bHasId   ? LE_ICON_CHECKBOX_BLANK_OUTLINE
+                                         : LE_ICON_SHAPE_OUTLINE);
+
+            char Label[200];
+            if (bHasId) std::snprintf(Label, sizeof(Label), "%s  #%s", Icon, Node.Id.c_str());
+            else        std::snprintf(Label, sizeof(Label), "%s  <%s>", Icon, Node.Tag.c_str());
+
+            const FTreeNodeID Handle = Tree.CreateNode(Parent, Label);
+
+            FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Handle);
+
+            // Tinting the whole row is readable now that the icon is part of the text and has no own color.
+            if (bAssigned)
+            {
+                Display.DisplayColor = ImVec4(0.45f, 0.75f, 1.0f, 1.0f);
+            }
+
+            if (bAssigned)
+            {
+                // A chip keeps it out of the label, so filtering still matches on tag and id alone.
+                Display.TooltipChipHeader = "Widget";
+                Display.TooltipChips.Emplace(Assigned.c_str(), IntCastChecked<int32>(Assigned.size()));
+            }
+
+            UIDocumentEditorInternal::FRmlHierarchyItem& Item = Tree.EmplaceUserData<UIDocumentEditorInternal::FRmlHierarchyItem>(Handle);
+            Item.Tag    = Node.Tag;
+            Item.Id     = Node.Id;
+            Item.OpenLt = Node.OpenLt;
+
+            Tree.Get<FTreeNodeState>(Handle).bExpanded = true;
+
+            // Anything deeper than this node parents to it, until a sibling at this depth replaces it.
+            if (ParentAtDepth.Num() <= Depth + 1)
+            {
+                ParentAtDepth.SetNum(Depth + 2, Body);
+            }
+            ParentAtDepth[Depth + 1] = Handle;
+        }
+
+        bHierarchyDirty = false;
+    }
+
+    void FUIDocumentEditorTool::DrawHierarchyPanel()
+    {
+        if (!HasElementTree())
+        {
+            ImGui::TextWrapped(LE_ICON_INFORMATION_OUTLINE
+                " Stylesheets have no document tree. Open the .rml that links this sheet to author elements.");
+            return;
+        }
+
+        ImGui::Checkbox("Overlays", &bShowSlotOverlays);
+        ImGuiX::TextTooltip("Outline the document's id'd elements over the preview canvas.");
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!bShowSlotOverlays);
+        ImGui::SetNextItemWidth(110.0f);
+        const char* kDetailLabels[] = { "All", "Assigned", "Selection" };
+        int DetailIdx = (int)OverlayDetail;
+        if (ImGui::Combo("##overlay_detail", &DetailIdx, kDetailLabels, IM_ARRAYSIZE(kDetailLabels)))
+        {
+            OverlayDetail = (EOverlayDetail)DetailIdx;
+        }
+        ImGuiX::TextTooltip("How much of the document to outline. Selection-only keeps a busy layout readable.");
+        ImGui::EndDisabled();
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##hierarchy_search", LE_ICON_MAGNIFY " Filter elements", HierarchySearch, sizeof(HierarchySearch));
+        ImGui::Separator();
+
+        // Selection and expansion live in the widget; this only re-supplies nodes when the source moved.
+        if (bHierarchyDirty)
+        {
+            HierarchyTree.MarkTreeDirty();
+        }
+
+        HierarchyTree.Draw(HierarchyContext);
+    }
+
+    void FUIDocumentEditorTool::RevealSelectionInCode()
+    {
+        if (SelectedOpenLt == ~size_t(0) || SelectedOpenLt >= CompAssignText.size())
+        {
+            return;
+        }
+
+        CodeEditor.SetCursor(CodeEditor.GetDocument().OffsetToPosition(SelectedOpenLt));
+    }
+
+    void FUIDocumentEditorTool::DrawInspectorPanel()
+    {
+        if (!HasElementTree())
+        {
+            ImGui::TextWrapped(LE_ICON_INFORMATION_OUTLINE " Stylesheets have no elements to inspect.");
+            return;
+        }
+
+        if (SelectedOpenLt == ~size_t(0))
+        {
+            ImGui::TextDisabled("Select an element in the Hierarchy.");
+            return;
+        }
+
+        UIDocumentEditorInternal::SectionHeader(LE_ICON_COG, "Inspector");
+
+        if (SelectedSlotId.IsEmpty())
+        {
+            ImGui::Text("<%s>", *SelectedTag);
+        }
+        else
+        {
+            ImGui::Text("#%s  <%s>", *SelectedSlotId, *SelectedTag);
+        }
+
+        const int32 Line = SelectedOpenLt < CompAssignText.size() ? CodeEditor.GetDocument().OffsetToPosition(SelectedOpenLt).Line + 1 : 1;
+        ImGui::TextDisabled("Line %d", Line);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(LE_ICON_TARGET " Reveal in code"))
+        {
+            RevealSelectionInCode();
+        }
+        ImGuiX::TextTooltip("Jump the code editor to this element's open tag.");
+
+        ImGui::Separator();
+
+        const std::string Sel(*SelectedSlotId, SelectedSlotId.Len());
+
+        std::string Inner;
+        if (!Sel.empty() && UIDocumentEditorInternal::GetEditableInnerText(CompAssignText, Sel, Inner) && !Inner.empty())
+        {
+            ImGui::TextDisabled(LE_ICON_FORMAT_TEXT " Text");
+            ImGui::TextWrapped("%s", Inner.c_str());
+            ImGui::Spacing();
+        }
+
+        const FCompSlot* Slot = FindSlot(SelectedSlotId);
+        if (Slot != nullptr)
+        {
+            const float Dpi = Math::Max(0.01f, PreviewDpiScale);
+
+            ImGui::TextDisabled(LE_ICON_RULER " Layout");
+            ImGui::Text("Position   %.0f, %.0f dp", std::round(Slot->OffsetPx.x / Dpi), std::round(Slot->OffsetPx.y / Dpi));
+            ImGui::Text("Size       %.0f x %.0f dp", std::round(Slot->SizePx.x / Dpi), std::round(Slot->SizePx.y / Dpi));
+            ImGui::Text("Depth      %d", Slot->Depth);
+            ImGui::Text("Children   %d", Slot->ChildCount);
+
+            if (!Slot->AssignedSrc.IsEmpty())
+            {
+                ImGui::Spacing();
+                ImGui::TextDisabled(LE_ICON_PUZZLE " Widget");
+                ImGui::TextWrapped("%s", *Slot->AssignedSrc);
+            }
+        }
+        else if (Sel.empty())
+        {
+            ImGui::TextDisabled("No id, so the live preview cannot report its layout.");
+        }
+        else
+        {
+            ImGui::TextDisabled("Not in the live preview yet. It appears once the document reloads.");
+        }
+
+        DrawElementBindings();
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Read only. Edit the document in the code editor.");
+    }
+
+    void FUIDocumentEditorTool::DrawSlotOverlays(const ImVec2& CanvasMin, float ScalePx)
+    {
+        if (!bShowSlotOverlays || CompSlots.IsEmpty() || ScalePx <= 0.0f)
+        {
+            return;
+        }
+
+        ImDrawList* DL = ImGui::GetWindowDrawList();
+        const ImGuiIO& Io = ImGui::GetIO();
+        const bool bWindowHovered = ImGui::IsWindowHovered();
+        const ImVec2 CanvasMax(CanvasMin.x + PreviewWidth * ScalePx, CanvasMin.y + PreviewHeight * ScalePx);
+
+        // The hit rect expands to a clickable minimum without distorting the visual one.
+        auto Rects = [&](const FCompSlot& Slot, ImVec2& TrueMin, ImVec2& TrueMax, ImVec2& HitMin, ImVec2& HitMax)
+        {
+            TrueMin = ImVec2(CanvasMin.x + Slot.OffsetPx.x * ScalePx, CanvasMin.y + Slot.OffsetPx.y * ScalePx);
+            TrueMax = ImVec2(TrueMin.x + Slot.SizePx.x * ScalePx, TrueMin.y + Slot.SizePx.y * ScalePx);
+            const float MinHit = 16.0f;
+            HitMin = TrueMin;
+            HitMax = ImVec2(Math::Max(TrueMax.x, TrueMin.x + MinHit), Math::Max(TrueMax.y, TrueMin.y + MinHit));
+        };
+
+        // Hovered slot = smallest-area hit rect under the cursor, so the innermost wins.
+        if (bWindowHovered)
+        {
+            FString NewHover;
+            float Best = FLT_MAX;
+            for (const FCompSlot& Slot : CompSlots)
+            {
+                ImVec2 TMin, TMax, HMin, HMax;
+                Rects(Slot, TMin, TMax, HMin, HMax);
+                if (Io.MousePos.x >= HMin.x && Io.MousePos.x <= HMax.x &&
+                    Io.MousePos.y >= HMin.y && Io.MousePos.y <= HMax.y)
+                {
+                    const float Area = (HMax.x - HMin.x) * (HMax.y - HMin.y);
+                    if (Area < Best) { Best = Area; NewHover = Slot.Id; }
+                }
+            }
+            // Both, so the canvas keeps its same-frame response while still expiring at end of frame.
+            HoveredSlotId = NewHover;
+            PendingHoveredSlotId = NewHover;
+        }
+
+        // Visuals, clipped to the canvas so nothing spills onto the rest of the pane.
+        DL->PushClipRect(CanvasMin, CanvasMax, true);
+        for (const FCompSlot& Slot : CompSlots)
+        {
+            ImVec2 TMin, TMax, HMin, HMax;
+            Rects(Slot, TMin, TMax, HMin, HMax);
+
+            const bool bAssigned = !Slot.AssignedSrc.IsEmpty();
+            const bool bSel = (Slot.Id == SelectedSlotId);
+            const bool bHov = (Slot.Id == HoveredSlotId);
+            const bool bTiny = (TMax.x - TMin.x) < 6.0f || (TMax.y - TMin.y) < 6.0f;
+
+            // Context slots degrade to a thin unlabeled outline so a real document stays readable.
+            const bool bFocus = bSel || bHov;
+            if (!bFocus)
+            {
+                if (OverlayDetail == EOverlayDetail::SelectionOnly)
+                {
+                    continue;
+                }
+                if (OverlayDetail == EOverlayDetail::Assigned && !bAssigned)
+                {
+                    DL->AddRect(TMin, TMax, IM_COL32(150, 160, 175, 55), 3.0f, 1.0f, 0);
+                    continue;
+                }
+            }
+
+            ImU32 Line = bAssigned ? IM_COL32(55, 138, 221, 255) : IM_COL32(93, 202, 165, 255);
+            const ImU32 Fill = bAssigned ? IM_COL32(55, 138, 221, 38) : IM_COL32(29, 158, 117, 26);
+            if (bSel) Line = IM_COL32(250, 210, 90, 255);
+            const float Thick = bSel ? 2.5f : (bHov ? 2.0f : 1.0f);
+
+            char Label[160];
+            if (bAssigned) std::snprintf(Label, sizeof(Label), "#%s : %s", *Slot.Id, *Slot.AssignedSrc);
+            else           std::snprintf(Label, sizeof(Label), "#%s", *Slot.Id);
+            const ImVec2 Ts = ImGui::CalcTextSize(Label);
+
+            if (bTiny)
+            {
+                // Anchored exactly at the top-left so it reads as a placeable marker, not a misaligned box.
+                const ImVec2 P = TMin;
+                DL->AddRectFilled(P, ImVec2(P.x + Ts.x + 8.0f, P.y + Ts.y + 4.0f), IM_COL32(18, 18, 26, 230), 3.0f);
+                DL->AddRect(P, ImVec2(P.x + Ts.x + 8.0f, P.y + Ts.y + 4.0f), Line, 3.0f, Thick, 0);
+                DL->AddText(ImVec2(P.x + 4.0f, P.y + 2.0f), Line, Label);
+            }
+            else
+            {
+                DL->AddRectFilled(TMin, TMax, Fill, 3.0f);
+                DL->AddRect(TMin, TMax, Line, 3.0f, Thick, 0);
+
+                ImVec2 TagPos(TMin.x, TMin.y - Ts.y - 3.0f);
+                if (TagPos.y < CanvasMin.y) TagPos = ImVec2(TMin.x + 3.0f, TMin.y + 3.0f);
+                DL->AddRectFilled(TagPos, ImVec2(TagPos.x + Ts.x + 6.0f, TagPos.y + Ts.y + 3.0f), IM_COL32(18, 18, 26, 220), 2.0f);
+                DL->AddText(ImVec2(TagPos.x + 3.0f, TagPos.y + 1.0f), Line, Label);
+            }
+        }
+        DL->PopClipRect();
+
+        // Submitted first so slot hit rects win, since otherwise a canvas selection could not be undone.
+        const ImVec2 CursorRestore = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(CanvasMin);
+        ImGui::InvisibleButton("##canvas_backdrop", ImVec2(CanvasMax.x - CanvasMin.x, CanvasMax.y - CanvasMin.y));
+        const bool bBackdropClicked = ImGui::IsItemClicked();
+        ImGui::SetCursorScreenPos(CursorRestore);
+
+        // Submitted innermost-first so an overlapping parent cannot steal the hit.
+        for (int i = CompSlots.Num() - 1; i >= 0; --i)
+        {
+            const FCompSlot& Slot = CompSlots[i];
+            ImVec2 TMin, TMax, HMin, HMax;
+            Rects(Slot, TMin, TMax, HMin, HMax);
+
+            ImGui::SetCursorScreenPos(HMin);
+            ImGui::PushID(i); // index, not the id string, since duplicate DOM ids from a reused widget would collide
+            ImGui::InvisibleButton("##slot_hit", ImVec2(HMax.x - HMin.x, HMax.y - HMin.y));
+
+            if (ImGui::IsItemClicked())
+            {
+                SelectedSlotId = Slot.Id;
+                SelectedTag    = Slot.Tag;
+                SelectedOpenLt = UIDocumentEditorInternal::LocateSlotTag(CompAssignText, std::string(*Slot.Id, Slot.Id.Len())).TagStart;
+            }
+            ImGui::PopID();
+        }
+
+        ImGui::SetCursorScreenPos(CursorRestore);
+
+        // Applied after the slot pass, so a backdrop click cannot race a slot that also took it.
+        if (bBackdropClicked
+            || (bWindowHovered && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+        {
+            SelectedSlotId.Reset();
+            SelectedTag.Reset();
+            SelectedOpenLt = ~size_t(0);
+        }
+    }
+
+}

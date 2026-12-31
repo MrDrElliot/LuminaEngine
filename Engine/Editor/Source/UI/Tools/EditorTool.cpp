@@ -36,7 +36,6 @@
 #include "Transactions/EntityTransformCommand.h"
 #include "Transactions/ObjectSnapshotCommand.h"
 #include "UI/InfoTable.h"
-#include "UI/RmlUiBridge.h"
 #include "UI/Tools/EditorAssetDropHandlers.h"
 #include "UI/Tools/ViewModeMenu.h"
 #include "World/World.h"
@@ -874,9 +873,12 @@ namespace Lumina
             uint32 RecordingWidth = 0;
             uint32 RecordingHeight = 0;
             const bool bRecording = MovieCapture::GetRecordingSize(World->GetRenderer(), RecordingWidth, RecordingHeight);
-            RmlUi::SetWorldDisplaySize(World.Get(), bRecording
-                ? FUIntVector2(RecordingWidth, RecordingHeight)
-                : FUIntVector2(uint32(Math::Max(ViewportSize.x, 1.0f)), uint32(Math::Max(ViewportSize.y, 1.0f))));
+            if (FWorldUI* UI = World->GetUIState())
+            {
+                UI->DisplaySize = bRecording
+                    ? FUIntVector2(RecordingWidth, RecordingHeight)
+                    : FUIntVector2(uint32(Math::Max(ViewportSize.x, 1.0f)), uint32(Math::Max(ViewportSize.y, 1.0f)));
+            }
         }
 
         FInputViewportRegistry::Get().UpdateViewportFocus(InputViewport.get(), ViewportPanel.bHovered, ViewportPanel.bFocused);

@@ -10,10 +10,11 @@
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
 #include "Core/Reflection/Type/Properties/StructProperty.h"
 #include "Log/Log.h"
-#include "RmlUiBridge.h"
 #include "Scripting/DotNet/DotNetHost.h"
 #include "Scripting/DotNet/DotNetUI.h"
-#include "WorldUIContext.h"
+#include "UI/UIObjectModel.h"
+#include "UI/UIScreen.h"
+#include "UI/WorldUI.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 
@@ -48,9 +49,7 @@ namespace Lumina
 
     SUIDocument CUIScript::GetDocument() const
     {
-        SUIDocument Result;
-        Result.Handle = reinterpret_cast<uint64>(UIScripts::GetDocument(this));
-        return Result;
+        return UIScripts::GetDocument(this);
     }
 }
 
@@ -381,7 +380,7 @@ namespace Lumina::UIScripts
     {
         TVector<FOpenUI>* OpenUIsOf(const CWorld* World)
         {
-            FWorldUIContext* UI = World != nullptr ? World->GetUIContext() : nullptr;
+            FWorldUI* UI = World != nullptr ? World->GetUIState() : nullptr;
             return UI != nullptr ? &UI->OpenScriptUIs : nullptr;
         }
 
@@ -458,26 +457,45 @@ namespace Lumina::UIScripts
 
         void ResolveElements(FOpenUI& Open)
         {
-            ForEachElementProperty(Open.Script, [&Open](FProperty* Property, SUIElement& Handle)
+            const FUIPageLock Pages;
+            const FUIDocument* Page = Pages.Find(SUIDocument{ Open.Document });
+            ForEachElementProperty(Open.Script, [&](FProperty* Property, SUIElement& Handle)
             {
                 const FCStringView Declared = Property->GetMetadata("Element");
                 const FString Id = Declared.IsEmpty() ? FString(*Property->GetPropertyName()) : FString(Declared.GetData(), Declared.Len());
-                void* Element = RmlUi::DocumentGetElementById(Open.Document, FStringView(*Id, Id.Len()));
+                const FUIElement* Element = Page != nullptr ? Page->Root->FindById(FName(Id)) : nullptr;
                 if (Element == nullptr)
                 {
                     LOG_WARN("[UI] {}.{} found no element with id '{}' in '{}'.", *Open.Script->GetClass()->GetName(),
                         *Property->GetPropertyName(), *Id, *Open.Path);
                 }
-                Handle.Handle = reinterpret_cast<uint64>(Element);
+                Handle.Handle = Element != nullptr ? Element->Handle : 0;
             });
         }
 
-        // RmlUi frees an unloaded document on its next update, so no handle may keep pointing into it.
         void UnloadDocument(FOpenUI& Open)
         {
             ForEachElementProperty(Open.Script, [](FProperty*, SUIElement& Handle) { Handle.Handle = 0; });
-            RmlUi::UnloadScreenDocument(Open.World, Open.Document);
-            Open.Document = nullptr;
+            const FUIPageLock Pages;
+            if (FUIDocument* Page = Pages.Find(SUIDocument{ Open.Document }))
+            {
+                Page->Context.Unload(*Page);
+            }
+            Open.Document = 0;
+        }
+
+        void RemoveModel(FOpenUI& Open)
+        {
+            const FUIPageLock Pages;
+            if (Open.Model != nullptr)
+            {
+                Open.Model->Release();
+                if (FUIScreen* Screen = Pages.FindScreen(Open.World))
+                {
+                    Screen->RemoveObject(*Open.Model);
+                }
+                Open.Model = nullptr;
+            }
         }
 
         // The callbacks may open another UI and move the list, so nothing reads Open after they start.
@@ -499,9 +517,11 @@ namespace Lumina::UIScripts
                 return false;
             }
             const FString Declared = UIBinding::ModelName(Open.Script->GetClass());
-            Open.Document = RmlUi::LoadScreenDocumentWithModel(Open.World, FStringView(*Open.Path, Open.Path.Len()),
-                FStringView(*Declared, Declared.Len()), FStringView(*Open.ModelName, Open.ModelName.Len()));
-            if (Open.Document == nullptr)
+            const FUIPageLock Pages;
+            FUIScreen* Screen = Pages.OpenScreen(Open.World);
+            const FUIDocument* Page = Screen != nullptr ? Screen->Load(FName(Open.Path), FName(Declared), FName(Open.ModelName)) : nullptr;
+            Open.Document = Page != nullptr ? Page->Root->Handle : 0;
+            if (Page == nullptr)
             {
                 LOG_ERROR("[UI] {} could not load '{}'.", *Open.Script->GetClass()->GetName(), *Open.Path);
                 return false;
@@ -511,12 +531,13 @@ namespace Lumina::UIScripts
 
         void CreateModel(FOpenUI& Open)
         {
-            Rml::Context* Context = RmlUi::GetContextForWorld(Open.World);
+            const FUIPageLock Pages;
+            FUIScreen* Screen = Pages.OpenScreen(Open.World);
             const FString Declared = UIBinding::ModelName(Open.Script->GetClass());
 
             // A second instance of the class binds under its own name, and its copy of the markup is renamed to match.
             Open.ModelName = Declared;
-            for (int32 Suffix = 2; Context != nullptr && RmlUi::HasDataModel(Context, FStringView(*Open.ModelName, Open.ModelName.Len())); ++Suffix)
+            for (int32 Suffix = 2; Screen != nullptr && Screen->Context.Models->Find(FName(Open.ModelName)) != nullptr; ++Suffix)
             {
                 Open.ModelName = Format("{}_{}", Declared, Suffix);
             }
@@ -525,8 +546,11 @@ namespace Lumina::UIScripts
             TVector<UIBinding::FBoundFunction> Functions;
             UIBinding::GetBoundValues(Open.Script->GetClass(), Values);
             UIBinding::GetBoundFunctions(Open.Script->GetClass(), Functions);
-            Open.Model = (Context != nullptr && (!Values.IsEmpty() || !Functions.IsEmpty()))
-                ? RmlUi::CreateObjectModel(Context, FStringView(*Open.ModelName, Open.ModelName.Len()), Open.Script, false) : nullptr;
+            if (Screen != nullptr && (!Values.IsEmpty() || !Functions.IsEmpty()))
+            {
+                Open.Model = MakeShared<FUIObjectModel>(FName(Open.ModelName), *Open.Script, false);
+                Screen->AddObject(Open.Model);
+            }
             Open.Generation = CurrentGeneration();
         }
 
@@ -542,13 +566,19 @@ namespace Lumina::UIScripts
         // Puts the document on screen when the script wants it shown and there is one to show.
         void Present(FOpenUI& Open)
         {
-            if (!Open.bWantShown || Open.Document == nullptr)
+            if (!Open.bWantShown || Open.Document == 0)
             {
                 return;
             }
             const CUIScript* UIScript = Cast<CUIScript>(Open.Script);
             const bool bInteractive = UIScript != nullptr && UIScript->bInteractive;
-            RmlUi::ShowDocument(Open.Document, false, bInteractive);
+            {
+                const FUIPageLock Pages;
+                if (FUIDocument* Page = Pages.Find(SUIDocument{ Open.Document }))
+                {
+                    Page->Context.Show(*Page, false, bInteractive);
+                }
+            }
             if (bInteractive && Open.CursorLease == 0 && Open.World != nullptr)
             {
                 Open.CursorLease = Open.World->GetInput()->AcquireInputMode(EInputMode::GameAndUI, EMouseMode::Normal);
@@ -558,13 +588,10 @@ namespace Lumina::UIScripts
         // Loads the markup again, and the model too when the class was reminted under it, keeping whether it was shown.
         void Reopen(FOpenUI& Open, bool bRebindModel)
         {
-            if (Open.Document != nullptr)
-            {
-                UnloadDocument(Open);
-            }
+            UnloadDocument(Open);
             if (bRebindModel)
             {
-                RmlUi::DestroyObjectModel(Open.Model);
+                RemoveModel(Open);
                 CreateModel(Open);
                 Open.Path = DocumentPathOf(Open.Script);
             }
@@ -604,7 +631,7 @@ namespace Lumina::UIScripts
         const CUIScript* UIScript = Cast<CUIScript>(Script);
         Open.bWantShown = UIScript == nullptr || UIScript->bShowOnStart;
 
-        // The model exists before the load, since RmlUi resolves bindings while it parses.
+        // The model exists before the load, so that the page comes up with its values in place.
         CreateModel(Open);
         const bool bLoaded = LoadDocument(Open);
         FOpenUI& Added = UIs->AddGetRef(Move(Open));
@@ -625,7 +652,7 @@ namespace Lumina::UIScripts
         }
         ReleaseHeldCursor(*Open);
         UnloadDocument(*Open);
-        RmlUi::DestroyObjectModel(Open->Model);
+        RemoveModel(*Open);
         UIs->RemoveAt((int32)(Open - UIs->GetData()));
     }
 
@@ -653,8 +680,7 @@ namespace Lumina::UIScripts
             return;
         }
         // The model reads Old's memory, which goes when the reinstance finishes, so it cannot wait for the rebind.
-        RmlUi::DestroyObjectModel(Open->Model);
-        Open->Model = nullptr;
+        RemoveModel(*Open);
         Open->Script = New;
         Open->Generation = -2;
     }
@@ -678,9 +704,12 @@ namespace Lumina::UIScripts
             return;
         }
         Open->bWantShown = false;
-        if (Open->Document != nullptr)
         {
-            RmlUi::HideDocument(Open->Document);
+            const FUIPageLock Pages;
+            if (FUIDocument* Page = Pages.Find(SUIDocument{ Open->Document }))
+            {
+                Page->Context.Hide(*Page);
+            }
         }
         ReleaseHeldCursor(*Open);
     }
@@ -688,13 +717,13 @@ namespace Lumina::UIScripts
     bool IsShown(const CEntityScript* Script)
     {
         const FOpenUI* Open = Find(Script);
-        return Open != nullptr && Open->bWantShown && Open->Document != nullptr;
+        return Open != nullptr && Open->bWantShown && Open->Document != 0;
     }
 
-    void* GetDocument(const CEntityScript* Script)
+    SUIDocument GetDocument(const CEntityScript* Script)
     {
         const FOpenUI* Open = Find(Script);
-        return Open != nullptr ? Open->Document : nullptr;
+        return { Open != nullptr ? Open->Document : 0 };
     }
 
     void Tick(CWorld* World)
@@ -724,7 +753,7 @@ namespace Lumina::UIScripts
             // A HUD that opens a panel flips bInteractive while shown, so the cursor follows the flag, not just Show.
             const CUIScript* UIScript = Cast<CUIScript>(Open.Script);
             const bool bInteractive = UIScript != nullptr && UIScript->bInteractive;
-            if (Open.bWantShown && Open.Document != nullptr && bInteractive != (Open.CursorLease != 0))
+            if (Open.bWantShown && Open.Document != 0 && bInteractive != (Open.CursorLease != 0))
             {
                 if (bInteractive)
                 {

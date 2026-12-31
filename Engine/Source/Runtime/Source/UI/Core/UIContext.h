@@ -1,0 +1,252 @@
+#pragma once
+
+#include "Containers/Function.h"
+#include "UI/Core/UIElement.h"
+#include "UI/Core/UIEvents.h"
+#include "UI/Core/UIMarkup.h"
+#include "UI/Core/UIPlacement.h"
+
+namespace Lumina
+{
+    class FUIContext;
+    class FUIModels;
+    class FUIResources;
+    struct FUIImage;
+
+    struct FUIDocument
+    {
+        FUIContext&                              Context;
+        FUIElement*                              Root = nullptr;
+        FName                                    Path;
+        FString                                  Title;
+        TVector<TSharedPtr<const FUIMarkup>>     Templates;
+        TVector<FUIStyleSource>                  Sources;
+        TVector<TSharedPtr<const FUIStyleSheet>> Sheets;
+        TSharedPtr<const FUIStyleSet>            Styles;
+        TVector<FUIClipArea>                     Clips;
+        TVector<FUIClipMask>                     ClipMasks;
+        TVector<FUIElement*>                     Animated;
+        // Elements with behavior, which get a turn every update.
+        TVector<FUIElement*>                     Controls;
+        // A page may be told to use one model under the name of another.
+        FName                                    ModelFrom;
+        FName                                    ModelTo;
+        bool                                     bVisible = false;
+        bool                                     bModal = false;
+        bool                                     bStylesDirty = true;
+        bool                                     bOffsetsDirty = true;
+        // Anything about the picture changed since it was last recorded.
+        bool                                     bPaintDirty = true;
+
+        explicit FUIDocument(FUIContext& InContext) : Context(InContext) {}
+
+        NODISCARD bool IsDirty() const;
+    };
+
+    struct FUILoadOptions
+    {
+        // Problems go here instead of to the context.
+        TVector<FUIDiagnostic>* Problems = nullptr;
+        FName                   ModelFrom;
+        FName                   ModelTo;
+    };
+
+    // All pages shown on one surface, together with the pointer and the keyboard focus on it.
+    class FUIContext
+    {
+    public:
+
+        static constexpr int32  kSlotShift = 52;
+        static constexpr uint32 kMostSlots = 1u << 12;
+
+        FUIContext(FUIResources& InResources, uint32 InSlot);
+        ~FUIContext();
+        FUIContext(const FUIContext&) = delete;
+        FUIContext& operator=(const FUIContext&) = delete;
+
+        // A page stays hidden until it is shown, and is null when its file cannot be read.
+        FUIDocument* Load(FName Path, const FUILoadOptions& Options = {});
+        FUIDocument* LoadMarkup(const TSharedPtr<const FUIMarkup>& Markup, const FUILoadOptions& Options = {});
+        void Unload(FUIDocument& Document);
+        void Show(FUIDocument& Document, bool bModal = false, bool bFocus = true);
+        void Hide(FUIDocument& Document);
+        void PullToFront(FUIDocument& Document);
+        // A page goes by the handle of its root element.
+        NODISCARD FUIDocument* ResolveDocument(uint64 Handle) const;
+        // Back to front.
+        NODISCARD TSpan<const TUniquePtr<FUIDocument>> GetDocuments() const { return Documents; }
+        // Back to front with z-index taken into account.
+        void GatherVisible(TVector<FUIDocument*>& Out) const;
+        void ReloadStyles();
+        // For pictures that were loaded before and have another size now.
+        void ImagesChanged();
+
+        NODISCARD FUIElement* Create(FName Tag);
+        FUIElement* CreateChild(FUIElement& Parent, FName Tag, bool bInternal = false);
+        void Destroy(FUIElement& Element);
+        NODISCARD FUIElement* Resolve(uint64 Handle) const;
+        // Builds a node and everything in it, where Owner keeps the node alive for rows that are added later.
+        FUIElement* Build(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FUIElement* Before = nullptr);
+        void BuildChildren(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner);
+        FUIElement* Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal = false);
+        // Gives an element the behavior its tag stands for.
+        void AddControl(FUIElement& Element);
+
+        void Resize(FVector2 InSize, float InDpRatio);
+        void Update(double InTime);
+        // Brings one page up to date outside of the frame, so that its boxes can be read.
+        void UpdateDocument(FUIDocument& Document);
+        void RequestUpdate(double Delay = 0.0) { NextUpdate = Math::Min(NextUpdate, Time + Delay); }
+        // Whether Update has anything to do at that time.
+        NODISCARD bool NeedsUpdate(double AtTime) const;
+
+        // Each returns whether the pages used the input.
+        bool MouseMove(FVector2 At, uint8 Modifiers = 0);
+        bool MouseButton(int32 Button, bool bDown, uint8 Modifiers = 0);
+        bool MouseWheel(FVector2 Lines, uint8 Modifiers = 0);
+        bool MouseLeave();
+        bool Key(EKey Key, bool bDown, uint8 Modifiers = 0);
+        bool TextInput(FStringView Text);
+
+        NODISCARD FUIElement* ElementAt(FVector2 Point, const FUIElement* Ignore = nullptr);
+        NODISCARD FUIElement* GetHovered() const { return Hovered; }
+        NODISCARD FUIElement* GetFocused() const { return Focused; }
+        NODISCARD bool IsUsingMouse() const { return Hovered || Pressed || Scroll.Mode == EScrollMode::Auto; }
+        NODISCARD FName GetCursor() const { return Cursor; }
+        bool Focus(FUIElement& Element, bool bVisible = false);
+        void Blur(FUIElement& Element);
+        void Click(FUIElement& Element);
+        void ScrollBy(FUIElement& Element, FVector2 Distance);
+
+        using FListener = TFunction<void(FUIElementEvent&)>;
+
+        uint64 Listen(FUIElement& Element, EUIEvent Event, FListener Handler, bool bCapture = false, FName CustomName = {});
+        void Unlisten(uint64 Listener);
+        // The context an element or a listener belongs to.
+        NODISCARD static uint32 SlotOf(uint64 Handle) { return uint32(Handle >> kSlotShift); }
+        // Returns false when something stopped the event.
+        bool Dispatch(FUIElement& Target, FUIElementEvent& Event);
+        // For changes noticed while styles and boxes are being worked out, sent once that is done.
+        void Queue(FUIElement& Target, FUIElementEvent Event);
+        // Null while the picture is still to be loaded, after which For is laid out and drawn again.
+        NODISCARD const FUIImage* FindImage(FUIElement& For, FName Path);
+        // Returns whether there were any, in which case the pages are up to date with them.
+        bool LoadMissingImages();
+
+        // Pages are prepared side by side, and each may add scrollbars or report an event.
+        mutable FMutex        Lock;
+        FUIResources&         Resources;
+        TUniquePtr<FUIModels> Models;
+        FVector2              Size{ 0.0f, 0.0f };
+        float                 DpRatio = 1.0f;
+        double                Time = 0.0;
+        // Counts up with every change that can show, so that an unchanged surface is not drawn again.
+        uint64                Generation = 1;
+        // Receives problems found after a page finished loading.
+        TVector<FUIDiagnostic> Problems;
+
+    private:
+
+        enum class EScrollMode : uint8 { None, Smooth, Auto };
+
+        struct FScroll
+        {
+            EScrollMode Mode = EScrollMode::None;
+            FUIElement* Target = nullptr;
+            FVector2    Start{ 0.0f, 0.0f };
+            FVector2    Wanted{ 0.0f, 0.0f };
+            FVector2    Done{ 0.0f, 0.0f };
+            FVector2    Fraction{ 0.0f, 0.0f };
+            double      LastTime = 0.0;
+            bool        bMoved = false;
+        };
+
+        struct FListenerEntry
+        {
+            uint64    Id = 0;
+            EUIEvent  Event = EUIEvent::None;
+            bool      bCapture = false;
+            FName     Name;
+            TSharedPtr<FListener> Handler;
+        };
+
+        struct FSlot
+        {
+            FUIElement* Element = nullptr;
+            uint32      Generation = 1;
+        };
+
+        struct FQueuedEvent
+        {
+            uint64   Target = 0;
+            FUIElementEvent Event;
+        };
+
+        using FChain = TVector<uint64, 16>;
+
+        void UpdateDocuments();
+        void GatherSheets(FUIDocument& Document, TVector<FUIDiagnostic>& Out);
+        // Returns the element that takes what the page puts inside of the template.
+        FUIElement* BuildTemplate(FUIElement& Parent, FName Name);
+        // Safe to run for different pages at once.
+        void PrepareDocument(FUIDocument& Document);
+        void FlushQueue();
+        void DeliverImages();
+        void ReleaseDestroyed();
+        void Forget(FUIElement& Element);
+        void DefaultAction(FUIElement& Element, FUIElementEvent& Event, bool bWithControl);
+        void DocumentAction(FUIDocument& Document, FUIElementEvent& Event);
+        NODISCARD FUIElement* NavigateFrom(FUIElement& From, EUISide Side);
+
+        NODISCARD FUIElementEvent MouseEvent(EUIEvent Id, uint8 Modifiers, int32 Button = -1) const;
+        void UpdateHover(FVector2 OldMouse, uint8 Modifiers);
+        void GatherChain(FUIElement* Element, FChain& Out) const;
+        void SendDifference(const FChain& From, const FChain& Without, const FUIElementEvent& Event);
+        bool MouseDown(int32 Button, uint8 Modifiers);
+        bool MouseUp(int32 Button, uint8 Modifiers);
+        void EndDrag(uint8 Modifiers);
+        void BeginClone(FVector2 At);
+        void MoveClone();
+        void AdvanceScroll();
+        void ScrollTargetBy(FVector2 Distance);
+
+        uint32                               Slot = 0;
+        TVector<FSlot>                       Slots;
+        TVector<uint32>                      FreeSlots;
+        TVector<FUIElement*>                 Destroyed;
+        TVector<TUniquePtr<FUIDocument>>     Unloaded;
+        int32                                DispatchDepth = 0;
+
+        TVector<TUniquePtr<FUIDocument>>     Documents;
+        TVector<uint64>                      FocusHistory;
+        uint64                               NextListener = 1;
+
+        THashMap<uint64, TVector<FListenerEntry>> Listeners;
+        THashMap<uint64, uint64>             ListenerOwners;
+        TVector<FQueuedEvent>                Queued;
+        // Elements that asked for a picture nobody has loaded yet.
+        TVector<uint64>                      AwaitingImages;
+
+        FVector2                             Mouse{ 0.0f, 0.0f };
+        FVector2                             LastClickAt{ 0.0f, 0.0f };
+        double                               LastClickTime = -1.0;
+        uint64                               LastClicked = 0;
+        FUIElement*                          Hovered = nullptr;
+        FUIElement*                          Focused = nullptr;
+        FUIElement*                          Pressed = nullptr;
+        FUIElement*                          Dragging = nullptr;
+        FUIElement*                          DragHovered = nullptr;
+        FUIElement*                          DragClone = nullptr;
+        FChain                               HoverChain;
+        FChain                               PressChain;
+        FChain                               DragChain;
+        FScroll                              Scroll;
+        FName                                Cursor;
+        bool                                 bMouseInside = false;
+        bool                                 bDragStarted = false;
+        // Whether what is dragged over hears about it.
+        bool                                 bDragTellsOthers = false;
+        FVector2                             CloneOffset{ 0.0f, 0.0f };
+        double                               NextUpdate = 0.0;
+    };
+}

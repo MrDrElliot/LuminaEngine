@@ -87,7 +87,7 @@
 #include "Subsystems/NetSubsystem.h"
 #include "Subsystems/TimerManager.h"
 #include "Subsystems/TweenManager.h"
-#include "UI/RmlUiBridge.h"
+#include "UI/UIManager.h"
 #include "World/Entity/Systems/EntitySystem.h"
 #include "Log/Log.h"
 #include "Renderer/SkeletonResource.h"
@@ -493,7 +493,7 @@ namespace Lumina
             LUMINA_PROFILE_SECTION("CreateRenderer");
             CreateRenderer();
         }
-        UIContext = RmlUi::CreateWorldUI(this);
+        UIState = MakeUnique<FWorldUI>();
 
         // Seeded before registering systems so a disabled system is never constructed.
         DisabledSystems.Reset();
@@ -628,9 +628,12 @@ namespace Lumina
         RegistryPending.Clear();
         EntityRegistry.Clear();
 
-        // After the registry, since clearing it runs OnDetach on the context this destroys.
-        RmlUi::DestroyWorldUI(this);
-        UIContext.reset();
+        // After the registry, since scripts that detach may still use their pages.
+        if (FUIManager* Pages = FUIManager::TryGet())
+        {
+            Pages->ForgetWorld(*this);
+        }
+        UIState.Reset();
 
         PhysicsScene.reset();
         DestroyRenderer();
@@ -813,8 +816,10 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         DEBUG_ASSERT(Threading::IsMainThread());
 
-        RmlUi::TickWorldUI(this);
-        RmlUi::TickWorldWidgets(this);
+        if (FUIManager* Pages = FUIManager::TryGet())
+        {
+            Pages->TickWorld(*this);
+        }
         
         if (RenderScene == nullptr)
         {
@@ -1586,7 +1591,6 @@ namespace Lumina
                 // Back before the grace ran out, and -1 re-arms the idle clock ReclaimIdleRenderer stamps.
                 SuspendedTime = -1.0;
                 CreateRenderer();
-                RmlUi::SetActiveWorld(this);
             }
         }
     }
@@ -1726,7 +1730,10 @@ namespace Lumina
 
     void CWorld::OnWidgetComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        RmlUi::ReleaseWidget(this, Registry.Get<SWidgetComponent>(Entity));
+        if (FUIManager* Pages = FUIManager::TryGet())
+        {
+            Pages->ReleaseWidget(*this, Registry.Get<SWidgetComponent>(Entity).Runtime);
+        }
     }
 
     void CWorld::OnCSharpScriptComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity)
