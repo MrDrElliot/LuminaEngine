@@ -433,6 +433,63 @@ struct SFixtureNative
         EXPECT_FALSE(Result.Says("::Carried'")) << Result.Output;
     }
 
+    TEST_F(ReflectorGenerator, AFieldOfATypeWithoutCSharpStaysOutAndAnEmbeddedComponentIsReachedByRef)
+    {
+        WriteFixture(R"cpp(#pragma once
+
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+REFLECT(NoCSharp)
+struct SFixtureNative
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    int Count = 0;
+};
+
+REFLECT(Component)
+struct SFixtureInner
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    float Carried = 0.0f;
+};
+
+REFLECT(Event)
+struct SFixtureMessage
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    SFixtureNative Hidden;
+
+    PROPERTY()
+    float Shown = 0.0f;
+};
+
+REFLECT(Component)
+struct SFixtureOuter
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    SFixtureInner Inner;
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_EQ(Result.ExitCode, 0) << Result.Output;
+        const std::string Bindings = ReadFile(Workspace / "Intermediates" / "CSharpBindings" / "Fixture" / "FixtureTypes.generated.cs");
+        EXPECT_NE(Bindings.find("Shown"), std::string::npos) << Bindings;
+        EXPECT_EQ(Bindings.find("SFixtureNative"), std::string::npos) << Bindings;
+        EXPECT_NE(Bindings.find("public ref global::SFixtureInner Inner => ref "), std::string::npos) << Bindings;
+        EXPECT_EQ(Bindings.find("new global::SFixtureInner("), std::string::npos) << Bindings;
+    }
+
     // A property may take any name, so the helpers of the read-only view keep to names none would.
     TEST_F(ReflectorGenerator, AReadOnlyViewKeepsItsHelpersOutOfTheWayOfItsProperties)
     {

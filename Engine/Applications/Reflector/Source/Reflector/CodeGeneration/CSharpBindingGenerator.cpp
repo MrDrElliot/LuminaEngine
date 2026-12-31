@@ -156,7 +156,7 @@ namespace Lumina::Reflection
         // Returns false unless every reflected field is a primitive, int-backed enum or blittable struct.
         bool ComputeBlittableLayout(const FTypeView& Struct, const FReflectionModel& Db, int& OutSize, int& OutAlign, int Depth)
         {
-            if (Depth > 16)
+            if (Depth > 16 || (Struct.HasMetadata("NoCSharp") && !Struct.HasMetadata("CSharpValueMirror")))
             {
                 return false;
             }
@@ -580,7 +580,7 @@ namespace Lumina::Reflection
                     B.TargetCpp = Q;
                     return true;
                 }
-                if (!IsExcludedFromCSharp(S))
+                if (!IsExcludedFromCSharp(S) && !IsComponentStruct(S, Db))
                 {
                     B.Kind = EBind::StructOpaque;
                     B.CSharp = GlobalCSharp(Q);
@@ -744,7 +744,7 @@ namespace Lumina::Reflection
                 int Align = 0;
                 const bool bValue = S.HasMetadata("CSharpValueMirror")   // hand-written blittable value type (math)
                     || IsBlittableValueStruct(S, Db, Size, Align);
-                if (bValue)
+                if (bValue || (!IsExcludedFromCSharp(S) && IsComponentStruct(S, Db)))
                 {
                     B.Kind = EBind::StructValue;
                     B.CSharp = GlobalCSharp(Prop.TypeName());
