@@ -163,7 +163,7 @@ namespace Lumina
                 // A client without a pawn yet still receives everything that is relevant everywhere.
                 const auto VpIt = Records.OwnerToRecord.Find(ConnId);
                 const bool bHasViewpoint = VpIt != nullptr;
-                const FVector3 VP = bHasViewpoint ? Records[*VpIt].WorldPos : FVector3(0.0f);
+                const FVector3 VP = bHasViewpoint ? Records.PlaceOf(*VpIt) : FVector3(0.0f);
                 ClientAnchor[ci] = VP;
 
                 Gathered.Reset();
@@ -239,7 +239,7 @@ namespace Lumina
                 // A crowd keeps only the nearest entities, so a full town costs a client a bounded stream.
                 if (MaxRelevant > 0 && Gathered.Num() > MaxRelevant)
                 {
-                    const uint32 OwnRecord = bHasViewpoint ? (*VpIt) : Constants::kIndexNoneU32;
+                    const uint32 OwnRecord = bHasViewpoint ? Records.CarrierOf(*VpIt) : Constants::kIndexNoneU32;
                     auto ScoreOf = [&](const FNetGatheredRecord& G)
                     {
                         if ((G.Flags & NETREC_AlwaysRelevant) || G.Rec == OwnRecord)
@@ -282,8 +282,8 @@ namespace Lumina
                 TVector<FNetDueRecord>& Due = State.DueScratch[Thread];
                 Due.Reset();
 
-                // A single pass doing the relevancy diff on enter and the transform-record build.
-                for (const FNetGatheredRecord& G : Gathered)
+                // The relevancy diff on enter and the transform-record build. False for one that has yet to come close enough.
+                const auto Tell = [&](const FNetGatheredRecord& G, bool bCarried)
                 {
                     const uint32 Rec   = G.Rec;
                     const uint32 Guid  = G.Guid;
@@ -295,12 +295,12 @@ namespace Lumina
                     if (It == nullptr)
                     {
                         // A new entity enters at the enter radius, an existing one stays to the leave radius.
-                        if (!(Flags & NETREC_AlwaysRelevant))
+                        if (!bCarried && !(Flags & NETREC_AlwaysRelevant))
                         {
                             const FVector3& P = Records[Rec].WorldPos;
                             const float DDX = P.x - VP.x;
                             const float DDZ = P.z - VP.z;
-                            if (DDX * DDX + DDZ * DDZ > EnterR2) { continue; }
+                            if (DDX * DDX + DDZ * DDZ > EnterR2) { return false; }
                         }
                         FRelevantEntry E;
                         E.Tier         = G.Tier;
@@ -364,12 +364,25 @@ namespace Lumina
                                 R.MoveState  = From.MoveState;
 
                                 // Staleness weighted by nearness, so a capped stream rotates through far entities instead of starving them.
-                                const FVector3& P = From.WorldPos;
+                                const FVector3& P = Records.PlaceOf(Rec);
                                 const float Distance = std::sqrt((P.x - VP.x) * (P.x - VP.x) + (P.z - VP.z) * (P.z - VP.z));
                                 const float Priority = bBaseline ? 1.0e9f : E.TimeSinceSent * NetGraph::Nearness(Distance);
                                 Due.Emplace(R, Priority);
                             }
                         }
+                    }
+                    return true;
+                };
+                for (const FNetGatheredRecord& G : Gathered)
+                {
+                    if (!Tell(G, false))
+                    {
+                        continue;
+                    }
+                    for (const uint32 Carried : Records[G.Rec].Carried)
+                    {
+                        const FNetRecord& Record = Records[Carried];
+                        if (MaySee(Carried, Record.Flags)) { Tell(FNetGatheredRecord(Carried, Record.Guid, Record.Flags, G.Tier), true); }
                     }
                 }
 
@@ -420,7 +433,7 @@ namespace Lumina
                     const bool bInView = Entry->RelevantTick == State.RelevancyTick;
                     if (!bInView || PropertyNow - Entry->StateSentAt >= NetGraph::TierPeriod(Entry->Tier, Settings))
                     {
-                        const float Distance = bInView && bHasViewpoint ? Math::Distance(Records[Entry->Record].WorldPos, VP) : Settings.AOILeaveRadius;
+                        const float Distance = bInView && bHasViewpoint ? Math::Distance(Records.PlaceOf(Entry->Record), VP) : Settings.AOILeaveRadius;
                         const float Waited   = static_cast<float>(PropertyNow - It->Value.At) + SinceServiced;
                         Picks.Emplace(Guid, Waited * NetGraph::Nearness(Distance));
                     }
@@ -470,7 +483,16 @@ namespace Lumina
 
             PhaseMark(ENetPhase::Relevancy);
             // Serial, since writing a spawn mints shared export indices. Each is written once for every client that may have the same of it.
-            THashMap<uint64, TVector<uint8>> SpawnCache;
+            struct FSpawnMessage
+            {
+                FNetSpawnPart   Part;
+                TVector<uint32> Guids;
+                bool            bAudiences = false;
+
+                // By ENetRecipient.
+                TVector<uint8>  Bytes[3];
+            };
+            THashMap<uint32, TUniquePtr<FSpawnMessage>> SpawnCache;
             for (uint32 ci = 0; ci < NumClients; ++ci)
             {
                 LUMINA_PROFILE_SECTION("Net/ClientOps");
@@ -482,14 +504,18 @@ namespace Lumina
 
                 bool bFence = false;
                 THashSet<uint32> Spawned;
+                TVector<uint32>  Gone;
                 for (const FClientOp& Op : ClientOps[ci])
                 {
                     if (Op.Op == EClientOp::Despawn)
                     {
-                        TVector<uint8> Buf;
-                        WriteDespawnMessage(Op.Guid, Buf);
-                        Net::AppendFramedMessage(Views[ci]->PendingRemovals, Buf.GetData(), static_cast<SIZE_T>(Buf.Num()));
-                        ++DespawnsSum;
+                        Gone.Add(Op.Guid);
+                        continue;
+                    }
+
+                    // It came along with the prefab it is a node of.
+                    if (Op.Op == EClientOp::Spawn && Spawned.Contains(Op.Guid))
+                    {
                         continue;
                     }
 
@@ -501,19 +527,27 @@ namespace Lumina
 
                     if (Op.Op == EClientOp::Spawn)
                     {
-                        const ENetRecipient To = Net::HasAudiences(Registry, State, Ent) ? RecipientOf(Registry.Get<ECS::Read<SNetworkComponent>>(Ent), ConnId) : ENetRecipient::Anyone;
-                        const uint64 Key = static_cast<uint64>(Op.Guid) << 8 | static_cast<uint64>(To);
-                        TVector<uint8>* CachedPtr = SpawnCache.Find(Key);
-                        const bool bNew = CachedPtr == nullptr;
-                        TVector<uint8>& Cached = bNew ? SpawnCache.Add(Key) : *CachedPtr;
-                        if (bNew)
+                        TUniquePtr<FSpawnMessage>& Message = SpawnCache[Op.Guid];
+                        if (Message == nullptr)
+                        {
+                            Message = MakeUnique<FSpawnMessage>();
+                            Message->Part = Net::GatherSpawnPart(Registry, State, Ent);
+                            Message->Part.ForEachBrought([&](ECS::FEntity Entity, int32)
+                            {
+                                Message->Guids.Add(Registry.Get<ECS::Read<SNetworkComponent>>(Entity).NetGUID.Value);
+                                Message->bAudiences = Message->bAudiences || Net::HasAudiences(Registry, State, Entity);
+                            });
+                        }
+                        const ENetRecipient To = Message->bAudiences ? RecipientOf(Registry.Get<ECS::Read<SNetworkComponent>>(Ent), ConnId) : ENetRecipient::Anyone;
+                        TVector<uint8>& Bytes = Message->Bytes[static_cast<uint32>(To)];
+                        if (Bytes.IsEmpty())
                         {
                             const FNetRecord& From = Records[Op.Rec];
-                            WriteSpawnMessage(Registry, State, Ent, Op.Guid, From.OwnerConn, From.Pos, From.Rot.ToQuat(), From.Scale.ToVector(NetQuantize::ScaleQuantum), To, Cached);
+                            WriteSpawn(Registry, State, Message->Part, From.Pos, From.Rot.ToQuat(), From.Scale.ToVector(NetQuantize::ScaleQuantum), To, Bytes);
                         }
-                        Net::AppendFramedMessage(Reliable, Cached.GetData(), static_cast<SIZE_T>(Cached.Num()));
+                        Net::AppendFramedMessage(Reliable, Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
                         ++SpawnsSum;
-                        Spawned.Add(Op.Guid);
+                        for (const uint32 Guid : Message->Guids) { Spawned.Add(Guid); }
                         bFence = true;
                         continue;
                     }
@@ -528,6 +562,13 @@ namespace Lumina
                     Net::AppendFramedMessage(Reliable, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
                     bFence = true;
                 }
+
+                DespawnsSum += static_cast<uint32>(Gone.Num());
+                Net::AppendCountedMessages(Views[ci]->PendingRemovals, ENetMessage::DespawnEntity, Gone.Num(), [&](FNetArchive& Ar, int32 Index)
+                {
+                    Net::WriteNetGuid(Ar, Gone[Index]);
+                    return true;
+                });
 
                 // An older property packet still in flight could land after these and undo them, so the client ignores it and gets it again.
                 if (bFence)

@@ -1002,6 +1002,32 @@ namespace Lumina
         }
 
         // Godot's order. Parents attach before their children, children ready before their parents, and every attach precedes every ready.
+        // False when nothing was waiting.
+        bool AttachPending(ECS::FRegistry& Registry, CWorld* World, const TVector<ECS::FEntity>* Only, TVector<ECS::FEntity>& Scratch, TVector<FTreePosition>& Pending,
+            FScriptSnapshot& Scripts)
+        {
+            bool bAttachedAny = false;
+            GatherPending(Registry, Only, Scratch, Pending, NeedsAttach);
+            Algo::Sort(Pending.begin(), Pending.end(), [](const FTreePosition& A, const FTreePosition& B)
+            {
+                return A.Root != B.Root ? A.Root < B.Root : A.Slot < B.Slot;
+            });
+            for (const FTreePosition& Position : Pending)
+            {
+                SnapshotScripts(Registry, Position.Entity, Scripts);
+                for (TStrongObjectPtr<CEntityScript>& Held : Scripts)
+                {
+                    CEntityScript* Script = Held.Get();
+                    // A script this world's realm leaves out stays unattached, which is no work and must not spin the rounds.
+                    if (NeedsAttach(Script) && IsStillAttached(Registry, Position.Entity, Script) && AttachScript(Script, Position.Entity, World))
+                    {
+                        bAttachedAny = true;
+                    }
+                }
+            }
+            return bAttachedAny;
+        }
+
         void DrainLifecycle(ECS::FRegistry& Registry, CWorld* World, const TVector<ECS::FEntity>* Only = nullptr)
         {
             TVector<ECS::FEntity>  Scratch;
@@ -1013,26 +1039,7 @@ namespace Lumina
             int32 Round = 0;
             for (; Round < kMaxRounds; ++Round)
             {
-                bool bAnyWork = false;
-
-                GatherPending(Registry, Only, Scratch, Pending, NeedsAttach);
-                Algo::Sort(Pending.begin(), Pending.end(), [](const FTreePosition& A, const FTreePosition& B)
-                {
-                    return A.Root != B.Root ? A.Root < B.Root : A.Slot < B.Slot;
-                });
-                for (const FTreePosition& Position : Pending)
-                {
-                    SnapshotScripts(Registry, Position.Entity, Scripts);
-                    for (TStrongObjectPtr<CEntityScript>& Held : Scripts)
-                    {
-                        CEntityScript* Script = Held.Get();
-                        // A script this world's realm leaves out stays unattached, which is no work and must not spin the rounds.
-                        if (NeedsAttach(Script) && IsStillAttached(Registry, Position.Entity, Script) && AttachScript(Script, Position.Entity, World))
-                        {
-                            bAnyWork = true;
-                        }
-                    }
-                }
+                bool bAnyWork = AttachPending(Registry, World, Only, Scratch, Pending, Scripts);
 
                 GatherPending(Registry, Only, Scratch, Pending, NeedsReady);
                 Algo::Sort(Pending.begin(), Pending.end(), [](const FTreePosition& A, const FTreePosition& B)
@@ -1507,6 +1514,15 @@ namespace Lumina
             }
 
             DrainLifecycle(Registry, World, &Spawned);
+        }
+
+        void AttachSpawned(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Spawned)
+        {
+            CWorld** WorldPtr = Registry.Ctx().Find<CWorld*>();
+            TVector<ECS::FEntity>  Scratch;
+            TVector<FTreePosition> Pending;
+            FScriptSnapshot        Scripts;
+            AttachPending(Registry, WorldPtr != nullptr ? *WorldPtr : nullptr, &Spawned, Scratch, Pending, Scripts);
         }
 
         void Tick(ECS::FRegistry& Registry, float DeltaTime, EScriptUpdatePhase Phase)

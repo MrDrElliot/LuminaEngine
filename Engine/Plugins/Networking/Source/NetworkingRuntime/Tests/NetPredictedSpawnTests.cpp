@@ -36,11 +36,12 @@ namespace
         {
             const ECS::FEntity Source = Server.Create();
             SNetworkComponent& Net = Server.Emplace<SNetworkComponent>(Source);
+            Net.NetGUID       = SNetGUID{ kGuid };
             Net.PredictedBy   = PredictedBy;
             Net.PredictionKey = SentKey;
 
             TVector<uint8> Msg;
-            NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, kGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
+            NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
             NetworkSystemInternal::ApplySpawnEntity(Client, *ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
             return ClientState->GuidTable.Find(SNetGUID{ kGuid });
         }

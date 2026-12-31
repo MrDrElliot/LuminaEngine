@@ -81,7 +81,7 @@ namespace
         {
             NetworkSystemInternal::MarkSyncChanges(Server, State);
             TVector<uint8> Spawn;
-            NetworkSystemInternal::WriteSpawnMessage(Server, State, Entity, GuidOf(Server, Entity), 0,
+            NetworkSystemInternal::WriteSpawnMessage(Server, State, Entity,
                 FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
         }
 
@@ -238,7 +238,7 @@ TEST_F(NetSyncChanges, SpawningAnEntityForOneClientKeepsTheChangeTheOthersAreOwe
 
     Server.Get<SNetworkComponent>(Networked).NetUpdateFrequency = 12.0f;
     TVector<uint8> Spawn;
-    NetworkSystemInternal::WriteSpawnMessage(Server, State, Networked, Server.Get<ECS::Read<SNetworkComponent>>(Networked).NetGUID.Value, 0,
+    NetworkSystemInternal::WriteSpawnMessage(Server, State, Networked,
         FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
     EXPECT_EQ(Send(), 1);
 }
@@ -278,7 +278,7 @@ TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
     FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();
     {
         TVector<uint8> Spawn;
-        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Crate, GuidOf(Server, Crate), 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Crate, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
         NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
     }
     const ECS::FEntity ClientCrate = ClientState.GuidTable.Find(SNetGUID{ GuidOf(Server, Crate) });

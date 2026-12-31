@@ -115,7 +115,7 @@ namespace Lumina
         const SDefaultWorldSettings& Settings = World->GetDefaultWorldSettings();
         for (const auto& [Owner, Record] : Net->Records.OwnerToRecord)
         {
-            const FVector3& At = Net->Records[Record].WorldPos;
+            const FVector3& At = Net->Records.PlaceOf(Record);
             Draw->DrawCircle(At, FVector3(0.0f, 1.0f, 0.0f), Settings.AOIEnterRadius, kEnterColor, 1.5f, false, -1.0f);
             Draw->DrawCircle(At, FVector3(0.0f, 1.0f, 0.0f), Settings.AOILeaveRadius, kLeaveColor, 1.5f, false, -1.0f);
         }

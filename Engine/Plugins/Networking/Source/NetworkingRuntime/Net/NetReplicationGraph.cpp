@@ -98,17 +98,30 @@ namespace Lumina::NetGraph
 
         void Unfile(FNetRecords& Records, FNetRecord& Record)
         {
-            if (Record.Cell < 0)
+            const auto Leave = [&](auto& List, auto&& SlotAt)
             {
-                return;
-            }
-            TVector<FNetGrid::FEntry>& Cell = Records.Grid.Cells[Record.Cell];
-            Cell.RemoveAtSwap(Record.Row);
-            if (Record.Row < Cell.Num())
+                List.RemoveAtSwap(Record.Row);
+                if (Record.Row < List.Num())
+                {
+                    Records.Slots[SlotAt(List[Record.Row])].Row = Record.Row;
+                }
+            };
+            if (Record.Carrier != FNetRecords::None)
             {
-                Records.Slots[Cell[Record.Row].Record].Row = Record.Row;
+                Leave(Records.Slots[Record.Carrier].Carried, [](uint32 Slot) { return Slot; });
+                Record.Carrier = FNetRecords::None;
             }
-            Record.Cell = -1;
+            else if (Record.Cell >= 0)
+            {
+                Leave(Records.Grid.Cells[Record.Cell], [](const FNetGrid::FEntry& Entry) { return Entry.Record; });
+                Record.Cell = -1;
+            }
+        }
+
+        // One whose decider does not replicate goes by itself.
+        uint32 WantedCarrier(const FNetRecords& Records, const FNetRecord& Record)
+        {
+            return Record.Decider != Record.Entity ? Records.SlotOf(Record.Decider) : FNetRecords::None;
         }
 
         void SetListed(TVector<uint32>& List, bool& bListed, uint32 Slot, bool bWanted)
@@ -147,6 +160,11 @@ namespace Lumina::NetGraph
         {
             FNetRecord& Record = Records.Slots[Slot];
             Unfile(Records, Record);
+            for (const uint32 Left : Record.Carried)
+            {
+                Records.Slots[Left].Carrier = FNetRecords::None;
+                Touch(Records, Left);
+            }
             SetListed(Records.AlwaysRelevant, Record.bListedRelevant, Slot, false);
             SetListed(Records.Owned, Record.bListedOwned, Slot, false);
             if (const uint32* Anchor = Records.OwnerToRecord.Find(Record.OwnerConn); Anchor != nullptr && *Anchor == Slot)
@@ -233,11 +251,11 @@ namespace Lumina::NetGraph
             &TrackedPool<SCharacterControllerComponent>(Registry), &TrackedPool<SCharacterMovementComponent>(Registry) };
         const uint32 Since = Records.Removals.Advance();
 
-        const auto Forget = [&](uint32 Slot)
+        const auto Forget = [&](ECS::FEntity Entity)
         {
-            // A child poses itself in the world once its parent no longer replicates.
-            Registry.GetHierarchy().ForEachChild(Records.Slots[Slot].Entity, [&](ECS::FEntity Child) { Touch(Records, Records.SlotOf(Child)); });
-            Release(Records, Slot);
+            // A child poses itself in the world once its parent no longer replicates, and what inherited through this one is on its own.
+            Registry.GetHierarchy().ForEachDescendant(Entity, [&](ECS::FEntity Below) { Touch(Records, Records.SlotOf(Below)); });
+            if (const uint32 Slot = Records.SlotOf(Entity); Slot != FNetRecords::None) { Release(Records, Slot); }
         };
         if (Nets.HasDroppedRemovalsSince(Since) || Algo::AnyOf(Read, [&](const ECS::FSparseSet* Pool) { return Pool->HasDroppedRemovalsSince(Since); }))
         {
@@ -249,18 +267,12 @@ namespace Lumina::NetGraph
                     continue;
                 }
                 if (Nets.Contains(Entity)) { Touch(Records, Slot); }
-                else                       { Forget(Slot); }
+                else                       { Forget(Entity); }
             }
             return;
         }
 
-        Nets.ForEachRemovedSince(Since, [&](ECS::FEntity Entity)
-        {
-            if (const uint32 Slot = Records.SlotOf(Entity); Slot != FNetRecords::None)
-            {
-                Forget(Slot);
-            }
-        });
+        Nets.ForEachRemovedSince(Since, Forget);
         for (const ECS::FSparseSet* Pool : Read)
         {
             Pool->ForEachRemovedSince(Since, [&](ECS::FEntity Entity) { Touch(Records, Records.SlotOf(Entity)); });
@@ -314,8 +326,15 @@ namespace Lumina::NetGraph
         });
         Transforms.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32)
         {
-            TouchEntity(Entity);
-            Hierarchy.ForEachDescendant(Entity, TouchEntity);
+            const uint32 Moved = Records.SlotOf(Entity);
+            Touch(Records, Moved);
+            // Moving leaves what rides along as it was, unless it was attached elsewhere, which changes whose settings those go by.
+            const bool bSameDecider = Moved != FNetRecords::None && Records[Moved].Decider == DeciderOf(Registry, Entity);
+            Hierarchy.ForEachDescendant(Entity, [&](ECS::FEntity Below)
+            {
+                const uint32 Slot = Records.SlotOf(Below);
+                if (Slot != FNetRecords::None && !(bSameDecider && Records[Slot].bRidesParent)) { Touch(Records, Slot); }
+            });
         });
         Controllers.ForEachChangedSince(Since, TouchEntity);
         Movements.ForEachChangedSince(Since, TouchEntity);
@@ -352,6 +371,9 @@ namespace Lumina::NetGraph
             if (Decides.bOnlyForOwner || Record.Layers == 0 || Hiding.Contains(Record.Decider)) { Flags |= NETREC_Restricted; }
             if (Net.NetGUID.Value >= NetGUID_DynamicStart) { Flags |= NETREC_Dynamic; }
 
+            const uint32 Carrier = WantedCarrier(Records, Record);
+            Record.bRidesParent  = false;
+
             FTransform World;
             FVector3 Pos(0.0f);
             FQuat    Rot   = FQuat::Identity();
@@ -368,6 +390,7 @@ namespace Lumina::NetGraph
                 const ECS::FEntity Parent  = Hierarchy.GetParent(Entity);
                 const bool bNetParent      = Parent != ECS::NullEntity && Net::ParentReplicates(Registry, Parent);
                 const FTransform& Sent     = bNetParent ? TransformStorage.Read(Entity).Transform : World;
+                Record.bRidesParent        = bNetParent && Carrier != FNetRecords::None;
                 Pos   = Sent.GetLocation();
                 Rot   = Sent.GetRotation();
                 Scale = Sent.GetScale();
@@ -412,12 +435,13 @@ namespace Lumina::NetGraph
             Record.Rot       = QRot;
             Record.Scale     = QScale;
 
-            const bool bSameCell = Records.Grid.CellAt(Record.WorldPos) == Record.Cell;
-            if (bSameCell)
+            const bool bCarried   = Carrier != FNetRecords::None;
+            const bool bSamePlace = Carrier == Record.Carrier && (bCarried || Records.Grid.CellAt(Record.WorldPos) == Record.Cell);
+            if (bSamePlace && !bCarried)
             {
                 Records.Grid.Cells[Record.Cell][Record.Row] = { Record.WorldPos, Slot, Record.Guid, Flags };
             }
-            if (!bSameCell || Record.bListedOwned != (Record.OwnerConn != 0) || Record.bListedRelevant != ((Flags & NETREC_AlwaysRelevant) != 0))
+            if (!bSamePlace || Record.bListedOwned != (Record.OwnerConn != 0) || Record.bListedRelevant != (!bCarried && (Flags & NETREC_AlwaysRelevant) != 0))
             {
                 Records.Refile[Thread].Add(Slot);
             }
@@ -439,12 +463,22 @@ namespace Lumina::NetGraph
             {
                 FNetRecord& Record = Records.Slots[Slot];
                 Unfile(Records, Record);
-                Record.Cell = Records.Grid.CellAt(Record.WorldPos);
-                TVector<FNetGrid::FEntry>& Cell = Records.Grid.Cells[Record.Cell];
-                Record.Row = Cell.Num();
-                Cell.Add({ Record.WorldPos, Slot, Record.Guid, Record.Flags });
+                Record.Carrier = WantedCarrier(Records, Record);
+                if (Record.Carrier != FNetRecords::None)
+                {
+                    TVector<uint32>& Carried = Records.Slots[Record.Carrier].Carried;
+                    Record.Row = Carried.Num();
+                    Carried.Add(Slot);
+                }
+                else
+                {
+                    Record.Cell = Records.Grid.CellAt(Record.WorldPos);
+                    TVector<FNetGrid::FEntry>& Cell = Records.Grid.Cells[Record.Cell];
+                    Record.Row = Cell.Num();
+                    Cell.Add({ Record.WorldPos, Slot, Record.Guid, Record.Flags });
+                }
                 SetListed(Records.Owned, Record.bListedOwned, Slot, Record.OwnerConn != 0);
-                SetListed(Records.AlwaysRelevant, Record.bListedRelevant, Slot, (Record.Flags & NETREC_AlwaysRelevant) != 0);
+                SetListed(Records.AlwaysRelevant, Record.bListedRelevant, Slot, Record.Carrier == FNetRecords::None && (Record.Flags & NETREC_AlwaysRelevant) != 0);
             }
             Moved.Reset();
         }

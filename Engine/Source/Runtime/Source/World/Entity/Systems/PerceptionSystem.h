@@ -32,7 +32,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SPerceptionComponent>, ECS::Read<SGlobalTransformComponent>> Perceivers;
+        ECS::TQuery<ECS::Write<SPerceptionComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SNetProxyTag>> Perceivers;
         ECS::TQuery<ECS::Read<SAIStimuliSourceComponent>, ECS::Read<SGlobalTransformComponent>> Sources;
         ECS::TQuery<ECS::Read<SAIStimuliSourceComponent>, ECS::Allow<SInheritedDisabledTag>> Instigators;
         ECS::TQuery<ECS::Read<SSightVeilComponent>, ECS::Read<SGlobalTransformComponent>> Veils;

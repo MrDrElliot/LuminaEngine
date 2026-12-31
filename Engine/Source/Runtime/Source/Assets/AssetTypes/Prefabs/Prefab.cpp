@@ -590,87 +590,38 @@ namespace Lumina
 
         LUMINA_PROFILE_SCOPE();
 
-        ECS::FRegistry& WorldRegistry = TargetWorld->GetEntityRegistry();
-        
-        TVector<ECS::FEntity> PrefabRoots;
-        PrefabRoots.Reserve(2);
-        Registry.ForEachEntity([&](ECS::FEntity E)
-        {
-            if (Registry.GetHierarchy().GetParent(E) == ECS::NullEntity)
-            {
-                PrefabRoots.Add(E);
-            }
-        });
-
-        if (PrefabRoots.IsEmpty())
+        const ECS::FEntity PrefabRoot = FindRoot();
+        if (PrefabRoot == ECS::NullEntity)
         {
             LOG_WARN("Prefab '{}' has no entities; nothing to instantiate.", *GetName());
             return ECS::NullEntity;
         }
 
-        const ECS::FEntity PrefabRoot = PrefabRoots[0];
-        if (PrefabRoots.Num() > 1)
-        {
-            LOG_WARN("Prefab '{}' has {} parentless entities; reparenting extras under the first.",
-                     *GetName(), (uint32)PrefabRoots.Num());
-        }
-        
+        ECS::FRegistry& WorldRegistry = TargetWorld->GetEntityRegistry();
         THashMap<ECS::FEntity, ECS::FEntity> Map;
-        ECS::FEntity WorldRoot = ECS::NullEntity;
+        CopyNodes(WorldRegistry, Map);
 
-        {
-            ECS::Utils::CopyEntities(Registry, WorldRegistry, Map, nullptr, &ShouldSkipInstanceComponent);
-
-            WorldRoot = Map[PrefabRoot];
-
-            for (auto& [SrcE, DestE] : Map)
-            {
-                FName StableID;
-                if (const SPrefabComponent* PrefabComp = WorldRegistry.TryGet<ECS::Read<SPrefabComponent>>(DestE))
-                {
-                    StableID = PrefabComp->StableID;
-                }
-                else
-                {
-                    StableID = ECS::Utils::NewStableID();
-                }
-
-                WorldRegistry.Remove<SPrefabComponent>(DestE);
-                TagInstanceNode(WorldRegistry, DestE, *this, StableID, DestE == WorldRoot, Registry.TryGet<ECS::Read<STransformComponent>>(SrcE));
-                TargetWorld->AssignNewEntityGuid(DestE);
-            }
-
-            // Rescue any extra parentless entities so the spawn has a single hierarchical root.
-            for (int32 i = 1; i < PrefabRoots.Num(); ++i)
-            {
-                const ECS::FEntity Extra = Map[PrefabRoots[i]];
-                if (Extra != ECS::NullEntity && WorldRegistry.IsValid(Extra))
-                {
-                    ECS::Utils::ReparentEntity(WorldRegistry, Extra, WorldRoot);
-                }
-            }
-
-            if (STransformComponent* RootTransform = WorldRegistry.TryGet<STransformComponent>(WorldRoot))
-            {
-                RootTransform->SetTransform(OffsetTransform);
-            }
-            else
-            {
-                WorldRegistry.Emplace<STransformComponent>(WorldRoot, OffsetTransform);
-            }
-
-            if (Parent != ECS::NullEntity && WorldRegistry.IsValid(Parent))
-            {
-                ECS::Utils::ReparentEntity(WorldRegistry, WorldRoot, Parent);
-            }
-        }
-
-        // Placed and parented first, so OnReady sees where the instance landed.
         TVector<ECS::FEntity> Spawned;
         Spawned.Reserve(Map.Num());
         for (const auto& [SrcE, DestE] : Map)
         {
+            TargetWorld->AssignNewEntityGuid(DestE);
             Spawned.Add(DestE);
+        }
+
+        // Placed and parented first, so OnReady sees where the instance landed.
+        const ECS::FEntity WorldRoot = Map[PrefabRoot];
+        if (STransformComponent* RootTransform = WorldRegistry.TryGet<STransformComponent>(WorldRoot))
+        {
+            RootTransform->SetTransform(OffsetTransform);
+        }
+        else
+        {
+            WorldRegistry.Emplace<STransformComponent>(WorldRoot, OffsetTransform);
+        }
+        if (Parent != ECS::NullEntity && WorldRegistry.IsValid(Parent))
+        {
+            ECS::Utils::ReparentEntity(WorldRegistry, WorldRoot, Parent);
         }
         if (SetUp)
         {
@@ -679,6 +630,43 @@ namespace Lumina
         EntityScripts::AdoptSpawned(WorldRegistry, Spawned);
 
         return WorldRegistry.IsValid(WorldRoot) ? WorldRoot : ECS::NullEntity;
+    }
+
+    ECS::FEntity CPrefab::FindRoot() const
+    {
+        ECS::FEntity Root = ECS::NullEntity;
+        Registry.ForEachEntity([&](ECS::FEntity Entity)
+        {
+            if (Root == ECS::NullEntity && Registry.GetHierarchy().GetParent(Entity) == ECS::NullEntity)
+            {
+                Root = Entity;
+            }
+        });
+        return Root;
+    }
+
+    void CPrefab::CopyNodes(ECS::FRegistry& Target, THashMap<ECS::FEntity, ECS::FEntity>& OutCopies, const TVector<ECS::FEntity>* Nodes)
+    {
+        THashMap<ECS::FEntity, ECS::FEntity> Copies;
+        ECS::Utils::CopyEntities(Registry, Target, Copies, Nodes, &ShouldSkipInstanceComponent);
+
+        const ECS::FEntity Root     = FindRoot();
+        const auto         RootCopy = Copies.Find(Root);
+        for (const auto& [Node, Copy] : Copies)
+        {
+            const SPrefabComponent* Tag = Registry.TryGet<ECS::Read<SPrefabComponent>>(Node);
+            const FName StableID = Tag != nullptr ? Tag->StableID : ECS::Utils::NewStableID();
+            Target.Remove<SPrefabComponent>(Copy);
+            TagInstanceNode(Target, Copy, *this, StableID, Node == Root, Registry.TryGet<ECS::Read<STransformComponent>>(Node));
+
+            // A prefab made before every node had to hang from its root may hold more than one, and a placed copy never does.
+            if (RootCopy != nullptr && Node != Root && Registry.GetHierarchy().GetParent(Node) == ECS::NullEntity)
+            {
+                LOG_WARN("Prefab '{}' has more than one parentless entity; hanging the extra ones under the first.", *GetName());
+                ECS::Utils::ReparentEntity(Target, Copy, *RootCopy);
+            }
+            OutCopies.Add(Node, Copy);
+        }
     }
 
     void CPrefab::CapturePreCommitState()

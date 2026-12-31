@@ -15,6 +15,7 @@
 #include "UI/UIDocumentRef.h"
 #include "World/Entity/Components/Component.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "Components/NetworkComponent.h"
 #include "Net/INetworkTransport.h"
@@ -114,13 +115,12 @@ namespace Lumina::Net
             WriteVarUInt(Ar, (WireIndex << kNewsBits) | static_cast<uint32>(News));
         }
 
-        // Every value of one component against its default, ending on a whole byte.
-        void WriteWhole(FNetArchive& Ar, const FReplTypeTable& Types, uint32 WireIndex, void* Data, ENetRecipient To)
+        // Every value of one component against what the reader starts from, ending on a whole byte.
+        void WriteWhole(FNetArchive& Ar, CStruct* Type, void* Data, void* Base, ENetRecipient To)
         {
             if (Data != nullptr)
             {
-                const FReplTypeTable::FEntry& Entry = Types.ByIndex[WireIndex];
-                Entry.Struct->NetWriteAllDelta(Ar, Data, Entry.Default, To);
+                Type->NetWriteAllDelta(Ar, Data, Base, To);
                 Ar.AlignToByte();
             }
         }
@@ -158,48 +158,48 @@ namespace Lumina::Net
             return bRead;
         }
 
-        // A parent guid of 0 detaches, and an unspawned parent is retried when it spawns.
-        void ApplyReplicatedParent(ECS::FRegistry& Registry, ECS::FEntity Child, uint32 ParentGuid)
+    }
+
+    void ApplyReplicatedParent(ECS::FRegistry& Registry, ECS::FEntity Child, uint32 ParentGuid)
+    {
+        FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
+        if (State == nullptr || !Registry.IsValid(Child))
         {
-            FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
-            if (State == nullptr || !Registry.IsValid(Child))
-            {
-                return;
-            }
+            return;
+        }
 
-            uint32 CurParentGuid = 0;
-            if (const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Child); Parent != ECS::NullEntity)
+        uint32 CurParentGuid = 0;
+        if (const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Child); Parent != ECS::NullEntity)
+        {
+            if (const SNetworkComponent* PNet = Registry.TryGet<ECS::Read<SNetworkComponent>>(Parent))
             {
-                if (const SNetworkComponent* PNet = Registry.TryGet<ECS::Read<SNetworkComponent>>(Parent))
-                {
-                    CurParentGuid = PNet->NetGUID.Value;
-                }
+                CurParentGuid = PNet->NetGUID.Value;
             }
+        }
 
-            const uint32 ChildKey = static_cast<uint32>((Child).Value);
-            if (CurParentGuid == ParentGuid)
-            {
-                State->PendingAttach.Remove(ChildKey); // already attached as desired
-                return;
-            }
+        const uint32 ChildKey = static_cast<uint32>((Child).Value);
+        if (CurParentGuid == ParentGuid)
+        {
+            State->PendingAttach.Remove(ChildKey); // already attached as desired
+            return;
+        }
 
-            if (ParentGuid == 0)
-            {
-                ECS::Utils::ReparentEntity(Registry, Child, ECS::NullEntity, /*bPreserveWorld*/ false);
-                State->PendingAttach.Remove(ChildKey);
-                return;
-            }
+        if (ParentGuid == 0)
+        {
+            ECS::Utils::ReparentEntity(Registry, Child, ECS::NullEntity, /*bPreserveWorld*/ false);
+            State->PendingAttach.Remove(ChildKey);
+            return;
+        }
 
-            const ECS::FEntity Parent = State->GuidTable.Find(SNetGUID{ ParentGuid });
-            if (Parent != ECS::NullEntity && Registry.IsValid(Parent))
-            {
-                ECS::Utils::ReparentEntity(Registry, Child, Parent, /*bPreserveWorld*/ false);
-                State->PendingAttach.Remove(ChildKey);
-            }
-            else
-            {
-                State->PendingAttach[ChildKey] = ParentGuid; // the parent is not spawned yet, so retry on its spawn
-            }
+        const ECS::FEntity Parent = State->GuidTable.Find(SNetGUID{ ParentGuid });
+        if (Parent != ECS::NullEntity && Registry.IsValid(Parent))
+        {
+            ECS::Utils::ReparentEntity(Registry, Child, Parent, /*bPreserveWorld*/ false);
+            State->PendingAttach.Remove(ChildKey);
+        }
+        else
+        {
+            State->PendingAttach[ChildKey] = ParentGuid; // the parent is not spawned yet, so retry on its spawn
         }
     }
 
@@ -309,7 +309,7 @@ namespace Lumina::Net
         {
             FNetArchive Writer(Differ.Whole);
             Writer.CopyReferenceHooks(Differ.Hooks);
-            WriteWhole(Writer, State.ReplTypes, WireIndex, Data, ENetRecipient::Anyone);
+            WriteWhole(Writer, Type, Data, State.ReplTypes.ByIndex[WireIndex].Default, ENetRecipient::Anyone);
         }
         if (Differ.bNeedsMint)
         {
@@ -539,40 +539,6 @@ namespace Lumina::Net
         return bNews;
     }
 
-    void WriteScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        const SEntityScriptComponent* Component = ScriptsOf(Registry, Entity);
-        const uint32 Count = Component != nullptr ? (uint32)Component->Scripts.Num() : 0u;
-        WriteVarUInt(Ar, Count);
-        for (uint32 Index = 0; Index < Count; ++Index)
-        {
-            CEntityScript* Script = Component->Scripts[Index].Get();
-            WriteClassName(Ar, Script != nullptr ? Script->GetClass()->GetName() : FName());
-        }
-    }
-
-    uint32 ReadScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        const uint32 Count = ReadVarUInt(Ar);
-        for (uint32 Index = 0; Index < Count && !Ar.HasError(); ++Index)
-        {
-            const FName ClassName = ReadClassName(Ar);
-            const SEntityScriptComponent* Component = ScriptsOf(Registry, Entity);
-            const uint32 Present = Component != nullptr ? (uint32)Component->Scripts.Num() : 0u;
-            if (Index < Present || ClassName.IsNone())
-            {
-                continue;
-            }
-
-            CClass* ScriptClass = FScriptableRegistry::ResolveClass(ClassName);
-            if (ScriptClass == nullptr || EntityScripts::Attach(Registry, Entity, ScriptClass) == nullptr)
-            {
-                LOG_WARN("[Net] Spawned entity names script class '{}', which this peer cannot load; its later scripts shift index.", *ClassName);
-            }
-        }
-        return Count;
-    }
-
     namespace
     {
         // A field mask and the fields it names, as NetReadSyncMasked takes them, straight from the bytes the last diff kept.
@@ -744,99 +710,259 @@ namespace Lumina::Net
         AppendFramedMessage(Batch, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
     }
 
-    void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, ENetRecipient To)
+    namespace
     {
-        LUMINA_PROFILE_SCOPE();
-        struct FSpawnComponent { uint32 WireIndex; void* Data; };
-        TVector<FSpawnComponent> Components;
-
-        const CStruct* TransformStruct = STransformComponent::StaticStruct();
-        ForEachReplicatedComponent(Registry, State.ReplTypes, Entity, [&](uint32 WireIndex, CStruct* St, void* Data)
+        // Which parts of a spawned entity follow, a bit each.
+        enum ESpawnNews : uint8
         {
-            const FSpawnComponent Entry{ WireIndex, Data };
-            if (St == TransformStruct)
-            {
-                Components.Insert(Entry, 0);
-            }
-            else
-            {
-                Components.Add(Entry);
-            }
-        });
+            SpawnNews_Components   = 1 << 0,
+            SpawnNews_Tags         = 1 << 1,
+            SpawnNews_Scripts      = 1 << 2,
+            SpawnNews_ScriptStates = 1 << 3,
+        };
 
-        uint16 Count = static_cast<uint16>(Components.Num());
-        Ar << Count;
-        for (const FSpawnComponent& Component : Components)
+        struct FSpawnComponent
         {
-            WriteVarUInt(Ar, Component.WireIndex);
-            WriteWhole(Ar, State.ReplTypes, Component.WireIndex, Component.Data, To);
+            uint32 WireIndex = 0;
+            void*  Data      = nullptr;
+            void*  Base      = nullptr;
+        };
+
+        // A component made off to the side, gone with its scope.
+        struct FStagedComponent
+        {
+            FStagedComponent(const FComponentOps* InOps) : Ops(InOps), Value(InOps->New()) {}
+            FStagedComponent(FStagedComponent&& Other) noexcept : Ops(Other.Ops), Value(Other.Value) { Other.Value = nullptr; }
+            FStagedComponent& operator = (FStagedComponent&&) = delete;
+            ~FStagedComponent() { if (Value != nullptr) { Ops->Delete(Value); } }
+
+            const FComponentOps* Ops   = nullptr;
+            void*                Value = nullptr;
+        };
+
+        bool SameWhole(const CStruct* Type, const void* A, const void* B)
+        {
+            return Algo::AllOf(Type->GetNetWholeFields(), [&](const FNetField& Field) { return Field.Property->Identical_InContainer(A, B); });
         }
 
-        WriteNetGuid(Ar, GetReplicatedParentGuid(Registry, Entity));
+        FName ScriptClassOf(const TStrongObjectPtr<CEntityScript>& Script)
+        {
+            return Script != nullptr ? Script->GetClass()->GetName() : FName();
+        }
+
+        TSpan<const TStrongObjectPtr<CEntityScript>> ScriptListOf(ECS::FRegistry* Registry, ECS::FEntity Entity)
+        {
+            const SEntityScriptComponent* Component = Registry != nullptr ? ScriptsOf(*Registry, Entity) : nullptr;
+            return Component != nullptr ? TSpan<const TStrongObjectPtr<CEntityScript>>(Component->Scripts.GetData(), Component->Scripts.Num()) : TSpan<const TStrongObjectPtr<CEntityScript>>();
+        }
+
+        // Client, gives the entity the host's scripts in the host's order, keeping those the prefab gave it. None of them is attached yet. False when one cannot be made here.
+        bool ReadScriptClasses(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity)
+        {
+            SEntityScriptComponent& Component = Registry.GetOrEmplace<SEntityScriptComponent>(Entity);
+            TVector<TStrongObjectPtr<CEntityScript>> Known = Move(Component.Scripts);
+            Component.Scripts.Reset();
+            bool bAllMade = true;
+            for (uint32 Left = ReadVarUInt(Ar); Left > 0 && !Ar.HasError(); --Left)
+            {
+                const FName ClassName = ReadClassName(Ar);
+                const int32 Same = Known.IndexOfByPredicate([&](const TStrongObjectPtr<CEntityScript>& Script) { return ScriptClassOf(Script) == ClassName; });
+                if (Same != Constants::kIndexNone)
+                {
+                    Component.Scripts.Add(Known[Same]);
+                    Known.RemoveAt(Same);
+                    continue;
+                }
+                CClass* Class = ClassName.IsNone() ? nullptr : FScriptableRegistry::ResolveClass(ClassName);
+                const bool bScript = Class != nullptr && Class->IsChildOf(CEntityScript::StaticClass()) && !Class->IsAbstract();
+                if (!bScript && !ClassName.IsNone())
+                {
+                    bAllMade = false;
+                    LOG_WARN("[Net] A spawned entity has script class '{}', which this peer cannot load.", *ClassName);
+                }
+                Component.Scripts.Add(bScript ? NewObject<CEntityScript>(Class, nullptr, NAME_None, FGuid::New(), OF_Transient) : TStrongObjectPtr<CEntityScript>());
+            }
+            EntityScripts::NoteStructureChange();
+            return bAllMade;
+        }
     }
 
-    void ReadSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity)
+    void WriteSpawnedEntity(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, const FNetAuthored& Authored, bool bPlaced, ENetRecipient To)
     {
         LUMINA_PROFILE_SCOPE();
-        uint16 Count = 0;
-        Ar << Count;
+        const FReplTypeTable& Types = State.ReplTypes;
+        TVector<FSpawnComponent>  Components;
+        TVector<uint32>           Removed;
+        TVector<FStagedComponent> Renamed;
+        ForEachReplicatedComponent(Registry, Types, Entity, [&](uint32 WireIndex, CStruct* Type, void* Data)
+        {
+            if (Type == STagComponent::StaticStruct())
+            {
+                return;
+            }
+            const FReplTypeTable::FEntry& Entry = Types.ByIndex[WireIndex];
+            bool  bKnown = Authored.Registry != nullptr && Entry.Ops->Has(*Authored.Registry, Authored.Entity);
+            void* Base   = bKnown ? FindComponentPtr(*Authored.Registry, Authored.Entity, Type) : Entry.Default;
+            if (Type == SNetworkComponent::StaticStruct() && !bKnown && Authored.Inherited != nullptr)
+            {
+                bKnown = true;
+                Base   = const_cast<SNetworkComponent*>(Authored.Inherited);
+            }
+            else if (Type == STransformComponent::StaticStruct())
+            {
+                // First, since what reacts to the others arriving may ask where the entity is.
+                if (bPlaced) { Base = Data; }
+                if (!bKnown) { Components.Insert(FSpawnComponent{ WireIndex, Data, Base }, 0); return; }
+            }
+            if (bKnown && Data != nullptr && Authored.Copies != nullptr && Base != Data && Base != Authored.Inherited)
+            {
+                FStagedComponent& Copy = Renamed.EmplaceGetRef(Entry.Ops);
+                for (const FNetField& Field : Type->GetNetWholeFields())
+                {
+                    Field.Property->CopyCompleteValue_InContainer(Copy.Value, Base);
+                }
+                ECS::Utils::RemapEntityReferences(Type, Copy.Value, *Authored.Copies, true);
+                Base = Copy.Value;
+            }
+            if (!bKnown || (Data != nullptr && Base != Data && !SameWhole(Type, Data, Base)))
+            {
+                Components.Emplace(WireIndex, Data, Base);
+            }
+        });
+        for (const uint32 WireIndex : Authored.Components)
+        {
+            if (!Types.ByIndex[WireIndex].Ops->Has(Registry, Entity) && Types.ByIndex[WireIndex].Struct != STagComponent::StaticStruct())
+            {
+                Removed.Add(WireIndex);
+            }
+        }
+
+        TVector<FName> Tags;
+        TVector<FName> KnownTags;
+        ECS::Utils::ForEachEntityTag(Registry, Entity, [&](const FName& Tag) { Tags.Add(Tag); });
+        if (Authored.Registry != nullptr)
+        {
+            ECS::Utils::ForEachEntityTag(*Authored.Registry, Authored.Entity, [&](const FName& Tag) { KnownTags.Add(Tag); });
+        }
+
+        const TSpan<const TStrongObjectPtr<CEntityScript>> Scripts      = ScriptListOf(&Registry, Entity);
+        const TSpan<const TStrongObjectPtr<CEntityScript>> KnownScripts = ScriptListOf(Authored.Registry, Authored.Entity);
+        bool bSameScripts = Scripts.Num() == KnownScripts.Num();
+        bool bSameStates  = Authored.Copies == nullptr;
+        for (int32 Index = 0; Index < static_cast<int32>(Scripts.Num()); ++Index)
+        {
+            bSameScripts = bSameScripts && ScriptClassOf(Scripts[Index]) == ScriptClassOf(KnownScripts[Index]);
+            bSameStates  = bSameStates && bSameScripts && (Scripts[Index] == nullptr || SameWhole(Scripts[Index]->GetClass(), Scripts[Index].Get(), KnownScripts[Index].Get()));
+        }
+        const bool bHasStates = Algo::AnyOf(Scripts, [](const TStrongObjectPtr<CEntityScript>& Script) { return Script != nullptr && !Script->GetClass()->GetNetWholeFields().IsEmpty(); });
+
+        uint8 News = 0;
+        News |= !Components.IsEmpty() || !Removed.IsEmpty() ? SpawnNews_Components : 0;
+        News |= Tags.Num() != KnownTags.Num() || !Algo::AllOf(Tags, [&](const FName& Tag) { return KnownTags.Contains(Tag); }) ? SpawnNews_Tags : 0;
+        News |= !bSameScripts ? SpawnNews_Scripts : 0;
+        News |= bHasStates && !bSameStates ? SpawnNews_ScriptStates : 0;
+        Ar << News;
+
+        if (News & SpawnNews_Components)
+        {
+            WriteVarUInt(Ar, static_cast<uint32>(Components.Num() + Removed.Num()));
+            for (const uint32 WireIndex : Removed)
+            {
+                WriteNews(Ar, WireIndex, EComponentNews::Removed);
+            }
+            for (const FSpawnComponent& Component : Components)
+            {
+                WriteNews(Ar, Component.WireIndex, EComponentNews::Whole);
+                WriteWhole(Ar, Types.ByIndex[Component.WireIndex].Struct, Component.Data, Component.Base, To);
+            }
+        }
+        if (News & SpawnNews_Tags)
+        {
+            WriteVarUInt(Ar, static_cast<uint32>(Tags.Num()));
+            for (FName& Tag : Tags) { Ar.SerializeName(Tag); }
+        }
+        if (News & SpawnNews_Scripts)
+        {
+            WriteVarUInt(Ar, static_cast<uint32>(Scripts.Num()));
+            for (const TStrongObjectPtr<CEntityScript>& Script : Scripts) { WriteClassName(Ar, ScriptClassOf(Script)); }
+        }
+        if (News & SpawnNews_ScriptStates)
+        {
+            for (const TStrongObjectPtr<CEntityScript>& Script : Scripts)
+            {
+                if (Script != nullptr) { Script->GetClass()->NetSerializeWhole(Ar, Script.Get(), To); }
+            }
+        }
+    }
+
+    void ReadSpawnedEntity(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity)
+    {
+        LUMINA_PROFILE_SCOPE();
+        uint8 News = 0;
+        Ar << News;
 
         TVector<CStruct*> Applied;
         const FReplTypeTable& Types = State.ReplTypes;
-        for (uint16 i = 0; i < Count; ++i)
+        for (uint32 Left = (News & SpawnNews_Components) ? ReadVarUInt(Ar) : 0u; Left > 0; --Left)
         {
-            const uint32 Index = ReadVarUInt(Ar);
+            const uint32 Encoded = ReadVarUInt(Ar);
+            const uint32 Index   = Encoded >> kNewsBits;
             if (Ar.HasError() || Index >= static_cast<uint32>(Types.ByIndex.Num()))
             {
                 Ar.SetHasError(true);
                 return;
             }
-            CStruct* St = Types.ByIndex[Index].Struct;
-            if (!ReadWhole(Ar, Registry, Entity, St, true))
+            CStruct* const Type = Types.ByIndex[Index].Struct;
+            if (static_cast<EComponentNews>(Encoded & ((1u << kNewsBits) - 1u)) == EComponentNews::Removed)
+            {
+                Types.ByIndex[Index].Ops->Remove(Registry, Entity);
+                continue;
+            }
+            if (void* const Live = FindComponentPtr(Registry, Entity, Type))
+            {
+                // It is what the host wrote against, so only what differs is read over it.
+                Type->NetReadAllDelta(Ar, Live);
+                Ar.AlignToByte();
+            }
+            else
+            {
+                ReadWhole(Ar, Registry, Entity, Type, true);
+            }
+            if (Ar.HasError())
             {
                 return;
             }
-            Applied.Add(St);
+            Applied.Add(Type);
+        }
+
+        if (News & SpawnNews_Tags)
+        {
+            ECS::Utils::SetEntityTag(Registry, Entity, FName());
+            for (uint32 Left = ReadVarUInt(Ar); Left > 0 && !Ar.HasError(); --Left)
+            {
+                FName Tag;
+                Ar.SerializeName(Tag);
+                if (!Tag.IsNone()) { Registry.NamedStorage<STagComponent>(Tag).EmplaceOrReplace(Entity).Tag = Tag; }
+            }
+        }
+        const bool bAllScripts = !(News & SpawnNews_Scripts) || ReadScriptClasses(Ar, Registry, Entity);
+        if (News & SpawnNews_ScriptStates)
+        {
+            if (!bAllScripts)
+            {
+                // Without the class its bytes cannot be skipped, so the rest of the message is unreadable.
+                Ar.SetHasError(true);
+                return;
+            }
+            for (const TStrongObjectPtr<CEntityScript>& Script : ScriptListOf(&Registry, Entity))
+            {
+                if (Script != nullptr) { Script->GetClass()->NetSerializeWhole(Ar, Script.Get()); }
+            }
         }
 
         for (CStruct* Type : Applied)
         {
-            if (!Registry.IsValid(Entity))
-            {
-                break;
-            }
             Type->GetComponentOps()->Patch(Registry, Entity);
-        }
-
-        const uint32 ParentGuid = ReadNetGuid(Ar);
-        ApplyReplicatedParent(Registry, Entity, ParentGuid);
-    }
-
-    void WriteScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, ENetRecipient To)
-    {
-        const SEntityScriptComponent* Component = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
-        const uint32 Count = Component != nullptr ? (uint32)Component->Scripts.Num() : 0u;
-        for (uint32 Index = 0; Index < Count; ++Index)
-        {
-            if (CEntityScript* Script = Component->Scripts[Index].Get())
-            {
-                Script->GetClass()->NetSerializeWhole(Ar, Script, To);
-            }
-        }
-    }
-
-    void ReadScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Count)
-    {
-        for (uint32 Index = 0; Index < Count && !Ar.HasError(); ++Index)
-        {
-            CEntityScript* Script = ScriptNet::ScriptAt(Registry, Entity, Index);
-            if (Script == nullptr)
-            {
-                // Without the class the bytes cannot be skipped, so the rest of the message is unreadable.
-                Ar.SetHasError(true);
-                return;
-            }
-            Script->GetClass()->NetSerializeWhole(Ar, Script);
         }
     }
 

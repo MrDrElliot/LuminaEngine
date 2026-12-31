@@ -69,17 +69,20 @@ namespace Lumina
         int8                          Pitch     = 0;               // QuantizeViewPitch, meaningful with NETREC_Character
         uint8                         MoveState = 0;               // FNetCharacterMoveState, meaningful with NETREC_Character
         FVector3                      Pos;                         // what the wire carries, relative to a parent that replicates
-        FVector3                      WorldPos;                    // places it in the grid and measures relevancy
+        FVector3                      WorldPos;                    // places it in the grid and measures relevancy, stale while it is carried
         NetQuantize::FQuantizedQuat   Rot;
         NetQuantize::FQuantizedVector Scale;
         FNetChangeSeq                 Seq;                         // meaningful with NETREC_Movement
 
-        //~ Where FNetRecords has it filed.
+        //~ Where FNetRecords has it filed, in a cell of the grid or with the record it inherited its networking from, which takes it along everywhere.
         int32                         Cell            = -1;
+        uint32                        Carrier         = Constants::kIndexNoneU32;
         int32                         Row             = 0;
         bool                          bListedOwned    = false;
         bool                          bListedRelevant = false;
         bool                          bTouched        = false;     // waiting to be read again
+        bool                          bRidesParent    = false;     // carried and posed relative to its parent, so it reads the same wherever that goes
+        TVector<uint32>               Carried;
     };
 
     // Uniform 2D grid over the XZ plane, with each record filed in the cell it stands in.
@@ -157,6 +160,15 @@ namespace Lumina
         uint32 Num() const { return static_cast<uint32>(Slots.Num() - Free.Num()); }
 
         const FNetRecord& operator[](uint32 Slot) const { return Slots[static_cast<int32>(Slot)]; }
+
+        // The record whose distance and relevancy hold for Slot.
+        uint32 CarrierOf(uint32 Slot) const
+        {
+            const uint32 Carrier = (*this)[Slot].Carrier;
+            return Carrier != None ? Carrier : Slot;
+        }
+
+        const FVector3& PlaceOf(uint32 Slot) const { return (*this)[CarrierOf(Slot)].WorldPos; }
 
         uint32 SlotOf(ECS::FEntity Entity) const
         {

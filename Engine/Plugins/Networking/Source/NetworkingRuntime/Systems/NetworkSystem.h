@@ -49,8 +49,9 @@ namespace Lumina
 
         // Client, hands over the poses whose entity can take them now, and forgets those sent before the last spawns.
         NETWORKINGRUNTIME_API void ReleaseHeldPoses(ECS::FRegistry& Registry, FNetWorldState& State);
-        NETWORKINGRUNTIME_API void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, uint32 Owner,
-            const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, ENetRecipient To, TVector<uint8>& OutMsg);
+        // Host, the entity at a pose relative to its parent, with every node of its prefab that comes along.
+        NETWORKINGRUNTIME_API void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, const FVector3& Pos, const FQuat& Rot,
+            const FVector3& Scale, ENetRecipient To, TVector<uint8>& OutMsg);
         NETWORKINGRUNTIME_API void WriteDespawnMessage(uint32 Guid, TVector<uint8>& OutMsg);
         // Host, gives new networked entities their ids, and the children that inherit their networking theirs in the same tick.
         NETWORKINGRUNTIME_API void MaintainDynamicLifetime(ECS::FRegistry& Registry, FNetWorldState& State);

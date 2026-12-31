@@ -20,6 +20,10 @@ namespace Lumina
         // Host, sends a despawn or tear-off to every client that holds the entity, and keeps it for each one that loads the map or level later.
         void SendRemoval(FNetWorldState& State, uint32 Guid, const TVector<uint8>& Message);
 
+        // Host, everything To may have of what the part holds, so later updates send only changes.
+        void WriteSpawn(ECS::FRegistry& Registry, FNetWorldState& State, const FNetSpawnPart& Part, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale,
+            ENetRecipient To, TVector<uint8>& OutMsg);
+
         // Client, an id has its entity, so the states that named it can be asked for again.
         void NoteArrival(FNetWorldState& State, uint32 Guid);
 

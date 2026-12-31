@@ -45,7 +45,7 @@ namespace Lumina
             TVector<FRepathRequest> Requests;
         };
 
-        ECS::TQuery<ECS::Write<SPathFollowComponent>,
+        ECS::TQuery<ECS::Write<SPathFollowComponent>, ECS::Without<SNetProxyTag>,
             ECS::Read<SGlobalTransformComponent>,
             ECS::Optional<ECS::Write<SVehicleComponent>>,
             ECS::Optional<ECS::Write<SRVOAgentComponent>>,

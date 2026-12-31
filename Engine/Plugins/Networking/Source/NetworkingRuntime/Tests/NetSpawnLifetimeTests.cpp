@@ -44,11 +44,11 @@ namespace
             ECS::FRegistry Server;
             FNetWorldState ServerState;
             const ECS::FEntity Source = Server.Create();
-            Server.Emplace<SNetworkComponent>(Source);
+            Server.Emplace<SNetworkComponent>(Source).NetGUID = SNetGUID{ SpawnedGuid };
             Server.Emplace<STransformComponent>(Source);
 
             TVector<uint8> Msg;
-            WriteSpawnMessage(Server, ServerState, Source, SpawnedGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
+            WriteSpawnMessage(Server, ServerState, Source, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
             const SIZE_T Size = static_cast<SIZE_T>(Msg.Num());
             ApplySpawnEntity(Registry, *State, Msg.GetData(), bTruncated ? Size / 2 : Size);
         }

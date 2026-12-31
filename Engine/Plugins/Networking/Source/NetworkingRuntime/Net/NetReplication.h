@@ -23,6 +23,7 @@ namespace Lumina
     struct FNetWorldState;
     struct FReplTypeTable;
     struct FComponentRepState;
+    struct SNetworkComponent;
     enum class ESendMode : uint8;
     enum class ENetMessage : uint8;
 
@@ -52,7 +53,7 @@ namespace Lumina
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 13;
+        inline constexpr uint32 WireFormat = 14;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
@@ -100,20 +101,32 @@ namespace Lumina
         // True when Parent replicates to clients, so a child sends its local transform, otherwise world since the client has no parent to compose against.
         bool ParentReplicates(ECS::FRegistry& Registry, ECS::FEntity Parent);
 
-        // A spawn sends every replicated component whole, since what never changes would otherwise arrive as defaults.
-        void WriteSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, ENetRecipient To);
-        void ReadSpawnComponents(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity);
+        // What a client's copy of a spawned entity already is before it reads anything, so the host leaves that out. Nothing for one made from scratch.
+        struct FNetAuthored
+        {
+            ECS::FRegistry*     Registry = nullptr;
+            ECS::FEntity        Entity   = ECS::NullEntity;
 
-        // Every script's full state, in manifest order, for the same reason.
-        void WriteScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, ENetRecipient To);
-        void ReadScriptStates(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity, uint32 Count);
+            // Its replicated components, by wire index.
+            TSpan<const uint32> Components;
+
+            // Where each entity it names went, null when it names none.
+            const THashMap<ECS::FEntity, ECS::FEntity>* Copies = nullptr;
+
+            // The networking it inherits there, null when it has its own.
+            const SNetworkComponent* Inherited = nullptr;
+        };
+
+        // Everything To may have of the entity that differs from what it was authored as. The pose of one placed by the spawn itself is left out.
+        void WriteSpawnedEntity(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, const FNetAuthored& Authored,
+            bool bPlaced, ENetRecipient To);
+        void ReadSpawnedEntity(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity);
+
+        // A parent guid of 0 detaches, and an unspawned parent is retried when it spawns.
+        void ApplyReplicatedParent(ECS::FRegistry& Registry, ECS::FEntity Child, uint32 ParentGuid);
 
         // Client, recreate/refresh components on Entity, then apply the replicated attachment link.
         NETWORKINGRUNTIME_API void ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
-
-        // The class of every script on Entity, so a client can build a spawned entity's scripts before their fields arrive.
-        void WriteScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);
-        uint32 ReadScriptManifest(FNetArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity Entity);
 
         // The components, parent and script fields that changed after Since, as the last diff saw them. False when none of it is To's to hear. Only copies, so any thread may write any client's.
         NETWORKINGRUNTIME_API bool WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity,

@@ -37,9 +37,10 @@ namespace
     // Everything a send reads of a record has to be where its lists and the grid say it is.
     void ExpectFiledRight(const FNetRecords& Records)
     {
-        int32 InGrid = 0;
-        for (const TVector<FNetGrid::FEntry>& Cell : Records.Grid.Cells) { InGrid += Cell.Num(); }
-        EXPECT_EQ(InGrid, static_cast<int32>(Records.Num()));
+        int32 Filed = 0;
+        for (const TVector<FNetGrid::FEntry>& Cell : Records.Grid.Cells) { Filed += Cell.Num(); }
+        for (const FNetRecord& Record : Records.Slots)                   { Filed += Record.Carried.Num(); }
+        EXPECT_EQ(Filed, static_cast<int32>(Records.Num()));
 
         for (uint32 Slot = 0; Slot < static_cast<uint32>(Records.Slots.Num()); ++Slot)
         {
@@ -49,6 +50,15 @@ namespace
                 EXPECT_EQ(Record.Cell, -1);
                 continue;
             }
+            EXPECT_EQ(Records.SlotOf(Record.Entity), Slot);
+            if (Record.Carrier != FNetRecords::None)
+            {
+                EXPECT_EQ(Record.Cell, -1);
+                EXPECT_EQ(Records[Record.Carrier].Entity, Record.Decider);
+                EXPECT_EQ(Records[Record.Carrier].Carried[Record.Row], Slot);
+                EXPECT_FALSE(Records.AlwaysRelevant.Contains(Slot));
+                continue;
+            }
             ASSERT_EQ(Record.Cell, Records.Grid.CellAt(Record.WorldPos));
             const FNetGrid::FEntry& Entry = Records.Grid.Cells[Record.Cell][Record.Row];
             EXPECT_EQ(Entry.Record, Slot);
@@ -56,7 +66,6 @@ namespace
             EXPECT_EQ(Entry.Flags, Record.Flags);
             EXPECT_EQ(Entry.WorldPos, Record.WorldPos);
             EXPECT_EQ(Records.AlwaysRelevant.Contains(Slot), (Record.Flags & NETREC_AlwaysRelevant) != 0);
-            EXPECT_EQ(Records.SlotOf(Record.Entity), Slot);
         }
     }
 }
@@ -132,7 +141,7 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
             const int32 Index = static_cast<int32>(Pick(static_cast<uint32>(Alive.Num())));
             const ECS::FEntity Entity = Alive[Index];
             const bool bNetworked = Registry.HasAll<SNetworkComponent>(Entity);
-            switch (Pick(11))
+            switch (Pick(13))
             {
             case 0: Registry.Destroy(Entity); Alive.RemoveAtSwap(Index); break;
             case 1:
@@ -143,6 +152,8 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
             case 6: if (bNetworked) { Registry.Get<ECS::Write<SNetworkComponent>>(Entity).OwningConnectionId = Pick(4); } break;
             case 7: if (bNetworked) { SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity); Net.bAlwaysRelevant = !Net.bAlwaysRelevant; } break;
             case 8: if (bNetworked) { Registry.Remove<SNetworkComponent>(Entity); } else { Registry.Emplace<SNetworkComponent>(Entity).NetGUID = SNetGUID{ ++NextGuid }; } break;
+            case 11:
+            case 12: if (bNetworked) { SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity); Net.bInherited = !Net.bInherited; } break;
             case 9: if (Registry.HasAll<SSocketAttachmentComponent>(Entity)) { Registry.Remove<SSocketAttachmentComponent>(Entity); } else { Registry.Emplace<SSocketAttachmentComponent>(Entity); } break;
             case 10: if (Registry.HasAll<SCharacterControllerComponent>(Entity)) { Registry.Remove<SCharacterControllerComponent>(Entity); } else { Registry.Emplace<SCharacterControllerComponent>(Entity).LookInput.y = 30.0f; } break;
             }
@@ -175,7 +186,9 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
             EXPECT_EQ(Record.Flags, Expected.Flags) << "tick " << Tick;
             EXPECT_EQ(Record.Pitch, Expected.Pitch);
             EXPECT_LT(Math::Distance(Record.Pos, Expected.Pos), 0.001f) << "tick " << Tick;
-            EXPECT_LT(Math::Distance(Record.WorldPos, Expected.WorldPos), 0.001f) << "tick " << Tick;
+            EXPECT_EQ(Record.Decider, Expected.Decider) << "tick " << Tick;
+            EXPECT_EQ(Kept[Kept.CarrierOf(Slot)].Entity, Fresh[Fresh.CarrierOf(Fresh.SlotOf(Expected.Entity))].Entity) << "tick " << Tick;
+            EXPECT_LT(Math::Distance(Kept.PlaceOf(Slot), Fresh.PlaceOf(Fresh.SlotOf(Expected.Entity))), 0.001f) << "tick " << Tick;
         }
         if (HasFailure()) { return; }
     }

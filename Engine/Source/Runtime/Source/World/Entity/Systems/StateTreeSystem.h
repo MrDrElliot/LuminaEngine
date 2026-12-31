@@ -26,7 +26,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SStateTreeComponent>> Trees;
+        ECS::TQuery<ECS::Write<SStateTreeComponent>, ECS::Without<SNetProxyTag>> Trees;
 
         // A lookup only, declaring what the library tasks touch on their own entity and read on the entities they target.
         ECS::TQuery<ECS::Write<SPathFollowComponent>, ECS::Write<SAnimationGraphComponent>, ECS::Read<SGlobalTransformComponent>,

@@ -2,12 +2,14 @@
 #include "Net/NetworkSystemInternal.h"
 
 #include "Components/NetworkComponent.h"
+#include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "Components/RepTransformComponent.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Core/Serialization/NetQuantize.h"
 #include "Log/Log.h"
 #include "Net/NetPrediction.h"
+#include "Net/NetPrefabs.h"
 #include "Net/NetReplication.h"
 #include "Net/NetReplicationGraph.h"
 #include "Net/NetSimulation.h"
@@ -21,9 +23,9 @@
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
-#include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Entity/TransformUtils.h"
 #include "World/Entity/Systems/SystemContext.h"
 #include "World/World.h"
 #include "World/Net/NetInterpolation.h"
@@ -33,6 +35,23 @@ namespace Lumina
 {
     namespace NetworkSystemInternal
     {
+        namespace
+        {
+            SNetworkComponent InheritFrom(const SNetworkComponent& Parent)
+            {
+                SNetworkComponent Inherited = Parent;
+                Inherited.NetGUID       = SNetGUID{};
+                Inherited.LocalRole     = ENetRole::None;
+                Inherited.RemoteRole    = ENetRole::None;
+                Inherited.PredictedBy   = 0;
+                Inherited.PredictionKey = 0;
+                Inherited.bInherited    = true;
+                Inherited.bProxyPhysicsConfigured = false;
+                Inherited.AuthoredBodyType.Reset();
+                return Inherited;
+            }
+        }
+
         void InheritNetworking(ECS::FRegistry& Registry, ECS::FEntity Parent, TVector<ECS::FEntity>* OutAdded)
         {
             Registry.GetHierarchy().ForEachChild(Parent, [&](ECS::FEntity Child)
@@ -44,17 +63,7 @@ namespace Lumina
                 }
                 if (!Registry.HasAll<SNetworkComponent>(Child))
                 {
-                    // Copied out first, since adding to the same pool can move the parent's component.
-                    SNetworkComponent Inherited = Registry.Get<ECS::Read<SNetworkComponent>>(Parent);
-                    Inherited.NetGUID       = SNetGUID{};
-                    Inherited.LocalRole     = ENetRole::None;
-                    Inherited.RemoteRole    = ENetRole::None;
-                    Inherited.PredictedBy   = 0;
-                    Inherited.PredictionKey = 0;
-                    Inherited.bInherited    = true;
-                    Inherited.bProxyPhysicsConfigured = false;
-                    Inherited.AuthoredBodyType.Reset();
-                    Registry.Emplace<SNetworkComponent>(Child, Inherited);
+                    Registry.Emplace<SNetworkComponent>(Child, InheritFrom(Registry.Get<ECS::Read<SNetworkComponent>>(Parent)));
                     if (OutAdded != nullptr)
                     {
                         OutAdded->Add(Child);
@@ -181,38 +190,69 @@ namespace Lumina
             return State;
         }
 
-        // Everything To may have of the entity, so later updates send only changes.
-        void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid, uint32 Owner,
-            const FVector3& Pos, const FQuat& Rot, const FVector3& Scale, ENetRecipient To, TVector<uint8>& OutMsg)
+        void WriteSpawn(ECS::FRegistry& Registry, FNetWorldState& State, const FNetSpawnPart& Part, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale,
+            ENetRecipient To, TVector<uint8>& OutMsg)
         {
+            const ECS::FEntity Top = Part.Entities[0];
             FNetArchive Writer(OutMsg);
             Net::BindWriters(Writer, State);
             uint8 Type = static_cast<uint8>(ENetMessage::SpawnEntity);
             Writer << Type;
-            Net::WriteNetGuid(Writer, Guid);
-            WriteVarUInt(Writer, Owner);
-
-            if (!Registry.HasAll<FComponentRepState>(Entity))
-            {
-                FComponentRepState& Sent = Registry.Emplace<FComponentRepState>(Entity);
-                Sent.ToldTick   = State.SyncChangeTick;
-                Sent.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
-            }
-
-            Net::WriteSpawnComponents(Writer, Registry, State, Entity, To);
-            Net::WriteScriptManifest(Writer, Registry, Entity);
-            Net::WriteScriptStates(Writer, Registry, Entity, To);
-
+            Net::WriteNetGuid(Writer, Registry.Get<ECS::Read<SNetworkComponent>>(Top).NetGUID.Value);
+            WriteVarUInt(Writer, Registry.Get<ECS::Read<SNetworkComponent>>(Top).OwningConnectionId);
+            Net::WriteNetGuid(Writer, Net::GetReplicatedParentGuid(Registry, Top));
             NetQuantize::FQuantizedVector::FromVector(Pos).Write(Writer);
             NetQuantize::FQuantizedQuat::FromQuat(Rot).Write(Writer);
             NetQuantize::FQuantizedVector::FromVector(Scale, NetQuantize::ScaleQuantum).Write(Writer);
+            Net::WriteSpawnPart(Writer, Registry, Part);
+
+            THashMap<ECS::FEntity, ECS::FEntity> Copies;
+            const auto NodeAt = [&](int32 Index) -> const FNetPrefabLayout::FNode& { return Part.Layout->Nodes[Part.Top + Index]; };
+            for (int32 Index = 0; Part.Layout != nullptr && Index < Part.Entities.Num(); ++Index)
+            {
+                if (Part.Entities[Index] != ECS::NullEntity) { Copies.Add(NodeAt(Index).Entity, Part.Entities[Index]); }
+            }
+            Part.ForEachBrought([&](ECS::FEntity Entity, int32 Index)
+            {
+                if (!Registry.HasAll<FComponentRepState>(Entity))
+                {
+                    FComponentRepState& Sent = Registry.Emplace<FComponentRepState>(Entity);
+                    Sent.ToldTick   = State.SyncChangeTick;
+                    Sent.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
+                }
+
+                Net::FNetAuthored Authored;
+                SNetworkComponent Inherited;
+                if (Part.Layout != nullptr)
+                {
+                    const FNetPrefabLayout::FNode& Node = NodeAt(Index);
+                    Authored.Registry   = &Part.Layout->Prefab->Registry;
+                    Authored.Entity     = Node.Entity;
+                    Authored.Components = Node.Components;
+                    Authored.Copies     = Node.bNamesEntities ? &Copies : nullptr;
+                }
+                if (Index > 0)
+                {
+                    Inherited = InheritFrom(Registry.Get<ECS::Read<SNetworkComponent>>(Registry.GetHierarchy().GetParent(Entity)));
+                    Authored.Inherited = &Inherited;
+                }
+                Net::WriteSpawnedEntity(Writer, Registry, State, Entity, Authored, Index == 0, To);
+            });
+        }
+
+        void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale,
+            ENetRecipient To, TVector<uint8>& OutMsg)
+        {
+            WriteSpawn(Registry, State, Net::GatherSpawnPart(Registry, State, Entity), Pos, Rot, Scale, To, OutMsg);
         }
 
         void WriteDespawnMessage(uint32 Guid, TVector<uint8>& OutMsg)
         {
             FNetArchive Writer(OutMsg);
-            uint8 Type = static_cast<uint8>(ENetMessage::DespawnEntity);
+            uint8  Type  = static_cast<uint8>(ENetMessage::DespawnEntity);
+            uint16 Count = 1;
             Writer << Type;
+            Writer << Count;
             Net::WriteNetGuid(Writer, Guid);
         }
 
@@ -404,108 +444,161 @@ namespace Lumina
             }
         }
 
-        // Client, create + link a server-spawned entity, then apply its components.
+        // Client, makes what the host spawned, as its prefab has it or from nothing, and brings it up to the host's.
         void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size)
         {
             LUMINA_PROFILE_SCOPE();
             FNetArchive Reader(Data, Size);
             uint8 Type = 0;
             Reader << Type;
-            const uint32 Guid  = Net::ReadNetGuid(Reader);
-            const uint32 Owner = ReadVarUInt(Reader);
+            const uint32 Guid       = Net::ReadNetGuid(Reader);
+            const uint32 Owner      = ReadVarUInt(Reader);
+            const uint32 ParentGuid = Net::ReadNetGuid(Reader);
+            NetQuantize::FQuantizedVector Pos;
+            Pos.Read(Reader);
+            NetQuantize::FQuantizedQuat Rot;
+            Rot.Read(Reader);
+            NetQuantize::FQuantizedVector Scale;
+            Scale.Read(Reader);
             if (Reader.HasError() || FindLiveEntity(Registry, State, Guid) != ECS::NullEntity)
             {
                 return; // malformed, or we already have this entity
             }
 
             Net::BindReaders(Reader, State);
-            const ECS::FEntity Entity = Registry.Create();
-            Net::ReadSpawnComponents(Reader, Registry, State, Entity);
-            if (!Reader.HasError())
-            {
-                const uint32 ScriptCount = Net::ReadScriptManifest(Reader, Registry, Entity);
-                Net::ReadScriptStates(Reader, Registry, Entity, ScriptCount);
-            }
-            State.References.Assign(Guid);
-
-            // Spawn pose
-            NetQuantize::FQuantizedVector QPos;
-            QPos.Read(Reader);
-            NetQuantize::FQuantizedQuat   QRot;
-            QRot.Read(Reader);
-            NetQuantize::FQuantizedVector QScale;
-            QScale.Read(Reader);
-
-            // A script's OnAttach ran while the states were read, and it may have destroyed what it was attached to.
-            if (!Registry.IsValid(Entity))
+            TVector<FNetArrival>  Arrived;
+            TVector<ECS::FEntity> Made;
+            if (!Net::MakeSpawnPart(Reader, Registry, State, Guid, Arrived, Made))
             {
                 return;
             }
-            if (Reader.HasError())
+
+            // All of them first, since each may name any other.
+            for (const FNetArrival& Arrival : Arrived)
             {
-                Registry.Destroy(Entity);
-                return;
+                // One that had come loose from this copy arrived by itself, and is back with it now.
+                if (const ECS::FEntity Loose = FindLiveEntity(Registry, State, Arrival.Guid); Loose != ECS::NullEntity) { Registry.Destroy(Loose); }
+                State.GuidTable.Register(SNetGUID{ Arrival.Guid }, Arrival.Entity);
             }
 
-            if (STransformComponent* T = Registry.TryGet<ECS::Write<STransformComponent>>(Entity))
+            const ECS::FEntity Top = Arrived[0].Entity;
+            for (const FNetArrival& Arrival : Arrived)
             {
-                T->SetLocation(QPos.ToVector());
-                T->SetRotation(QRot.ToQuat());
-                T->SetScale(QScale.ToVector(NetQuantize::ScaleQuantum));
-            }
+                if (Arrival.Entity != Top && !Registry.HasAll<SNetworkComponent>(Arrival.Entity))
+                {
+                    Registry.Emplace<SNetworkComponent>(Arrival.Entity, InheritFrom(Registry.Get<ECS::Read<SNetworkComponent>>(Registry.GetHierarchy().GetParent(Arrival.Entity))));
+                }
+                Net::ReadSpawnedEntity(Reader, Registry, State, Arrival.Entity);
+                if (Reader.HasError())
+                {
+                    LOG_WARN("[Net] A spawn message could not be read, so what it spawned is missing here.");
+                    for (const FNetArrival& Undone : Arrived) { State.GuidTable.Unregister(SNetGUID{ Undone.Guid }); }
+                    ECS::Utils::DestroyEntityHierarchy(Registry, Top);
+                    return;
+                }
+                State.References.Assign(Arrival.Guid);
 
-            // A spawned tag arrives as the component alone, and lookups read the per-tag storage it belongs in.
-            if (const STagComponent* Tag = Registry.TryGet<ECS::Read<STagComponent>>(Entity))
+                SNetworkComponent& Net = Registry.GetOrEmplace<SNetworkComponent>(Arrival.Entity);
+                Net.NetGUID            = SNetGUID{ Arrival.Guid };
+                Net.OwningConnectionId = Owner;
+            }
+            if (STransformComponent* Placed = Registry.TryGet<ECS::Write<STransformComponent>>(Top))
             {
-                const FName TagName = Tag->Tag;
-                ECS::Utils::SetEntityTag(Registry, Entity, TagName);
+                Placed->SetLocation(Pos.ToVector());
+                Placed->SetRotation(Rot.ToQuat());
+                Placed->SetScale(Scale.ToVector(NetQuantize::ScaleQuantum));
             }
+            Net::ApplyReplicatedParent(Registry, Top, ParentGuid);
 
-            if (!Registry.IsValid(Entity))
+            for (const FNetArrival& Arrival : Arrived)
             {
-                return;
+                NoteArrival(State, Arrival.Guid);
+
+                // Taken before any script runs, so an owner's first write to a Sync field is seen as a change.
+                ScriptNet::TrackSync(Registry, Arrival.Entity);
+
+                // Now that it can be found, whatever was waiting to hang from it does.
+                Net::DrainPendingAttach(Registry, State, Arrival.Guid, Arrival.Entity);
             }
-            SNetworkComponent& Net = Registry.GetOrEmplace<SNetworkComponent>(Entity);
-            Net.NetGUID            = SNetGUID{ Guid };
-            Net.OwningConnectionId = Owner;
-            State.GuidTable.Register(Net.NetGUID, Entity);
-            NoteArrival(State, Guid);
+            EntityScripts::AttachSpawned(Registry, Made);
 
-            // Taken before any script runs, so an owner's first write to a Sync field is seen as a change.
-            ScriptNet::TrackSync(Registry, Entity);
-
-            // Now that this entity's NetGUID is registered, reparent any children that were waiting on it.
-            Net::DrainPendingAttach(Registry, State, Guid, Entity);
-
-            SNetEntitySpawnedEvent Spawned;
-            Spawned.Entity             = Entity;
-            Spawned.NetGUID            = Guid;
-            Spawned.OwningConnectionId = Owner;
-            ECS::SendEventIfRead(State.Events, Spawned);
-
-            ResolvePredictedSpawn(Registry, State, Entity);
+            // A script may have destroyed any of them as it attached.
+            for (const FNetArrival& Arrival : Arrived)
+            {
+                if (Registry.IsValid(Arrival.Entity))
+                {
+                    SNetEntitySpawnedEvent Spawned;
+                    Spawned.Entity             = Arrival.Entity;
+                    Spawned.NetGUID            = Arrival.Guid;
+                    Spawned.OwningConnectionId = Owner;
+                    ECS::SendEventIfRead(State.Events, Spawned);
+                }
+            }
+            if (Registry.IsValid(Top))
+            {
+                ResolvePredictedSpawn(Registry, State, Top);
+            }
         }
 
-        // Client, destroy a despawned entity.
+        // Client, what is still attached below Entity but was not named along with it stays, waiting for it in case it comes back.
+        void KeepAttached(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid)
+        {
+            TVector<ECS::FEntity> Kept;
+            const auto Look = [&](const auto& Self, ECS::FEntity Parent) -> void
+            {
+                Registry.GetHierarchy().ForEachChild(Parent, [&](ECS::FEntity Child)
+                {
+                    const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Child);
+                    if (Net != nullptr && Net->NetGUID.Value != 0 && State.GuidTable.Find(Net->NetGUID) == Child) { Kept.Add(Child); }
+                    else                                                                                         { Self(Self, Child); }
+                });
+            };
+            Look(Look, Entity);
+            for (const ECS::FEntity Child : Kept)
+            {
+                const uint32 ParentGuid = Net::GetReplicatedParentGuid(Registry, Child);
+                ECS::Utils::ReparentEntity(Registry, Child, ECS::NullEntity);
+                State.PendingAttach[static_cast<uint32>(Child.Value)] = ParentGuid != 0 ? ParentGuid : Guid;
+            }
+        }
+
+        // Client, destroys everything the message names.
         void ApplyDespawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size)
         {
             FNetArchive Reader(Data, Size);
-            uint8 Type = 0;
+            uint8  Type  = 0;
+            uint16 Count = 0;
             Reader << Type;
-            const uint32 Guid = Net::ReadNetGuid(Reader);
-            if (Reader.HasError())
-            {
-                return;
-            }
-            const ECS::FEntity Entity = FindLiveEntity(Registry, State, Guid);
-            State.GuidTable.Unregister(SNetGUID{ Guid });
-            if (Entity != ECS::NullEntity)
-            {
-                SNetEntityDespawnedEvent Despawned;
-                Despawned.Entity  = Entity;
-                Despawned.NetGUID = Guid;
-                ECS::SendEventIfRead(State.Events, Despawned);
+            Reader << Count;
 
+            TVector<FNetArrival> Leaving;
+            for (uint32 Left = Count; Left > 0; --Left)
+            {
+                const uint32 Guid = Net::ReadNetGuid(Reader);
+                if (Reader.HasError())
+                {
+                    break;
+                }
+                const ECS::FEntity Entity = FindLiveEntity(Registry, State, Guid);
+                State.GuidTable.Unregister(SNetGUID{ Guid });
+                if (Entity != ECS::NullEntity)
+                {
+                    Leaving.Emplace(Entity, Guid);
+                    SNetEntityDespawnedEvent Despawned;
+                    Despawned.Entity  = Entity;
+                    Despawned.NetGUID = Guid;
+                    ECS::SendEventIfRead(State.Events, Despawned);
+                }
+            }
+
+            for (const auto& [Entity, Guid] : Leaving)
+            {
+                // It may have gone with the one before.
+                if (!Registry.IsValid(Entity))
+                {
+                    continue;
+                }
+                KeepAttached(Registry, State, Entity, Guid);
                 if (const FNetStandIn* StandIn = Registry.TryGet<ECS::Read<FNetStandIn>>(Entity); StandIn != nullptr && Registry.IsValid(StandIn->Entity))
                 {
                     Registry.Destroy(StandIn->Entity);

@@ -204,6 +204,9 @@ namespace Lumina
         // Runs OnAttach and then OnReady on the scripts a spawn just created, in the drain's tree order, so the spawn hands back finished entities.
         RUNTIME_API void AdoptSpawned(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Spawned);
 
+        // Runs only OnAttach on them, in the same order, leaving OnReady to the frame's drain. For a spawn arriving with others it may name.
+        RUNTIME_API void AttachSpawned(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Spawned);
+
         // A detached copy of Source's values with no owner and no lifecycle, for script data held outside a world.
         RUNTIME_API TStrongObjectPtr<CEntityScript> Clone(CEntityScript* Source);
 

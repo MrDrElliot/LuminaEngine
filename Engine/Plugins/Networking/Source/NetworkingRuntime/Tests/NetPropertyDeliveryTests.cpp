@@ -43,7 +43,7 @@ namespace
 
             ClientState = &Client.Ctx().Emplace<FNetWorldState>();
             TVector<uint8> Spawn;
-            NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, kGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+            NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Source, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
             NetworkSystemInternal::ApplySpawnEntity(Client, *ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
         }
 
@@ -305,7 +305,7 @@ TEST(NetPropertyDelivery, AFieldlessTagAddedAfterTheSpawnReachesTheClient)
     const ECS::FEntity Parent = Scene.Server.Create();
     Scene.Server.Emplace<SNetworkComponent>(Parent).NetGUID = SNetGUID{ ParentGuid };
     TVector<uint8> Spawn;
-    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Parent, ParentGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Parent, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
     NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
 
     Scene.Server.Emplace<SScriptDisabledTag>(Scene.Source);
@@ -406,8 +406,9 @@ TEST(NetPropertyDelivery, AnUnmarkedComponentStaysOnThePeerThatAddedIt)
     EXPECT_FLOAT_EQ(Scene.OnClient<SPerceptionComponent>()->SightRadius, 5.0f);
 
     constexpr uint32 kSecond = kGuid + 1;
+    Scene.Server.Get<SNetworkComponent>(Scene.Source).NetGUID = SNetGUID{ kSecond };
     TVector<uint8> Spawn;
-    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Scene.Source, kSecond, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Scene.Source, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
     NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
     const ECS::FEntity Joined = Scene.ClientState->GuidTable.Find(SNetGUID{ kSecond });
     ASSERT_NE(Joined, ECS::NullEntity);
@@ -476,7 +477,7 @@ TEST(NetPropertyDelivery, AnUpdateForAnEntityNotYetSpawnedIsLeftUnacknowledged)
     Scene.ServerState.GuidTable.Register(SNetGUID{ kGuid + 1 }, Unseen);
     Scene.Diff();
     TVector<uint8> Spawn;
-    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Unseen, kGuid + 1, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Unseen, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
     Scene.Server.Get<SNetworkComponent>(Unseen).NetUpdateFrequency = 20.0f;
     Scene.Deliver(Scene.NextPacket());
     EXPECT_EQ(Scene.ClientState->PropertyAcks.Latest, 0u) << "the host sends it again once the spawn is here";
@@ -530,7 +531,7 @@ TEST(NetPropertyDelivery, AReferenceToAnEntityNotYetHereIsAskedForOnceItArrives)
     EXPECT_TRUE(Scene.ClientState->PendingMessages.IsEmpty()) << "asking before the entity is here would only bring the same answer";
 
     TVector<uint8> Spawn;
-    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Owner, kOwner, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Owner, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Spawn);
     NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
     NetworkSystemInternal::SendStateRequests(*Scene.ClientState);
 

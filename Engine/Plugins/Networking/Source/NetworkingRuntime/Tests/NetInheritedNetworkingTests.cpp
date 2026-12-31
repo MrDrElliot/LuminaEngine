@@ -58,7 +58,7 @@ TEST(NetInheritedNetworking, ASpawnedHierarchyReplicatesFromItsRoot)
     {
         TVector<uint8> Msg;
         const uint32 Guid = Server.Get<ECS::Read<SNetworkComponent>>(Entity).NetGUID.Value;
-        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Entity, Guid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
+        NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Entity, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
         NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
     }
     auto OnClient = [&](ECS::FEntity Entity) { return ClientState.GuidTable.Find(Server.Get<ECS::Read<SNetworkComponent>>(Entity).NetGUID); };
@@ -82,7 +82,7 @@ TEST(NetInheritedNetworking, AFieldlessTagSpawnsWithItsEntity)
     FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();
     TVector<uint8> Msg;
     const SNetGUID Guid = Server.Get<ECS::Read<SNetworkComponent>>(Mob).NetGUID;
-    NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Mob, Guid.Value, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
+    NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Mob, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), ENetRecipient::Anyone, Msg);
     NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
 
     const ECS::FEntity Mirror = ClientState.GuidTable.Find(Guid);

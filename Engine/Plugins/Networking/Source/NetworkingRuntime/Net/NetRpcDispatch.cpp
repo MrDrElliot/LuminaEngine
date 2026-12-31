@@ -103,7 +103,7 @@ namespace Lumina
             Reached.RemoveAll([&](uint32 Client)
             {
                 const uint32* Record = State.Records.OwnerToRecord.Find(Client);
-                return Record != nullptr && !Route.Reaches(State.Records[*Record].WorldPos);
+                return Record != nullptr && !Route.Reaches(State.Records.PlaceOf(*Record));
             });
             return Reached;
         }

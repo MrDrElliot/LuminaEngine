@@ -79,9 +79,9 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Read<SAudioSourceComponent>> AudioSourceConsumers;
-        ECS::TQuery<ECS::Read<SPathFollowComponent>> PathFollowConsumers;
-        ECS::TQuery<ECS::Read<SPerceptionComponent>> PerceptionConsumers;
-        ECS::TQuery<ECS::Read<SRVOAgentComponent>> AvoidanceConsumers;
+        ECS::TQuery<ECS::Read<SPathFollowComponent>, ECS::Without<SNetProxyTag>> PathFollowConsumers;
+        ECS::TQuery<ECS::Read<SPerceptionComponent>, ECS::Without<SNetProxyTag>> PerceptionConsumers;
+        ECS::TQuery<ECS::Read<SRVOAgentComponent>, ECS::Without<SNetProxyTag>> AvoidanceConsumers;
         ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Transforms;
         ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SInheritedDisabledTag>> StaticMeshes;
         ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SInheritedDisabledTag>> SkeletalMeshes;

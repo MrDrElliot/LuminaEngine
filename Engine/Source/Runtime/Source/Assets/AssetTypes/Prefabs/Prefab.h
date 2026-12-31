@@ -68,6 +68,12 @@ namespace Lumina
         ECS::FEntity Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform = FTransform(), ECS::FEntity Parent = ECS::NullEntity,
             TFunctionRef<void(ECS::FEntity Root)> SetUp = nullptr);
 
+        // The entity a placed copy grows from, or ECS::NullEntity for an empty prefab.
+        NODISCARD ECS::FEntity FindRoot() const;
+
+        // Copies Nodes, or every node when null, into Target as parts of one placed copy, and adds each to OutCopies. Placing it and starting its scripts is up to the caller.
+        void CopyNodes(ECS::FRegistry& Target, THashMap<ECS::FEntity, ECS::FEntity>& OutCopies, const TVector<ECS::FEntity>* Nodes = nullptr);
+
         // Adds and removes entities matched by StableID to fit the prefab, keeping the root's placed world transform.
         void RefreshInstance(CWorld* World, ECS::FEntity InstanceRoot);
 

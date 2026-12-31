@@ -19,6 +19,7 @@
 #include "Net/NetReplicationGraph.h"
 #include "Net/NetReplication.h"
 #include "Net/NetPrediction.h"
+#include "Net/NetPrefabs.h"
 #include "Systems/NetworkSystem.h"
 #include "Net/NetPropertyDelivery.h"
 
@@ -507,6 +508,9 @@ namespace Lumina
 
         // An FRelevantEntry is relevant this tick when its RelevantTick matches, which replaces a full-map reset pass.
         uint64                           RelevancyTick = 0;
+
+        // Of every prefab spawned over the network so far.
+        THashMap<const CPrefab*, TUniquePtr<FNetPrefabLayout>> PrefabLayouts;
 
         // Reused buffer for the per-tick transport Service() drain (avoids reallocating it every frame).
         TVector<FNetworkEvent>           ServiceEvents;
