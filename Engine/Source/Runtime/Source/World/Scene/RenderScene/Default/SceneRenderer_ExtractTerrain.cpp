@@ -295,7 +295,8 @@ namespace Lumina
         // Pages follow the cull camera, so a frozen cull keeps streaming for the view it was frozen at.
         const FCullData& Cull = Frame.SceneGlobalData.CullData;
         FTerrainPageView View;
-        View.Camera        = FVector3(Cull.CullCameraPosition);
+        // Pages are laid out in world space, unlike everything else the cull camera is measured against.
+        View.Camera        = Frame.Origin.ToWorld(FVector3(Cull.CullCameraPosition));
         View.PixelsPerUnit = Math::Abs(Cull.CullCameraProjection[1][1]) * 0.5f * float(Frame.SceneGlobalData.ScreenSize.y);
         View.bOrthographic = Cull.CullCameraProjection[3][3] != 0.0f;
 
