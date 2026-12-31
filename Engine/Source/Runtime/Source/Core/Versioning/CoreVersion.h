@@ -63,7 +63,6 @@ enum class ELuminaEngineVersion : uint32
 
 	// CAnimationGraph serializes the smoothing record counts its Inertialization / Dead Blending nodes use.
 	ANIM_GRAPH_INERTIALIZATION_NODES,
-	ANIM_GRAPH_SPRING_CHAINS,
 
 	// FAnimGraphTransition carries a list of condition terms; states carry their clip Finished register.
 	ANIM_GRAPH_TRANSITION_TERMS,
@@ -124,6 +123,9 @@ enum class ELuminaEngineVersion : uint32
 	// A world that keeps entities in their own files names the ones its world-level entities reference by id, not by handle.
 	WORLD_LEVEL_ENTITY_GUIDS,
 
+	// CAnimationGraph serializes its spring chains.
+	ANIM_GRAPH_SPRING_CHAINS,
+
 	// A skinned mesh carries its blend shapes, and which source vertex each meshlet vertex was copied from.
 	MESH_MORPH_TARGETS,
 
@@ -133,6 +135,11 @@ enum class ELuminaEngineVersion : uint32
 	AUTOMATIC_VERSION_PLUS_ONE,
 	AUTOMATIC_VERSION = AUTOMATIC_VERSION_PLUS_ONE - 1
 };
+
+// Fails when an entry is added or removed anywhere but at the end, which would change what saved files mean.
+static_assert(static_cast<uint32>(ELuminaEngineVersion::ANIM_GRAPH_TRANSITION_TERMS) == 1019);
+static_assert(static_cast<uint32>(ELuminaEngineVersion::WORLD_LEVEL_ENTITY_GUIDS) == 1038);
+static_assert(static_cast<uint32>(ELuminaEngineVersion::MESH_CLOTH) == 1041);
 
 
 struct FPackageFileVersion
