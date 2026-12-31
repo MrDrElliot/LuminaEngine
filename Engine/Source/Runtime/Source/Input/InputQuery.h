@@ -65,8 +65,8 @@ namespace Lumina::Input
     FUNCTION()
     RUNTIME_API EGamepadFamily GetGamepadFamily();
 
-    // Such as "E" or "Cross", from the action's first binding on the last used device, and empty when it has none there.
-    RUNTIME_API FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action);
+    // Such as "E" or "Cross", from the action's first binding on the last used device, and empty when it has none there. Short fits a key cap, such as "LB+X".
+    RUNTIME_API FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action, bool bShort = false);
 
     //~ Defining actions from code, for a game that ships its own controls instead of authoring them on the Input settings page.
 

@@ -70,6 +70,9 @@ namespace Lumina
 
         const SInputMappingContext* FindMappingContext(FName Name) const;
 
+        // Decides what a pad button does as it goes down, so letting go of the other button first changes nothing.
+        void UpdateChords(FInputContext& Context) const;
+
         // Whether the context's pushed layers, or failing those its input mode, let this action fire.
         bool PassesGate(const SInputAction& Action, const FInputContext& Context) const;
 
@@ -94,6 +97,8 @@ namespace Lumina
 
         // Parallel to Actions, true where the player chose toggle over hold.
         TVector<bool>          ToggleActions;
+        // Every pad button that has a second job, with the button that gives it one.
+        TVector<TPair<EGamepadButton, EGamepadButton>> Chords;
         uint32                 Serial = 0;
 
         // The serial of the last settings reload, before which no context state is worth keeping.

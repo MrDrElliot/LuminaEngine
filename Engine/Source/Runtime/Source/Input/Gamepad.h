@@ -109,6 +109,12 @@ namespace Lumina
 
         RUNTIME_API void Poll(const FGamepadTuning& Tuning);
 
+        // Holds a button or an axis of a pad that is not there, on top of the ones that are, for a test to play with.
+        RUNTIME_API void Pretend(EGamepadButton Button, bool bDown);
+        RUNTIME_API void Pretend(EGamepadAxis Axis, float Value);
+        RUNTIME_API void StopPretending();
+        bool IsPretending() const { return bPretending; }
+
         // Releases everything, and a button still held stays ignored until it is let go, as a key held through a focus loss is.
         RUNTIME_API void Reset();
 
@@ -125,9 +131,14 @@ namespace Lumina
         TArray<TArray<bool, (uint32)EGamepadButton::Num>, kMaxGamepads> SuppressedUntilRelease = {};
         FGamepadState                       Combined;
         int32                               LastActivePad = Constants::kIndexNone;
+        TArray<bool, (uint32)EGamepadButton::Num> PretendDown = {};
+        TArray<float, (uint32)EGamepadAxis::Num>  PretendAxes = {};
+        bool                                bPretending = false;
     };
 
     // The label the pad prints, such as "A", "Cross" or "B" for the bottom face button on Xbox, PlayStation and Switch.
     RUNTIME_API FString GetGamepadButtonDisplayName(EGamepadButton Button, EGamepadFamily Family = EGamepadFamily::Xbox);
+    // The same as it fits on a key cap, such as "A", "LB" or "R3".
+    RUNTIME_API FString GetGamepadButtonShortName(EGamepadButton Button, EGamepadFamily Family = EGamepadFamily::Xbox);
     RUNTIME_API FString GetGamepadAxisDisplayName(EGamepadAxis Axis, EGamepadFamily Family = EGamepadFamily::Xbox);
 }

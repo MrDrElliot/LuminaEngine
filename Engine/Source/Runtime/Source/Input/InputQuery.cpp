@@ -207,7 +207,7 @@ namespace Lumina::Input
         return FInputViewportRegistry::Get().GetGamepads().GetCombined().Family;
     }
 
-    FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action)
+    FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action, bool bShort)
     {
         const FInputActionMap& Map = FInputActionMap::Get();
         const int32 Index = Map.ResolveIndex(Action);
@@ -224,7 +224,13 @@ namespace Lumina::Input
             {
                 if (Binding.Key.IsValid() && Binding.Key.IsGamepad() == bGamepad)
                 {
-                    return bGamepad ? GetGamepadButtonDisplayName(Binding.Key.GamepadButton, Family) : Binding.Key.GetDisplayName();
+                    if (!bGamepad)
+                    {
+                        return Binding.Key.GetDisplayName();
+                    }
+                    const auto NameOf = bShort ? GetGamepadButtonShortName : GetGamepadButtonDisplayName;
+                    const FString Button = NameOf(Binding.Key.GamepadButton, Family);
+                    return Binding.With != EGamepadButton::Num ? NameOf(Binding.With, Family) + "+" + Button : Button;
                 }
                 continue;
             }

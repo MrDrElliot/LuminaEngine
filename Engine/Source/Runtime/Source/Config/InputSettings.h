@@ -39,6 +39,14 @@ namespace Lumina
         PROPERTY(Editable, Category = "Gamepad", ClampMin = 0.05f, ClampMax = 1.0f)
         float GamepadStickPressThreshold = 0.5f;
 
+        /** While the cursor shows, the left stick moves it, the D-pad jumps it to the next button of a page, and the face buttons click and close. */
+        PROPERTY(Editable, Category = "Gamepad")
+        bool bGamepadMovesPointer = true;
+
+        /** Heights of the view the pointer crosses in a second at full stick. */
+        PROPERTY(Editable, Category = "Gamepad", ClampMin = 0.1f, ClampMax = 4.0f)
+        float GamepadPointerSpeed = 0.9f;
+
         // Push the loaded actions into the live FInputActionMap.
         virtual void PostInitSettings() override;
     };

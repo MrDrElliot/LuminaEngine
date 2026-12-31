@@ -8,6 +8,7 @@
 #include "Events/EventProcessor.h"
 #include "Events/MouseCodes.h"
 #include "Input/Gamepad.h"
+#include "Input/GamepadPointer.h"
 #include "Input/InputMode.h"
 #include "Memory/SmartPtr.h"
 
@@ -117,6 +118,10 @@ namespace Lumina
         RUNTIME_API void ApplyActiveCursor();
 
         RUNTIME_API const FGamepadDevices& GetGamepads() const { return Gamepads; }
+        RUNTIME_API FGamepadDevices& GetGamepads() { return Gamepads; }
+
+        // In pixels of the window.
+        FVector2 GetLastMousePosition() const { return FVector2(float(LastMouseWindowX), float(LastMouseWindowY)); }
 
         // Waits for the next key, mouse button or pad button and saves it as the player's binding, while Escape cancels.
         RUNTIME_API bool BeginRebind(FName Action, int32 BindingIndex);
@@ -150,7 +155,7 @@ namespace Lumina
 
         // Pads are global devices, so only the active viewport reads them, and only while its window has focus.
         bool IsActiveViewportReceivingGamepad() const;
-        void FeedGamepads();
+        void FeedGamepads(float DeltaSeconds);
         void PollRebind();
 
         TVector<FInputViewport*> Viewports;
@@ -165,6 +170,7 @@ namespace Lumina
         const CWorld*   LateLookWorld = nullptr;
         TUniquePtr<FInputContext> RawInput;
         FGamepadDevices Gamepads;
+        FGamepadPointer Pointer;
 
         FName RebindAction;
         int32 RebindIndex = 0;

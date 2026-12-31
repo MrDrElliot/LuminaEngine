@@ -757,6 +757,25 @@ namespace Lumina
 			}
 		}
 
+		void MoveCursor(void* NativeWindow, FVector2 To)
+		{
+			GLFWwindow* Window = static_cast<GLFWwindow*>(NativeWindow);
+			if (Window == nullptr)
+			{
+				Window = Global::PrimaryWindow ? Global::PrimaryWindow->GetWindow() : nullptr;
+			}
+			if (Window == nullptr || !IsNativeWindowFocused(Window))
+			{
+				return;
+			}
+			if (FWindowImpl* Impl = ImplFrom(Window))
+			{
+				Impl->LastMouseX = std::floor(To.x);
+				Impl->LastMouseY = std::floor(To.y);
+			}
+			glfwSetCursorPos(Window, std::floor(To.x), std::floor(To.y));
+		}
+
 		bool IsNativeWindowFocused(void* NativeWindow)
 		{
 			GLFWwindow* Window = static_cast<GLFWwindow*>(NativeWindow);

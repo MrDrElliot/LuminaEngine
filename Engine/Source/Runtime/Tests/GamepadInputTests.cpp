@@ -233,3 +233,70 @@ TEST(InputGamepad, ResetDropsThePad)
     EXPECT_FALSE(Context.IsGamepadButtonDown(Lumina::EGamepadButton::FaceTop));
     Tick(Context);
 }
+
+TEST(InputGamepad, AButtonHeldFirstGivesAnotherOneASecondJob)
+{
+    using Lumina::EGamepadButton;
+    SInputActionBinding Together = Bind(SKey(EGamepadButton::FaceLeft));
+    Together.With = EGamepadButton::LeftShoulder;
+    Author({
+        MakeAction("Use", Lumina::EInputActionType::Digital, { Bind(SKey(EGamepadButton::FaceLeft)) }),
+        MakeAction("Take", Lumina::EInputActionType::Digital, { Together }),
+        MakeAction("Jump", Lumina::EInputActionType::Digital, { Bind(SKey(EGamepadButton::FaceBottom)) }),
+    });
+    FInputContext Context;
+    FGamepadState State = Pad();
+    const auto Hold = [&](EGamepadButton Button, bool bDown)
+    {
+        Input::EButtonState& Now = State.Buttons[(uint32)Button];
+        Now = Input::Advance(Now, bDown);
+    };
+    const auto Step = [&](bool bShoulder, bool bFace, bool bJump = false)
+    {
+        Hold(EGamepadButton::LeftShoulder, bShoulder);
+        Hold(EGamepadButton::FaceLeft, bFace);
+        Hold(EGamepadButton::FaceBottom, bJump);
+        Context.SetGamepadState(State);
+        Tick(Context);
+        return TPair<bool, bool>(ActionState(FName("Use"), Context).IsDown(), ActionState(FName("Take"), Context).IsDown());
+    };
+
+    EXPECT_EQ(Step(false, true), (TPair<bool, bool>(true, false)));
+    EXPECT_EQ(Step(true, true), (TPair<bool, bool>(true, false))) << "a button keeps the job it was pressed for";
+    EXPECT_EQ(Step(true, false), (TPair<bool, bool>(false, false)));
+    EXPECT_EQ(Step(true, true, true), (TPair<bool, bool>(false, true)));
+    EXPECT_TRUE(ActionState(FName("Jump"), Context).IsDown()) << "a button without a second job keeps its own";
+    EXPECT_EQ(Step(false, true), (TPair<bool, bool>(false, true))) << "letting go of the shoulder first changes nothing";
+    EXPECT_EQ(Step(false, false), (TPair<bool, bool>(false, false)));
+    EXPECT_EQ(Together.GetDisplayName(Lumina::EGamepadFamily::Xbox), FString("Gamepad Left Bumper + X"));
+}
+
+TEST(InputGamepad, AnActionCanToggleOnAPadAndHoldOnAKeyboard)
+{
+    SInputAction Sprint = MakeAction("Sprint", Lumina::EInputActionType::Digital, { Bind(SKey(Lumina::EKey::LeftShift)), Bind(SKey(Lumina::EGamepadButton::LeftThumb)) });
+    Sprint.bTogglesOnGamepad = true;
+    Author({ Sprint });
+    FInputContext Context;
+    FGamepadState State = Pad();
+    Input::EButtonState& Stick = State.Buttons[(uint32)Lumina::EGamepadButton::LeftThumb];
+    const auto Step = [&](bool bDown)
+    {
+        Stick = Input::Advance(Stick, bDown);
+        Context.SetGamepadState(State);
+        Tick(Context);
+        return ActionState(FName("Sprint"), Context).IsDown();
+    };
+    EXPECT_TRUE(Step(true));
+    EXPECT_TRUE(Step(false));
+    EXPECT_FALSE(Step(true));
+    EXPECT_FALSE(Step(false));
+
+    FKeyPressedEvent Down(Lumina::EKey::LeftShift, false, true, false, false);
+    Context.OnEvent(Down);
+    Tick(Context);
+    EXPECT_TRUE(ActionState(FName("Sprint"), Context).IsDown());
+    FKeyReleasedEvent Up(Lumina::EKey::LeftShift, false, false, false, false);
+    Context.OnEvent(Up);
+    Tick(Context);
+    EXPECT_FALSE(ActionState(FName("Sprint"), Context).IsDown());
+}

@@ -86,6 +86,10 @@ namespace Lumina
         PROPERTY(Editable, ClampMin = 0.1f, ClampMax = 5.0f)
         float ResponseExponent = 1.0f;
 
+        // Gamepad only. Held down first, it gives Key a second job, and whatever Key does alone stays quiet.
+        PROPERTY(Editable)
+        EGamepadButton With = EGamepadButton::Num;
+
         // Such as "Ctrl+S", "Mouse X" or "Gamepad Left Stick Y", and empty for a Key source with no key bound.
         FString GetDisplayName(EGamepadFamily Family = EGamepadFamily::Xbox) const;
     };
@@ -147,6 +151,10 @@ namespace Lumina
 
         PROPERTY(Editable)
         TVector<SInputActionBinding> Bindings;
+
+        // On a gamepad one press turns it on and the next turns it off, the usual way for a sprint on a stick.
+        PROPERTY(Editable)
+        bool bTogglesOnGamepad = false;
     };
 
     // An action as the Input settings save it. NoCSharp because LuminaSharp.SInputAction already names the script-side binding.

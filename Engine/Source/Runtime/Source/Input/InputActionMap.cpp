@@ -31,6 +31,12 @@ namespace Lumina
             return false;
         }
 
+        // A button that began under another one only does what the two do together, and alone it only does its own.
+        bool IsBindingDown(const SInputActionBinding& Binding, const FInputContext& Context)
+        {
+            return IsSKeyDown(Binding.Key, Context) && (!Binding.Key.IsGamepad() || Context.GetGamepadChord(Binding.Key.GamepadButton) == Binding.With);
+        }
+
         // The stick or trigger a gamepad axis source reads.
         EGamepadAxis GetGamepadAxisFor(EInputAxisSource Source)
         {
@@ -73,7 +79,12 @@ namespace Lumina
     {
         switch (Source)
         {
-        case EInputAxisSource::Key:        return Key.IsValid() ? Key.GetDisplayName(Family) : FString();
+        case EInputAxisSource::Key:
+            if (Key.IsGamepad() && With != EGamepadButton::Num)
+            {
+                return SKey(With).GetDisplayName(Family) + " + " + GetGamepadButtonDisplayName(Key.GamepadButton, Family);
+            }
+            return Key.IsValid() ? Key.GetDisplayName(Family) : FString();
         case EInputAxisSource::MouseX:     return "Mouse X";
         case EInputAxisSource::MouseY:     return "Mouse Y";
         case EInputAxisSource::MouseWheel: return "Mouse Wheel";
@@ -196,6 +207,18 @@ namespace Lumina
             if (Binding.Source == EInputAxisSource::Key)
             {
                 Binding.Key = Override.Key;
+            }
+        }
+
+        Chords.Reset();
+        for (const SInputAction& Action : Actions)
+        {
+            for (const SInputActionBinding& Binding : Action.Bindings)
+            {
+                if (Binding.Source == EInputAxisSource::Key && Binding.Key.IsGamepad() && Binding.With != EGamepadButton::Num)
+                {
+                    Chords.AddUnique(TPair<EGamepadButton, EGamepadButton>(Binding.Key.GamepadButton, Binding.With));
+                }
             }
         }
 
@@ -337,7 +360,7 @@ namespace Lumina
 
             if (Binding.Source == EInputAxisSource::Key)
             {
-                if (IsSKeyDown(Binding.Key, Context))
+                if (IsBindingDown(Binding, Context))
                 {
                     Raw[Channel] += Binding.Scale;
                     bOutAnyKeyDown = true;
@@ -409,8 +432,28 @@ namespace Lumina
         return false;
     }
 
+    void FInputActionMap::UpdateChords(FInputContext& Context) const
+    {
+        const FGamepadState& Pad = Context.GetGamepadRaw();
+        for (uint32 Index = 0; Index < (uint32)EGamepadButton::Num; ++Index)
+        {
+            const EGamepadButton Button = EGamepadButton(Index);
+            if (Pad.IsButtonDown(Button) && !Pad.IsButtonPressed(Button))
+            {
+                continue;
+            }
+            const auto* Chord = Pad.IsButtonDown(Button) ? Chords.FindByPredicate([&](const TPair<EGamepadButton, EGamepadButton>& Pair)
+            {
+                return Pair.Key == Button && Pad.IsButtonDown(Pair.Value);
+            }) : nullptr;
+            Context.SetGamepadChord(Button, Chord != nullptr ? Chord->Value : EGamepadButton::Num);
+        }
+    }
+
     void FInputActionMap::UpdateContext(FInputContext& Context, float DeltaSeconds) const
     {
+        UpdateChords(Context);
+
         TVector<SInputActionState>& States = Context.GetMutableActionStates();
         TVector<FInputContext::FActionTriggerState>& Triggers = Context.GetMutableTriggerStates();
 
@@ -449,7 +492,8 @@ namespace Lumina
             Trigger.bRawDown = bRawDown;
 
             bool bDown = bRawDown;
-            if (ToggleActions[Index] && Action.Type == EInputActionType::Digital)
+            const bool bToggles = ToggleActions[Index] || (Action.bTogglesOnGamepad && Context.GetLastUsedDevice() == EInputDevice::Gamepad);
+            if (bToggles && Action.Type == EInputActionType::Digital)
             {
                 Trigger.bToggledOn = bRawPressed ? !Trigger.bToggledOn : Trigger.bToggledOn;
                 bDown = Trigger.bToggledOn;

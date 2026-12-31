@@ -371,6 +371,10 @@ namespace Lumina
         {
             return false;
         }
+        if (Gamepads.IsPretending())
+        {
+            return true;
+        }
 
         void* Window = ActiveViewport->GetNativeWindowHandle();
         if (Window == nullptr)
@@ -381,7 +385,7 @@ namespace Lumina
         return Window != nullptr && Windowing::IsNativeWindowFocused(Window);
     }
 
-    void FInputViewportRegistry::FeedGamepads()
+    void FInputViewportRegistry::FeedGamepads(float DeltaSeconds)
     {
         const CInputSettings* Settings = GetDefault<CInputSettings>();
         FGamepadTuning Tuning;
@@ -393,9 +397,12 @@ namespace Lumina
 
         const FGamepadState Disconnected;
         const bool bActiveReceives = IsActiveViewportReceivingGamepad();
+        const bool bPoints = bActiveReceives && Settings->bGamepadMovesPointer && !IsRebinding() && Gamepads.GetCombined().bConnected
+            && GetActiveEffectiveMouseMode() == EMouseMode::Normal;
+        const FGamepadState Rest = Pointer.Update(*this, bPoints ? ActiveViewport : nullptr, Gamepads.GetCombined(), DeltaSeconds);
         for (FInputViewport* V : Viewports)
         {
-            V->GetContext().SetGamepadState((bActiveReceives && V == ActiveViewport) ? Gamepads.GetCombined() : Disconnected);
+            V->GetContext().SetGamepadState((bActiveReceives && V == ActiveViewport) ? Rest : Disconnected);
         }
         RawInput->SetGamepadState(Gamepads.GetCombined());
     }
@@ -471,7 +478,7 @@ namespace Lumina
 
     void FInputViewportRegistry::BeginFrame(double DeltaSeconds)
     {
-        FeedGamepads();
+        FeedGamepads((float)DeltaSeconds);
         PollRebind();
 
         // Evaluated once after the events pump, so every query sees one snapshot and edges fire once.
@@ -540,6 +547,7 @@ namespace Lumina
 
         RawInput->ResetState();
         Gamepads.Reset();
+        Pointer.Reset();
     }
 
     bool FInputViewportRegistry::OnEvent(FEvent& Event)

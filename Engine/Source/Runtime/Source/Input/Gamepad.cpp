@@ -141,13 +141,37 @@ namespace Lumina
             }
         }
 
+        for (uint32 Axis = 0; bPretending && Axis < (uint32)EGamepadAxis::Num; ++Axis)
+        {
+            CombinedAxes[Axis] = PretendAxes[Axis] != 0.0f ? PretendAxes[Axis] : CombinedAxes[Axis];
+        }
+        Combined.bConnected = Combined.bConnected || bPretending;
         for (uint32 Button = 0; Button < (uint32)EGamepadButton::Num; ++Button)
         {
-            Combined.Buttons[Button] = Input::Advance(Combined.Buttons[Button], AnyDown[Button]);
+            Combined.Buttons[Button] = Input::Advance(Combined.Buttons[Button], AnyDown[Button] || PretendDown[Button]);
         }
         Combined.Axes = CombinedAxes;
         const bool bLastActiveConnected = LastActivePad != Constants::kIndexNone && Pads[LastActivePad].bConnected;
         Combined.Family = bLastActiveConnected ? Pads[LastActivePad].Family : EGamepadFamily::Generic;
+    }
+
+    void FGamepadDevices::Pretend(EGamepadButton Button, bool bDown)
+    {
+        bPretending = true;
+        PretendDown[(uint32)Button] = bDown;
+    }
+
+    void FGamepadDevices::Pretend(EGamepadAxis Axis, float Value)
+    {
+        bPretending = true;
+        PretendAxes[(uint32)Axis] = Math::Clamp(Value, -1.0f, 1.0f);
+    }
+
+    void FGamepadDevices::StopPretending()
+    {
+        bPretending = false;
+        PretendDown = {};
+        PretendAxes = {};
     }
 
     void FGamepadDevices::Reset()
@@ -255,6 +279,33 @@ namespace Lumina
         case EGamepadButton::Num:             break;
         }
         return FString();
+    }
+
+    FString GetGamepadButtonShortName(EGamepadButton Button, EGamepadFamily Family)
+    {
+        const bool bNintendo = Family == EGamepadFamily::Switch;
+        switch (Button)
+        {
+        case EGamepadButton::LeftThumb:  return "L3";
+        case EGamepadButton::RightThumb: return "R3";
+        case EGamepadButton::DPadUp:     return "D-Up";
+        case EGamepadButton::DPadRight:  return "D-Right";
+        case EGamepadButton::DPadDown:   return "D-Down";
+        case EGamepadButton::DPadLeft:   return "D-Left";
+        default:                         break;
+        }
+        if (Family == EGamepadFamily::PlayStation || bNintendo)
+        {
+            return GetGamepadButtonDisplayName(Button, Family);
+        }
+        switch (Button)
+        {
+        case EGamepadButton::LeftShoulder:  return "LB";
+        case EGamepadButton::RightShoulder: return "RB";
+        case EGamepadButton::LeftTrigger:   return "LT";
+        case EGamepadButton::RightTrigger:  return "RT";
+        default:                            return GetGamepadButtonDisplayName(Button, Family);
+        }
     }
 
     FString GetGamepadAxisDisplayName(EGamepadAxis Axis, EGamepadFamily Family)

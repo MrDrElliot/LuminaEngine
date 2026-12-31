@@ -349,3 +349,73 @@ TEST_F(UIPages, ControlsAnswerToTheKeyboard)
     EXPECT_EQ(UI::GetAttribute(Pick, "value"), FString("b"));
     EXPECT_EQ(Changes, 3);
 }
+
+TEST_F(UIPages, APadPressesWhatAMouseWould)
+{
+    const SUIDocument Document = Show(
+        "<div class='row' id='near'>Near</div><div class='row' id='plain'>Plain</div><div class='row' id='far'>Far</div><div id='page'></div>",
+        "body, #page { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } #page { pointer-events: none; }"
+        ".row { display: block; width: 200px; height: 40px; margin-bottom: 20px; }");
+    int32 Near = 0;
+    int32 Far = 0;
+    Subsystem->AddEventHandler(UI::GetElementById(Document, "near"), "click", [&](const FUIEvent&) { ++Near; });
+    Subsystem->AddEventHandler(UI::GetElementById(Document, "far"), "click", [&](const FUIEvent&) { ++Far; });
+
+    FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
+    const bool bWasFocused = Registry.IsGameInputFocused();
+    Registry.SetGameInputFocused(true);
+    Registry.SetHoveredViewport(&Viewport);
+    const FVector4 Page = UI::GetElementBox(UI::GetElementById(Document, "page"));
+    Viewport.SetWindowRect(0, 0, int(Page.z), int(Page.w));
+    Viewport.SetRenderTargetSize(uint32(Page.z), uint32(Page.w));
+    Viewport.GetContext().SetMouseMode(EMouseMode::Normal);
+    FMouseMovedEvent Start(100.0f, 2.0f, 1.0f, 1.0f);
+    Registry.OnEvent(Start);
+    Tick();
+
+    FGamepadDevices& Pads = Registry.GetGamepads();
+    const auto Tap = [&](EGamepadButton Button)
+    {
+        for (const bool bDown : { true, false })
+        {
+            Pads.Pretend(Button, bDown);
+            Registry.BeginFrame(1.0 / 60.0);
+            EXPECT_FALSE(Viewport.GetContext().GetGamepadRaw().IsButtonDown(Button)) << "the game must not hear what a page used";
+            Tick();
+            Registry.EndFrame();
+        }
+    };
+
+    Tap(EGamepadButton::FaceBottom);
+    EXPECT_EQ(Near, 1);
+    Tap(EGamepadButton::DPadDown);
+    Tap(EGamepadButton::FaceBottom);
+    EXPECT_EQ(Near, 1);
+    EXPECT_EQ(Far, 1) << "the pointer skips what cannot be pressed";
+    Tap(EGamepadButton::DPadUp);
+    Tap(EGamepadButton::FaceBottom);
+    EXPECT_EQ(Near, 2);
+    EXPECT_EQ(Viewport.GetContext().GetLastUsedDevice(), EInputDevice::Gamepad);
+
+    // A press the page began stays away from the game after the page has gone.
+    Pads.Pretend(EGamepadButton::FaceRight, true);
+    Registry.BeginFrame(1.0 / 60.0);
+    Viewport.GetContext().SetMouseMode(EMouseMode::Captured);
+    Registry.EndFrame();
+    Registry.BeginFrame(1.0 / 60.0);
+    EXPECT_FALSE(Viewport.GetContext().IsKeyDownRaw(EKey::Escape));
+    EXPECT_FALSE(Viewport.GetContext().GetGamepadRaw().IsButtonDown(EGamepadButton::FaceRight));
+    Registry.EndFrame();
+    Pads.Pretend(EGamepadButton::FaceRight, false);
+    Registry.BeginFrame(1.0 / 60.0);
+    Registry.EndFrame();
+    Pads.Pretend(EGamepadButton::FaceRight, true);
+    Registry.BeginFrame(1.0 / 60.0);
+    EXPECT_TRUE(Viewport.GetContext().GetGamepadRaw().IsButtonDown(EGamepadButton::FaceRight));
+    Registry.EndFrame();
+
+    Pads.StopPretending();
+    Registry.BeginFrame(1.0 / 60.0);
+    Registry.EndFrame();
+    Registry.SetGameInputFocused(bWasFocused);
+}

@@ -126,6 +126,9 @@ namespace Lumina
 		// Null NativeWindow falls back to the primary window, and a null Cursor brings back the system arrow.
 		RUNTIME_API void SetCursorForNativeWindow(void* NativeWindow, void* Cursor);
 
+		// Puts the cursor somewhere in a focused window, given in its pixels, which reads as no movement of the mouse.
+		RUNTIME_API void MoveCursor(void* NativeWindow, FVector2 To);
+
 		// Authoritative OS focus, which disambiguates the active viewport across separate preview windows.
 		RUNTIME_API bool IsNativeWindowFocused(void* NativeWindow);
 

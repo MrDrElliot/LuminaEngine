@@ -111,6 +111,10 @@ namespace Lumina
         NODISCARD FUIElement* ElementAt(FVector2 Point, const FUIElement* Ignore = nullptr);
         NODISCARD FUIElement* GetHovered() const { return Hovered; }
         NODISCARD FUIElement* GetFocused() const { return Focused; }
+        // Whether the mouse is over something it can press or drag.
+        NODISCARD bool IsOverTarget() const;
+        // The middle of the nearest thing to press on one side of the mouse, scrolled into view.
+        NODISCARD TOptional<FVector2> FindTarget(EUISide Side);
         NODISCARD bool IsUsingMouse() const { return Hovered || Pressed || Scroll.Mode == EScrollMode::Auto; }
         NODISCARD FName GetCursor() const { return Cursor; }
         bool Focus(FUIElement& Element, bool bVisible = false);
@@ -197,6 +201,8 @@ namespace Lumina
         void DefaultAction(FUIElement& Element, FUIElementEvent& Event, bool bWithControl);
         void DocumentAction(FUIDocument& Document, FUIElementEvent& Event);
         NODISCARD FUIElement* NavigateFrom(FUIElement& From, EUISide Side);
+        NODISCARD bool IsTarget(const FUIElement& Element) const;
+        void NearestTarget(FUIElement& Inside, const FVector2& Low, const FVector2& High, EUISide Side, FUIElement*& Best, float& BestCost);
 
         NODISCARD FUIElementEvent MouseEvent(EUIEvent Id, uint8 Modifiers, int32 Button = -1) const;
         void UpdateHover(FVector2 OldMouse, uint8 Modifiers);

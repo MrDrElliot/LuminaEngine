@@ -537,6 +537,53 @@ namespace Lumina::MCP
             return {};
         }
 
+        FString SendEditorGamepad(const SEditorInputParams& In, SEditorInputResult& Out)
+        {
+            const bool bPress   = In.Action == "Tap" || In.Action == "Press";
+            const bool bRelease = In.Action == "Tap" || In.Action == "Release";
+            const bool bAxis    = In.Action == "Axis";
+            const bool bUnplug  = In.Action == "Unplug";
+            if (!bPress && !bRelease && !bAxis && !bUnplug)
+            {
+                return "Action has to be Tap, Press, Release, Axis or Unplug.";
+            }
+            if (!FocusEditorGameViewport(Out.bGameInputFocused))
+            {
+                return "The game thread did not pick up the focus change in time.";
+            }
+
+            const auto OnPads = [](const TFunction<void(FGamepadDevices&)>& Change)
+            {
+                return Agent::FGameThreadGate::Run([&Change]() { Change(FInputViewportRegistry::Get().GetGamepads()); }, Agent::FGameThreadGate::GetDefaultTimeoutMilliseconds()) == Agent::EGameThreadResult::Ran;
+            };
+            bool bDone = true;
+            if (bAxis || bUnplug)
+            {
+                bDone = OnPads([&](FGamepadDevices& Pads)
+                {
+                    if (bUnplug)
+                    {
+                        Pads.StopPretending();
+                        return;
+                    }
+                    Pads.Pretend(In.PadAxis, In.Value);
+                });
+            }
+            if (bPress)
+            {
+                bDone = OnPads([&](FGamepadDevices& Pads) { Pads.Pretend(In.PadButton, true); });
+            }
+            if (bPress && bRelease)
+            {
+                Threading::Sleep(Math::Max(In.HoldMilliseconds > 0 ? In.HoldMilliseconds : 100, 1));
+            }
+            if (bRelease)
+            {
+                bDone = OnPads([&](FGamepadDevices& Pads) { Pads.Pretend(In.PadButton, false); }) && bDone;
+            }
+            return bDone ? FString() : FString("The game thread did not take the press in time.");
+        }
+
         FString ViewEditorGraph(const SEditorGraphParams& In, SEditorGraphResult& Out)
         {
             FString Error;
@@ -1210,6 +1257,7 @@ namespace Lumina
         {
         case EEditorInputKind::Mouse: return SendEditorMouse(*State, In, Out);
         case EEditorInputKind::Key:   return SendEditorKey(*State, In, Out);
+        case EEditorInputKind::Gamepad: return SendEditorGamepad(In, Out);
         default:                      return SendEditorText(*State, In, Out);
         }
     }

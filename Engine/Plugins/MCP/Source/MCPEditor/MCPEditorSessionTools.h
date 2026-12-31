@@ -9,6 +9,7 @@
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Windows/WindowInput.h"
 #include "Events/KeyCodes.h"
+#include "Input/Gamepad.h"
 
 #include "MCPEditorSessionTools.generated.h"
 
@@ -365,6 +366,7 @@ namespace Lumina
         Text,
         Mouse,
         Key,
+        Gamepad,
     };
 
     REFLECT()
@@ -383,7 +385,7 @@ namespace Lumina
         PROPERTY()
         EKey Key = EKey::Space;
 
-        // Tap presses and releases across two frames. Press or Release sends one half. Move is Mouse only.
+        // Tap presses and releases across two frames. Press or Release sends one half. Move is Mouse only, and Axis and Unplug are Gamepad only.
         PROPERTY()
         FString Action = "Tap";
 
@@ -408,9 +410,20 @@ namespace Lumina
         PROPERTY()
         bool bAlt = false;
 
-        // How long a Tap stays down so a polling game sees it. Zero uses 40 for Mouse and 100 for Key. Rejected above 5000.
+        // How long a Tap stays down so a polling game sees it. Zero uses 40 for Mouse and 100 for Key and Gamepad. Rejected above 5000.
         PROPERTY()
         int32 HoldMilliseconds = 0;
+
+        // Gamepad only. The pad is a pretend one that stays plugged in until Unplug.
+        PROPERTY()
+        EGamepadButton PadButton = EGamepadButton::FaceBottom;
+
+        // Gamepad with Action Axis only, which leaves PadAxis at Value from -1 to 1 until it is set again.
+        PROPERTY()
+        EGamepadAxis PadAxis = EGamepadAxis::LeftX;
+
+        PROPERTY()
+        float Value = 0.0f;
     };
 
     REFLECT()

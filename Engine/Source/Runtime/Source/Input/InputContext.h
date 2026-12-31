@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Algorithm.h"
 #include "Containers/StaticArray.h"
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
@@ -98,6 +99,11 @@ namespace Lumina
 
         // The device the player touched last, which prompts follow, and the label family of the pad in use.
         RUNTIME_API EInputDevice   GetLastUsedDevice() const { return LastUsedDevice; }
+        void SetLastUsedDevice(EInputDevice Device) { LastUsedDevice = Device; }
+
+        // The button that was down when Button was pressed and gives it another job, or Num, which holds until Button is let go.
+        EGamepadButton GetGamepadChord(EGamepadButton Button) const { return GamepadChords[(uint32)Button]; }
+        void SetGamepadChord(EGamepadButton Button, EGamepadButton With) { GamepadChords[(uint32)Button] = With; }
         RUNTIME_API EGamepadFamily GetGamepadFamily() const  { return Gamepad.Family; }
 
         //~ Actions and layers.
@@ -156,6 +162,13 @@ namespace Lumina
 
         bool IsGameInputGated() const { return InputMode == EInputMode::UI; }
 
+        static TArray<EGamepadButton, (uint32)EGamepadButton::Num> MakeEmptyChords()
+        {
+            TArray<EGamepadButton, (uint32)EGamepadButton::Num> Chords;
+            Algo::Fill(Chords, EGamepadButton::Num);
+            return Chords;
+        }
+
         // Mouse events carry no modifiers, so their chord comes from the keys held when they arrive.
         void AddHeldModifiers(SInputEvent& Event) const;
 
@@ -180,6 +193,7 @@ namespace Lumina
         TArray<Input::EButtonState, (uint32)EMouseKey::Num> MouseStates = {};
 
         FGamepadState Gamepad;
+        TArray<EGamepadButton, (uint32)EGamepadButton::Num> GamepadChords = MakeEmptyChords();
         EInputDevice  LastUsedDevice = EInputDevice::KeyboardMouse;
 
         TVector<FName>                 InputLayers;
