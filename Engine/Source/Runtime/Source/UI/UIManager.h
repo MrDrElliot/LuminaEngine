@@ -22,9 +22,21 @@ namespace Lumina
     struct FUIDiagnostic;
     struct FUIDocument;
     struct FUIScreen;
+    struct FUIImage;
     struct FWidgetRuntime;
     struct FWorldUI;
     struct SWidgetComponent;
+
+    // Something wrong with a page, kept so that a tool opened later still shows it.
+    struct FUIKnownProblem
+    {
+        bool    bError = false;
+        int32   Times = 0;
+        FString Message;
+        double  LastTime = 0.0;
+        // When its author was last told about it.
+        double  LastShown = 0.0;
+    };
 
     // Every page on screen, on widgets in worlds and in editor previews, together with the fonts and pictures they share.
     class RUNTIME_API FUIManager
@@ -69,6 +81,13 @@ namespace Lumina
         // Corner and size of the caret in the field somebody types in, in pixels of the layout.
         NODISCARD TOptional<FVector4> FindCaret(const CWorld& World);
 
+        // Both only while a page lock is held, with the latest new problem last.
+        NODISCARD TSpan<const FUIKnownProblem> GetProblems() const { return KnownProblems; }
+        void ForgetProblems() { KnownProblems.Reset(); }
+        NODISCARD FUIResources& GetResources() const { return *Resources; }
+        // Null without a renderer.
+        NODISCARD FUIRenderer* GetRenderer() const { return Renderer.Get(); }
+
     private:
 
         friend class FUIPageLock;
@@ -98,6 +117,7 @@ namespace Lumina
         void ReloadChangedFiles();
         // Tells the author of the pages and empties the list.
         void Report(TVector<FUIDiagnostic>& Problems);
+        FUIKnownProblem& Remember(const FUIDiagnostic& Problem);
 
         // Events on a page run code that uses pages again.
         FRecursiveMutex                            PageLock;
@@ -117,7 +137,6 @@ namespace Lumina
         // When a page or sheet was last saved, zero once that was taken care of.
         TAtomic<uint64>                            LastFileChange{ 0 };
         FDelegateHandle                            FileChangedHandle;
-        // When each problem was last shown, so that one repeated every frame is not.
-        THashMap<FString, double>                  ShownProblems;
+        TVector<FUIKnownProblem>                   KnownProblems;
     };
 }

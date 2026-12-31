@@ -2043,6 +2043,8 @@ namespace Lumina
     }
 
     FStringView UIStyle::PropertyName(EUIProp Prop) { return kProperties[uint32(Prop)].Name; }
+
+    FStringView FUIPropertyDecl::GetName() const { return IsVariable() ? FStringView(*Value.Text) : UIStyle::PropertyName(Prop); }
     bool UIStyle::IsInherited(EUIProp Prop) { return (kProperties[uint32(Prop)].Flags & Inherited) != 0; }
     bool UIStyle::AffectsLayout(EUIProp Prop) { return (kProperties[uint32(Prop)].Flags & Layout) != 0; }
 

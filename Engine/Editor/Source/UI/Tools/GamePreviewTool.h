@@ -26,7 +26,7 @@ namespace Lumina
         void InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const override;
 
         // Docked tabs cannot take game-input focus since the active-viewport switch is keyed on native window focus.
-        NODISCARD bool ShouldOpenDocked() const override { return false; }
+        NODISCARD EToolPlacement GetPlacement() const override { return EToolPlacement::AlwaysFloating; }
 
         void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize) override;
 

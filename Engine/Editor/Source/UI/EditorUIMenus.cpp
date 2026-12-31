@@ -22,6 +22,7 @@
 #include "Tools/Debug/ScriptDiagnosticsEditorTool.h"
 #include "Tools/Debug/TextureHeapEditorTool.h"
 #include "Tools/Debug/TextureStreamingEditorTool.h"
+#include "Tools/Debug/UIInspectorEditorTool.h"
 #include "Tools/Debug/ObjectBrowserEditorTool.h"
 #include "Tools/Debug/ProjectPackagerEditorTool.h"
 #include "Tools/Debug/SettingsEditorTool.h"
@@ -62,6 +63,7 @@ namespace Lumina
             MakePanel<FShadowAtlasEditorTool>(LE_ICON_GRID " Shadow Atlas"),
             MakePanel<FTextureHeapEditorTool>(LE_ICON_IMAGE_ALBUM " Texture Heap"),
             MakePanel<FTextureStreamingEditorTool>(LE_ICON_SWAP_VERTICAL " Texture Streaming"),
+            MakePanel<FUIInspectorEditorTool>(LE_ICON_MAGNIFY " UI Inspector"),
             MakePanel<FMemoryProfilerEditorTool>(LE_ICON_MEMORY " Memory"),
             MakePanel<FScriptDiagnosticsEditorTool>(LE_ICON_LANGUAGE_CSHARP " C# Diagnostics"),
             MakePanel<FObjectBrowserEditorTool>(LE_ICON_LIST_BOX " Object Browser"),

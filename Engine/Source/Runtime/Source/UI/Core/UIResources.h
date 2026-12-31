@@ -157,6 +157,7 @@ namespace Lumina
         void LoadWantedImages();
         // Looks again for pictures that could not be loaded, as long as Exists says they are there now.
         bool RetryImages(TFunctionRef<bool(FName Path)> Exists);
+        void ForEachImage(TFunctionRef<void(const FUIImage& Image)> Function) const;
         // For drawings whose files changed.
         void RedrawDrawings();
 

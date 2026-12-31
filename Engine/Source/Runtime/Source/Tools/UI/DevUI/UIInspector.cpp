@@ -3,496 +3,460 @@
 
 #if USING(WITH_DEV_UI)
 
-#include "Containers/Algorithm.h"
-#include "Core/Console/ConsoleVariable.h"
+#include "Platform/Time/PlatformTime.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
-#include "UI/Core/UIBindings.h"
+#include "UI/UIPreview.h"
 #include "UI/UIScreen.h"
+#include "UIInspectorParts.h"
+#include "World/Entity/Components/WidgetComponent.h"
+#include "World/Subsystems/CameraSubsystem.h"
 #include "World/World.h"
 
 #include <imgui.h>
-#include <imgui_internal.h>
 
 namespace Lumina
 {
-    static TConsoleVar CVarInspect("UI.Inspect", false, "Shows the elements, rules, data models and events of the pages on screen. In a game build it takes the mouse while the console is open.");
-
     namespace
     {
-        constexpr ImVec4 kInspectorDim(0.55f, 0.55f, 0.58f, 1.0f);
-        constexpr ImVec4 kInspectorName(0.60f, 0.80f, 1.00f, 1.0f);
-        constexpr ImVec4 kInspectorSource(0.84f, 0.59f, 0.24f, 1.0f);
         constexpr ImU32  kMarginTint = IM_COL32(246, 178, 107, 70);
         constexpr ImU32  kBorderTint = IM_COL32(255, 229, 153, 80);
         constexpr ImU32  kPaddingTint = IM_COL32(147, 196, 125, 80);
         constexpr ImU32  kContentTint = IM_COL32(111, 168, 220, 90);
         constexpr ImU32  kOutlineColor = IM_COL32(120, 190, 255, 255);
-        constexpr int32  kMostRowsShown = 200;
-        constexpr int32  kMostTextShown = 80;
+        constexpr ImU32  kItemColor = IM_COL32(214, 120, 255, 200);
+        constexpr ImU32  kEveryColor = IM_COL32(120, 190, 255, 60);
+        constexpr double kMarkSeconds = 0.6;
 
-        NODISCARD FString DescribeDecl(const FUIPropertyDecl& Decl)
+        // The corners of a rectangle on a page, in the order they are drawn in. False when any of them is behind the view.
+        bool FindCorners(const FUIElement& Element, const FUIPageView& View, FVector2 From, FVector2 Extent, ImVec2 (&Out)[4])
         {
-            const bool bAsWritten = Decl.Value.Data && !Decl.Value.Data->Written.IsEmpty();
-            return Format("{}: {}{}", Decl.IsVariable() ? FStringView(*Decl.Value.Text) : UIStyle::PropertyName(Decl.Prop),
-                bAsWritten ? Decl.Value.Data->Written : UIStyle::ToText(Decl.Prop, Decl.Value), Decl.bImportant ? " !important" : "");
+            const FVector2 Points[4] = { From, From + FVector2(Extent.x, 0.0f), From + Extent, From + FVector2(0.0f, Extent.y) };
+            for (int32 Index = 0; Index < 4; ++Index)
+            {
+                const TOptional<FVector2> At = View.ToScreen(Element.Context, Element.ToPage(Points[Index]));
+                if (!At)
+                {
+                    return false;
+                }
+                Out[Index] = ImVec2(At->x, At->y);
+            }
+            return true;
         }
 
-        void DrawPair(FStringView Name, FStringView Value)
+        void DrawArea(ImDrawList& List, const FUIElement& Element, const FUIPageView& View, FVector2 From, FVector2 Extent, ImU32 Tint, ImU32 Edge)
         {
-            ImGui::TextColored(kInspectorName, "%.*s", Name.Len(), Name.GetData());
-            ImGui::SameLine();
-            ImGui::TextWrapped("%.*s", Value.Len(), Value.GetData());
+            ImVec2 Corners[4];
+            if (!FindCorners(Element, View, From, Extent, Corners))
+            {
+                return;
+            }
+            if (Tint != 0)
+            {
+                List.AddQuadFilled(Corners[0], Corners[1], Corners[2], Corners[3], Tint);
+            }
+            if (Edge != 0)
+            {
+                List.AddQuad(Corners[0], Corners[1], Corners[2], Corners[3], Edge);
+            }
+        }
+
+        bool LaysOutItems(const FUIElement& Element)
+        {
+            const EUIDisplay Display = Element.Style.Box.Display;
+            return Display == EUIDisplay::Flex || Display == EUIDisplay::InlineFlex || Display == EUIDisplay::Grid || Display == EUIDisplay::InlineGrid;
         }
     }
 
-    void FUIInspector::Draw(const FVector2& Min, const FVector2& Size, const CWorld* World)
+    TOptional<FVector2> FUIPageView::ToScreen(const FUIContext& Page, FVector2 Point) const
+    {
+        if (!Plane)
+        {
+            return Min + Point * Size / Page.Size;
+        }
+        CCameraSubsystem* Camera = World->GetCamera();
+        const FVector2 Viewport = Camera->GetViewportSize();
+        const SScreenProjection Seen = Camera->WorldToScreen(Plane->At(Point / Page.Size));
+        return Seen.Depth > 0.0f && Viewport.x > 0.0f && Viewport.y > 0.0f ? Min + Seen.Position * Size / Viewport : TOptional<FVector2>();
+    }
+
+    TOptional<FVector2> FUIPageView::ToPage(const FUIContext& Page, FVector2 Point) const
+    {
+        const FVector2 Share = (Point - Min) / Size;
+        if (!Plane)
+        {
+            return Share * Page.Size;
+        }
+        CCameraSubsystem* Camera = World->GetCamera();
+        const SWorldRay Ray = Camera->ScreenToWorldRay(Share * Camera->GetViewportSize());
+        const TOptional<FWidgetPlane::FHit> Hit = Ray.bValid ? Plane->Meet({ Ray.Origin, Ray.Direction }) : TOptional<FWidgetPlane::FHit>();
+        return Hit ? Hit->Share * Page.Size : TOptional<FVector2>();
+    }
+
+    void FUIInspector::GatherSurfaces(const FUIPageLock& Pages, CWorld& World)
+    {
+        const FString Where = Format("{}{}", World.GetName(), !World.IsGameWorld() ? " (editor)" : World.GetNetMode() == ENetMode::Client ? " (guest)" : World.GetNetMode() == ENetMode::Standalone ? "" : " (host)");
+        if (const FUIScreen* Front = Pages.FindScreen(&World); Front && !Front->Context.GetDocuments().IsEmpty())
+        {
+            Surfaces.Add({ Format("{}, on the screen", Where), &World, ECS::NullEntity, Front->Id });
+        }
+        World.View<const SWidgetComponent>().ForEach([&](ECS::FEntity Entity, const SWidgetComponent& Shown)
+        {
+            if (Shown.Runtime.Screen != 0)
+            {
+                Surfaces.Add({ Format("{}, on {}", Where, World.GetEntityName(Entity)), &World, Entity, Shown.Runtime.Screen });
+            }
+        });
+    }
+
+    void FUIInspector::Begin(TSpan<CWorld* const> Worlds)
     {
         const FUIPageLock Pages;
-        FUIScreen* Screen = World ? Pages.FindScreen(World) : nullptr;
-        if (Screen)
+        Surfaces.Reset();
+        for (CWorld* World : Worlds)
         {
-            Screen->Context.KeepEvents(CVarInspect.GetValue());
+            GatherSurfaces(Pages, *World);
         }
-        if (!CVarInspect.GetValue())
+        Watch(Pages);
+    }
+
+    void FUIInspector::Begin(const FUIPreview& Preview)
+    {
+        const FUIPageLock Pages;
+        Surfaces.Reset();
+        if (Preview.IsValid())
         {
+            Surfaces.Add({ .Name = "Preview", .Screen = Preview.GetScreen() });
+        }
+        Watch(Pages);
+    }
+
+    void FUIInspector::Watch(const FUIPageLock& Pages)
+    {
+        Marked = std::exchange(Focus.Pointed, 0);
+        const int32 Now = Surfaces.IndexOfByPredicate([&](const FSurface& Surface) { return Surface.Screen == Watched.Screen; });
+        bChosen = bChosen && Now >= 0;
+        const FSurface Wanted = Surfaces.IsEmpty() ? FSurface() : Surfaces[bChosen ? Now : 0];
+        if (Wanted.Screen != Watched.Screen)
+        {
+            Leave(Pages);
+        }
+        Watched = Wanted;
+        if (FUIScreen* Screen = Pages.FindScreen(Watched.Screen))
+        {
+            Screen->Context.Watch(true);
+            Details.HoldStates(Screen->Context);
+            for (const TUniquePtr<FUIDocument>& Page : Screen->Context.GetDocuments())
+            {
+                // What rows are made from comes before them and is never shown.
+                const FUIElement* Found = nullptr;
+                if (!Sought.IsEmpty())
+                {
+                    Page->Root->QueryEach(Sought, [&](const FUIElement& Each)
+                    {
+                        Found = Found && !Each.IsShown() ? Found : &Each;
+                        return !Each.IsShown();
+                    });
+                }
+                if (Found)
+                {
+                    Focus.Choose(Found->Handle);
+                    Sought = {};
+                }
+            }
+        }
+    }
+
+    void FUIInspector::Leave(const FUIPageLock& Pages)
+    {
+        if (FUIScreen* Screen = Pages.FindScreen(Watched.Screen))
+        {
+            Details.ReleaseStates(Screen->Context);
+            Screen->Context.Watch(false);
+        }
+        Watched = FSurface();
+        Focus.Chosen = 0;
+        bPicking = false;
+    }
+
+    void FUIInspector::End()
+    {
+        const FUIPageLock Pages;
+        Leave(Pages);
+        Surfaces.Reset();
+        bChosen = false;
+    }
+
+    const char* FUIInspector::NameOf(EUIInspectorPanel Panel)
+    {
+        constexpr const char* kNames[] = { "Elements", "Details", "Speed", "Models", "Events", "Problems" };
+        static_assert(std::size(kNames) == int32(EUIInspectorPanel::Count));
+        return kNames[int32(Panel)];
+    }
+
+    void FUIInspector::DrawToolbar()
+    {
+        if (Surfaces.Num() > 1)
+        {
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::BeginCombo("##Surface", *Watched.Name))
+            {
+                for (const FSurface& Surface : Surfaces)
+                {
+                    ImGui::PushID(int32(Surface.Screen));
+                    if (ImGui::Selectable(*Surface.Name, Surface.Screen == Watched.Screen))
+                    {
+                        const FUIPageLock Pages;
+                        Leave(Pages);
+                        Watched = Surface;
+                        bChosen = true;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::BeginDisabled(bPicking || Watched.Screen == 0);
+        if (ImGui::Button(bPicking ? LE_ICON_TARGET " Click an element" : LE_ICON_TARGET " Pick"))
+        {
+            bPicking = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Chooses the element under the next click on the picture. Escape stops it.");
+        if (bPicking && ImGui::IsKeyPressed(ImGuiKey_Escape))
+        {
+            bPicking = false;
+        }
+        InspectorUI::Wrap(ImGui::CalcTextSize("Focused").x + ImGui::GetStyle().FramePadding.x * 2.0f);
+        ImGui::BeginDisabled(Watched.Screen == 0);
+        if (ImGui::Button("Focused"))
+        {
+            const FUIPageLock Pages;
+            const FUIScreen* Screen = Pages.FindScreen(Watched.Screen);
+            if (const FUIElement* Focused = Screen ? Screen->Context.GetFocused() : nullptr)
+            {
+                Focus.Choose(Focused->Handle);
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Chooses whatever has the keyboard.");
+        const auto Switch = [](const char* Label, const char* Meaning, bool& bOn)
+        {
+            InspectorUI::Wrap(ImGui::CalcTextSize(Label).x + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
+            ImGui::Checkbox(Label, &bOn);
+            ImGui::SetItemTooltip("%s", Meaning);
+        };
+        Switch("Flash changes", "Red for painted again, blue for laid out again.", bMarkChanges);
+        Switch("Outline everything", "Draws the border of every element that is shown.", bOutlineAll);
+    }
+
+    void FUIInspector::DrawPanel(EUIInspectorPanel Panel)
+    {
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.FindScreen(Watched.Screen);
+        if (!Screen)
+        {
+            ImGui::TextDisabled("There is no page to look at.");
             return;
         }
+        FUIContext& Context = Screen->Context;
+        switch (Panel)
+        {
+        case EUIInspectorPanel::Elements: Tree.Draw(Context, Focus); break;
+        case EUIInspectorPanel::Details:  Details.Draw(Context, Focus); break;
+        case EUIInspectorPanel::Speed:    Speed.Draw(Screen->Manager, Context, Focus); break;
+        case EUIInspectorPanel::Models:   Models.Draw(Context, Focus); break;
+        case EUIInspectorPanel::Events:   Events.Draw(Context, Focus); break;
+        case EUIInspectorPanel::Problems: DrawProblems(Screen->Manager); break;
+        case EUIInspectorPanel::Count:    break;
+        }
+    }
 
-        Pointed = 0;
+    bool FUIInspector::DrawWindow(const FVector2& Min, const FVector2& Size, CWorld* World)
+    {
+        Begin(World ? TSpan<CWorld* const>(&World, 1) : TSpan<CWorld* const>());
         bool bOpen = true;
-        ImGui::SetNextWindowSize(ImVec2(760.0f, 620.0f), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(860.0f, 680.0f), ImGuiCond_FirstUseEver);
         if (ImGui::Begin(LE_ICON_MAGNIFY " UI Inspector###UIInspector", &bOpen))
         {
-            if (!Screen)
+            DrawToolbar();
+            if (ImGui::BeginTabBar("##Views"))
             {
-                ImGui::TextDisabled("This world shows no pages.");
-            }
-            else if (ImGui::BeginTabBar("##Views"))
-            {
-                if (ImGui::BeginTabItem("Elements"))
+                for (int32 Index = 0; Index < int32(EUIInspectorPanel::Count); ++Index)
                 {
-                    DrawElements(Screen->Context);
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("Models"))
-                {
-                    DrawModels(Screen->Context);
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("Events"))
-                {
-                    DrawEvents(Screen->Context);
+                    const EUIInspectorPanel Panel = EUIInspectorPanel(Index);
+                    // Has its place next to the elements.
+                    if (Panel == EUIInspectorPanel::Details || !ImGui::BeginTabItem(NameOf(Panel)))
+                    {
+                        continue;
+                    }
+                    const bool bElements = Panel == EUIInspectorPanel::Elements;
+                    const ImVec2 Room(bElements ? ImGui::GetContentRegionAvail().x * 0.42f : 0.0f, 0.0f);
+                    if (ImGui::BeginChild("##Panel", Room, bElements ? ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX : ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar))
+                    {
+                        DrawPanel(Panel);
+                    }
+                    ImGui::EndChild();
+                    if (bElements)
+                    {
+                        ImGui::SameLine();
+                        if (ImGui::BeginChild("##Details", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
+                        {
+                            DrawPanel(EUIInspectorPanel::Details);
+                        }
+                        ImGui::EndChild();
+                    }
                     ImGui::EndTabItem();
                 }
                 ImGui::EndTabBar();
             }
         }
-        const bool bOverWindow = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-        const ImVec2 WindowMin = ImGui::GetWindowPos();
-        const ImVec2 WindowMax = ImGui::GetWindowPos() + ImGui::GetWindowSize();
         ImGui::End();
-
-        if (Screen && Size.x > 0.0f && Size.y > 0.0f)
-        {
-            FUIContext& Context = Screen->Context;
-            const ImVec2 Mouse = ImGui::GetMousePos();
-            if (bPicking && !bOverWindow)
-            {
-                const FUIElement* Under = Context.ElementAt((FVector2(Mouse.x, Mouse.y) - Min) * Context.Size / Size);
-                Pointed = Under ? Under->Handle : 0;
-                if (Under && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                {
-                    Chosen = Under->Handle;
-                    bReveal = true;
-                    bPicking = false;
-                }
-            }
-            if (const FUIElement* Shown = Context.Resolve(Pointed != 0 ? Pointed : Chosen))
-            {
-                Outline(*Shown, Context, Min, Size, FVector4(WindowMin.x, WindowMin.y, WindowMax.x, WindowMax.y));
-            }
-        }
+        DrawMarks(*ImGui::GetBackgroundDrawList(), World, Min, Size, !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow));
         if (!bOpen)
         {
-            FConsoleRegistry::Get().SetAs("UI.Inspect", false);
+            End();
         }
+        return bOpen;
     }
 
-    void FUIInspector::DrawElements(FUIContext& Context)
-    {
-        if (ImGui::Checkbox("Pick from the picture", &bPicking) && bPicking)
-        {
-            Chosen = 0;
-        }
-        if (const FUIElement* Focused = Context.GetFocused())
-        {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Focused"))
-            {
-                Chosen = Focused->Handle;
-                bReveal = true;
-            }
-        }
-        if (ImGui::BeginChild("##Tree", ImVec2(ImGui::GetContentRegionAvail().x * 0.45f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX, ImGuiWindowFlags_HorizontalScrollbar))
-        {
-            for (const TUniquePtr<FUIDocument>& Page : Context.GetDocuments())
-            {
-                ImGui::PushID(Page.Get());
-                ImGui::TextColored(kInspectorSource, "%s", *Page->Path);
-                DrawTree(*Page->Root);
-                ImGui::PopID();
-            }
-            bReveal = false;
-        }
-        ImGui::EndChild();
-        ImGui::SameLine();
-        if (ImGui::BeginChild("##Details", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
-        {
-            const FUIElement* Element = Context.Resolve(Chosen);
-            if (!Element)
-            {
-                ImGui::TextDisabled("Choose an element.");
-            }
-            else if (ImGui::BeginTabBar("##Sides"))
-            {
-                if (ImGui::BeginTabItem("Rules"))
-                {
-                    DrawRules(*Element);
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("Box"))
-                {
-                    DrawBox(*Element);
-                    ImGui::EndTabItem();
-                }
-                if (ImGui::BeginTabItem("Values"))
-                {
-                    DrawValues(*Element);
-                    ImGui::EndTabItem();
-                }
-                ImGui::EndTabBar();
-            }
-        }
-        ImGui::EndChild();
-    }
-
-    void FUIInspector::DrawTree(FUIElement& Element)
-    {
-        if (Element.bText)
-        {
-            const FStringView Text = Element.Text.View().TrimStartAndEnd();
-            if (!Text.IsEmpty())
-            {
-                const FStringView Start = Text.Left(kMostTextShown);
-                ImGui::TextColored(kInspectorDim, "\"%.*s%s\"", Start.Len(), Start.GetData(), Start.Len() < Text.Len() ? "..." : "");
-            }
-            return;
-        }
-        ImGuiTreeNodeFlags Flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
-        Flags |= Element.FirstChild ? 0 : ImGuiTreeNodeFlags_Leaf;
-        Flags |= Element.Handle == Chosen ? ImGuiTreeNodeFlags_Selected : 0;
-        if (bReveal && Chosen != 0)
-        {
-            const FUIElement* Wanted = Element.Context.Resolve(Chosen);
-            if (Wanted && Wanted != &Element && Wanted->IsInside(&Element))
-            {
-                ImGui::SetNextItemOpen(true);
-            }
-        }
-        const bool bDim = Element.bInternal || Element.Style.Box.Display == EUIDisplay::None;
-        if (bDim)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, kInspectorDim);
-        }
-        const bool bOpen = ImGui::TreeNodeEx(reinterpret_cast<void*>(Element.Handle), Flags, "%s", *Element.Describe());
-        if (bDim)
-        {
-            ImGui::PopStyleColor();
-        }
-        if (bReveal && Element.Handle == Chosen)
-        {
-            ImGui::SetScrollHereY();
-        }
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
-        {
-            Chosen = Element.Handle;
-        }
-        if (ImGui::IsItemHovered())
-        {
-            Pointed = Element.Handle;
-        }
-        if (bOpen)
-        {
-            for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
-            {
-                DrawTree(*Child);
-            }
-            ImGui::TreePop();
-        }
-    }
-
-    void FUIInspector::DrawRules(const FUIElement& Element)
-    {
-        for (const FUIAttribute& Attribute : Element.Attributes)
-        {
-            FString Name(*Attribute.Name);
-            Name.ToLower();
-            DrawPair(Name, Attribute.Value);
-        }
-        const TSharedPtr<const FUIStyleSet> Styles = Element.Document ? Element.Document->Styles : nullptr;
-
-        // From strongest to weakest, where the element's own come first.
-        TVector<const TVector<FUIPropertyDecl>*> Groups;
-        TVector<const FUIStyleSet::FActiveRule*> Rules;
-        Groups.Add(&Element.Inline);
-        Rules.Add(nullptr);
-        if (Styles && Element.Definition)
-        {
-            for (int32 Index = Element.Definition->Rules.Num() - 1; Index >= 0; --Index)
-            {
-                const FUIStyleSet::FActiveRule& Rule = Styles->GetRule(Element.Definition->Rules[Index]);
-                Groups.Add(Rule.Decls);
-                Rules.Add(&Rule);
-            }
-        }
-        const auto IsBeaten = [&](int32 Group, int32 At)
-        {
-            const FUIPropertyDecl& Decl = (*Groups[Group])[At];
-            for (int32 Other = 0; Other < Groups.Num(); ++Other)
-            {
-                for (int32 Index = 0; Index < Groups[Other]->Num(); ++Index)
-                {
-                    const FUIPropertyDecl& Against = (*Groups[Other])[Index];
-                    const bool bAhead = Other < Group || (Other == Group && Index > At);
-                    if (Against.SetsSame(Decl) && (Against.bImportant != Decl.bImportant ? Against.bImportant : bAhead))
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        };
-        for (int32 Group = 0; Group < Groups.Num(); ++Group)
-        {
-            if (Groups[Group]->IsEmpty())
-            {
-                continue;
-            }
-            ImGui::Separator();
-            if (const FUIStyleSet::FActiveRule* Rule = Rules[Group])
-            {
-                ImGui::TextUnformatted(*Rule->Rule->Written);
-                ImGui::SameLine();
-                ImGui::TextColored(kInspectorSource, "%s:%d", *Rule->Sheet->Path, Rule->Rule->Line);
-            }
-            else
-            {
-                ImGui::TextUnformatted("Set on the element");
-            }
-            ImGui::Indent();
-            for (int32 Index = 0; Index < Groups[Group]->Num(); ++Index)
-            {
-                const FString Line = DescribeDecl((*Groups[Group])[Index]);
-                if (!IsBeaten(Group, Index))
-                {
-                    ImGui::TextWrapped("%s", *Line);
-                    continue;
-                }
-                const ImVec2 From = ImGui::GetCursorScreenPos();
-                const ImVec2 Extent = ImGui::CalcTextSize(*Line);
-                ImGui::TextColored(kInspectorDim, "%s", *Line);
-                ImGui::GetWindowDrawList()->AddLine(ImVec2(From.x, From.y + Extent.y * 0.5f), ImVec2(From.x + Extent.x, From.y + Extent.y * 0.5f), ImGui::GetColorU32(kInspectorDim));
-            }
-            ImGui::Unindent();
-        }
-    }
-
-    void FUIInspector::DrawBox(const FUIElement& Element)
-    {
-        const FUIBox& Box = Element.Box;
-        const FVector2 Outer = Box.BorderSize();
-        const FVector2 Whole = Element.ScrollSize();
-        const auto Sides = [](const float (&Of)[4]) { return Format("{} {} {} {}", Of[UITop], Of[UIRight], Of[UIBottom], Of[UILeft]); };
-        DrawPair("place", Format("{} {}", Element.Absolute.x, Element.Absolute.y));
-        DrawPair("size", Format("{} x {}", Outer.x, Outer.y));
-        DrawPair("content", Format("{} x {}", Box.Content.x, Box.Content.y));
-        DrawPair("margin", Sides(Box.Margin));
-        DrawPair("border", Sides(Box.Border));
-        DrawPair("padding", Sides(Box.Padding));
-        DrawPair("scrolls", Format("{} {} of {} x {}", Element.ScrollOffset.x, Element.ScrollOffset.y, Whole.x, Whole.y));
-        DrawPair("placed in", Element.OffsetParent ? Element.OffsetParent->Describe() : FString("the page"));
-        DrawPair("clipped by area", Format("{}", Element.Clip));
-        DrawPair("transformed", Element.Transform ? "yes" : "no");
-    }
-
-    void FUIInspector::DrawValues(const FUIElement& Element)
-    {
-        ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputTextWithHint("##Filter", "Filter", Filter, sizeof(Filter));
-        const FStringView Wanted(Filter);
-        if (Element.Variables)
-        {
-            for (const TPair<FName, FString>& Variable : Element.Variables->Values)
-            {
-                if (Wanted.IsEmpty() || FStringView(*Variable.Key).Contains(Wanted))
-                {
-                    DrawPair(*Variable.Key, Variable.Value);
-                }
-            }
-        }
-        for (uint32 Prop = 0; Prop < kUIPropCount; ++Prop)
-        {
-            const FStringView Name = UIStyle::PropertyName(EUIProp(Prop));
-            if (Wanted.IsEmpty() || Name.Contains(Wanted))
-            {
-                DrawPair(Name, UIStyle::ToText(EUIProp(Prop), UIStyle::Read(Element.Style, EUIProp(Prop))));
-            }
-        }
-    }
-
-    void FUIInspector::DrawModels(FUIContext& Context)
-    {
-        for (const TSharedPtr<FUIModel>& Model : Context.Models->GetModels())
-        {
-            if (!ImGui::TreeNodeEx(Model.Get(), ImGuiTreeNodeFlags_DefaultOpen, "%s", *Model->GetName()))
-            {
-                continue;
-            }
-            for (int32 Variable = 0; Variable < Model->NumVariables(); ++Variable)
-            {
-                TVector<FUIPathStep> Path;
-                DrawModelValue(*Model, Variable, Path, *Model->GetVariableName(Variable));
-            }
-            for (const FName Command : Model->GetCommands())
-            {
-                ImGui::TextColored(kInspectorDim, "%s()", *Command);
-            }
-            ImGui::TreePop();
-        }
-    }
-
-    void FUIInspector::DrawModelValue(const FUIModel& Model, int32 Variable, TVector<FUIPathStep>& Path, FStringView Name)
-    {
-        const int32 Rows = Model.Num(Variable, Path);
-        TVector<FName> Members;
-        Model.ListMembers(Variable, Path, Members);
-        FUIData Value;
-        Model.Read(Variable, Path, Value);
-        if (Rows == 0 && Members.IsEmpty())
-        {
-            DrawPair(Name, Value.AsText());
-            return;
-        }
-        ImGui::PushID(Path.Num());
-        const FString Label = Members.IsEmpty() ? Format("{} [{}]", Name, Rows) : FString(Name);
-        if (ImGui::TreeNode(*Label))
-        {
-            for (int32 Row = 0; Row < Math::Min(Rows, kMostRowsShown); ++Row)
-            {
-                Path.Add(FUIPathStep{ .Index = Row });
-                DrawModelValue(Model, Variable, Path, Format("{}", Row));
-                Path.RemoveAt(Path.Num() - 1);
-            }
-            if (Rows > kMostRowsShown)
-            {
-                ImGui::TextDisabled("%d more", Rows - kMostRowsShown);
-            }
-            for (const FName Member : Members)
-            {
-                Path.Add(FUIPathStep{ .Member = Member });
-                DrawModelValue(Model, Variable, Path, *Member);
-                Path.RemoveAt(Path.Num() - 1);
-            }
-            ImGui::TreePop();
-        }
-        ImGui::PopID();
-    }
-
-    void FUIInspector::DrawEvents(FUIContext& Context)
+    void FUIInspector::DrawProblems(FUIManager& Manager) const
     {
         if (ImGui::SmallButton("Clear"))
         {
-            Context.KeepEvents(false);
-            Context.KeepEvents(true);
+            Manager.ForgetProblems();
         }
-        if (ImGui::BeginChild("##Seen"))
+        ImGui::SameLine();
+        ImGui::TextDisabled("Of every page since the game started, the ones before the inspector was opened too.");
+        const double Now = PlatformTime::Seconds();
+        for (int32 Index = Manager.GetProblems().Num() - 1; Index >= 0; --Index)
         {
-            const bool bAtEnd = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
-            for (const FUIContext::FSeenEvent& Seen : Context.GetSeenEvents())
+            const FUIKnownProblem& Problem = Manager.GetProblems()[Index];
+            ImGui::PushID(Index);
+            ImGui::Separator();
+            InspectorUI::ColoredText(Problem.bError ? InspectorUI::Wrong : InspectorUI::Source, Problem.bError ? "error" : "warning");
+            ImGui::SameLine();
+            InspectorUI::ColoredText(InspectorUI::Dim, Format("{}x, last {:.0f} s ago", Problem.Times, Now - Problem.LastTime));
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Copy"))
             {
-                ImGui::PushID(&Seen);
-                ImGui::TextColored(kInspectorDim, "%8.2f", Seen.Time);
-                ImGui::SameLine();
-                if (ImGui::Selectable(*Format("{}{}  {}", Seen.What, Seen.Times > 1 ? Format(" x{}", Seen.Times) : FString(), Seen.Where), Seen.Target == Chosen))
-                {
-                    Chosen = Seen.Target;
-                    bReveal = true;
-                }
-                if (ImGui::IsItemHovered())
-                {
-                    Pointed = Seen.Target;
-                }
-                ImGui::PopID();
+                ImGui::SetClipboardText(*Problem.Message);
             }
-            if (bAtEnd)
-            {
-                ImGui::SetScrollHereY(1.0f);
-            }
+            ImGui::TextWrapped("%s", *Problem.Message);
+            ImGui::PopID();
         }
-        ImGui::EndChild();
     }
 
-    void FUIInspector::Outline(const FUIElement& Element, const FUIContext& Context, const FVector2& Min, const FVector2& Size, const FVector4& Covered) const
+    void FUIInspector::DrawMarks(ImDrawList& List, CWorld* World, const FVector2& Min, const FVector2& Size, bool bHovered)
     {
-        const FUIBox& Box = Element.Box;
-        const FVector2 Scale = Size / Context.Size;
-        ImDrawList* List = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
-        const auto Corner = [&](FVector2 Point)
+        const FUIPageLock Pages;
+        FUIScreen* Screen = World == Watched.World ? Pages.FindScreen(Watched.Screen) : nullptr;
+        if (!Screen || Size.x <= 0.0f || Size.y <= 0.0f)
         {
-            const FVector2 At = Min + Element.ToPage(Point) * Scale;
-            return ImVec2(At.x, At.y);
-        };
-        const auto Fill = [&](FVector2 From, FVector2 Extent, ImU32 Tint, ImU32 Edge)
+            return;
+        }
+        FUIContext& Context = Screen->Context;
+        FUIPageView View{ .Min = Min, .Size = Size, .World = World };
+        if (const SWidgetComponent* Shown = Watched.Widget != ECS::NullEntity ? World->TryGetComponent<const SWidgetComponent>(Watched.Widget) : nullptr)
         {
-            const ImVec2 Corners[4] = { Corner(From), Corner(From + FVector2(Extent.x, 0.0f)), Corner(From + Extent), Corner(From + FVector2(0.0f, Extent.y)) };
-            List->AddQuadFilled(Corners[0], Corners[1], Corners[2], Corners[3], Tint);
-            if (Edge != 0)
-            {
-                List->AddQuad(Corners[0], Corners[1], Corners[2], Corners[3], Edge);
-            }
-        };
-        const FVector2 Border = Element.Absolute;
-        const FString Label = Format("{}  {:.1f} x {:.1f}", Element.Describe(), Box.BorderSize().x, Box.BorderSize().y);
-        const ImVec2 Extent = ImGui::CalcTextSize(*Label);
-        const ImVec2 Under = Corner(Border + FVector2(0.0f, Box.BorderSize().y));
-        const ImVec2 At(Math::Clamp(Under.x, Min.x, Math::Max(Min.x, Min.x + Size.x - Extent.x)), Math::Clamp(Under.y + 2.0f, Min.y, Math::Max(Min.y, Min.y + Size.y - Extent.y)));
+            View.Plane = FWidgetPlane::Of(*World, Watched.Widget, *Shown);
+        }
 
-        // Everything around the inspector's own window, which has to stay readable.
-        const FVector2 Max = Min + Size;
-        const FVector4 Strips[] =
+        if (bPicking && bHovered)
         {
-            { Min.x, Min.y, Max.x, Covered.y },
-            { Min.x, Covered.w, Max.x, Max.y },
-            { Min.x, Covered.y, Covered.x, Covered.w },
-            { Covered.z, Covered.y, Max.x, Covered.w },
-        };
-        for (const FVector4& Strip : Strips)
+            const ImVec2 Mouse = ImGui::GetMousePos();
+            const TOptional<FVector2> At = View.ToPage(Context, FVector2(Mouse.x, Mouse.y));
+            const FUIElement* Under = At ? Context.ElementAt(*At) : nullptr;
+            Marked = Under ? Under->Handle : 0;
+            if (Under && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+                Focus.Choose(Under->Handle);
+                bPicking = false;
+            }
+        }
+
+        List.PushClipRect(ImVec2(Min.x, Min.y), ImVec2(Min.x + Size.x, Min.y + Size.y), true);
+        for (const TUniquePtr<FUIDocument>& Page : Context.GetDocuments())
         {
-            const ImVec2 From(Math::Max(Strip.x, Min.x), Math::Max(Strip.y, Min.y));
-            const ImVec2 To(Math::Min(Strip.z, Max.x), Math::Min(Strip.w, Max.y));
-            if (To.x <= From.x || To.y <= From.y)
+            if (!bOutlineAll || !Page->bVisible)
             {
                 continue;
             }
-            List->PushClipRect(From, To);
-            Fill(Border - FVector2(Box.Margin[UILeft], Box.Margin[UITop]), Box.MarginSize(), kMarginTint, 0);
-            Fill(Border, Box.BorderSize(), kBorderTint, kOutlineColor);
-            Fill(Border + Box.PaddingOffset(), Box.PaddingSize(), kPaddingTint, 0);
-            Fill(Border + Box.ContentOffset(), Box.Content, kContentTint, 0);
-            List->AddRectFilled(ImVec2(At.x - 3.0f, At.y - 1.0f), ImVec2(At.x + Extent.x + 3.0f, At.y + Extent.y + 1.0f), IM_COL32(20, 22, 26, 230));
-            List->AddText(At, IM_COL32_WHITE, *Label);
-            List->PopClipRect();
+            Page->Root->ForEachBelow([&](const FUIElement& Element)
+            {
+                if (!Element.bText && Element.IsShown())
+                {
+                    DrawArea(List, Element, View, Element.Absolute, Element.Box.BorderSize(), 0, kEveryColor);
+                }
+            });
         }
+        if (bMarkChanges)
+        {
+            MarkChanges(List, Context, View);
+        }
+        // The chosen one stays marked, so only its border is.
+        const FUIElement* Chosen = Context.Resolve(Focus.Chosen);
+        const FUIElement* Pointed = Context.Resolve(Marked);
+        if (Chosen && Chosen != Pointed)
+        {
+            Outline(List, *Chosen, View, false);
+        }
+        if (Pointed)
+        {
+            Outline(List, *Pointed, View, true);
+        }
+        List.PopClipRect();
+    }
+
+    void FUIInspector::MarkChanges(ImDrawList& List, const FUIContext& Context, const FUIPageView& View) const
+    {
+        if (!Context.Trace)
+        {
+            return;
+        }
+        const double Now = PlatformTime::Seconds();
+        for (const auto& [Handle, Cost] : Context.Trace->GetCosts())
+        {
+            const auto Strength = [&](EUIWork Work) { return int32(255.0 * Math::Clamp(1.0 - (Now - Cost.LastAt[int32(Work)]) / kMarkSeconds, 0.0, 1.0)); };
+            const int32 Painted = Strength(EUIWork::Paint);
+            const int32 LaidOut = Strength(EUIWork::Layout);
+            const FUIElement* Element = Painted > 0 || LaidOut > 0 ? Context.Resolve(Handle) : nullptr;
+            const FUIElement* Box = Element && Element->bText ? Element->Parent : Element;
+            if (Box && Box->IsShown())
+            {
+                const ImU32 Color = Painted > 0 ? IM_COL32(255, 80, 60, Painted) : IM_COL32(80, 140, 255, LaidOut);
+                DrawArea(List, *Box, View, Box->Absolute, Box->Box.BorderSize(), 0, Color);
+            }
+        }
+    }
+
+    void FUIInspector::Outline(ImDrawList& List, const FUIElement& Element, const FUIPageView& View, bool bTinted) const
+    {
+        const FUIBox& Box = Element.Box;
+        const auto Tint = [bTinted](ImU32 Color) { return bTinted ? Color : 0; };
+        const FVector2 Border = Element.Absolute;
+        DrawArea(List, Element, View, Border - FVector2(Box.Margin[UILeft], Box.Margin[UITop]), Box.MarginSize(), Tint(kMarginTint), 0);
+        DrawArea(List, Element, View, Border, Box.BorderSize(), Tint(kBorderTint), kOutlineColor);
+        DrawArea(List, Element, View, Border + Box.PaddingOffset(), Box.PaddingSize(), Tint(kPaddingTint), 0);
+        DrawArea(List, Element, View, Border + Box.ContentOffset(), Box.Content, Tint(kContentTint), 0);
+        if (LaysOutItems(Element))
+        {
+            for (const FUIElement* Item = Element.FirstElement(); Item; Item = Item->NextElement())
+            {
+                DrawArea(List, *Item, View, Item->Absolute, Item->Box.BorderSize(), 0, kItemColor);
+            }
+        }
+
+        const TOptional<FVector2> Under = View.ToScreen(Element.Context, Element.ToPage(Border + FVector2(0.0f, Box.BorderSize().y)));
+        if (!Under)
+        {
+            return;
+        }
+        const FString Label = Format("{}  {:.1f} x {:.1f}", Element.Describe(), Box.BorderSize().x, Box.BorderSize().y);
+        const ImVec2 Extent = ImGui::CalcTextSize(*Label);
+        const ImVec2 At(Math::Clamp(Under->x, View.Min.x, Math::Max(View.Min.x, View.Min.x + View.Size.x - Extent.x)),
+            Math::Clamp(Under->y + 2.0f, View.Min.y, Math::Max(View.Min.y, View.Min.y + View.Size.y - Extent.y)));
+        List.AddRectFilled(ImVec2(At.x - 3.0f, At.y - 1.0f), ImVec2(At.x + Extent.x + 3.0f, At.y + Extent.y + 1.0f), IM_COL32(20, 22, 26, 230));
+        List.AddText(At, IM_COL32_WHITE, *Label);
     }
 }
 

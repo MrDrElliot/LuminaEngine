@@ -261,8 +261,17 @@ namespace Lumina
         Document.bStylesDirty = true;
     }
 
+    void FUIContext::NoteSurface(FStringView What) const
+    {
+        for (int32 Index = 0; Trace && Index < Documents.Num(); ++Index)
+        {
+            Trace->Changed(*Documents[Index]->Root, EUIChange::Surface, What);
+        }
+    }
+
     void FUIContext::ReloadStyles()
     {
+        NoteSurface("styles read again");
         for (const TUniquePtr<FUIDocument>& Document : Documents)
         {
             GatherSheets(*Document, Problems);
@@ -293,6 +302,7 @@ namespace Lumina
         Document.bVisible = true;
         Document.bModal = bModal;
         Document.bPaintDirty = true;
+        Document.Root->Note(EUIChange::Surface, "shown");
         RequestUpdate();
         if (bFocus)
         {
@@ -324,6 +334,7 @@ namespace Lumina
         }
         const uint64 Handle = Document.Root->Handle;
         Document.bVisible = false;
+        Document.Root->Note(EUIChange::Surface, "hidden");
         ++Generation;
         FUIElementEvent Event;
         Event.Id = EUIEvent::Hide;
@@ -644,6 +655,7 @@ namespace Lumina
         }
         Size = InSize;
         DpRatio = InDpRatio;
+        NoteSurface("another size");
         for (const TUniquePtr<FUIDocument>& Document : Documents)
         {
             Document->bStylesDirty = true;
@@ -670,6 +682,7 @@ namespace Lumina
         {
             Themes.Remove(Name);
         }
+        NoteSurface("theme");
         for (const TUniquePtr<FUIDocument>& Document : Documents)
         {
             Document->bStylesDirty = true;
@@ -687,7 +700,7 @@ namespace Lumina
     {
         Time = InTime;
         NextUpdate = TNumericLimits<double>::Max();
-        Models->Update();
+        UpdateModels();
         AdvanceScroll();
         UpdateDocuments();
         if (bMouseInside)
@@ -697,13 +710,19 @@ namespace Lumina
         UpdateTip();
         FlushQueue();
         // Whatever the listeners changed shows in this same frame.
-        Models->Update();
+        UpdateModels();
         UpdateDocuments();
         for (int32 Pass = 0; Pass < kWindowPasses && Models->MoveWindows(); ++Pass)
         {
-            Models->Update();
+            UpdateModels();
             UpdateDocuments();
         }
+    }
+
+    void FUIContext::UpdateModels()
+    {
+        const FUIStepTimer Timer(Trace.Get(), EUIStep::Models);
+        Models->Update();
     }
 
     void FUIContext::UpdateDocuments()
@@ -775,6 +794,7 @@ namespace Lumina
 
     void FUIContext::ImagesChanged()
     {
+        NoteSurface("pictures changed");
         for (const TUniquePtr<FUIDocument>& Document : Documents)
         {
             Document->Root->ForEachBelow([](FUIElement& Element)
@@ -787,6 +807,7 @@ namespace Lumina
 
     void FUIContext::PaintAgain()
     {
+        NoteSurface("letters made again");
         for (const TUniquePtr<FUIDocument>& Document : Documents)
         {
             Document->Root->ForEachBelow([](FUIElement& Element) { Element.DirtyPaint(); });
@@ -826,10 +847,17 @@ namespace Lumina
 
     void FUIContext::PrepareDocument(FUIDocument& Document)
     {
-        UIStylePass::Run(Document);
-        UILayout::Run(Document);
+        {
+            const FUIStepTimer Timer(Trace.Get(), EUIStep::Style);
+            UIStylePass::Run(Document);
+        }
+        {
+            const FUIStepTimer Timer(Trace.Get(), EUIStep::Layout);
+            UILayout::Run(Document);
+        }
         if (Document.bOffsetsDirty)
         {
+            const FUIStepTimer Timer(Trace.Get(), EUIStep::Placement);
             UIPlacement::Run(Document);
         }
     }
@@ -865,45 +893,28 @@ namespace Lumina
         ListenerOwners.Remove(Listener);
     }
 
-    void FUIContext::KeepEvents(bool bOn)
+    void FUIContext::GatherListeners(const FUIElement& Element, TVector<FListening>& Out) const
     {
-        if (bOn != (Seen != nullptr))
+        const TVector<FListenerEntry>* Entries = Element.bHasListeners ? Listeners.Find(Element.Handle) : nullptr;
+        for (int32 Index = 0; Entries && Index < Entries->Num(); ++Index)
         {
-            Seen = bOn ? MakeUnique<TVector<FSeenEvent>>() : nullptr;
+            const FListenerEntry& Entry = (*Entries)[Index];
+            Out.Add({ Entry.Event == EUIEvent::Custom ? Entry.Name : FName(UIEvents::NameOf(Entry.Event)), Entry.bCapture });
         }
     }
 
-    void FUIContext::NoteEvent(const FUIElement& Target, const FUIElementEvent& Event)
+    void FUIContext::Watch(bool bOn)
     {
-        constexpr int32 kMostSeen = 256;
-        FString What(Event.Id == EUIEvent::Custom ? FStringView(*Event.Name) : UIEvents::NameOf(Event.Id));
-        if (Event.Key != EKey{})
+        if (bOn != (Trace != nullptr))
         {
-            What.Append(Format(" {}", uint16(Event.Key)));
+            Trace = bOn ? MakeUnique<FUITrace>() : nullptr;
         }
-        if (!Event.Text.IsEmpty())
-        {
-            What.Append(Format(" \"{}\"", Event.Text));
-        }
-        if (FSeenEvent* Last = Seen->IsEmpty() ? nullptr : &Seen->Last(); Last && Last->Target == Target.Handle && Last->What == What)
-        {
-            ++Last->Times;
-            Last->Time = Time;
-            return;
-        }
-        if (Seen->Num() >= kMostSeen)
-        {
-            Seen->RemoveAt(0, kMostSeen / 4);
-        }
-        Seen->Add({ Time, Target.Handle, 1, std::move(What), Target.Describe() });
     }
 
     bool FUIContext::Dispatch(FUIElement& Target, FUIElementEvent& Event)
     {
-        if (Seen)
-        {
-            NoteEvent(Target, Event);
-        }
+        const uint64 Traced = Trace ? Trace->Sent(Target, Event, Time) : 0;
+        int32 NumHeard = 0;
         struct FCall
         {
             uint64                Element = 0;
@@ -973,6 +984,7 @@ namespace Lumina
             if (Event.Current && ListenerOwners.Contains(Call.Id))
             {
                 (*Call.Handler)(Event);
+                ++NumHeard;
             }
         }
         ActFirst();
@@ -986,6 +998,10 @@ namespace Lumina
             }
         }
         Submitting = PreviousSubmit;
+        if (Trace && Traced != 0)
+        {
+            Trace->Heard(Traced, NumHeard, Event.bStopped || Event.bStoppedNow);
+        }
         if (--DispatchDepth == 0)
         {
             ReleaseDestroyed();

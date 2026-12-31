@@ -572,7 +572,6 @@ namespace Lumina
             TakeAlive(Now, [](const FView& View) { return View.Kind != EView::For && View.Kind < EView::Value; });
             ShowRound();
         }
-        ++Context.Generation;
     }
 
     void FUIModels::QueueTouched()
@@ -590,6 +589,7 @@ namespace Lumina
                 {
                     continue;
                 }
+                const int32 Before = Queued.Num();
                 for (int32 Index = 0; Index < Variable.Readers.Num();)
                 {
                     const FUIModel::FReader& Reader = Variable.Readers[Index];
@@ -605,6 +605,10 @@ namespace Lumina
                         Queue(Reader.View);
                     }
                     ++Index;
+                }
+                if (Context.Trace)
+                {
+                    Context.Trace->DataChanged(Format("{}.{}", Model->GetName(), Variable.Name), Queued.Num() - Before);
                 }
                 Variable.Rows.Reset();
                 Variable.bEverything = Variable.bCount = Variable.bTouched = false;
@@ -689,13 +693,24 @@ namespace Lumina
         return false;
     }
 
-    bool FUIModels::ResolveAll(const FUIElement& Element, const FUIModel& Model, const FUIExpression& Expression, TVector<FBound, 2>& Out) const
+    bool FUIModels::ResolveAll(const FUIElement& Element, const FUIModel& Model, const FUIExpression& Expression, TVector<FBound, 2>& Out, FString* OutProblem) const
     {
+        const auto Complain = [&](FString Message)
+        {
+            if (OutProblem)
+            {
+                *OutProblem = Move(Message);
+            }
+            else
+            {
+                Warn(Element, Move(Message));
+            }
+        };
         for (const FUIExpression::FReference& Reference : Expression.GetReferences())
         {
             if (!Resolve(Element, Model, Reference, Out.AddDefaultedGetRef()))
             {
-                Warn(Element, Format("Data model '{}' has no variable '{}'", Model.GetName(), Reference.Root));
+                Complain(Format("Data model '{}' has no variable '{}'", Model.GetName(), Reference.Root));
                 return false;
             }
         }
@@ -703,11 +718,121 @@ namespace Lumina
         {
             if (!Functions.Contains(Function))
             {
-                Warn(Element, Format("There is no function called '{}'", Function));
+                Complain(Format("There is no function called '{}'", Function));
                 return false;
             }
         }
         return true;
+    }
+
+    bool FUIModels::Evaluate(const FUIElement& Element, FStringView Text, bool bCommands, FUIData& Out, FString& OutProblem) const
+    {
+        const TSharedPtr<FUIModel> Model = ModelOf(Element);
+        if (!Model)
+        {
+            OutProblem = "No data model reaches this element";
+            return false;
+        }
+        const TSharedPtr<const FUIExpression> Expression = FUIExpression::Parse(Text, bCommands ? FUIExpression::EForm::Commands : FUIExpression::EForm::Value, OutProblem);
+        TVector<FBound, 2> Bound;
+        if (!Expression || !ResolveAll(Element, *Model, *Expression, Bound, &OutProblem))
+        {
+            return false;
+        }
+        FScope Scope(Context, *Model, Bound);
+        Expression->Evaluate(Scope, Out);
+        return true;
+    }
+
+    FString FUIModels::SpellPlace(const FUIModel& Model, const FBound& Place)
+    {
+        if (Place.Variable < 0)
+        {
+            return Place.Variable == FBound::kNumber && !Place.Steps.IsEmpty() ? Format("{}", Place.Steps[0].Index) : FString();
+        }
+        FString Out(*Model.GetVariableName(Place.Variable));
+        for (const FUIPathStep& Step : Place.Steps)
+        {
+            Out.Append(Step.Member.IsNone() ? Format("[{}]", Step.Index) : Format(".{}", Step.Member));
+        }
+        return Out;
+    }
+
+    void FUIModels::DescribeNames(const FUIElement& Element, TVector<TPair<FString, FString>>& Out) const
+    {
+        for (const FUIElement* Above = &Element; Above; Above = Above->Parent)
+        {
+            const FNode* Node = Above->bHasBinding ? Nodes.Find(Above) : nullptr;
+            const TSharedPtr<FUIModel> Model = Node ? ModelOf(*Above) : nullptr;
+            for (int32 Index = 0; Model && Index < Node->Aliases.Num(); ++Index)
+            {
+                Out.Add({ FString(*Node->Aliases[Index].Name), SpellPlace(*Model, Node->Aliases[Index].Means) });
+            }
+            if (Node && Node->Model)
+            {
+                return;
+            }
+        }
+    }
+
+    void FUIModels::Describe(const FUIElement& Element, TVector<FUIReading>& Out) const
+    {
+        const FNode* Node = Element.bHasBinding ? Nodes.Find(&Element) : nullptr;
+        for (int32 Index = 0; Node && Index < Node->Views.Num(); ++Index)
+        {
+            const FView& View = *Views[Node->Views[Index]];
+            FUIReading& Reading = Out.AddDefaultedGetRef();
+            const auto Named = [&](FStringView Kind)
+            {
+                FString Name = View.Target.IsNone() ? Format("data-{}", Kind) : Format("data-{}-{}", Kind, View.Target);
+                Name.ToLower();
+                return Name;
+            };
+            switch (View.Kind)
+            {
+            case EView::For:         Reading.Attribute = "data-for"; break;
+            case EView::Text:        Reading.Attribute = View.Target.IsNone() ? "text" : "data-text"; break;
+            case EView::Markup:      Reading.Attribute = "data-rml"; break;
+            case EView::Class:       Reading.Attribute = Named("class"); break;
+            case EView::Attribute:   Reading.Attribute = Named("attr"); break;
+            case EView::AttributeIf: Reading.Attribute = Named("attrif"); break;
+            case EView::If:          Reading.Attribute = "data-if"; break;
+            case EView::Visible:     Reading.Attribute = "data-visible"; break;
+            case EView::Style:       Reading.Attribute = Named("style"); break;
+            case EView::Value:       Reading.Attribute = "data-value"; break;
+            case EView::Checked:     Reading.Attribute = "data-checked"; break;
+            }
+            if (const FRows* Rows = View.Rows.Get())
+            {
+                Reading.Written = SpellPlace(*View.Model, Rows->List);
+                Reading.Shows = Format("rows {} to {} of {}", Rows->First, Rows->End(), View.Model->Num(Rows->List.Variable, Rows->List.Steps));
+                continue;
+            }
+            const bool bWritten = View.Kind == EView::Text && View.Target.IsNone();
+            for (const auto& [Text, Known] : Expressions[int32(bWritten ? FUIExpression::EForm::Text : FUIExpression::EForm::Value)])
+            {
+                if (Known == View.Expression)
+                {
+                    Reading.Written = Text;
+                }
+            }
+            FUIData Value;
+            FScope Scope(Context, *View.Model, View.Bound);
+            View.Expression->Evaluate(Scope, Value);
+            Reading.Shows = Value.AsText();
+        }
+    }
+
+    void FUIModels::ForEachReader(const FUIModel& Model, int32 Variable, TFunctionRef<void(FUIElement& Reader)> Function) const
+    {
+        for (const FUIModel::FReader& Reader : Model.Variables[Variable].Readers)
+        {
+            const FView& View = *Views[Reader.View];
+            if (View.Element && View.Serial == Reader.Serial)
+            {
+                Function(*View.Element);
+            }
+        }
     }
 
     void FUIModels::Watch(int32 View, const FBound& Bound, bool bCountOnly)

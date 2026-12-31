@@ -183,6 +183,7 @@ namespace Lumina
         NODISCARD static bool ParseSelectors(FStringView Text, TVector<FUISelector>& Out);
         // None for a name that is not a state.
         NODISCARD static EUIPseudo FindPseudo(FStringView Name);
+        NODISCARD static FStringView NameOf(EUIPseudo State);
     };
 
     // The merged declarations of one combination of rules, shared by every element those rules match.

@@ -37,6 +37,7 @@
 #include "Tools/CodeWorkspace/CodeWorkspaceTool.h"
 #include "Tools/ConsoleLogEditorTool.h"
 #include "Tools/ContentBrowserEditorTool.h"
+#include "Tools/Debug/UIInspectorEditorTool.h"
 #include "Tools/EditorAssetActions.h"
 #include "Tools/GamePreviewTool.h"
 #include "Tools/Screenshot/MovieCapture.h"
@@ -134,6 +135,12 @@ namespace Lumina
     FEditorUI* FEditorUI::Get()
     {
         return Global::GEditorEngine != nullptr ? static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI()) : nullptr;
+    }
+
+    FUIInspector* FEditorUI::GetPageInspector()
+    {
+        FUIInspectorEditorTool* Tool = FindTool<FUIInspectorEditorTool>();
+        return Tool != nullptr ? &Tool->GetInspector() : nullptr;
     }
 
     void FEditorUI::Initialize(const FUpdateContext& UpdateContext)

@@ -164,6 +164,10 @@ namespace Lumina
             if (Element.IsShown())
             {
                 const FUIUnits Units = Element.Units();
+                if (!Tracks.IsEmpty())
+                {
+                    Element.Note(EUIChange::Animated, UIStyle::PropertyName(Tracks[0].Prop));
+                }
                 for (int32 Slot = 0; Slot < Tracks.Num();)
                 {
                     FUITrack& Track = Tracks[Slot];

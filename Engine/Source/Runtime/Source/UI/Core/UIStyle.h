@@ -275,6 +275,7 @@ namespace Lumina
 
         NODISCARD bool IsVariable() const { return Prop == EUIProp::Count; }
         NODISCARD bool SetsSame(const FUIPropertyDecl& Other) const { return Prop == Other.Prop && (!IsVariable() || Value.Text == Other.Value.Text); }
+        NODISCARD RUNTIME_API FStringView GetName() const;
         NODISCARD FStringView SourceText() const { return static_cast<const FUISourceText&>(*Value.Data).Written.View(); }
     };
 

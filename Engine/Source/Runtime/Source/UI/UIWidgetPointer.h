@@ -9,11 +9,33 @@ namespace Lumina
     class CWorld;
     class FUIPageLock;
     struct FUIScreen;
+    struct SWidgetComponent;
 
     struct FWidgetRay
     {
         FVector3 Origin{ 0.0f, 0.0f, 0.0f };
         FVector3 Direction{ 0.0f, 0.0f, 1.0f };
+    };
+
+    // The quad a widget shows its page on, with one step along Right and Down per width and height of the page.
+    struct FWidgetPlane
+    {
+        struct FHit
+        {
+            // Of the page's width and height, from its top left corner.
+            FVector2 Share{ 0.0f, 0.0f };
+            float    Distance = 0.0f;
+        };
+
+        FVector3 Corner;
+        FVector3 Right;
+        FVector3 Down;
+
+        // The way the renderer places it.
+        NODISCARD static FWidgetPlane Of(CWorld& World, ECS::FEntity Entity, const SWidgetComponent& Widget);
+        NODISCARD FVector3 At(FVector2 Share) const { return Corner + Right * Share.x + Down * Share.y; }
+        // Nothing for a page seen from behind.
+        NODISCARD TOptional<FHit> Meet(const FWidgetRay& Ray) const;
     };
 
     // What the player points at among the pages on widgets in a world, and what they press and type there.

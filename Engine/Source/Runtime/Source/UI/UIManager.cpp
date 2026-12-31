@@ -138,7 +138,7 @@ namespace Lumina
 
         #if !defined(LE_SHIPPING)
         // Finds text that spills out of its lines, which is easy to miss while writing a page.
-        void CheckLineHeights(const FUIDocument& Document)
+        void CheckLineHeights(const FUIDocument& Document, TVector<FUIDiagnostic>& Out)
         {
             constexpr float kLeastOfFont = 0.75f;
             constexpr int32 kMostWarnings = 8;
@@ -150,8 +150,8 @@ namespace Lumina
                 const float FontHeight = Font ? Font->Ascent + Font->Descent : 0.0f;
                 if (Font && Owner->Style.Font.LineHeight < FontHeight * kLeastOfFont && Warnings++ < kMostWarnings)
                 {
-                    LOG_WARN("[UI] {}: '{}{}{}' has a {:.0f}px line-height but its font is {:.0f}px tall, so the text spills out of its box. Raise line-height or lower font-size.",
-                        Document.Path, Owner->Tag, Owner->Id.IsNone() ? "" : "#", Owner->Id.IsNone() ? FName("") : Owner->Id, Owner->Style.Font.LineHeight, FontHeight);
+                    Out.Add({ false, Format("{}: '{}' has a {:.0f}px line-height but its font is {:.0f}px tall, so the text spills out of its box. Raise line-height or lower font-size.",
+                        Document.Path, Owner->Describe(), Owner->Style.Font.LineHeight, FontHeight) });
                 }
             });
         }
@@ -264,23 +264,34 @@ namespace Lumina
         }
     }
 
+    FUIKnownProblem& FUIManager::Remember(const FUIDiagnostic& Problem)
+    {
+        constexpr int32 kMostRemembered = 128;
+        Problem.bError ? LOG_ERROR("[UI] {}", Problem.Message) : LOG_WARN("[UI] {}", Problem.Message);
+        FUIKnownProblem* Known = Algo::FindIf(KnownProblems, [&](const FUIKnownProblem& Entry) { return Entry.Message == Problem.Message; });
+        if (Known == KnownProblems.end())
+        {
+            if (KnownProblems.Num() >= kMostRemembered)
+            {
+                KnownProblems.RemoveAt(0);
+            }
+            Known = &KnownProblems.AddGetRef({ .bError = Problem.bError, .Message = Problem.Message });
+        }
+        ++Known->Times;
+        Known->LastTime = PlatformTime::Seconds();
+        return *Known;
+    }
+
     void FUIManager::Report(TVector<FUIDiagnostic>& Problems)
     {
         for (const FUIDiagnostic& Problem : Problems)
         {
-            Problem.bError ? LOG_ERROR("[UI] {}", Problem.Message) : LOG_WARN("[UI] {}", Problem.Message);
+            [[maybe_unused]] FUIKnownProblem& Known = Remember(Problem);
             #if USING(WITH_EDITOR)
             constexpr double kMutedSeconds = 10.0;
-            constexpr int32 kMostRemembered = 64;
-            const double Now = PlatformTime::Seconds();
-            const double* Last = ShownProblems.Find(Problem.Message);
-            if (!Last || Now - *Last > kMutedSeconds)
+            if (Known.LastShown == 0.0 || Known.LastTime - Known.LastShown > kMutedSeconds)
             {
-                if (ShownProblems.Num() >= kMostRemembered)
-                {
-                    ShownProblems.Reset();
-                }
-                ShownProblems[Problem.Message] = Now;
+                Known.LastShown = Known.LastTime;
                 ImGuiX::Notifications::NotifyInternal(Problem.bError ? ImGuiX::Notifications::EType::Error : ImGuiX::Notifications::EType::Warning, Problem.Message);
             }
             #endif
@@ -475,17 +486,25 @@ namespace Lumina
     void FUIManager::UpdateScreen(FUIScreen& Screen)
     {
         FUIContext& Context = Screen.Context;
-        if (const double Now = PlatformTime::Seconds() - StartTime; Context.NeedsUpdate(Now))
+        const PlatformTime::FStopwatch Stopwatch;
+        const uint64 Before = Context.Generation;
+        const double Now = PlatformTime::Seconds() - StartTime;
+        if (Context.NeedsUpdate(Now))
         {
             LUMINA_PROFILE_SECTION("UI::Update");
             Context.Update(Now);
             #if !defined(LE_SHIPPING)
+            TVector<FUIDiagnostic> Spilling;
             for (const uint64 Page : Screen.Unchecked)
             {
                 if (const FUIDocument* Document = Context.ResolveDocument(Page))
                 {
-                    CheckLineHeights(*Document);
+                    CheckLineHeights(*Document, Spilling);
                 }
+            }
+            for (const FUIDiagnostic& Problem : Spilling)
+            {
+                std::ignore = Remember(Problem);
             }
             #endif
             Screen.Unchecked.Reset();
@@ -494,11 +513,27 @@ namespace Lumina
         {
             Report(Context.Problems);
         }
-        if (Renderer && Context.Generation != Screen.RecordedGeneration)
+        const bool bRecords = Renderer && Context.Generation != Screen.RecordedGeneration;
+        if (bRecords)
         {
             LUMINA_PROFILE_SECTION("UI::Record");
             Screen.Recorder.Record(Context, Screen.Recorded);
             Screen.RecordedGeneration = Context.Generation;
+        }
+        else if (!Renderer)
+        {
+            // Nothing else ever takes the mark away, and a page that has it is worked out every frame.
+            for (const TUniquePtr<FUIDocument>& Document : Context.GetDocuments())
+            {
+                Document->bPaintDirty = false;
+            }
+        }
+        if (Context.Trace)
+        {
+            Context.Trace->Finish(Now, bRecords || Context.Generation != Before ? &Screen.Recorded : nullptr, float(Stopwatch.ElapsedMilliseconds()));
+        }
+        if (bRecords)
+        {
             FScopeLock Guard(DrawLock);
             std::swap(Screen.Surface.List, Screen.Recorded);
             Screen.Surface.MarkChanged();

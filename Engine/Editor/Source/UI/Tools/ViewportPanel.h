@@ -20,6 +20,8 @@ namespace Lumina
         bool            bFocused = false;
         bool            bHovered = false;
         bool            bFullscreen = false;
+        // While the next click chooses an element of a page in the picture rather than something in the world.
+        bool            bPicksElement = false;
 
         // The slot of the extra pane under the cursor, or zero, and whether one is flying its camera.
         int32           HoveredPane = 0;

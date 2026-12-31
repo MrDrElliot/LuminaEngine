@@ -15,6 +15,7 @@
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
 #include "Tools/UI/DevUI/DevConsole.h"
+#include "Tools/UI/DevUI/UIInspector.h"
 #include "Log/Log.h"
 #include "Renderer/RHI.h"
 #include "Renderer/RHICore.h"
@@ -912,7 +913,10 @@ namespace Lumina
         }
 
         ViewportPanel.bFocused = ImGui::IsWindowFocused();
-        ViewportPanel.bHovered = ImGui::IsWindowHovered();
+        // A click that picks an element of a page is not one for the world.
+        const FUIInspector* PageInspector = ToolContext->GetPageInspector();
+        ViewportPanel.bPicksElement = PageInspector != nullptr && PageInspector->IsPicking();
+        ViewportPanel.bHovered = ImGui::IsWindowHovered() && !ViewportPanel.bPicksElement;
         UpdateViewportInput(UpdateContext);
         DrawViewport(UpdateContext, ViewportTexture);
     }
@@ -1012,6 +1016,11 @@ namespace Lumina
             {
                 Console->Draw(FVector2(WindowPosition.x, WindowPosition.y), FVector2(ViewportSize.x, ViewportSize.y), World.Get());
             }
+        }
+
+        if (FUIInspector* PageInspector = ToolContext->GetPageInspector())
+        {
+            PageInspector->DrawMarks(*ImGui::GetWindowDrawList(), World.Get(), FVector2(WindowPosition.x, WindowPosition.y), FVector2(ViewportSize.x, ViewportSize.y), ImGui::IsWindowHovered());
         }
 
         // Not while ejected, since the editor owns the camera and a click is a selection.
@@ -1300,7 +1309,7 @@ namespace Lumina
     bool FEditorTool::ShouldSuppressViewportClickInput() const
     {
         // The view gizmo draws before the overlay, so this is current-frame hover state.
-        if (EditorCamera.IsLeftDragging() || ViewGizmo.OwnsMouse())
+        if (EditorCamera.IsLeftDragging() || ViewGizmo.OwnsMouse() || ViewportPanel.bPicksElement)
         {
             return true;
         }

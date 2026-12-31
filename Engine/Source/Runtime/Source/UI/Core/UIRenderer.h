@@ -71,6 +71,17 @@ namespace Lumina
         bool RefreshImages();
         void Draw(RHI::FCmdListH List, FUISurface& Surface, const FUITarget& Target);
 
+        // What all surfaces share on the GPU.
+        struct FUsage
+        {
+            int32  NumGlyphPages = 0;
+            uint64 GlyphBytes = 0;
+            int32  NumLayers = 0;
+            uint64 LayerBytes = 0;
+        };
+
+        NODISCARD FUsage GetUsage();
+
     private:
 
         static constexpr int32 kNoLayer = -1;

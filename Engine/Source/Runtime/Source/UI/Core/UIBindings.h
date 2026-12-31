@@ -137,6 +137,14 @@ namespace Lumina
     // Works out one value from others, for expressions such as {{ Price | money }}.
     using FUIFunction = TFunction<FUIData(TSpan<const FUIData> Arguments)>;
 
+    // One place where a page shows something from a model, the way a tool lists it.
+    struct FUIReading
+    {
+        FString Attribute;
+        FString Written;
+        FString Shows;
+    };
+
     // The data models of one surface and every place on its pages that uses them.
     class FUIModels
     {
@@ -162,6 +170,15 @@ namespace Lumina
         bool Attach(FUIElement& Element, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner);
         void AttachText(FUIElement& Element);
         void Detach(FUIElement& Element);
+
+        // The model an element reads from, or null.
+        NODISCARD TSharedPtr<FUIModel> ModelOf(const FUIElement& Element) const;
+        RUNTIME_API void Describe(const FUIElement& Element, TVector<FUIReading>& Out) const;
+        // The names given to rows around an element, with what each of them stands for.
+        RUNTIME_API void DescribeNames(const FUIElement& Element, TVector<TPair<FString, FString>>& Out) const;
+        RUNTIME_API void ForEachReader(const FUIModel& Model, int32 Variable, TFunctionRef<void(FUIElement& Reader)> Function) const;
+        // Works out an expression, or runs commands, as if they were written on the element.
+        RUNTIME_API bool Evaluate(const FUIElement& Element, FStringView Text, bool bCommands, FUIData& Out, FString& OutProblem) const;
 
     private:
 
@@ -250,11 +267,11 @@ namespace Lumina
 
         struct FScope;
 
-        NODISCARD TSharedPtr<FUIModel> ModelOf(const FUIElement& Element) const;
         NODISCARD TSharedPtr<const FUIExpression> FindExpression(const FUIElement& Element, FStringView Text, FUIExpression::EForm Form);
         NODISCARD bool Resolve(const FUIElement& Element, const FUIModel& Model, const FUIExpression::FReference& Reference, FBound& Out) const;
-        // Complains about every name that means nothing where the element is.
-        NODISCARD bool ResolveAll(const FUIElement& Element, const FUIModel& Model, const FUIExpression& Expression, TVector<FBound, 2>& Out) const;
+        // Complains about every name that means nothing where the element is, unless somebody wants to hear about it instead.
+        NODISCARD bool ResolveAll(const FUIElement& Element, const FUIModel& Model, const FUIExpression& Expression, TVector<FBound, 2>& Out, FString* OutProblem = nullptr) const;
+        NODISCARD static FString SpellPlace(const FUIModel& Model, const FBound& Place);
         FView* AddView(FUIElement& Element, const TSharedPtr<FUIModel>& Model, EView Kind, FName Target, FStringView Text);
         void Watch(int32 View, const FBound& Bound, bool bCountOnly);
         void WatchAll(int32 View);

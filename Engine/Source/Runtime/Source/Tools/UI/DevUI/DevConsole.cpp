@@ -163,7 +163,6 @@ namespace Lumina
 
     void FDevConsole::Draw(const FVector2& Min, const FVector2& Size, CWorld* World, bool* bKeepScriptWindowsVisible)
     {
-        Inspector.Draw(Min, Size, World);
         if (!bOpen)
         {
             Drop = 0.0f;

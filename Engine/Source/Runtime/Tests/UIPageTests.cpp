@@ -18,6 +18,7 @@
 #include "UI/Core/UIStyleSheet.h"
 #include "UI/UILibrary.h"
 #include "UI/UIManager.h"
+#include "UI/UIScreen.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WidgetComponent.h"
 #include "World/Entity/Systems/SystemSingletons.h"
@@ -1509,4 +1510,170 @@ TEST_F(UIPopups, AModelKnowsWhenAPopupClosedItself)
     UI::MarkDirty(Model, Open);
     Tick();
     EXPECT_TRUE(Has(Document, "#menu[open]"));
+}
+
+namespace
+{
+    // Looks at a page the way the inspector does.
+    class UIWatching : public UIPages
+    {
+    protected:
+
+        void Look(TFunctionRef<void(FUIContext& Context)> Function)
+        {
+            const FUIPageLock Pages;
+            FUIScreen* Screen = Pages.FindScreen(World.Get());
+            ASSERT_NE(Screen, nullptr);
+            Function(Screen->Context);
+        }
+
+        void StartWatching()
+        {
+            Look([](FUIContext& Context) { Context.Watch(true); });
+            Tick();
+            Look([](FUIContext& Context)
+            {
+                Context.Trace->ForgetWork();
+                Context.Trace->ForgetEvents();
+            });
+        }
+
+        static const FUITrace::FCause* FindCause(const FUITrace::FUpdate& Update, EUIChange Kind, FStringView What)
+        {
+            for (const FUITrace::FCause& Cause : Update.Causes)
+            {
+                if (Cause.Kind == Kind && Cause.What == What)
+                {
+                    return &Cause;
+                }
+            }
+            return nullptr;
+        }
+    };
+}
+
+TEST_F(UIWatching, AnUpdateKnowsWhatMadeItNecessary)
+{
+    const SUIDocument Document = Show("<div id=\"box\"/><div id=\"other\"/>", "body { display: block; } div { display: block; height: 10px; } .tall { height: 90px; }");
+    StartWatching();
+    Tick();
+    Look([](FUIContext& Context) { EXPECT_TRUE(Context.Trace->GetUpdates().IsEmpty()) << "nothing changed"; });
+
+    UI::SetClass(UI::GetElementById(Document, "box"), "tall", true);
+    Tick();
+    Look([](FUIContext& Context)
+    {
+        const TRingBuffer<FUITrace::FUpdate>& Updates = Context.Trace->GetUpdates();
+        ASSERT_EQ(Updates.Num(), 1);
+        const FUITrace::FUpdate& Update = Updates.Last();
+        EXPECT_TRUE(Update.bDrawn);
+        const FUITrace::FCause* Cause = FindCause(Update, EUIChange::Class, "tall");
+        ASSERT_NE(Cause, nullptr);
+        EXPECT_EQ(Cause->Where, "div#box");
+        EXPECT_GE(Update.Work[int32(EUIWork::Style)], 1);
+        EXPECT_GE(Update.Work[int32(EUIWork::Layout)], 1);
+        EXPECT_GT(Update.Whole, 0.0f);
+        const FUITrace::FCost* Cost = Context.Trace->GetCosts().Find(Cause->Element);
+        ASSERT_NE(Cost, nullptr);
+        EXPECT_EQ(Cost->Times[int32(EUIWork::Style)], 1);
+    });
+    Tick();
+    Look([](FUIContext& Context) { EXPECT_EQ(Context.Trace->GetNumUpdates(), 1u) << "a page at rest is left alone"; });
+
+    Look([](FUIContext& Context)
+    {
+        Context.Watch(false);
+        EXPECT_FALSE(Context.Trace);
+    });
+}
+
+TEST_F(UIWatching, DataNothingOnScreenDependsOnDrawsNothing)
+{
+    const SUIDataModel Model = Subsystem->CreateDataModel("Clock", {}, {});
+    const int32 Seconds = UI::BindScalar(Model, "Seconds", EUIVarType::Double);
+    UI::SetNumber(Model, Seconds, 1.0);
+    std::ignore = Show("<p data-model=\"Clock\" data-class-late=\"Seconds &gt; 100\">Time</p>");
+    StartWatching();
+    UI::SetNumber(Model, Seconds, 2.0);
+    UI::MarkDirty(Model, Seconds);
+    Tick();
+    Look([](FUIContext& Context)
+    {
+        ASSERT_EQ(Context.Trace->GetUpdates().Num(), 1);
+        const FUITrace::FUpdate& Update = Context.Trace->GetUpdates().Last();
+        EXPECT_FALSE(Update.bDrawn);
+        ASSERT_NE(FindCause(Update, EUIChange::Data, "Clock.Seconds"), nullptr);
+        EXPECT_EQ(FindCause(Update, EUIChange::Data, "Clock.Seconds")->Where, "read in 1 places");
+        EXPECT_EQ(Context.Trace->GetNumDrawn(), 0u);
+    });
+    UI::SetNumber(Model, Seconds, 101.0);
+    UI::MarkDirty(Model, Seconds);
+    Tick();
+    Look([](FUIContext& Context) { EXPECT_EQ(Context.Trace->GetNumDrawn(), 1u); });
+}
+
+TEST_F(UIWatching, EventsTellWhoHeardThem)
+{
+    const SUIDocument Document = Show("<div id=\"outer\"><button id=\"go\">Go</button><button id=\"idle\">Idle</button></div>");
+    StartWatching();
+    UI::ClickElement(UI::GetElementById(Document, "idle"));
+    Tick();
+    Look([](FUIContext& Context)
+    {
+        const FUITrace::FEvent* Click = Algo::FindIf(Context.Trace->GetEvents(), [](const FUITrace::FEvent& Event) { return Event.What == "click"; });
+        ASSERT_NE(Click, Context.Trace->GetEvents().end());
+        EXPECT_EQ(Click->Where, "button#idle");
+        EXPECT_EQ(Click->NumHeard, 0);
+        Context.Trace->bKeepsEvents = false;
+        Context.Trace->ForgetEvents();
+    });
+    UI::ClickElement(UI::GetElementById(Document, "idle"));
+    Look([](FUIContext& Context) { EXPECT_TRUE(Context.Trace->GetEvents().IsEmpty()) << "paused"; });
+}
+
+TEST_F(UIWatching, DataBehindAnElementIsSpelledOut)
+{
+    int32 Items = 0;
+    const SUIDataModel Model = MakeList("Bag", 3, Items);
+    const int32 Weight = UI::BindScalar(Model, "Weight", EUIVarType::Double);
+    UI::SetNumber(Model, Weight, 12.0);
+    const SUIDocument Document = Show("<div data-model=\"Bag\"><p id=\"heavy\" data-class-over=\"Weight &gt; 10\">{{Weight}} kg</p>"
+        "<p class=\"row\" data-for=\"Item, At : Items\" data-attr-title=\"Item.Name\">{{At}}</p></div>");
+    Look([&](FUIContext& Context)
+    {
+        const FUIElement* Heavy = Context.Resolve(UI::GetElementById(Document, "heavy").Handle);
+        ASSERT_NE(Heavy, nullptr);
+        TVector<FUIReading> Readings;
+        Context.Models->Describe(*Heavy, Readings);
+        ASSERT_EQ(Readings.Num(), 1);
+        EXPECT_EQ(Readings[0].Attribute, "data-class-over");
+        EXPECT_EQ(Readings[0].Written, "Weight > 10");
+        EXPECT_EQ(Readings[0].Shows, "1");
+
+        const FUIElement* Row = Heavy->NextElement();
+        while (Row && Row->Attribute("title") != "Item 1")
+        {
+            Row = Row->NextElement();
+        }
+        ASSERT_NE(Row, nullptr);
+        TVector<TPair<FString, FString>> Names;
+        Context.Models->DescribeNames(*Row, Names);
+        ASSERT_EQ(Names.Num(), 2);
+        EXPECT_EQ(Names[0].Key, "Item");
+        EXPECT_EQ(Names[0].Value, "Items[1]");
+        EXPECT_EQ(Names[1].Value, "1");
+
+        FUIData Answer;
+        FString Problem;
+        EXPECT_TRUE(Context.Models->Evaluate(*Row, "Item.Name", false, Answer, Problem)) << *Problem;
+        EXPECT_EQ(Answer.AsText(), "Item 1");
+        EXPECT_FALSE(Context.Models->Evaluate(*Row, "Nothing + 1", false, Answer, Problem));
+        EXPECT_FALSE(Problem.IsEmpty());
+
+        const FUIModel* Bag = Context.Models->Find("Bag");
+        ASSERT_NE(Bag, nullptr);
+        int32 Readers = 0;
+        Context.Models->ForEachReader(*Bag, Bag->FindVariable("Weight"), [&](FUIElement&) { ++Readers; });
+        EXPECT_EQ(Readers, 2) << "the class and the text";
+    });
 }

@@ -3,6 +3,7 @@
 #include "Core/Delegates/Delegate.h"
 #include "Tools/UI/DevelopmentToolUI.h"
 #include "Tools/UI/DevUI/DevConsole.h"
+#include "Tools/UI/DevUI/UIInspector.h"
 
 namespace Lumina
 {
@@ -17,6 +18,9 @@ namespace Lumina
 
         bool IsOpen() const { return Console.IsOpen(); }
         void SetOpen(bool bInOpen) { Console.SetOpen(bInOpen); }
+
+        // The inspector for the pages on screen, which can be used with the mouse while the console is open too.
+        void Inspect(FStringView Selector);
 
         // Saves the next presented frame, overlay included, under the project's Saved/Screenshots.
         RUNTIME_API void RequestScreenshot();
@@ -33,6 +37,7 @@ namespace Lumina
         void FinishPendingScreenshot();
 
         FDevConsole      Console;
+        FUIInspector     Inspector;
         // Lines from -exec, run one a frame once a game world has had time to come up.
         TVector<FString> PendingExecLines;
         FDelegateHandle  ExecPumpHandle;
@@ -40,6 +45,7 @@ namespace Lumina
         int32            FramesWithGameWorld = 0;
         uint64           PendingScreenshotTicket = 0;
         bool             bScreenshotPending = false;
+        bool             bInspecting = false;
         // Off by default, so closing the overlay hides every script's debug window with it.
         bool             bKeepScriptWindowsVisible = false;
     };

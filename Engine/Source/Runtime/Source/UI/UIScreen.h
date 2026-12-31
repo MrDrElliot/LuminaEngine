@@ -54,7 +54,7 @@ namespace Lumina
     };
 
     // Holds all pages still while it lives, so that what it finds can be used. Finds nothing in a process without user interface.
-    class FUIPageLock
+    class RUNTIME_API FUIPageLock
     {
     public:
 

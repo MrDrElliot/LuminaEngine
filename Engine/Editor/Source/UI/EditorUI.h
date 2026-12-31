@@ -134,6 +134,7 @@ namespace Lumina
         void OpenSettings(CClass* Page, FStringView Search = {}) override;
         bool ConfirmWritable(TVector<FString> VirtualPaths, TMoveOnlyFunction<void()> Then, bool bThenSaves = true) override;
         FDevConsole* GetPlayConsole() override { return &PlayConsole; }
+        FUIInspector* GetPageInspector() override;
 
         // Closes a tool exactly as its tab's X does, so batch and manual closes cannot drift.
         void RequestCloseTool(FEditorTool* Tool) override;

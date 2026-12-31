@@ -11,6 +11,7 @@ namespace Lumina
 {
     class FDevConsole;
     class FEditorTool;
+    class FUIInspector;
     class CObject;
     class CClass;
     class CPackage;
@@ -76,6 +77,9 @@ namespace Lumina
 
         // The console that drops down over a play viewport, or null in a host with no screen.
         virtual FDevConsole* GetPlayConsole() { return nullptr; }
+
+        // What looks into the pages of the worlds, or null while its tool is closed.
+        virtual FUIInspector* GetPageInspector() { return nullptr; }
 
         NODISCARD FComponentClipboard& GetComponentClipboard() { return ComponentClipboard; }
 

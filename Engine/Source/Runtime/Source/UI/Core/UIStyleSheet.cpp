@@ -933,6 +933,12 @@ namespace Lumina
         return Found != std::end(kPseudoNames) ? Found->Pseudo : EUIPseudo::None;
     }
 
+    FStringView FUIStyleSheet::NameOf(EUIPseudo State)
+    {
+        const FPseudoName* Found = Algo::FindIf(kPseudoNames, [&](const FPseudoName& Pseudo) { return Pseudo.Pseudo == State; });
+        return Found != std::end(kPseudoNames) ? FStringView(Found->Name) : FStringView();
+    }
+
     bool FUIStyleSheet::ParseSelectors(FStringView Text, TVector<FUISelector>& Out)
     {
         TVector<FStringView> Parts;

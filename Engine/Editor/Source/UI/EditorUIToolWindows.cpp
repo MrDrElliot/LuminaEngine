@@ -71,11 +71,11 @@ namespace Lumina
             ImGui::SetNextWindowDockID(Docking.RequestedDockID);
             Docking.RequestedDockID = 0;
         }
-        else if (Tool.ShouldOpenDocked())
+        else if (Tool.GetPlacement() == EToolPlacement::Docked)
         {
             ImGui::SetNextWindowDockID(MainDockspaceID, ImGuiCond_FirstUseEver);
         }
-        else if (!Docking.bPlacedOnce)
+        else if (Tool.GetPlacement() == EToolPlacement::AlwaysFloating && !Docking.bPlacedOnce)
         {
             // Applied once, overriding restored dock state, so the user can still dock it manually afterwards.
             ImGui::SetNextWindowDockID(0, ImGuiCond_Always);

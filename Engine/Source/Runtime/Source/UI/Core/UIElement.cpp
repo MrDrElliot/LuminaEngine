@@ -57,6 +57,7 @@ namespace Lumina
 
     void FUIElement::AttributeChanged(FName Name, FStringView Old, FStringView Value)
     {
+        Note(EUIChange::Attribute, *Name);
         if (Name == Context.Resources.Names.Id)
         {
             Id = FName(Value);
@@ -114,6 +115,7 @@ namespace Lumina
         {
             return;
         }
+        Note(EUIChange::Class, *Name);
         if (bOn)
         {
             Classes.Add(Name);
@@ -157,6 +159,7 @@ namespace Lumina
         {
             return;
         }
+        Note(EUIChange::State, FUIStyleSheet::NameOf(State));
         Pseudo = uint16(bOn ? Pseudo | uint16(State) : Pseudo & ~uint16(State));
         DirtyMatch();
         if (Document && Document->Styles && Document->Styles->ReachesOthers(State))
@@ -187,21 +190,42 @@ namespace Lumina
         {
             Inline.Add(Decl);
         }
+        Note(EUIChange::Property, Decl.GetName());
         DirtyCompute();
+    }
+
+    void FUIElement::Note(EUIChange Kind, FStringView What) const
+    {
+        if (FUITrace* Trace = Context.Trace.Get())
+        {
+            Trace->Changed(*this, Kind, What);
+        }
     }
 
     FString FUIElement::Describe() const
     {
-        // A name has the capitals of whoever wrote it first anywhere in the engine.
-        FString Out(*Tag);
-        Out.ToLower();
+        // A name has the capitals of whoever wrote it first anywhere in the engine, so what the page says is looked for.
+        const auto Spell = [](FName Name, FStringView Written)
+        {
+            FString Out(*Name);
+            Out.ToLower();
+            StringUtils::ForEachPart(Written, ' ', [&](FStringView Part)
+            {
+                const bool bSame = EqualsIgnoreCase(Part, Out.View());
+                Out = bSame ? FString(Part) : Out;
+                return !bSame;
+            });
+            return Out;
+        };
+        const FUINames& Names = Context.Resources.Names;
+        FString Out = Spell(Tag, {});
         if (!Id.IsNone())
         {
-            Out.Append(Format("#{}", Id));
+            Out.Append(Format("#{}", Spell(Id, Attribute(Names.Id))));
         }
         for (const FName Class : Classes)
         {
-            Out.Append(Format(".{}", Class));
+            Out.Append(Format(".{}", Spell(Class, Attribute(Names.Class))));
         }
         return Out;
     }
@@ -244,6 +268,7 @@ namespace Lumina
     {
         if (Inline.RemoveAll([&](const FUIPropertyDecl& Other) { return Other.SetsSame(Decl); }) > 0)
         {
+            Note(EUIChange::Property, Decl.GetName());
             DirtyCompute();
         }
     }
@@ -274,6 +299,7 @@ namespace Lumina
         if (Text.View() != NewText)
         {
             Text = FString(NewText);
+            Note(EUIChange::Text);
             bPaintDirty = true;
             DirtyLayout();
         }
@@ -387,6 +413,7 @@ namespace Lumina
             Child->ForEachBelow([&](FUIElement& Element) { Element.Document = Document; });
         }
 
+        Child->Note(EUIChange::Added);
         Child->bMatchDirty = false;
         Child->DirtyMatch();
         Child->bChildrenMatchDirty = Child->FirstChild != nullptr;
@@ -409,6 +436,7 @@ namespace Lumina
         {
             return;
         }
+        Note(EUIChange::Removed);
         FUIElement* Old = Parent;
         (Prev ? Prev->Next : Old->FirstChild) = Next;
         (Next ? Next->Prev : Old->LastChild) = Prev;
@@ -625,6 +653,7 @@ namespace Lumina
         if (Clamped != ScrollOffset)
         {
             ScrollOffset = Clamped;
+            Note(EUIChange::Scrolled);
             DirtyOffsets();
             FUIElementEvent Event;
             Event.Id = EUIEvent::Scroll;

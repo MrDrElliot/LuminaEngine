@@ -14,6 +14,7 @@ namespace Lumina
     struct FUIElement;
     struct FUIFormattingCache;
     struct FUIPaintCache;
+    enum class EUIChange : uint8;
     struct FUIAnimationState;
 
     // The four nested areas of a box in pixels, clockwise from the top like every other side list.
@@ -168,7 +169,7 @@ namespace Lumina
         NODISCARD bool HasClass(FName Name) const { return Classes.Contains(Name); }
 
         NODISCARD const FString* FindAttribute(FName Name) const;
-        NODISCARD FStringView Attribute(FName Name, FStringView Default = {}) const;
+        NODISCARD RUNTIME_API FStringView Attribute(FName Name, FStringView Default = {}) const;
         NODISCARD float NumberAttribute(FName Name, float Default) const;
         void SetAttribute(FName Name, FStringView Value);
         void RemoveAttribute(FName Name);
@@ -205,7 +206,7 @@ namespace Lumina
 
         // Skips text and whatever controls added on their own.
         NODISCARD FUIElement* FirstElement() const;
-        NODISCARD FUIElement* NextElement() const;
+        NODISCARD RUNTIME_API FUIElement* NextElement() const;
         NODISCARD FUIElement* PreviousElement() const;
         NODISCARD FUIElement* FindById(FName InId);
         // Calls Function for everything below that the selectors match, in document order, until it returns false.
@@ -239,6 +240,8 @@ namespace Lumina
         NODISCARD FUIElement* ScrollableAncestor();
 
         void AttributeChanged(FName Name, FStringView Old, FStringView Value);
+        // Tells a tool that is watching why the page is about to look different.
+        void Note(EUIChange Kind, FStringView What = {}) const;
 
         // Calls Function for this element and everything below it, in document order.
         template<typename F>

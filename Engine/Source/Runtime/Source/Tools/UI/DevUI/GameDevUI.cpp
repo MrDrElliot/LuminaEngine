@@ -54,6 +54,14 @@ namespace Lumina
             }
         }
 
+        void InspectCommand(const FConsoleArgs& Args)
+        {
+            if (FGameDevUI* DevUI = GetGameDevUI())
+            {
+                DevUI->Inspect(Args.Text);
+            }
+        }
+
         void QuitCommand()
         {
             if (Global::GEngine != nullptr)
@@ -86,6 +94,7 @@ namespace Lumina
         FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("screenshot", "Saves the next frame to the project's Saved/Screenshots.", &ScreenshotCommand));
         FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("quit", "Closes the game.", &QuitCommand));
         FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("DevUI.Toggle", "Opens or closes the developer overlay, as the grave key does.", &ToggleCommand));
+        FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("UI.Inspect", "Opens or closes the inspector, which shows the elements, styles, data, events and timings of the pages on screen. With a selector it opens on the first element that matches.", &InspectCommand));
         Console.Register(Global::GApp->GetEventProcessor());
 
         if (Global::GCommandLine != nullptr)
@@ -124,6 +133,16 @@ namespace Lumina
         ApplyImGuiInputFlags();
     }
 
+    void FGameDevUI::Inspect(FStringView Selector)
+    {
+        bInspecting = !Selector.IsEmpty() || !bInspecting;
+        Inspector.Seek(Selector);
+        if (!bInspecting)
+        {
+            Inspector.End();
+        }
+    }
+
     void FGameDevUI::RequestScreenshot()
     {
         PendingScreenshotTicket = Render().RequestWindowCapture();
@@ -144,8 +163,11 @@ namespace Lumina
 
         const ImGuiViewport* Main = ImGui::GetMainViewport();
         const FInputViewport* Active = FInputViewportRegistry::Get().GetActiveViewport();
-        Console.Draw(FVector2(Main->Pos.x, Main->Pos.y), FVector2(Main->Size.x, Main->Size.y),
-            Active != nullptr ? Active->GetWorld() : nullptr, &bKeepScriptWindowsVisible);
+        CWorld* World = Active != nullptr ? Active->GetWorld() : nullptr;
+        const FVector2 Corner(Main->Pos.x, Main->Pos.y);
+        const FVector2 Size(Main->Size.x, Main->Size.y);
+        bInspecting = bInspecting && Inspector.DrawWindow(Corner, Size, World);
+        Console.Draw(Corner, Size, World, &bKeepScriptWindowsVisible);
 
         if (!Console.IsOpen() && !bKeepScriptWindowsVisible)
         {

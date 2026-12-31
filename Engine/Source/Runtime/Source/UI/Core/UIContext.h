@@ -6,6 +6,7 @@
 #include "UI/Core/UIEvents.h"
 #include "UI/Core/UIMarkup.h"
 #include "UI/Core/UIPlacement.h"
+#include "UI/Core/UITrace.h"
 
 namespace Lumina
 {
@@ -104,7 +105,7 @@ namespace Lumina
         void Destroy(FUIElement& Element);
         // Takes an element and everything in it to another place on this surface, on another page too.
         void Move(FUIElement& Element, FUIElement& Parent, FUIElement* Before = nullptr);
-        NODISCARD FUIElement* Resolve(uint64 Handle) const;
+        NODISCARD RUNTIME_API FUIElement* Resolve(uint64 Handle) const;
         // Builds a node and everything in it, where Owner keeps the node alive for rows that are added later.
         FUIElement* Build(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FUIElement* Before = nullptr);
         void BuildChildren(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner);
@@ -166,26 +167,24 @@ namespace Lumina
         bool AnimateOn(FUIElement& Element, FStringView Name, FStringView Value, float Seconds, FUITween Tween);
         void StopAnimating(FUIElement& Element);
 
-        // One event that went over a page while events were being kept.
-        struct FSeenEvent
-        {
-            double  Time = 0.0;
-            uint64  Target = 0;
-            // Events of the same kind on the same element in a row.
-            int32   Times = 1;
-            FString What;
-            FString Where;
-        };
-
-        // Keeps the latest events for a tool to show, or stops doing so and drops them.
-        void KeepEvents(bool bOn);
-        // Oldest first.
-        NODISCARD TSpan<const FSeenEvent> GetSeenEvents() const { return Seen ? TSpan<const FSeenEvent>(*Seen) : TSpan<const FSeenEvent>(); }
+        // Has Trace keep what happens for a tool to show, or stops doing so and drops it.
+        RUNTIME_API void Watch(bool bOn);
+        // For a change that reaches every page at once.
+        void NoteSurface(FStringView What) const;
 
         using FListener = TFunction<void(FUIElementEvent&)>;
 
         uint64 Listen(FUIElement& Element, EUIEvent Event, FListener Handler, bool bCapture = false, FName CustomName = {});
         void Unlisten(uint64 Listener);
+
+        struct FListening
+        {
+            FName Event;
+            bool  bCapture = false;
+        };
+
+        // What the listeners on an element wait for, where data-event attributes count as well.
+        void GatherListeners(const FUIElement& Element, TVector<FListening>& Out) const;
         // The context an element or a listener belongs to.
         NODISCARD static uint32 SlotOf(uint64 Handle) { return uint32(Handle >> kSlotShift); }
         // Returns false when something stopped the event.
@@ -210,6 +209,8 @@ namespace Lumina
         uint64                Generation = 1;
         // Receives problems found after a page finished loading.
         TVector<FUIDiagnostic> Problems;
+        // Null while nobody is watching.
+        TUniquePtr<FUITrace>  Trace;
 
     private:
 
@@ -280,8 +281,8 @@ namespace Lumina
 
         using FChain = TVector<uint64, 16>;
 
+        void UpdateModels();
         void UpdateDocuments();
-        void NoteEvent(const FUIElement& Target, const FUIElementEvent& Event);
         void GatherSheets(FUIDocument& Document, TVector<FUIDiagnostic>& Out);
         // Returns the element that takes what the page puts inside of the template.
         FUIElement* BuildTemplate(FUIElement& Parent, FName Name);
@@ -328,7 +329,6 @@ namespace Lumina
         const FUIElementEvent*               Submitting = nullptr;
 
         TVector<TUniquePtr<FUIDocument>>     Documents;
-        TUniquePtr<TVector<FSeenEvent>>      Seen;
         TVector<uint64>                      FocusHistory;
         uint64                               NextListener = 1;
 

@@ -668,16 +668,27 @@ namespace Lumina
                 LabelDL->AddText(ImVec2(LabelX, LabelY), ImGui::GetColorU32(Display.IconColor), *Display.IconText);
             }
 
+            float NameEndX = LabelX + LabelSize.x + LabelStyle.ItemInnerSpacing.x * 2.0f;
+            if (!Display.DetailText.IsEmpty() && NameEndX < LabelClipX)
+            {
+                const char* Detail    = *Display.DetailText;
+                const char* DetailEnd = Detail + Display.DetailText.Len();
+                const ImVec2 DetailSize = ImGui::CalcTextSize(Detail, DetailEnd);
+                ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::TextMuted());
+                ImGui::RenderTextEllipsis(LabelDL, ImVec2(NameEndX, LabelY), ImVec2(LabelClipX, LabelY + DetailSize.y), LabelClipX, Detail, DetailEnd, &DetailSize);
+                ImGui::PopStyleColor();
+                NameEndX += DetailSize.x + LabelStyle.ItemInnerSpacing.x * 2.0f;
+            }
+
             // A collapsed parent says how much it hides, while there is room past its name.
             const int32 ChildCount = Display.ChildCount >= 0 ? Display.ChildCount : Node.Children.Num();
             if (!bNowExpanded && ChildCount > 0)
             {
                 char Count[16];
                 snprintf(Count, sizeof(Count), "%d", ChildCount);
-                const float CountX = LabelX + LabelSize.x + LabelStyle.ItemInnerSpacing.x * 2.0f;
-                if (CountX + ImGui::CalcTextSize(Count).x <= LabelClipX)
+                if (NameEndX + ImGui::CalcTextSize(Count).x <= LabelClipX)
                 {
-                    LabelDL->AddText(ImVec2(CountX, LabelY), EditorColors::U32(EditorColors::TextMuted()), Count);
+                    LabelDL->AddText(ImVec2(NameEndX, LabelY), EditorColors::U32(EditorColors::TextMuted()), Count);
                 }
             }
         }

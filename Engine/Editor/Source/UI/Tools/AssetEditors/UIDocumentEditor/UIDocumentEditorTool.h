@@ -39,6 +39,7 @@ namespace Lumina
         void DrawHelpMenu() override;
         void InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const override;
         bool IsSingleWindowTool() const override { return false; }
+        void JumpToLine(int32 Line) override;
         const char* GetTitlebarIcon() const override { return LE_ICON_FILE_CODE; }
         bool IsUnsavedDocument() override { return bBufferDirty; }
         bool HasUnsavedFileChanges() override { return bBufferDirty; }
@@ -89,7 +90,6 @@ namespace Lumina
         void DrawGotoLinePopup();
         void HandleEditorShortcuts();
         void InsertSnippet(const char* Snippet);
-        void JumpToLine(int32 Line);
 
         // Pulls the live DOM's slots, then stamps the assignments parsed from the buffer onto them.
         void RefreshCompositionSlots();

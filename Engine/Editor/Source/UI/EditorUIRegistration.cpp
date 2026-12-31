@@ -78,6 +78,7 @@
 #include "Tools/AssetEditors/TextureEditor/TextureEditorTool.h"
 #include "Tools/AssetEditors/FontEditor/FontEditorTool.h"
 #include "Tools/AssetEditors/SpriteSheetEditor/SpriteSheetEditorTool.h"
+#include "Tools/Debug/UIInspectorEditorTool.h"
 #include "Tools/EditorToolRegistry.h"
 #include "Tools/Import/ImportPreset.h"
 #include "UI/UIDocumentRef.h"
@@ -146,6 +147,25 @@ namespace Lumina
             "Saves every package an older engine wrote back in the current format, skipping those already current.", &RunOnEditorUI<&FEditorUI::ResaveAllAssets> });
         Console.RegisterCommand({ "Asset.Validate",
             "Loads every asset and lists what is wrong with it, including what the project's own validators find.", &RunOnEditorUI<&FEditorUI::ValidateAllAssets> });
+        Console.RegisterCommand({ "UI.Inspect",
+            "Opens or closes the UI Inspector, which shows the elements, styles, data, events and timings of the pages on screen. With a selector it opens on the first element that matches.",
+            [](const FConsoleArgs& Args)
+            {
+                FEditorUI* UI = FEditorUI::Get();
+                if (UI == nullptr)
+                {
+                    return;
+                }
+                if (Args.Text.IsEmpty())
+                {
+                    UI->ToggleTool<FUIInspectorEditorTool>(UI);
+                    return;
+                }
+                // A new tool is only found from the next frame on.
+                FUIInspector* Open = UI->GetPageInspector();
+                FUIInspector& Inspector = Open ? *Open : UI->CreateTool<FUIInspectorEditorTool>(UI)->GetInspector();
+                Inspector.Seek(Args.Text);
+            } });
     }
 
     void FEditorUI::RegisterPropertyCustomizations()

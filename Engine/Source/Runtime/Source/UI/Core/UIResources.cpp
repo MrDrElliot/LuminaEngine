@@ -235,6 +235,15 @@ namespace Lumina
         return Slot.Get();
     }
 
+    void FUIResources::ForEachImage(TFunctionRef<void(const FUIImage& Image)> Function) const
+    {
+        FReadScopeLock Guard(ImageLock);
+        for (const auto& [Path, Image] : Images)
+        {
+            Function(*Image);
+        }
+    }
+
     void FUIResources::LoadWantedImages()
     {
         TVector<FName> Paths;

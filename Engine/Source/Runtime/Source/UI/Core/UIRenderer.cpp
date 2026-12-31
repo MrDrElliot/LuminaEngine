@@ -416,6 +416,20 @@ namespace Lumina
         }
     }
 
+    FUIRenderer::FUsage FUIRenderer::GetUsage()
+    {
+        FScopeLock Guard(Lock);
+        FUsage Usage;
+        Usage.NumGlyphPages = Pages.Num();
+        Usage.GlyphBytes = uint64(Pages.Num()) * FUIGlyphAtlas::kPageSize * FUIGlyphAtlas::kPageSize;
+        Usage.NumLayers = Layers.Num();
+        for (const FLayer& Layer : Layers)
+        {
+            Usage.LayerBytes += uint64(Layer.TextureSize.x) * Layer.TextureSize.y * RHI::Format::Info(kLayerFormat).BytesPerBlock;
+        }
+        return Usage;
+    }
+
     void FUIRenderer::UploadGlyphs()
     {
         bool bUploaded = bPixelsWaiting.exchange(false);

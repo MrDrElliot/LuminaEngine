@@ -25,6 +25,9 @@ namespace Lumina
     struct RUNTIME_API FTreeNodeDisplay
     {
         FString             DisplayName;
+
+        // Follows the name fainter, while there is room.
+        FString             DetailText;
         FString             TooltipText;
         FString             TooltipTitle;
         FString             TooltipSubtitle;

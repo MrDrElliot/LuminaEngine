@@ -80,6 +80,17 @@ namespace Lumina
         NODISCARD bool HasMoved() const { return PrevLocationID != 0 && PrevLocationID != LocationID; }
     };
 
+    // Where a tool's window goes when it opens.
+    enum class EToolPlacement : uint8
+    {
+        // Among the other tabs, or wherever it was last.
+        Docked,
+        // By itself, or wherever it was last.
+        Floating,
+        // By itself, wherever it was last.
+        AlwaysFloating,
+    };
+
     // The only writer of ImGui's NoMouse, NoKeyboard and NoMouseCursorChange flags, derived from who owns input this frame.
     EDITOR_API void SyncImGuiInputFlags();
 
@@ -130,7 +141,10 @@ namespace Lumina
         NODISCARD virtual const char* GetTitlebarIcon() const { return LE_ICON_CAR_WRENCH; }
         NODISCARD virtual bool IsSingleton() const { return false; }
         NODISCARD virtual bool IsSingleWindowTool() const { return false; }
-        NODISCARD virtual bool ShouldOpenDocked() const { return true; }
+        NODISCARD virtual EToolPlacement GetPlacement() const { return EToolPlacement::Docked; }
+
+        // For a tool that edits a text file, where lines count from one.
+        virtual void JumpToLine(int32 Line) {}
         NODISCARD virtual bool IsAssetEditorTool() const { return false; }
         NODISCARD virtual bool HasLostAsset() const { return false; }
         NODISCARD virtual FFixedString GetAssetVirtualPath() const { return {}; }

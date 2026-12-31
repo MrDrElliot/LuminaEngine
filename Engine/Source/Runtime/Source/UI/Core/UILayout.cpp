@@ -450,6 +450,9 @@ namespace Lumina
                     Cache.Escaped.Reset();
                 }
                 Out = FUILayoutOutput();
+                FUITrace* Trace = Context.Trace.Get();
+                const uint64 Start = Trace ? PlatformTime::Cycles() : 0;
+                const uint64 Outside = std::exchange(InnerCycles, 0);
                 switch (Kind)
                 {
                 case EFormat::Block:    FormatBlock(Parent, Element, Given, Input.Containing, bMeasuring, bFitWidth, Cache, Out); break;
@@ -457,6 +460,12 @@ namespace Lumina
                 case EFormat::Table:    FormatTable(Parent, Element, Given, Input.Containing, bMeasuring, Cache, Out); break;
                 case EFormat::Replaced: FormatReplaced(Element, Given, Input.Containing, bMeasuring, Out); break;
                 case EFormat::None:     break;
+                }
+                if (Trace)
+                {
+                    const uint64 Taken = PlatformTime::Cycles() - Start;
+                    Trace->Worked(Element, EUIWork::Layout, Taken - Math::Min(InnerCycles, Taken));
+                    InnerCycles = Outside + Taken;
                 }
                 Remember(Cache, Input, Out, bMeasuring);
                 return true;
@@ -3500,6 +3509,8 @@ namespace Lumina
             const FUINames&      Names;
             FUILineBreaker::FLine Scratch;
             TVector<FUIElement*> Scrolled;
+            // Spent inside of the element at hand, counted only for a trace.
+            uint64               InnerCycles = 0;
         };
     }
 

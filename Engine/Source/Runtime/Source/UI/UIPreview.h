@@ -35,6 +35,7 @@ namespace Lumina
         FUIPreview& operator=(const FUIPreview&) = delete;
 
         NODISCARD bool IsValid() const { return Screen != 0; }
+        NODISCARD uint32 GetScreen() const { return Screen; }
 
         // The page fills the corner of the texture that is this large.
         void SetTarget(RHI::FTextureH InTarget, FUIntVector2 InSize);

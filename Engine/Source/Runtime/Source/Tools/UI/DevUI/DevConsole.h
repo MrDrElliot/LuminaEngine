@@ -5,7 +5,6 @@
 #include "Core/Delegates/Delegate.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "Events/EventProcessor.h"
-#include "Tools/UI/DevUI/UIInspector.h"
 
 struct ImGuiInputTextCallbackData;
 
@@ -32,7 +31,7 @@ namespace Lumina
         // The line being typed.
         FStringView GetInput() const { return InputBuffer; }
 
-        // Draws along the top of the rectangle the world's viewport fills, while open, and the page inspector whenever that is on.
+        // Draws along the top of the rectangle the world's viewport fills, while open.
         void Draw(const FVector2& Min, const FVector2& Size, CWorld* World, bool* bKeepScriptWindowsVisible = nullptr);
 
     private:
@@ -79,7 +78,6 @@ namespace Lumina
         FDelegateHandle      PumpHandle;
         FCaptureLayer        Capture;
         FToggleLayer         Toggle;
-        FUIInspector         Inspector;
         // An index into History while walking it with the arrow keys, or -1 at a fresh line.
         int32                HistoryPosition = -1;
         // How far down the console has slid, from 0 closed to 1 open.

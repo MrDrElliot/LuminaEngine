@@ -186,10 +186,15 @@ namespace Lumina
         LUMINA_PROFILE_SECTION("UI::Record");
         do
         {
-            Gather(Context, Out);
+            {
+                const FUIStepTimer Timer(Context.Trace.Get(), EUIStep::Gather);
+                Gather(Context, Out);
+            }
+            const FUIStepTimer Timer(Context.Trace.Get(), EUIStep::Paint);
             Paint(Context);
         }
         while (Context.LoadMissingImages());
+        const FUIStepTimer Timer(Context.Trace.Get(), EUIStep::Build);
         MakeCommands(Out);
         Copy(Out);
     }
@@ -399,6 +404,7 @@ namespace Lumina
         Jobs::ParallelForOrSerial(uint32(Unpainted.Num()), kFewestPaintedToSplit, [&](uint32 Index)
         {
             FUIElement& Element = *Unpainted[int32(Index)];
+            const FUIWorkTimer Timer(Context.Trace.Get(), Element, EUIWork::Paint);
             if (!Element.Paint)
             {
                 Element.Paint = MakeUnique<FUIPaintCache>();

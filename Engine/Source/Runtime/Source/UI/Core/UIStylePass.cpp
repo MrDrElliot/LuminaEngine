@@ -30,31 +30,8 @@ namespace Lumina
             uint8 Visit(FUIElement& Element, bool bRematch, bool bRecompute)
             {
                 bRematch |= Element.bMatchDirty;
-                if (bRematch)
-                {
-                    Element.bMatchDirty = false;
-                    Element.Bloom = 0;
-                    if (const FUIElement* Parent = Element.Parent)
-                    {
-                        Element.Bloom = Parent->Bloom | (Parent->Tag.IsNone() ? 0 : UIStyle::BloomBit(Parent->Tag)) | (Parent->Id.IsNone() ? 0 : UIStyle::BloomBit(Parent->Id));
-                        for (const FName Class : Parent->Classes)
-                        {
-                            Element.Bloom |= UIStyle::BloomBit(Class);
-                        }
-                    }
-                    TSharedPtr<const FUIStyleDefinition> Found = Styles.Match(Element);
-                    if (Found != Element.Definition || !Element.bStyled)
-                    {
-                        Element.Definition = std::move(Found);
-                        bRecompute = true;
-                    }
-                }
-
-                uint8 Impact = StyleUnchanged;
-                if (bRecompute || Element.bComputeDirty)
-                {
-                    Impact |= Compute(Element);
-                }
+                bRecompute |= Element.bComputeDirty;
+                const uint8 Impact = bRematch || bRecompute ? Restyle(Element, bRematch, bRecompute) : uint8(StyleUnchanged);
 
                 // Whatever is not displayed keeps its marks until it is.
                 if (Element.Style.Box.Display == EUIDisplay::None)
@@ -81,6 +58,32 @@ namespace Lumina
             }
 
         private:
+
+            uint8 Restyle(FUIElement& Element, bool bRematch, bool bRecompute)
+            {
+                const FUIWorkTimer Timer(Context.Trace.Get(), Element, EUIWork::Style);
+                if (bRematch)
+                {
+                    Element.bMatchDirty = false;
+                    Element.Bloom = 0;
+                    if (const FUIElement* Parent = Element.Parent)
+                    {
+                        Element.Bloom = Parent->Bloom | (Parent->Tag.IsNone() ? 0 : UIStyle::BloomBit(Parent->Tag)) | (Parent->Id.IsNone() ? 0 : UIStyle::BloomBit(Parent->Id));
+                        for (const FName Class : Parent->Classes)
+                        {
+                            Element.Bloom |= UIStyle::BloomBit(Class);
+                        }
+                    }
+                    TSharedPtr<const FUIStyleDefinition> Found = Styles.Match(Element);
+                    if (Found != Element.Definition || !Element.bStyled)
+                    {
+                        Element.Definition = std::move(Found);
+                        bRecompute = true;
+                    }
+                }
+
+                return bRecompute ? Compute(Element) : uint8(StyleUnchanged);
+            }
 
             uint8 VisitChild(FUIElement& Child, bool bRematch, bool bRecompute)
             {
