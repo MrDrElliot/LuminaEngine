@@ -283,20 +283,38 @@ float SunFarShadowMask(float2 ScreenPos)
 static const uint kLocalContactMaxSteps = 8u;
 
 // Kept out of ComputeShadowFactor, which inlines at two sites; only local lights ever reach this one.
-float LocalContactShadow(FLight Light, float3 FragmentPos, float3 Normal)
+float LocalContactShadow(FLight Light, float3 FragmentPos, float3 Normal, float2 ScreenPos)
 {
     const float Reach = float((Light.Flags >> LIGHT_CONTACT_LENGTH_SHIFT) & LIGHT_CONTACT_LENGTH_MASK) * 0.01;
     const float3 ViewP = mul(GetCameraView(), float4(FragmentPos, 1.0)).xyz;
+    const float2 Size  = float2(GetScreenSize());
 
     // One step per two pixels of reach, so a distant or short trace costs less and one under two pixels costs nothing.
-    const uint Steps = min(uint(ContactReachPixels(Reach, ViewP.z, float(GetScreenSize().y)) * 0.5), kLocalContactMaxSteps);
+    const uint Steps = min(uint(ContactReachPixels(Reach, ViewP.z, Size.y) * 0.5), kLocalContactMaxSteps);
+    if (Steps == 0u || !Scene().SceneDepth.IsValid())
+    {
+        return 1.0;
+    }
 
-    const float3 ViewN = NormalWorldToView(Normal);
+    float3 PlaneN = NormalWorldToView(Normal);
     const float3 ViewL = normalize(NormalWorldToView(normalize(Light.Position - FragmentPos)));
+    float Weight = ContactGrazingWeight(dot(PlaneN, ViewL));
+
+    // A facet tilted off its smoothed normal would shadow itself. A forward surface is not in the scene depth and keeps its normal.
+#ifdef SHADING_COMPUTE
+    const int2 Pixel = int2(ScreenPos);
+    PlaneN  = DepthPlaneNormal(Scene().SceneDepth, Pixel, Scene().SceneDepth.Load(int3(Pixel, 0)).r, ViewP, Size);
+    PlaneN  = dot(PlaneN, ViewP) > 0.0 ? -PlaneN : PlaneN;
+    Weight *= ContactGrazingWeight(dot(PlaneN, ViewL));
+#endif
+    if (Weight <= 0.0)
+    {
+        return 1.0;
+    }
 
     // Unjittered, since nothing filters this per-light march afterward and noise would stay on screen.
-    const float2 Contact = ContactShadow(ViewP, ViewN, ViewL, 0.5, Reach, Steps);
-    return lerp(1.0, Contact.x * Contact.y, ContactGrazingWeight(dot(ViewN, ViewL)));
+    const float2 Contact = ContactShadow(ViewP, PlaneN, ViewL, 0.5, Reach, Steps);
+    return lerp(1.0, Contact.x * Contact.y, Weight);
 }
 
 // Debug visualizers stay out of the compute lane; the deferred renderer resolves them in SceneDebugViewPixel.slang.
@@ -1068,7 +1086,7 @@ FShadedSurface ShadeGBuffer(FGBufferData G, float3 WorldPosition, float3 ViewPos
                 // Independent of the shadow map, so a light with no atlas tile can still ground what sits under it.
                 if (SPEC_LOCAL_CONTACT != 0 && bReceiveShadow && bContactShadows && HasFlag(Light.Flags, ELightFlags::ContactShadow))
                 {
-                    Shadow = min(Shadow, LocalContactShadow(Light, WorldPosition, bBackFacing ? -N : N));
+                    Shadow = min(Shadow, LocalContactShadow(Light, WorldPosition, bBackFacing ? -N : N, ScreenPos));
                 }
 
                 if (Shadow > 0.0)

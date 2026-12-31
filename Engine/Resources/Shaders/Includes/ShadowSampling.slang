@@ -120,6 +120,23 @@ float ContactGrazingWeight(float NdotL)
     return smoothstep(0.0, kContactGrazingNdotL, NdotL);
 }
 
+// The receiver's true plane from the nearer neighbor on each axis, which is the one less likely to lie across an edge.
+float3 DepthPlaneNormal(FTexture2D Depth, int2 Pixel, float Raw, float3 ViewP, float2 Size)
+{
+    const int2   Last = int2(Size) - 1;
+    const float2 H    = float2(Depth.Load(int3(max(Pixel.x - 1, 0), Pixel.y, 0)).r, Depth.Load(int3(min(Pixel.x + 1, Last.x), Pixel.y, 0)).r);
+    const float2 V    = float2(Depth.Load(int3(Pixel.x, max(Pixel.y - 1, 0), 0)).r, Depth.Load(int3(Pixel.x, min(Pixel.y + 1, Last.y), 0)).r);
+
+    // A clamped tap at the screen edge is the pixel itself, so that side never wins.
+    const int HSign = Pixel.x >= Last.x || (Pixel.x > 0 && abs(H.x - Raw) < abs(H.y - Raw)) ? -1 : 1;
+    const int VSign = Pixel.y >= Last.y || (Pixel.y > 0 && abs(V.x - Raw) < abs(V.y - Raw)) ? -1 : 1;
+
+    const float4x4 InvProj = GetInverseCameraProjection();
+    const float3 ViewH = ReconstructViewPos((float2(Pixel + int2(HSign, 0)) + 0.5) / Size, HSign < 0 ? H.x : H.y, InvProj);
+    const float3 ViewV = ReconstructViewPos((float2(Pixel + int2(0, VSign)) + 0.5) / Size, VSign < 0 ? V.x : V.y, InvProj);
+    return normalize(cross(float(VSign) * (ViewV - ViewP), float(HSign) * (ViewH - ViewP)));
+}
+
 // Depth an occluder may extend behind its front face, as a fraction of view depth, never under the pixels a depth edge smears across.
 static const float kContactThicknessPerMeter = 0.005;
 static const float kContactThicknessPixels   = 2.0;
