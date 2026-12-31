@@ -78,6 +78,12 @@ namespace Lumina
             return ToPageModifiers(Context.IsCtrlDownRaw(), Context.IsShiftDownRaw(), Context.IsAltDownRaw(), bMeta);
         }
 
+        // Turning the wheel away scrolls up.
+        FVector2 ToPageLines(FEvent& Event)
+        {
+            return FVector2(0.0f, -float(Event.As<FMouseScrolledEvent>().GetOffset()));
+        }
+
         uint8 HeldModifiers(const FKeyEvent& Event)
         {
             return ToPageModifiers(Event.IsCtrlDown(), Event.IsShiftDown(), Event.IsAltDown(), Event.IsSuperDown());
@@ -111,26 +117,30 @@ namespace Lumina
 
     bool FInputViewport::RouteEvent(FEvent& Event)
     {
+        // What is typed into the world never reaches the game, or it would walk the player away from the page.
+        if (SendTextToWidget(Event))
+        {
+            return true;
+        }
+
         // State updates run unconditionally, or a fallback-routed release leaves keys down forever.
         Context->OnEvent(Event);
 
         const EInputMode Mode = Context->GetInputMode();
         if (Mode != EInputMode::UI && Mode != EInputMode::GameAndUI)
         {
+            if (FWorldUI* UI = World && Event.IsA<FMouseButtonPressedEvent>() ? World->GetUIState() : nullptr)
+            {
+                UI->WidgetPointer.PressedElsewhere();
+            }
             return false;
         }
 
-        if (Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>() || Event.IsA<FCharInputEvent>())
-        {
-            return SendKeyToPages(Event);
-        }
-
-        if (Event.IsA<FTextEditEvent>())
+        if (Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>() || Event.IsA<FCharInputEvent>() || Event.IsA<FTextEditEvent>())
         {
             const FUIPageLock Pages;
             FUIScreen* Screen = Pages.FindScreen(World);
-            const FTextEditEvent& Edit = Event.As<FTextEditEvent>();
-            return Screen && Screen->Context.TextEdit(Edit.GetText(), Edit.GetCursor());
+            return Screen && SendTextTo(*Screen, Event);
         }
         if (Event.IsA<FTouchEvent>())
         {
@@ -161,13 +171,18 @@ namespace Lumina
     {
         const FUIPageLock Pages;
         const FUIScreen* Screen = Pages.FindScreen(World);
-        const TOptional<FVector4> Caret = Screen ? Screen->Context.FindCaret() : TOptional<FVector4>();
+        const FWorldUI* UI = World ? World->GetUIState() : nullptr;
+        TOptional<FVector4> Caret = Screen ? Screen->Context.FindCaret() : TOptional<FVector4>();
+        const FVector2 Picture(float(Context->GetRenderTargetWidth()), float(Context->GetRenderTargetHeight()));
+        FVector2 Scale = Caret && Picture.x > 0.0f && Picture.y > 0.0f ? Picture / Screen->Context.Size : FVector2(1.0f, 1.0f);
+        if (!Caret && UI)
+        {
+            Caret = UI->WidgetPointer.FindCaret(*World);
+        }
         if (!Caret)
         {
             return {};
         }
-        const FVector2 Picture(float(Context->GetRenderTargetWidth()), float(Context->GetRenderTargetHeight()));
-        const FVector2 Scale = Picture.x > 0.0f && Picture.y > 0.0f ? Picture / Screen->Context.Size : FVector2(1.0f, 1.0f);
         double Left, Top, Right, Bottom;
         Context->ContextToWindow(Caret->x * Scale.x, Caret->y * Scale.y, Left, Top);
         Context->ContextToWindow((Caret->x + Caret->z) * Scale.x, (Caret->y + Caret->w) * Scale.y, Right, Bottom);
@@ -206,20 +221,21 @@ namespace Lumina
             return bLastPageMoveUsed;
         }
 
+        LastPageMouse = bMoved ? Mouse : LastPageMouse;
         const FUIPageLock Pages;
         FUIScreen* Screen = Pages.FindScreen(World);
-        if (!Screen)
-        {
-            return false;
-        }
+        const bool bUsed = (Screen && SendMouseToScreen(*Screen, Event, Mouse)) || SendMouseToWidget(Event);
+        bLastPageMoveUsed = bMoved ? bUsed : bLastPageMoveUsed;
+        return bUsed;
+    }
 
-        FUIContext& UI = Screen->Context;
+    bool FInputViewport::SendMouseToScreen(FUIScreen& Screen, FEvent& Event, FVector2 Mouse)
+    {
+        FUIContext& UI = Screen.Context;
         const uint8 Modifiers = HeldModifiers(*Context);
-        if (bMoved)
+        if (Event.IsA<FMouseMovedEvent>())
         {
-            LastPageMouse = Mouse;
-            bLastPageMoveUsed = UI.MouseMove(PictureToPages(Mouse, UI.Size), Modifiers);
-            return bLastPageMoveUsed;
+            return UI.MouseMove(PictureToPages(Mouse, UI.Size), Modifiers);
         }
         if (Event.IsA<FMouseButtonPressedEvent>())
         {
@@ -231,28 +247,78 @@ namespace Lumina
         }
         if (Event.IsA<FMouseScrolledEvent>())
         {
-            // Turning the wheel away scrolls up.
-            return UI.MouseWheel(FVector2(0.0f, -float(Event.As<FMouseScrolledEvent>().GetOffset())), Modifiers);
+            return UI.MouseWheel(ToPageLines(Event), Modifiers);
         }
         return false;
     }
 
-    bool FInputViewport::SendKeyToPages(FEvent& Event)
+    bool FInputViewport::SendMouseToWidget(FEvent& Event)
     {
-        const FUIPageLock Pages;
-        FUIScreen* Screen = Pages.FindScreen(World);
-        if (!Screen)
+        FWorldUI* UI = World ? World->GetUIState() : nullptr;
+        if (!UI)
         {
             return false;
+        }
+        FUIWidgetPointer& Pointer = UI->WidgetPointer;
+        const uint8 Modifiers = HeldModifiers(*Context);
+        if (Event.IsA<FMouseButtonPressedEvent>())
+        {
+            // The mouse may have moved since the frame that was drawn.
+            Pointer.Follow(*World);
+            const bool bPointsAtPage = Pointer.GetScreen() != 0;
+            Pointer.Button(ToPageButton(Event.As<FMouseButtonPressedEvent>().GetButton()), true, Modifiers);
+            return bPointsAtPage;
+        }
+        if (Event.IsA<FMouseButtonReleasedEvent>())
+        {
+            return Pointer.Button(ToPageButton(Event.As<FMouseButtonReleasedEvent>().GetButton()), false, Modifiers);
+        }
+        if (Event.IsA<FMouseScrolledEvent>())
+        {
+            return Pointer.Wheel(ToPageLines(Event), Modifiers);
+        }
+        return Pointer.GetScreen() != 0;
+    }
+
+    bool FInputViewport::SendTextToWidget(FEvent& Event)
+    {
+        const bool bKeyDown = Event.IsA<FKeyPressedEvent>();
+        const FWorldUI* UI = World && (bKeyDown || Event.IsA<FCharInputEvent>() || Event.IsA<FTextEditEvent>()) ? World->GetUIState() : nullptr;
+        if (!UI)
+        {
+            return false;
+        }
+        const FUIPageLock Pages;
+        FUIScreen* const Typing = UI->WidgetPointer.FindTyping(Pages);
+        const FUIScreen* const Front = Typing ? Pages.FindScreen(World) : nullptr;
+        if (!Typing || (Front && Front->Context.FindCaret()))
+        {
+            return false;
+        }
+        if (bKeyDown && Event.As<FKeyPressedEvent>().GetKeyCode() == EKey::Escape)
+        {
+            World->GetUIState()->WidgetPointer.StopTyping();
+            return true;
+        }
+        SendTextTo(*Typing, Event);
+        return true;
+    }
+
+    bool FInputViewport::SendTextTo(FUIScreen& Screen, FEvent& Event)
+    {
+        if (Event.IsA<FTextEditEvent>())
+        {
+            const FTextEditEvent& Edit = Event.As<FTextEditEvent>();
+            return Screen.Context.TextEdit(Edit.GetText(), Edit.GetCursor());
         }
         if (Event.IsA<FCharInputEvent>())
         {
             FString Text;
             StringUtils::AppendUtf8(Text, Event.As<FCharInputEvent>().GetCodepoint());
-            return Screen->Context.TextInput(Text);
+            return Screen.Context.TextInput(Text);
         }
         const FKeyEvent& Key = Event.As<FKeyEvent>();
-        return Screen->Context.Key(Key.GetKeyCode(), Event.IsA<FKeyPressedEvent>(), HeldModifiers(Key));
+        return Screen.Context.Key(Key.GetKeyCode(), Event.IsA<FKeyPressedEvent>(), HeldModifiers(Key));
     }
 
     FInputViewportRegistry::FInputViewportRegistry()

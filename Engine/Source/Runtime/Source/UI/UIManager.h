@@ -10,6 +10,7 @@
 #include "Memory/SmartPtr.h"
 #include "Renderer/RHI.h"
 #include "UI/UITypes.h"
+#include "World/ECS/Entity.h"
 
 namespace Lumina
 {
@@ -18,6 +19,7 @@ namespace Lumina
     class FUIRenderer;
     class FUIResources;
     struct FUIDiagnostic;
+    struct FUIDocument;
     struct FUIScreen;
     struct FWidgetRuntime;
     struct FWorldUI;
@@ -42,6 +44,8 @@ namespace Lumina
         // Drops everything the world shows.
         void ForgetWorld(CWorld& World);
         void ReleaseWidget(CWorld& World, FWidgetRuntime& Widget);
+        // The page on a widget, loaded if that did not happen yet, or null without one.
+        NODISCARD FUIDocument* OpenWidgetPage(SWidgetComponent& Widget);
 
         void RenderWorld(const CWorld& World, RHI::FCmdListH List);
         void RenderWidgets(const CWorld& World, RHI::FCmdListH List);
@@ -78,7 +82,10 @@ namespace Lumina
         FUIScreen* OpenScreen(CWorld* World);
 
         void TickWidgets(CWorld& World, FWorldUI& UI);
-        void TickWidget(CWorld& World, FWorldUI& UI, SWidgetComponent& Widget);
+        void TickWidget(CWorld& World, FWorldUI& UI, ECS::FEntity Entity, SWidgetComponent& Widget);
+        FUIScreen& OpenWidgetScreen(FWidgetRuntime& Widget);
+        // Makes the texture anew once the page looks much larger or smaller than it. Returns whether it did.
+        bool FitWidgetTarget(const FWorldUI& UI, SWidgetComponent& Widget, float Scale);
         void TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio);
         void UpdateScreen(FUIScreen& Screen);
         // Starts over with the letters that are on screen once those that were have piled up.

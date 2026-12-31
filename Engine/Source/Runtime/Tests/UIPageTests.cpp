@@ -4,6 +4,7 @@
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "EngineStandInTestUtil.h"
 #include "Events/Event.h"
+#include "FileSystem/FileSystem.h"
 #include "GUID/GUID.h"
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
@@ -13,6 +14,9 @@
 #include "UI/Core/UIStyleSheet.h"
 #include "UI/UILibrary.h"
 #include "UI/UIManager.h"
+#include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/WidgetComponent.h"
+#include "World/Entity/Systems/SystemSingletons.h"
 #include "World/Subsystems/UISubsystem.h"
 #include "World/World.h"
 #include "WorldTestAccess.h"
@@ -1032,4 +1036,131 @@ TEST_F(UIPages, LongGridsOnlyBuildWhatCanBeSeen)
     Tick();
     EXPECT_EQ(BoxOf(601), FVector4(70.0f, 0.0f, 60.0f, 40.0f));
     EXPECT_EQ(BoxOf(605), FVector4(140.0f, 50.0f, 60.0f, 40.0f));
+}
+
+namespace
+{
+    // One page of 400 by 200 pixels on a sign two meters wide, read by somebody two meters in front of it.
+    class UIWidgets : public UIPages
+    {
+    protected:
+
+        void SetUp() override
+        {
+            UIPages::SetUp();
+            VFS::Mount<VFS::FMemoryFileSystem>(FFixedString(kAlias));
+            World->EmplaceSingleton<SCameraGlobalState>();
+            Viewport.GetContext().SetInputMode(EInputMode::Game);
+            Viewport.GetContext().SetMouseMode(EMouseMode::Captured);
+        }
+
+        void TearDown() override
+        {
+            UIPages::TearDown();
+            VFS::Unmount(kAlias);
+        }
+
+        SUIDocument PutUp(FStringView Body, FStringView Styles)
+        {
+            VFS::WriteFile("/WidgetTests/Sign.rml", FStringView(Format("<rml><head><style>{}</style></head><body>{}</body></rml>", Styles, Body)));
+            Sign = World->ConstructEntity("Sign");
+            SWidgetComponent& Widget = World->EmplaceComponent<SWidgetComponent>(Sign);
+            Widget.DocumentPath.Path = "/WidgetTests/Sign.rml";
+            Widget.DrawWidth = 400;
+            Widget.DrawHeight = 200;
+            Widget.WorldSize = FVector2(2.0f, 1.0f);
+            Widget.bBillboard = false;
+            Widget.bInteractive = true;
+            Tick();
+            return Subsystem->GetWidgetDocument(Sign);
+        }
+
+        // Looks at the pixel of the page from Distance meters in front of it, or from behind it for less than zero.
+        void LookAt(float X, float Y, float Distance = 2.0f)
+        {
+            const FVector3 Spot(X / 200.0f - 1.0f, 0.5f - Y / 200.0f, 0.0f);
+            Subsystem->PointWithRay(Spot - FVector3(0.0f, 0.0f, Distance), FVector3(0.0f, 0.0f, Distance < 0.0f ? -1.0f : 1.0f));
+            Tick();
+        }
+
+        static constexpr FStringView kAlias = "/WidgetTests";
+        ECS::FEntity Sign = ECS::NullEntity;
+    };
+}
+
+TEST_F(UIWidgets, APageInTheWorldIsPressedWhereThePlayerLooks)
+{
+    const SUIDocument Document = PutUp("<button id='low'>Go</button>", "button { display: block; position: absolute; left: 300px; top: 150px; width: 50px; height: 30px; }");
+    const SUIElement Button = UI::GetElementById(Document, "low");
+    ASSERT_NE(Button.Handle, 0u);
+    int32 Clicks = 0;
+    Subsystem->AddEventHandler(Button, "click", [&](const FUIEvent&) { ++Clicks; });
+    const auto PressHere = [&]
+    {
+        const bool bUsed = Subsystem->PressWidget(true);
+        Subsystem->PressWidget(false);
+        Tick();
+        return bUsed;
+    };
+
+    LookAt(325.0f, 165.0f);
+    EXPECT_EQ(Subsystem->GetPointedWidget(), Sign);
+    EXPECT_TRUE(UI::IsPseudoClassSet(Button, "hover"));
+    EXPECT_TRUE(PressHere());
+    EXPECT_EQ(Clicks, 1);
+
+    LookAt(20.0f, 20.0f);
+    EXPECT_EQ(Subsystem->GetPointedWidget(), Sign);
+    EXPECT_FALSE(PressHere()) << "nothing there takes a press";
+    LookAt(325.0f, 165.0f, 3.5f);
+    EXPECT_EQ(Subsystem->GetPointedWidget(), ECS::FEntity(ECS::NullEntity)) << "out of reach";
+    LookAt(325.0f, 165.0f, -2.0f);
+    EXPECT_EQ(Subsystem->GetPointedWidget(), ECS::FEntity(ECS::NullEntity)) << "seen from behind";
+    EXPECT_FALSE(UI::IsPseudoClassSet(Button, "hover"));
+    EXPECT_FALSE(PressHere());
+    EXPECT_EQ(Clicks, 1);
+}
+
+TEST_F(UIWidgets, ASliderInTheWorldFollowsTheLookPastItsEnd)
+{
+    const SUIDocument Document = PutUp("<input id='heat' type='range' min='0' max='10' step='1' value='0'/>", "input { display: block; position: absolute; left: 100px; top: 50px; width: 200px; height: 20px; } slidertrack, sliderbar { height: 20px; } sliderbar { width: 20px; }");
+    const SUIElement Heat = UI::GetElementById(Document, "heat");
+    LookAt(110.0f, 60.0f);
+    EXPECT_TRUE(Subsystem->PressWidget(true));
+    LookAt(900.0f, 60.0f);
+    EXPECT_EQ(Subsystem->GetPointedWidget(), Sign) << "a held page keeps the pointer";
+    Subsystem->PressWidget(false);
+    Tick();
+    EXPECT_EQ(UI::GetAttribute(Heat, "value"), FString("10"));
+    Tick();
+    EXPECT_EQ(Subsystem->GetPointedWidget(), ECS::FEntity(ECS::NullEntity));
+}
+
+TEST_F(UIWidgets, TypingInTheWorldStaysOutOfTheGame)
+{
+    const SUIDocument Document = PutUp("<input id='code' type='text'/>", "input { display: block; position: absolute; left: 100px; top: 50px; width: 200px; height: 20px; }");
+    const SUIElement Code = UI::GetElementById(Document, "code");
+    FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
+    const auto Hold = [&](EKey Key)
+    {
+        FKeyPressedEvent Down(Key, false, false, false, false);
+        Registry.OnEvent(Down);
+        const bool bGameSaw = Viewport.GetContext().IsKeyDownRaw(Key);
+        FKeyReleasedEvent Up(Key, false, false, false, false);
+        Registry.OnEvent(Up);
+        return bGameSaw;
+    };
+
+    EXPECT_TRUE(Hold(EKey::W));
+    LookAt(150.0f, 60.0f);
+    Subsystem->PressWidget(true);
+    Subsystem->PressWidget(false);
+    EXPECT_FALSE(Hold(EKey::W));
+    Type("4711");
+    EXPECT_EQ(UI::GetAttribute(Code, "value"), FString("4711"));
+
+    EXPECT_FALSE(Hold(EKey::Escape)) << "escape only leaves the field";
+    Type("9");
+    EXPECT_EQ(UI::GetAttribute(Code, "value"), FString("4711"));
+    EXPECT_TRUE(Hold(EKey::W));
 }

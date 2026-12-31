@@ -4,6 +4,7 @@
 #include "UI/UIObjectModel.h"
 #include "UI/UIScreen.h"
 #include "UI/UIScript.h"
+#include "World/Entity/Components/WidgetComponent.h"
 #include "World/Subsystems/CameraSubsystem.h"
 #include "World/World.h"
 
@@ -88,7 +89,49 @@ namespace Lumina
         const FUIScreen* Screen = Pages.FindScreen(GetWorld());
         const FUIElement* Hovered = Screen ? Screen->Context.GetHovered() : nullptr;
         // The page itself covers the whole screen.
-        return Hovered && Hovered != Hovered->Document->Root;
+        return (Hovered && Hovered != Hovered->Document->Root) || GetPointedWidget() != ECS::NullEntity;
+    }
+
+    SUIDocument CUISubsystem::GetWidgetDocument(ECS::FEntity Entity)
+    {
+        FUIManager* Manager = FUIManager::TryGet();
+        SWidgetComponent* Widget = Manager ? GetWorld()->TryGetComponent<SWidgetComponent>(Entity) : nullptr;
+        const FUIDocument* Page = Widget ? Manager->OpenWidgetPage(*Widget) : nullptr;
+        return { Page ? Page->Root->Handle : 0 };
+    }
+
+    ECS::FEntity CUISubsystem::GetPointedWidget()
+    {
+        const FWorldUI* UI = GetWorld()->GetUIState();
+        return UI ? UI->WidgetPointer.GetWidget() : ECS::FEntity(ECS::NullEntity);
+    }
+
+    bool CUISubsystem::PressWidget(bool bDown)
+    {
+        FWorldUI* UI = GetWorld()->GetUIState();
+        return UI && UI->WidgetPointer.Button(0, bDown, 0);
+    }
+
+    bool CUISubsystem::ScrollWidget(float Lines)
+    {
+        FWorldUI* UI = GetWorld()->GetUIState();
+        return UI && UI->WidgetPointer.Wheel(FVector2(0.0f, Lines), 0);
+    }
+
+    void CUISubsystem::PointWithRay(FVector3 Origin, FVector3 Direction)
+    {
+        if (FWorldUI* UI = GetWorld()->GetUIState())
+        {
+            UI->WidgetPointer.SetRay(FWidgetRay{ Origin, Math::Normalize(Direction) });
+        }
+    }
+
+    void CUISubsystem::PointWithMouse()
+    {
+        if (FWorldUI* UI = GetWorld()->GetUIState())
+        {
+            UI->WidgetPointer.SetRay({});
+        }
     }
 
     void CUISubsystem::SetTheme(const FString& Name, bool bActive)

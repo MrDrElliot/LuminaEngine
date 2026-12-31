@@ -15,6 +15,7 @@
 #include "UI/UIObjectModel.h"
 #include "UI/UIScreen.h"
 #include "UI/WorldUI.h"
+#include "World/Entity/Components/WidgetComponent.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 
@@ -473,6 +474,28 @@ namespace Lumina::UIScripts
             });
         }
 
+        SWidgetComponent* WidgetOf(const FOpenUI& Open)
+        {
+            const ECS::FEntity Entity = Open.Script->GetOwningEntity();
+            return Entity != ECS::NullEntity ? Open.World->TryGetComponent<SWidgetComponent>(Entity) : nullptr;
+        }
+
+        // The page goes on the widget of the script's own entity when that has one, and in front of the world otherwise.
+        FUIScreen* OpenScreen(FOpenUI& Open, const FUIPageLock& Pages)
+        {
+            SWidgetComponent* Widget = WidgetOf(Open);
+            FUIScreen* Screen = Widget ? Pages.OpenScreen(*Widget) : Pages.OpenScreen(Open.World);
+            Open.Widget = Widget && Screen ? Screen->Id : 0;
+            return Screen;
+        }
+
+        // A widget was added to the entity or taken from it since.
+        bool ChangedScreen(const FOpenUI& Open)
+        {
+            const SWidgetComponent* Widget = WidgetOf(Open);
+            return Widget ? Widget->Runtime.Screen == 0 || Widget->Runtime.Screen != Open.Widget : Open.Widget != 0;
+        }
+
         void UnloadDocument(FOpenUI& Open)
         {
             ForEachElementProperty(Open.Script, [](FProperty*, SUIElement& Handle) { Handle.Handle = 0; });
@@ -490,7 +513,7 @@ namespace Lumina::UIScripts
             if (Open.Model != nullptr)
             {
                 Open.Model->Release();
-                if (FUIScreen* Screen = Pages.FindScreen(Open.World))
+                if (FUIScreen* Screen = Open.Widget != 0 ? Pages.FindScreen(Open.Widget) : Pages.FindScreen(Open.World))
                 {
                     Screen->RemoveObject(*Open.Model);
                 }
@@ -518,13 +541,17 @@ namespace Lumina::UIScripts
             }
             const FString Declared = UIBinding::ModelName(Open.Script->GetClass());
             const FUIPageLock Pages;
-            FUIScreen* Screen = Pages.OpenScreen(Open.World);
-            const FUIDocument* Page = Screen != nullptr ? Screen->Load(FName(Open.Path), FName(Declared), FName(Open.ModelName)) : nullptr;
+            FUIScreen* Screen = OpenScreen(Open, Pages);
+            FUIDocument* Page = Screen != nullptr ? Screen->Load(FName(Open.Path), FName(Declared), FName(Open.ModelName)) : nullptr;
             Open.Document = Page != nullptr ? Page->Root->Handle : 0;
             if (Page == nullptr)
             {
                 LOG_ERROR("[UI] {} could not load '{}'.", *Open.Script->GetClass()->GetName(), *Open.Path);
                 return false;
+            }
+            if (Open.Widget != 0)
+            {
+                Page->FillScreen();
             }
             return true;
         }
@@ -532,7 +559,7 @@ namespace Lumina::UIScripts
         void CreateModel(FOpenUI& Open)
         {
             const FUIPageLock Pages;
-            FUIScreen* Screen = Pages.OpenScreen(Open.World);
+            FUIScreen* Screen = OpenScreen(Open, Pages);
             const FString Declared = UIBinding::ModelName(Open.Script->GetClass());
 
             // A second instance of the class binds under its own name, and its copy of the markup is renamed to match.
@@ -579,7 +606,7 @@ namespace Lumina::UIScripts
                     Page->Context.Show(*Page, false, bInteractive);
                 }
             }
-            if (bInteractive && Open.CursorLease == 0 && Open.World != nullptr)
+            if (bInteractive && Open.Widget == 0 && Open.CursorLease == 0 && Open.World != nullptr)
             {
                 Open.CursorLease = Open.World->GetInput()->AcquireInputMode(EInputMode::GameAndUI, EMouseMode::Normal);
             }
@@ -737,7 +764,7 @@ namespace Lumina::UIScripts
         ForEachOpenUI(*UIs, [Generation](FOpenUI& Open)
         {
             // A script reload remints the class and its properties, so the model would point at freed ones.
-            if (Open.Generation != Generation && ToScriptClass(Open.Script->GetClass()) != nullptr)
+            if ((Open.Generation != Generation && ToScriptClass(Open.Script->GetClass()) != nullptr) || ChangedScreen(Open))
             {
                 Reopen(Open, true);
                 return;
@@ -752,7 +779,7 @@ namespace Lumina::UIScripts
             }
             // A HUD that opens a panel flips bInteractive while shown, so the cursor follows the flag, not just Show.
             const CUIScript* UIScript = Cast<CUIScript>(Open.Script);
-            const bool bInteractive = UIScript != nullptr && UIScript->bInteractive;
+            const bool bInteractive = UIScript != nullptr && UIScript->bInteractive && Open.Widget == 0;
             if (Open.bWantShown && Open.Document != 0 && bInteractive != (Open.CursorLease != 0))
             {
                 if (bInteractive)

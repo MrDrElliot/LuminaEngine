@@ -40,6 +40,8 @@ namespace Lumina
 
         explicit FUIDocument(FUIContext& InContext) : Context(InContext) {}
 
+        // Makes the page as large as its surface, for one that has a surface to itself.
+        void FillScreen();
         NODISCARD bool IsDirty() const;
     };
 

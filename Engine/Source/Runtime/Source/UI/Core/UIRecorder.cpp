@@ -137,18 +137,22 @@ namespace Lumina
         }
 
         // How many times as large as laid out an element has to be made to look sharp, in steps so that one growing is not made anew all the time.
-        float FindDetail(const FUIElement& Element)
+        float FindDetail(const FUIElement& Element, float OfPicture)
         {
             const FUITransformState* State = Element.Transform;
-            if (!State || !(Element.bText || Element.Control || Element.Style.Paint.Decorators))
+            if (!(Element.bText || Element.Control || Element.Style.Paint.Decorators) || (!State && OfPicture <= 1.0f))
             {
                 return 1.0f;
             }
             constexpr float kSteps[] = { 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
             constexpr float kStretch = 1.1f;
-            const FMatrix4& M = State->Matrix;
-            const float Depth = Math::Abs(M[0][3] * Element.Absolute.x + M[1][3] * Element.Absolute.y + M[3][3]);
-            const float Scale = Math::Sqrt(Math::Max(M[0][0] * M[0][0] + M[0][1] * M[0][1], M[1][0] * M[1][0] + M[1][1] * M[1][1])) / Math::Max(Depth, FLT_EPSILON);
+            float Scale = OfPicture;
+            if (State)
+            {
+                const FMatrix4& M = State->Matrix;
+                const float Depth = Math::Abs(M[0][3] * Element.Absolute.x + M[1][3] * Element.Absolute.y + M[3][3]);
+                Scale *= Math::Sqrt(Math::Max(M[0][0] * M[0][0] + M[0][1] * M[0][1], M[1][0] * M[1][0] + M[1][1] * M[1][1])) / Math::Max(Depth, FLT_EPSILON);
+            }
             const float* Step = Algo::FindIf(kSteps, [&](float Entry) { return Scale <= Entry * kStretch; });
             return Step != std::end(kSteps) ? *Step : kSteps[std::size(kSteps) - 1];
         }
@@ -330,15 +334,15 @@ namespace Lumina
         {
             return;
         }
-        const float Detail = FindDetail(Element);
+        const float ElementDetail = FindDetail(Element, Detail);
         if (!Element.Paint)
         {
             Element.Paint = MakeUnique<FUIPaintCache>();
             Element.bPaintDirty = true;
         }
-        if (Element.bPaintDirty || Element.Paint->Detail != Detail)
+        if (Element.bPaintDirty || Element.Paint->Detail != ElementDetail)
         {
-            Element.Paint->Detail = Detail;
+            Element.Paint->Detail = ElementDetail;
             Unpainted.Add(&Element);
         }
         Items.Add({ &Element, Transform | Clip << 16 });

@@ -44,6 +44,7 @@ namespace Lumina
 
         FUIRecorder                                                    Recorder;
         FUIDrawList                                                    Recorded;
+        static constexpr uint64                                        kNeverRecorded = ~0ull;
         uint64                                                         RecordedGeneration = 0;
         uint64                                                         NextModel = 1;
 
@@ -66,6 +67,7 @@ namespace Lumina
         NODISCARD FUIScreen* FindScreen(uint32 Id) const;
         // Makes the screen when the world has none yet.
         FUIScreen* OpenScreen(CWorld* World) const;
+        FUIScreen* OpenScreen(SWidgetComponent& Widget) const;
         NODISCARD FUIScreen* ScreenOf(uint64 Handle) const;
         NODISCARD FUIElement* Find(SUIElement Element) const;
         NODISCARD FUIDocument* Find(SUIDocument Document) const;

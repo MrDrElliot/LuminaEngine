@@ -151,6 +151,12 @@ namespace Lumina
         }
     }
 
+    void FUIDocument::FillScreen()
+    {
+        Root->SetProperty("width", "100%");
+        Root->SetProperty("height", "100%");
+    }
+
     bool FUIDocument::IsDirty() const
     {
         return bStylesDirty || bOffsetsDirty || bPaintDirty || Root->bMatchDirty || Root->bComputeDirty || Root->bBelowStyleDirty

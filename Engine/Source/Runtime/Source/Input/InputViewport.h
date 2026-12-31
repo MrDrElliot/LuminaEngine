@@ -18,6 +18,7 @@ namespace Lumina
     class FEvent;
     class FInputContext;
     class FTouchEvent;
+    struct FUIScreen;
 
     class FInputViewport
     {
@@ -48,9 +49,15 @@ namespace Lumina
 
     private:
 
-        bool SendKeyToPages(FEvent& Event);
+        // Each returns whether a page had any use for the event.
+        bool SendTextTo(FUIScreen& Screen, FEvent& Event);
         bool SendMouseToPages(FEvent& Event);
+        bool SendMouseToScreen(FUIScreen& Screen, FEvent& Event, FVector2 Mouse);
         bool SendTouchToPages(const FTouchEvent& Event);
+        // Whether a field on a widget in the world took it, which it does in every input mode.
+        bool SendTextToWidget(FEvent& Event);
+        // Whether the page of a widget in the world had any use for it, once no page in front of the world does.
+        bool SendMouseToWidget(FEvent& Event);
         // From pixels of the picture to those pages are laid out in, which differ while the picture is stretched to its panel.
         FVector2 PictureToPages(FVector2 Point, FVector2 PageSize) const;
 

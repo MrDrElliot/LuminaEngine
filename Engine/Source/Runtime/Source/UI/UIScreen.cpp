@@ -1,6 +1,7 @@
 #include "UI/UIScreen.h"
 
 #include "UI/UIObjectModel.h"
+#include "World/Entity/Components/WidgetComponent.h"
 
 namespace Lumina
 {
@@ -174,6 +175,11 @@ namespace Lumina
     FUIScreen* FUIPageLock::OpenScreen(CWorld* World) const
     {
         return Manager ? Manager->OpenScreen(World) : nullptr;
+    }
+
+    FUIScreen* FUIPageLock::OpenScreen(SWidgetComponent& Widget) const
+    {
+        return Manager ? &Manager->OpenWidgetScreen(Widget.Runtime) : nullptr;
     }
 
     FUIScreen* FUIPageLock::ScreenOf(uint64 Handle) const

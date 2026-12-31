@@ -17,7 +17,7 @@ namespace Lumina
     class FFunction;
     class FProperty;
 
-    // An entity script that is its own screen UI, showing Document with its PROPERTY(Bind) values and FUNCTION(Bind) commands as the data model.
+    // An entity script that is its own UI, showing Document with its PROPERTY(Bind) values and FUNCTION(Bind) commands as the data model. On the widget of its entity when there is one, else on the screen.
     REFLECT(Scriptable)
     class RUNTIME_API CUIScript : public CEntityScript
     {
@@ -33,7 +33,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "UI")
         bool bShowOnStart = true;
 
-        // Free the cursor and let the document take clicks while it is shown, for menus. Off leaves gameplay input alone, for a HUD.
+        // Free the cursor and let the document take clicks while it is shown, for menus. Off leaves gameplay input alone, for a HUD. A widget has a switch of its own for this.
         PROPERTY(Editable, Category = "UI")
         bool bInteractive = false;
 

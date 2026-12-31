@@ -18,7 +18,9 @@ namespace Lumina
         uint32               Screen = 0;
         uint64               Document = 0;
         RHI::FManagedTexture Target;
+        // Of Target, which is as large as the page looks on screen rather than as it is laid out.
         FUIntVector2         BuiltSize{0, 0};
+        float                Detail = 1.0f;
         FString              LoadedPath;
         // Where shaders find Target.
         int32                ResourceID = -1;
@@ -36,6 +38,7 @@ namespace Lumina
             Document = std::exchange(Other.Document, 0);
             Target = std::exchange(Other.Target, {});
             BuiltSize = Other.BuiltSize;
+            Detail = Other.Detail;
             LoadedPath = Move(Other.LoadedPath);
             ResourceID = std::exchange(Other.ResourceID, -1);
             bVisible = Other.bVisible;
@@ -53,7 +56,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Widget")
         SUIDocumentRef DocumentPath;
 
-        /** Offscreen render-target resolution the document is laid out at (pixels). */
+        /** Pixels the page is laid out in. It is drawn as finely as it looks on screen, whatever this is. */
         PROPERTY(Editable, Category = "Widget")
         int32 DrawWidth = 512;
 
@@ -75,6 +78,14 @@ namespace Lumina
         // Drawn by any camera whose CullMask shares one of these layers.
         PROPERTY(Editable, Category = "Rendering")
         SRenderLayerMask RenderLayers;
+
+        /** Lets a player point at the page and press what is on it, with the mouse or from the middle of the view while the mouse is captured. */
+        PROPERTY(Editable, Category = "Interaction")
+        bool bInteractive = false;
+
+        /** How far from the camera the page can still be pointed at, in meters. */
+        PROPERTY(Editable, Category = "Interaction")
+        float InteractionDistance = 3.0f;
 
         FWidgetRuntime Runtime;
     };

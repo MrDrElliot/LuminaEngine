@@ -23,6 +23,7 @@
 #include "UI/UIScript.h"
 #include "UI/WorldUI.h"
 #include "World/Entity/Components/WidgetComponent.h"
+#include "World/Entity/Systems/SystemSingletons.h"
 #include "World/Scene/RenderScene/RenderScene.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
@@ -35,6 +36,9 @@ namespace Lumina
 {
     static TConsoleVar<int32> CVarWidgetMaxRendersPerFrame("UI.Widget.MaxRendersPerFrame", 8,
         "How many widgets in a world are drawn per frame at most, while the others show what they showed before. 0 for no limit.");
+
+    static TConsoleVar<int32> CVarWidgetMaxResolution("UI.Widget.MaxResolution", 2048,
+        "Longest side in pixels a widget in a world is drawn at when it fills the view, unless its page is laid out larger than that.");
 
     namespace
     {
@@ -107,6 +111,27 @@ namespace Lumina
         FUIntVector2 LayoutSizeOf(const FWorldUI& UI, FUIntVector2 PictureSize)
         {
             return UI.DisplaySize.x > 0 && UI.DisplaySize.y > 0 ? UI.DisplaySize : PictureSize;
+        }
+
+        // How many pixels of the view one of the page takes up where the page is nearest.
+        float FindWidgetScale(CWorld& World, ECS::FEntity Entity, const SWidgetComponent& Widget)
+        {
+            const FResolvedSceneView* View = World.GetResolvedView();
+            const float ViewHeight = float(FindWorldPicture(World).Size.y);
+            if (!View || ViewHeight <= 0.0f)
+            {
+                return 1.0f;
+            }
+            constexpr float kNearest = 0.05f;
+            const FMatrix4 Matrix = World.GetEntityTransform(Entity).GetMatrix();
+            const FVector3 HalfRight = FVector3(Matrix[0]) * Widget.WorldSize.x * 0.5f;
+            const FVector3 HalfUp = FVector3(Matrix[1]) * Widget.WorldSize.y * 0.5f;
+            const FVector3 Offset = View->ViewVolume.GetViewPosition() - FVector3(Matrix[3]);
+            const float Across = Math::Clamp(Math::Dot(Offset, HalfRight) / Math::Max(Math::Dot(HalfRight, HalfRight), FLT_EPSILON), -1.0f, 1.0f);
+            const float Along = Math::Clamp(Math::Dot(Offset, HalfUp) / Math::Max(Math::Dot(HalfUp, HalfUp), FLT_EPSILON), -1.0f, 1.0f);
+            const float Distance = View->ViewVolume.IsOrthographic() ? 1.0f : Math::Max(Math::Length(Offset - HalfRight * Across - HalfUp * Along), kNearest);
+            const float PixelsPerUnit = Math::Abs(View->ViewVolume.GetProjectionMatrix()[1][1]) * ViewHeight * 0.5f / Distance;
+            return PixelsPerUnit * Math::Length(HalfUp) * 2.0f / float(Math::Max(1, Widget.DrawHeight));
         }
 
         #if !defined(LE_SHIPPING)
@@ -387,6 +412,7 @@ namespace Lumina
             const FUIntVector2 Size = RHI::IsValid(Picture.Texture) ? LayoutSizeOf(*UI, Picture.Size) : FUIntVector2(uint32(Screen->Context.Size.x), uint32(Screen->Context.Size.y));
             TickScreen(*Screen, Size, Math::Max(1.0f, float(Size.y) / kNominalHeight));
         }
+        UI->WidgetPointer.Follow(World);
         TickWidgets(World, *UI);
     }
 
@@ -474,58 +500,111 @@ namespace Lumina
     void FUIManager::TickWidgets(CWorld& World, FWorldUI& UI)
     {
         UI.WidgetJobs.Reset();
-        if (Renderer)
+        World.View<ECS::Write<SWidgetComponent>>().ForEach([&](ECS::FEntity Entity, ECS::TMut<SWidgetComponent> Widget)
         {
-            World.View<SWidgetComponent>().ForEach([&](ECS::FEntity, SWidgetComponent& Widget) { TickWidget(World, UI, Widget); });
-        }
+            TickWidget(World, UI, Entity, Widget.BypassChangeDetection());
+        });
     }
 
-    void FUIManager::TickWidget(CWorld& World, FWorldUI& UI, SWidgetComponent& Widget)
+    FUIScreen& FUIManager::OpenWidgetScreen(FWidgetRuntime& Widget)
     {
-        FWidgetRuntime& Runtime = Widget.Runtime;
-        FUIScreen* Screen = FindScreen(Runtime.Screen);
-        if (Screen && !Runtime.bVisible)
+        FUIScreen* Screen = FindScreen(Widget.Screen);
+        if (!Screen)
         {
-            return;
-        }
-        const FUIntVector2 Size(uint32(Math::Max(1, Widget.DrawWidth)), uint32(Math::Max(1, Widget.DrawHeight)));
-        if (!Screen || Runtime.BuiltSize != Size)
-        {
-            ReleaseWidget(World, Runtime);
-            Runtime.Target = RHI::Textures::Create({ .Width = Size.x, .Height = Size.y, .Format = EFormat::RGBA8_UNORM, .bRenderTarget = true, .DebugName = "UI.Widget" });
-            if (!Runtime.Target.IsValid())
-            {
-                return;
-            }
             Screen = CreateScreen();
-            Runtime.Screen = Screen->Id;
-            Runtime.ResourceID = int32(Runtime.Target.SampledSlot);
-            Runtime.BuiltSize = Size;
+            Widget.Screen = Screen->Id;
         }
+        return *Screen;
+    }
 
+    FUIDocument* FUIManager::OpenWidgetPage(SWidgetComponent& Widget)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        FWidgetRuntime& Runtime = Widget.Runtime;
+        FUIScreen& Screen = OpenWidgetScreen(Runtime);
         const FStringView Path = Widget.DocumentPath.ResolvePath();
         if (Runtime.LoadedPath.View() != Path)
         {
-            if (FUIDocument* Before = Screen->Context.ResolveDocument(Runtime.Document))
+            if (FUIDocument* Before = Screen.Context.ResolveDocument(Runtime.Document))
             {
-                Screen->Context.Unload(*Before);
+                Screen.Context.Unload(*Before);
             }
             Runtime.LoadedPath = FString(Path);
-            FUIDocument* Page = Path.IsEmpty() ? nullptr : Screen->Load(FName(Path));
+            FUIDocument* Page = Path.IsEmpty() ? nullptr : Screen.Load(FName(Path));
             Runtime.Document = Page ? Page->Root->Handle : 0;
             if (Page)
             {
-                Page->Root->SetProperty("width", "100%");
-                Page->Root->SetProperty("height", "100%");
-                Screen->Context.Show(*Page);
+                Page->FillScreen();
+                Screen.Context.Show(*Page);
             }
         }
+        return Screen.Context.ResolveDocument(Runtime.Document);
+    }
+
+    bool FUIManager::FitWidgetTarget(const FWorldUI& UI, SWidgetComponent& Widget, float Scale)
+    {
+        constexpr float kSteps[] = { 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
+        // Between these a texture is kept, so a page that looks almost as large as the next step does not change all the time.
+        constexpr float kTooCoarse = 1.15f;
+        constexpr float kTooFine = 0.45f;
+        FWidgetRuntime& Runtime = Widget.Runtime;
+        const bool bExists = Runtime.Target.IsValid();
+        const int32 Budget = CVarWidgetMaxRendersPerFrame.GetValue();
+        if (bExists && Budget > 0 && UI.WidgetJobs.Num() >= Budget)
+        {
+            return false;
+        }
+        const FVector2 Page(float(Math::Max(1, Widget.DrawWidth)), float(Math::Max(1, Widget.DrawHeight)));
+        const float Finest = Math::Max(1.0f, float(CVarWidgetMaxResolution.GetValue()) / Math::Max(Page.x, Page.y));
+        const float Wanted = Math::Min(Scale, Finest);
+        float Detail = Runtime.Detail;
+        if (!bExists || Wanted > Detail * kTooCoarse || Wanted < Detail * kTooFine)
+        {
+            const float* Step = Algo::FindIf(kSteps, [&](float Entry) { return Wanted <= Entry * kTooCoarse; });
+            Detail = Math::Min(Step != std::end(kSteps) ? *Step : kSteps[std::size(kSteps) - 1], Finest);
+        }
+        const FUIntVector2 Size(uint32(Math::Ceil(Page.x * Detail)), uint32(Math::Ceil(Page.y * Detail)));
+        if (bExists && Runtime.BuiltSize == Size)
+        {
+            return false;
+        }
+        RHI::FManagedTexture Made = RHI::Textures::Create({ .Width = Size.x, .Height = Size.y, .Format = EFormat::RGBA8_UNORM, .bRenderTarget = true, .DebugName = "UI.Widget" });
+        if (!Made.IsValid())
+        {
+            return false;
+        }
+        if (bExists)
+        {
+            RHI::Textures::Release(Runtime.Target);
+        }
+        Runtime.Target = Move(Made);
+        Runtime.ResourceID = int32(Runtime.Target.SampledSlot);
+        Runtime.BuiltSize = Size;
+        Runtime.Detail = Detail;
+        FUIScreen& Screen = OpenWidgetScreen(Runtime);
+        Screen.Recorder.Detail = Detail;
+        Screen.RecordedGeneration = FUIScreen::kNeverRecorded;
+        return bExists;
+    }
+
+    void FUIManager::TickWidget(CWorld& World, FWorldUI& UI, ECS::FEntity Entity, SWidgetComponent& Widget)
+    {
+        FWidgetRuntime& Runtime = Widget.Runtime;
+        if (Runtime.Target.IsValid() && !Runtime.bVisible)
+        {
+            return;
+        }
+        std::ignore = OpenWidgetPage(Widget);
+        FUIScreen& Screen = OpenWidgetScreen(Runtime);
+        const bool bReplaced = Renderer && FitWidgetTarget(UI, Widget, FindWidgetScale(World, Entity, Widget));
 
         constexpr float kLeastRatio = 0.1f;
-        TickScreen(*Screen, Size, Math::Max(kLeastRatio, float(Size.y) / kNominalHeight));
-        if (Screen->bNeedsDraw || Screen->Surface.HasBrushes())
+        const FUIntVector2 Size(uint32(Math::Max(1, Widget.DrawWidth)), uint32(Math::Max(1, Widget.DrawHeight)));
+        Screen.PollObjects();
+        TickScreen(Screen, Size, Math::Max(kLeastRatio, float(Size.y) / kNominalHeight));
+        if (Runtime.Target.IsValid() && (Screen.bNeedsDraw || Screen.Surface.HasBrushes()))
         {
-            UI.WidgetJobs.Emplace(Runtime.Screen, Runtime.Target.Texture, Size);
+            UI.WidgetJobs.Emplace(Runtime.Screen, Runtime.Target.Texture, Runtime.BuiltSize, bReplaced);
         }
     }
 
@@ -543,10 +622,11 @@ namespace Lumina
         const uint32 Start = UI->NextWidgetRenderStart(uint32(NumJobs));
         // The frame before may still be reading what is drawn over here.
         RHI::CmdBarrier(List, RHI::EStageFlags::PixelShader, RHI::EStageFlags::RasterColorOut);
-        for (int32 Index = 0; Index < NumDrawn; ++Index)
+        for (int32 Index = 0; Index < NumJobs; ++Index)
         {
             const FWidgetRenderJob& Job = UI->WidgetJobs[int32((Start + uint32(Index)) % uint32(NumJobs))];
-            if (FUIScreen* Screen = FindScreen(Job.Screen))
+            FUIScreen* Screen = Index < NumDrawn || Job.bReplaced ? FindScreen(Job.Screen) : nullptr;
+            if (Screen)
             {
                 DrawTo(*Screen, List, Job.Target, Job.Size, true);
             }
@@ -641,7 +721,8 @@ namespace Lumina
     {
         FRecursiveScopeLock Guard(PageLock);
         const FUIScreen* Screen = FindScreen(&World);
-        return Screen && Screen->Context.IsUsingMouse();
+        const FWorldUI* UI = World.GetUIState();
+        return (Screen && Screen->Context.IsUsingMouse()) || (UI && FindScreen(UI->WidgetPointer.GetScreen()));
     }
 
     bool FUIManager::WantsKeyboard(const CWorld& World)
@@ -649,13 +730,17 @@ namespace Lumina
         FRecursiveScopeLock Guard(PageLock);
         const FUIScreen* Screen = FindScreen(&World);
         const FUIElement* Focused = Screen ? Screen->Context.GetFocused() : nullptr;
-        return Focused && Focused->Control && Focused->Control->HasValue();
+        const FWorldUI* UI = World.GetUIState();
+        return (Focused && Focused->Control && Focused->Control->HasValue()) || (UI && UI->WidgetPointer.FindTyping(FUIPageLock()));
     }
 
     EMouseCursor FUIManager::GetCursor(const CWorld& World, EMouseCursor Otherwise)
     {
         FRecursiveScopeLock Guard(PageLock);
-        return CursorOf(FindScreen(&World), Otherwise);
+        const FUIScreen* Screen = FindScreen(&World);
+        const FWorldUI* UI = World.GetUIState();
+        const FUIScreen* Widget = UI && !(Screen && Screen->Context.IsUsingMouse()) ? FindScreen(UI->WidgetPointer.GetScreen()) : nullptr;
+        return CursorOf(Widget ? Widget : Screen, Otherwise);
     }
 
     EMouseCursor FUIManager::GetCursor(const FUIPreview& Preview)

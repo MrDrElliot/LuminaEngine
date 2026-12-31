@@ -87,6 +87,32 @@ namespace Lumina
         FUNCTION()
         void UnloadDocument(SUIDocument Document);
 
+        //~ Pages on widgets in the world. A UI script on the entity of one shows its page there.
+
+        /** The page a widget's DocumentPath shows, loaded if it was not yet. */
+        FUNCTION()
+        SUIDocument GetWidgetDocument(ECS::FEntity Entity);
+
+        /** The interactive widget the player points at, or null. */
+        FUNCTION()
+        ECS::FEntity GetPointedWidget();
+
+        /** Presses what is pointed at on a widget as the left mouse button would, or lets go of it, for a game's own use key while it has the mouse. False when nothing there takes a press. */
+        FUNCTION()
+        bool PressWidget(bool bDown);
+
+        /** Scrolls what is pointed at on a widget, down for more than zero. */
+        FUNCTION()
+        bool ScrollWidget(float Lines);
+
+        /** Points at widgets along this ray until PointWithMouse, for a hand or a cursor of the game's own. */
+        FUNCTION()
+        void PointWithRay(FVector3 Origin, FVector3 Direction);
+
+        /** Points at widgets with the mouse again, or from the middle of the view while that is captured. */
+        FUNCTION()
+        void PointWithMouse();
+
         //~ Event listeners
 
         FUNCTION()

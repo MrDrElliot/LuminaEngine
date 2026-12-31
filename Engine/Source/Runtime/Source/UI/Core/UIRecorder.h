@@ -15,6 +15,9 @@ namespace Lumina
 
         void Record(FUIContext& Context, FUIDrawList& Out);
 
+        // Pixels the picture has for each one of the page, which letters and drawings are made for.
+        float Detail = 1.0f;
+
     private:
 
         // Quads of one element, in the order everything is drawn.

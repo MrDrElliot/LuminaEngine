@@ -5,6 +5,7 @@
 #include "Core/Math/Math.h"
 #include "Memory/SmartPtr.h"
 #include "Renderer/RHI.h"
+#include "UI/UIWidgetPointer.h"
 
 namespace Lumina
 {
@@ -20,6 +21,8 @@ namespace Lumina
             CEntityScript*             Script = nullptr;
             CWorld*                    World = nullptr;
             TSharedPtr<FUIObjectModel> Model;
+            // The screen of the widget on the script's entity, or zero for the world's own.
+            uint32                     Widget = 0;
             uint64                     Document = 0;
             FString                    Path;
             FString                    ModelName;
@@ -37,6 +40,8 @@ namespace Lumina
         uint32         Screen = 0;
         RHI::FTextureH Target = {};
         FUIntVector2   Size{ 0, 0 };
+        // Nothing was drawn to Target yet, while the widget did show something before.
+        bool           bReplaced = false;
     };
 
     // What a world keeps about its user interface, whose pages belong to the UI manager.
@@ -51,6 +56,7 @@ namespace Lumina
         TVector<FWidgetRenderJob>   WidgetJobs;
         // The widget this world's budget starts at, which moves on so that the first ones are not always favored.
         uint32                      WidgetRenderCursor = 0;
+        FUIWidgetPointer            WidgetPointer;
 
         uint32 NextWidgetRenderStart(uint32 JobCount)
         {
