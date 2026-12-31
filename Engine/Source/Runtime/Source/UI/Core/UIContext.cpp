@@ -16,6 +16,13 @@ namespace Lumina
         constexpr double kDoubleClickTime = 0.5;
         constexpr float  kDoubleClickDistance = 3.0f;
         constexpr float  kWheelStep = 80.0f;
+        // How far the mouse has to be from where scrolling by itself began.
+        constexpr float  kAutoScrollRest = 10.0f;
+        // A finger that moved less than this meant to press.
+        constexpr float  kTouchSlack = 8.0f;
+        constexpr float  kTouchSpeedGain = 25.0f;
+        // A finger held still for this long before it lifts lets nothing glide on.
+        constexpr double kTouchRest = 0.1;
         constexpr uint64 kIndexMask = (uint64(1) << 20) - 1;
 
         FUIElement* FocusableFrom(FUIElement* Element)
@@ -1430,15 +1437,7 @@ namespace Lumina
             {
                 Send(Pressed, EUIEvent::Click);
             }
-            for (const uint64 Handle : PressChain)
-            {
-                if (FUIElement* Element = Resolve(Handle))
-                {
-                    Element->SetPseudo(EUIPseudo::Active, false);
-                }
-            }
-            PressChain.Reset();
-            Pressed = nullptr;
+            ReleasePress();
             if (Dragging)
             {
                 EndDrag(Modifiers);
@@ -1449,6 +1448,19 @@ namespace Lumina
             Scroll = FScroll();
         }
         return bUsed;
+    }
+
+    void FUIContext::ReleasePress()
+    {
+        for (const uint64 Handle : PressChain)
+        {
+            if (FUIElement* Element = Resolve(Handle))
+            {
+                Element->SetPseudo(EUIPseudo::Active, false);
+            }
+        }
+        PressChain.Reset();
+        Pressed = nullptr;
     }
 
     void FUIContext::EndDrag(uint8 Modifiers)
@@ -1558,6 +1570,172 @@ namespace Lumina
         Event.Id = EUIEvent::TextInput;
         Event.Text = FString(Text);
         return !Dispatch(*Focused, Event);
+    }
+
+    bool FUIContext::TextEdit(FStringView Text, int32 At)
+    {
+        return Focused && Focused->Control && Focused->Control->Compose(Text, At);
+    }
+
+    TOptional<FVector4> FUIContext::FindCaret() const
+    {
+        FVector2 At, Extent;
+        if (!Focused || !Focused->Control || !Focused->Control->FindCaret(At, Extent))
+        {
+            return {};
+        }
+        const FVector2 Corner = Focused->ToPage(At);
+        const FVector2 Across = Focused->ToPage(At + Extent) - Corner;
+        return FVector4(Corner.x, Corner.y, Across.x, Across.y);
+    }
+
+    FName FUIContext::GetCursor() const
+    {
+        if (Scroll.Mode != EScrollMode::Auto)
+        {
+            return Cursor;
+        }
+        const FVector2 Pull = Mouse - Scroll.Start;
+        const FVector2 Away = Math::Abs(Pull) / DpRatio;
+        if (Math::Max(Away.x, Away.y) < kAutoScrollRest)
+        {
+            return FName("all-scroll");
+        }
+        return FName(Away.y >= Away.x ? (Pull.y < 0.0f ? "n-resize" : "s-resize") : (Pull.x < 0.0f ? "w-resize" : "e-resize"));
+    }
+
+    // Touch
+
+    FUIContext::FTouch* FUIContext::FindTouch(uint32 Finger)
+    {
+        const int32 Index = Touches.IndexOfByPredicate([Finger](const FTouch& Touch) { return Touch.Finger == Finger; });
+        return Index >= 0 ? &Touches[Index] : nullptr;
+    }
+
+    bool FUIContext::TouchBegin(uint32 Finger, FVector2 At, uint8 Modifiers)
+    {
+        if (FindTouch(Finger))
+        {
+            TouchCancel(Finger);
+        }
+        FTouch Touch{ .Finger = Finger, .Start = At, .At = At, .MovedTime = Time };
+        Touch.bMouse = Algo::NoneOf(Touches, [](const FTouch& Other) { return Other.bMouse; });
+        FUIElement* Under = ElementAt(At);
+        FUIElement* Target = Under ? Under->ScrollableAncestor() : nullptr;
+        Touch.Target = Target ? Target->Handle : 0;
+        Touch.bUsed = Under != nullptr;
+        if (Target && Scroll.Target == Target)
+        {
+            Scroll = FScroll();
+        }
+        Touches.Add(Touch);
+        if (!Touch.bMouse)
+        {
+            return Touch.bUsed;
+        }
+        MouseMove(At, Modifiers);
+        const bool bUsed = MouseDown(0, Modifiers);
+        // Whatever the press did may have ended the touch already.
+        if (FTouch* Held = FindTouch(Finger))
+        {
+            Held->bUsed = bUsed;
+        }
+        RequestUpdate();
+        return bUsed;
+    }
+
+    bool FUIContext::TouchMove(uint32 Finger, FVector2 At, uint8 Modifiers)
+    {
+        FTouch* Touch = FindTouch(Finger);
+        if (!Touch)
+        {
+            return false;
+        }
+        const FVector2 Step = At - Touch->At;
+        const FVector2 Away = At - Touch->Start;
+        const float Reach = kTouchSlack * DpRatio;
+        const bool bUsed = Touch->bUsed;
+        const bool bMouse = Touch->bMouse;
+        Touch->At = At;
+        Touch->Moved += Step;
+        if (Time > Touch->MovedTime)
+        {
+            const float Seconds = float(Time - Touch->MovedTime);
+            Touch->Speed = Math::Lerp(Touch->Speed, Touch->Moved / Seconds, 1.0f - Math::Exp(-kTouchSpeedGain * Seconds));
+            Touch->Moved = FVector2(0.0f, 0.0f);
+            Touch->MovedTime = Time;
+        }
+        if (FUIElement* Target = bMouse && Dragging ? nullptr : Resolve(Touch->Target))
+        {
+            const bool bStarts = !Touch->bScrolls && Math::Dot(Away, Away) >= Reach * Reach;
+            Touch->bScrolls |= bStarts;
+            if (Touch->bScrolls)
+            {
+                const FUIBoxStyle& Style = Target->Style.Box;
+                const FVector2 Along(Style.OverflowX >= EUIOverflow::Auto ? Step.x : 0.0f, Style.OverflowY >= EUIOverflow::Auto ? Step.y : 0.0f);
+                Target->ScrollTo(Target->ScrollOffset - Along);
+            }
+            if (bStarts && bMouse)
+            {
+                ReleasePress();
+            }
+        }
+        if (bMouse)
+        {
+            MouseMove(At, Modifiers);
+        }
+        RequestUpdate();
+        return bUsed;
+    }
+
+    bool FUIContext::TouchEnd(uint32 Finger, FVector2 At, uint8 Modifiers)
+    {
+        TouchMove(Finger, At, Modifiers);
+        const FTouch* Found = FindTouch(Finger);
+        if (!Found)
+        {
+            return false;
+        }
+        const FTouch Touch = *Found;
+        Touches.RemoveAt(int32(Found - Touches.GetData()));
+        if (FUIElement* Target = Touch.bScrolls && Time - Touch.MovedTime < kTouchRest ? Resolve(Touch.Target) : nullptr)
+        {
+            Scroll = FScroll();
+            Scroll.Mode = EScrollMode::Glide;
+            Scroll.Target = Target;
+            Scroll.Speed = Touch.Speed * -1.0f;
+            Scroll.LastTime = Time;
+        }
+        if (Touch.bMouse)
+        {
+            MouseUp(0, Modifiers);
+            // Nothing stays lit up where no finger is.
+            MouseLeave();
+        }
+        else if (FUIElement* Tapped = Touch.bScrolls ? nullptr : FocusableFrom(ElementAt(At)))
+        {
+            Click(*Tapped);
+        }
+        RequestUpdate();
+        return Touch.bUsed;
+    }
+
+    bool FUIContext::TouchCancel(uint32 Finger)
+    {
+        const FTouch* Found = FindTouch(Finger);
+        if (!Found)
+        {
+            return false;
+        }
+        const FTouch Touch = *Found;
+        Touches.RemoveAt(int32(Found - Touches.GetData()));
+        if (Touch.bMouse)
+        {
+            ReleasePress();
+            MouseUp(0, 0);
+            MouseLeave();
+        }
+        return Touch.bUsed;
     }
 
     // Scrolling
@@ -1679,18 +1857,37 @@ namespace Lumina
         FVector2 Whole(0.0f, 0.0f);
         if (Scroll.Mode == EScrollMode::Auto)
         {
-            constexpr float kDeadZone = 10.0f;
             constexpr float kSpeed = 0.09f;
             for (int32 Axis = 0; Axis < 2; ++Axis)
             {
                 const float Pull = (Mouse[Axis] - Scroll.Start[Axis]) / DpRatio;
-                const float Speed = Math::Abs(Pull) < kDeadZone ? 0.0f : kSpeed * Pull * Math::Abs(Pull);
+                const float Speed = Math::Abs(Pull) < kAutoScrollRest ? 0.0f : kSpeed * Pull * Math::Abs(Pull);
                 Scroll.bMoved |= Speed != 0.0f;
                 Scroll.Fraction[Axis] += Speed * Step;
                 Whole[Axis] = Math::Trunc(Scroll.Fraction[Axis]);
                 Scroll.Fraction[Axis] -= Whole[Axis];
             }
             ScrollTargetBy(Whole);
+            RequestUpdate();
+            return;
+        }
+
+        if (Scroll.Mode == EScrollMode::Glide)
+        {
+            constexpr float kFriction = 3.0f;
+            constexpr float kStops = 15.0f;
+            const FVector2 Before = Scroll.Target->ScrollOffset;
+            const FVector2 Moved = Scroll.Speed * Step + Scroll.Fraction;
+            Whole = FVector2(Math::Trunc(Moved.x), Math::Trunc(Moved.y));
+            Scroll.Fraction = Moved - Whole;
+            Scroll.Speed *= Math::Exp(-kFriction * Step);
+            ScrollTargetBy(Whole);
+            const bool bBlocked = (Whole.x != 0.0f || Whole.y != 0.0f) && Scroll.Target->ScrollOffset == Before;
+            if (bBlocked || Math::Dot(Scroll.Speed, Scroll.Speed) < kStops * kStops * DpRatio * DpRatio)
+            {
+                Scroll = FScroll();
+                return;
+            }
             RequestUpdate();
             return;
         }

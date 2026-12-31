@@ -8,6 +8,7 @@
 #include "Events/Event.h"
 #include "FileSystem/FileSystem.h"
 #include "Paths/Paths.h"
+#include "Platform/Input/PlatformInput.h"
 #include "Platform/Platform.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Log/Log.h"
@@ -65,6 +66,7 @@ namespace Lumina
 		bool			bInitialized = false;
 		bool			bTitleBarHovered = false;
 		FWindowEventGate Gate;
+		TUniquePtr<FPlatformWindowInput> PlatformInput;
 
 		EWindowMode		Mode = EWindowMode::Windowed;
 
@@ -103,6 +105,11 @@ namespace Lumina
 				return;
 			}
 
+			if (FWindowImpl* Impl = ImplFrom(Window); Impl && Impl->PlatformInput->IsMouseFromTouch())
+			{
+				return;
+			}
+
 			double xpos, ypos;
 			glfwGetCursorPos(Window, &xpos, &ypos);
 
@@ -118,7 +125,7 @@ namespace Lumina
 		void MousePosCallback(GLFWwindow* Window, double xpos, double ypos)
 		{
 			FWindowImpl* Impl = ImplFrom(Window);
-			if (Impl == nullptr)
+			if (Impl == nullptr || Impl->PlatformInput->IsMouseFromTouch())
 			{
 				return;
 			}
@@ -253,6 +260,7 @@ namespace Lumina
 
 	FWindow::~FWindow()
 	{
+		Impl->PlatformInput.Reset();
 		glfwDestroyWindow(Impl->Window);
 		glfwTerminate();
 	}
@@ -319,6 +327,12 @@ namespace Lumina
 				Show();
 			}
 
+			FPlatformWindowInput::FHandlers Handlers;
+			Handlers.TextEdit = [Window = Impl->Window](const FTextEditInput& Input) { BroadcastFrom<&FWindow::OnTextEdit>(Window, Input); };
+			Handlers.Touch = [Window = Impl->Window](const FTouchInput& Input) { BroadcastFrom<&FWindow::OnTouch>(Window, Input); };
+			Handlers.Char = [Window = Impl->Window](uint32 Codepoint) { BroadcastFrom<&FWindow::OnChar>(Window, Codepoint); };
+			Impl->PlatformInput = MakeUnique<FPlatformWindowInput>(Impl->Window, Move(Handlers));
+
 			glfwSetWindowUserPointer(Impl->Window, Impl.get());
 			glfwSetMouseButtonCallback(Impl->Window, MouseButtonCallback);
 			glfwSetCursorPosCallback(Impl->Window, MousePosCallback);
@@ -376,6 +390,16 @@ namespace Lumina
 	{
 		Impl->Gate.Release();
 		glfwPollEvents();
+	}
+
+	void FWindow::SetTextEntry(ETextEntry Entry, const FVector4& Caret)
+	{
+		Impl->PlatformInput->SetTextEntry(Entry, Caret);
+	}
+
+	void FWindow::SetTakesTouch(bool bTakes)
+	{
+		Impl->PlatformInput->SetTakesTouch(bTakes);
 	}
 
 	void FWindow::PumpLateMessages()

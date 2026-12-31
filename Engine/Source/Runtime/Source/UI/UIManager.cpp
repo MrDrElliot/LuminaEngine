@@ -43,6 +43,25 @@ namespace Lumina
         // One density independent pixel is one pixel at this height.
         constexpr float kNominalHeight = 1080.0f;
         constexpr const char* kDefaultFamily = "Lumina";
+        // Cursor styles by the names browsers know them by.
+        constexpr TPair<FStringView, EMouseCursor> kCursors[] =
+        {
+            { "default", EMouseCursor::Default }, { "arrow", EMouseCursor::Default }, { "none", EMouseCursor::None },
+            { "text", EMouseCursor::TextEditBeam }, { "vertical-text", EMouseCursor::TextEditBeam },
+            { "pointer", EMouseCursor::Hand }, { "help", EMouseCursor::Hand },
+            { "grab", EMouseCursor::GrabHand }, { "grabbing", EMouseCursor::GrabHandClosed },
+            { "crosshair", EMouseCursor::Crosshairs }, { "cross", EMouseCursor::Crosshairs }, { "cell", EMouseCursor::Crosshairs },
+            { "move", EMouseCursor::CardinalCross }, { "all-scroll", EMouseCursor::CardinalCross },
+            { "resize", EMouseCursor::ResizeSouthEast }, { "nwse-resize", EMouseCursor::ResizeSouthEast },
+            { "nw-resize", EMouseCursor::ResizeSouthEast }, { "se-resize", EMouseCursor::ResizeSouthEast },
+            { "nesw-resize", EMouseCursor::ResizeSouthWest }, { "ne-resize", EMouseCursor::ResizeSouthWest }, { "sw-resize", EMouseCursor::ResizeSouthWest },
+            { "ew-resize", EMouseCursor::ResizeLeftRight }, { "col-resize", EMouseCursor::ResizeLeftRight },
+            { "e-resize", EMouseCursor::ResizeLeftRight }, { "w-resize", EMouseCursor::ResizeLeftRight },
+            { "ns-resize", EMouseCursor::ResizeUpDown }, { "row-resize", EMouseCursor::ResizeUpDown },
+            { "n-resize", EMouseCursor::ResizeUpDown }, { "s-resize", EMouseCursor::ResizeUpDown },
+            { "not-allowed", EMouseCursor::SlashedCircle }, { "no-drop", EMouseCursor::SlashedCircle }, { "unavailable", EMouseCursor::SlashedCircle },
+            { "eyedropper", EMouseCursor::EyeDropper },
+        };
 
         // A font can be an asset as well as a plain file.
         bool ReadFont(FStringView Path, TVector<uint8>& Out)
@@ -593,5 +612,25 @@ namespace Lumina
         const FUIScreen* Screen = FindScreen(&World);
         const FUIElement* Focused = Screen ? Screen->Context.GetFocused() : nullptr;
         return Focused && Focused->Control && Focused->Control->HasValue();
+    }
+
+    EMouseCursor FUIManager::GetCursor(const CWorld& World, EMouseCursor Otherwise)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        const FUIScreen* Screen = FindScreen(&World);
+        const FName Wanted = Screen ? Screen->Context.GetCursor() : FName();
+        if (Wanted.IsNone())
+        {
+            return Otherwise;
+        }
+        const auto* Known = Algo::FindIf(kCursors, [&](const TPair<FStringView, EMouseCursor>& Entry) { return EqualsIgnoreCase(Entry.Key, *Wanted); });
+        return Known != std::end(kCursors) ? Known->Value : Otherwise;
+    }
+
+    TOptional<FVector4> FUIManager::FindCaret(const CWorld& World)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        const FUIScreen* Screen = FindScreen(&World);
+        return Screen ? Screen->Context.FindCaret() : TOptional<FVector4>();
     }
 }

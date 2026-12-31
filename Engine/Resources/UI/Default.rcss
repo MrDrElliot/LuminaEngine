@@ -19,3 +19,9 @@ td, th { display: table-cell; }
 th { font-weight: bold; }
 
 option { display: block; clip: auto; }
+
+textarea, input[type="text"], input[type="password"] { cursor: text; }
+
+/* A page that lets something scroll without a word on scrollbars still gets narrow ones. */
+scrollbarvertical { width: 12dp; }
+scrollbarhorizontal { height: 12dp; }

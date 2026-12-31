@@ -240,6 +240,8 @@ namespace Lumina
 
         (void)MainWindow->OnKey.AddMember(this, &FApplication::ForwardKey);
         (void)MainWindow->OnChar.AddMember(this, &FApplication::ForwardChar);
+        (void)MainWindow->OnTextEdit.AddMember(this, &FApplication::ForwardTextEdit);
+        (void)MainWindow->OnTouch.AddMember(this, &FApplication::ForwardTouch);
         (void)MainWindow->OnMouseButton.AddMember(this, &FApplication::ForwardMouseButton);
         (void)MainWindow->OnMouseMove.AddMember(this, &FApplication::ForwardMouseMove);
         (void)MainWindow->OnScroll.AddMember(this, &FApplication::ForwardScroll);
@@ -265,6 +267,16 @@ namespace Lumina
     void FApplication::ForwardChar(FWindow* /*Window*/, uint32 Codepoint)
     {
         EventProcessor.Dispatch<FCharInputEvent>(Codepoint);
+    }
+
+    void FApplication::ForwardTextEdit(FWindow* /*Window*/, const FTextEditInput& Input)
+    {
+        EventProcessor.Dispatch<FTextEditEvent>(Input.Text, Input.Cursor);
+    }
+
+    void FApplication::ForwardTouch(FWindow* /*Window*/, const FTouchInput& Input)
+    {
+        EventProcessor.Dispatch<FTouchEvent>(Input.Finger, Input.Phase, Input.X, Input.Y);
     }
 
     void FApplication::ForwardMouseButton(FWindow* /*Window*/, const FMouseButtonInput& Input)

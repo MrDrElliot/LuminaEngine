@@ -222,7 +222,9 @@ namespace Lumina
         NODISCARD bool Contains(FVector2 Point) const;
         NODISCARD bool Project(FVector2& Point) const;
         // Where the middle of it shows, transform included.
-        NODISCARD FVector2 MiddleOnPage() const;
+        NODISCARD FVector2 MiddleOnPage() const { return ToPage(Absolute + Box.BorderSize() * 0.5f); }
+        // Where a point of the page shows once the element's transform has moved it.
+        NODISCARD FVector2 ToPage(FVector2 Point) const;
         NODISCARD FUIElement* ScrollableAncestor();
 
         void AttributeChanged(FName Name, FStringView Old, FStringView Value);

@@ -17,6 +17,7 @@ namespace Lumina
     class CWorld;
     class FEvent;
     class FInputContext;
+    class FTouchEvent;
 
     class FInputViewport
     {
@@ -41,12 +42,17 @@ namespace Lumina
         RUNTIME_API void* GetNativeWindowHandle() const { return NativeWindowHandle; }
 
         bool RouteEvent(FEvent& Event);
+        // The caret somebody types at, in pixels of the window.
+        TOptional<FVector4> FindCaret() const;
         bool ContainsWindowPoint(int WindowX, int WindowY) const;
 
     private:
 
         bool SendKeyToPages(FEvent& Event);
         bool SendMouseToPages(FEvent& Event);
+        bool SendTouchToPages(const FTouchEvent& Event);
+        // From pixels of the picture to those pages are laid out in, which differ while the picture is stretched to its panel.
+        FVector2 PictureToPages(FVector2 Point, FVector2 PageSize) const;
 
         // The window reports moves that go nowhere, and each one would wake the UI for a frame of layout and drawing.
         FVector2 LastPageMouse{ -1.0f, -1.0f };
@@ -178,12 +184,17 @@ namespace Lumina
         FName RebindConflict;
 
         void* ResolveCursor(EMouseCursor Cursor);
+        // Tells the window whether text goes to a page and whether fingers do.
+        void ApplyTextEntry();
+        // A finger no page has any use for plays the mouse to the game.
+        bool RouteTouch(FTouchEvent& Event);
 
         // OS cursors by image path and hotspot, and the system's own by type, which the platform frees when it shuts down.
         THashMap<FString, void*> HardwareCursorImages;
         void* SystemCursors[MouseCursorTypeCount] = {};
         void* AppliedCursorWindow = nullptr;
         bool  bGameCursorApplied  = false;
+        TOptional<uint32> MouseFinger;
         int32 LastMouseWindowX    = -1;
         int32 LastMouseWindowY    = -1;
     };

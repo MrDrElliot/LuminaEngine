@@ -41,6 +41,14 @@ namespace Lumina
         NODISCARD virtual FString GetValue() const { return FString(); }
         virtual void SetValue(FStringView Value) {}
 
+        // Shows text an input method is still putting together, where Cursor counts bytes of it. Empty text takes it away again.
+        virtual bool Compose(FStringView Text, int32 Cursor) { return false; }
+        // On the page before the element's transform.
+        NODISCARD virtual bool FindCaret(FVector2& OutAt, FVector2& OutExtent) const { return false; }
+        // Both count characters, and an End below zero stands for the end of the text.
+        virtual bool SelectText(int32 Begin, int32 End) { return false; }
+        NODISCARD virtual bool FindSelection(int32& OutBegin, int32& OutEnd) const { return false; }
+
         FUIElement& Element;
     };
 }

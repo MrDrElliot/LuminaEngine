@@ -71,6 +71,11 @@ namespace Lumina
 		RUNTIME_API void SetTitleBarHovered(bool bHovered);
 		RUNTIME_API void SetCursorMode(ECursorMode Mode);
 
+		// Caret is the corner and size of where text goes next in pixels of the window, which an input method keeps its suggestions beside.
+		RUNTIME_API void SetTextEntry(ETextEntry Entry, const FVector4& Caret = FVector4(0.0f));
+		// Fingers reach OnTouch while this is on, and act as the mouse for everybody while it is off.
+		RUNTIME_API void SetTakesTouch(bool bTakes);
+
 		RUNTIME_API bool ShouldClose() const;
 		RUNTIME_API bool IsWindowMinimized() const;
 		RUNTIME_API bool IsWindowMaximized() const;
@@ -88,6 +93,8 @@ namespace Lumina
 
 		FWindowKeyDelegate         OnKey;
 		FWindowCharDelegate        OnChar;
+		FWindowTextEditDelegate    OnTextEdit;
+		FWindowTouchDelegate       OnTouch;
 		FWindowMouseButtonDelegate OnMouseButton;
 		FWindowMouseMoveDelegate   OnMouseMove;
 		FWindowScrollDelegate      OnScroll;

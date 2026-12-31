@@ -16,6 +16,7 @@ namespace Lumina
         constexpr float  kSelectedBreak = 0.4f;
         constexpr int32  kDefaultColumns = 20;
         constexpr int32  kDefaultRows = 2;
+        constexpr int32  kMostUndone = 100;
 
         bool ContinuesCharacter(char C) { return (uint8(C) & 0xC0) == 0x80; }
 
@@ -125,6 +126,14 @@ namespace Lumina
                 }
                 if (Name == Names.Value || Name == Names.Placeholder || Name == Names.Type)
                 {
+                    // Text from elsewhere leaves nothing to go back to.
+                    if (Name == Names.Value && !bEditing && Value() != Known.View())
+                    {
+                        Undone.Reset();
+                        Redone.Reset();
+                        LastEdit = EEdit::Other;
+                        bComposing = false;
+                    }
                     ShowValue();
                 }
                 else if (Name == Names.Wrap)
@@ -177,7 +186,11 @@ namespace Lumina
                 case EUIEvent::TextInput:
                     if (!Event.Has(UIControlKey) && !Event.Has(UIAltKey) && !Event.Has(UIMetaKey))
                     {
-                        Insert(Event.Text);
+                        if (bComposing)
+                        {
+                            Uncompose();
+                        }
+                        Insert(Event.Text, EEdit::Typing);
                     }
                     Event.Stop();
                     break;
@@ -187,6 +200,7 @@ namespace Lumina
                     MoveTo(Cursor, false);
                     break;
                 case EUIEvent::Blur:
+                    KeepComposed();
                     bFocused = bCaretOn = false;
                     Anchor = Cursor;
                     View->DirtyPaint();
@@ -194,6 +208,7 @@ namespace Lumina
                 case EUIEvent::MouseDown:
                     if (Event.Button == 0)
                     {
+                        KeepComposed();
                         bWordPicked = false;
                         MoveTo(CursorAt(Event.Mouse), Event.Has(UIShiftKey));
                     }
@@ -211,6 +226,55 @@ namespace Lumina
                 default:
                     break;
                 }
+            }
+
+            bool Compose(FStringView Text, int32 At) override
+            {
+                if (IsLocked() || IsPassword() || (!bComposing && Text.IsEmpty()))
+                {
+                    return bComposing;
+                }
+                if (!bComposing)
+                {
+                    Remember(EEdit::Other);
+                    ComposedFrom = Math::Min(Cursor, Anchor);
+                    ComposedTo = Math::Max(Cursor, Anchor);
+                    bComposing = true;
+                }
+                if (Text.IsEmpty())
+                {
+                    Uncompose();
+                    SendChange(Value());
+                    return true;
+                }
+                ShowComposed(Clean(Text), At);
+                return true;
+            }
+
+            bool FindCaret(FVector2& OutAt, FVector2& OutExtent) const override
+            {
+                if (IsLocked() || IsPassword() || !View)
+                {
+                    return false;
+                }
+                OutAt = View->Absolute + CaretPlace();
+                OutExtent = FVector2(CaretWidth(), LineHeight());
+                return true;
+            }
+
+            bool SelectText(int32 Begin, int32 End) override
+            {
+                const FStringView Text = Shown.View().Left(Extent());
+                Anchor = ByteOfCharacter(Text, Math::Max(Begin, 0));
+                MoveTo(End < 0 ? Extent() : ByteOfCharacter(Text, End), true);
+                return true;
+            }
+
+            bool FindSelection(int32& OutBegin, int32& OutEnd) const override
+            {
+                OutBegin = CountCharacters(Shown.View().Left(Math::Min(Cursor, Anchor)));
+                OutEnd = CountCharacters(Shown.View().Left(Math::Max(Cursor, Anchor)));
+                return true;
             }
 
             void PaintText(FUIPainter& Painter)
@@ -254,6 +318,14 @@ namespace Lumina
                         const uint32 Before = FUILineBreaker::LastCodepoint(Text.Mid(Line.Begin, Edges[Part] - Line.Begin));
                         Pen.x += Painter.Text(Run, Pen, Part == 1 ? SelectedInk : Ink, Before);
                     }
+                    const int32 LineFrom = Math::Clamp(ComposedFrom, Line.Begin, End);
+                    const int32 LineTo = Math::Clamp(ComposedTo, Line.Begin, End);
+                    if (bComposing && LineFrom < LineTo)
+                    {
+                        const float Thick = Math::Max(Math::Round(Element.Context.DpRatio), 1.0f);
+                        const float Start = PlaceOf(Line, LineFrom);
+                        Painter.Fill(FVector2(Start, Top + Height - Thick), FVector2(PlaceOf(Line, LineTo) - Start, Thick), Ink);
+                    }
                 }
                 if (bCaretOn && First == Last && !IsDisabled())
                 {
@@ -264,6 +336,15 @@ namespace Lumina
             }
 
         private:
+
+            enum class EEdit : uint8 { Other, Typing, Erasing };
+
+            struct FState
+            {
+                FString Text;
+                int32   Cursor = 0;
+                int32   Anchor = 0;
+            };
 
             // A stretch of the shown text. A break that ends the line counts to Size but not to Length.
             struct FLine
@@ -278,6 +359,8 @@ namespace Lumina
             float LineHeight() const { return Math::Round(Element.Style.Font.LineHeight); }
             FVector2 Room() const { return Element.ClientSize() - (Element.Box.PaddingSize() - Element.Box.Content); }
             bool Wraps() const { return bMultiline && Element.Attribute(Element.Context.Resources.Names.Wrap) != "nowrap"; }
+            // Can still be read and copied from while it is only locked.
+            bool IsLocked() const { return IsDisabled() || Element.FindAttribute(Element.Context.Resources.Names.ReadOnly) != nullptr; }
             bool IsPassword() const { return Element.Attribute(Element.Context.Resources.Names.Type) == "password"; }
             FStringView Value() const { return Element.Attribute(Element.Context.Resources.Names.Value); }
             // What the cursor moves through, which is nothing while a placeholder shows.
@@ -339,21 +422,96 @@ namespace Lumina
             // From a place in the shown text to the same place in the value.
             int32 ToValue(int32 At) const { return IsPassword() ? ByteOfCharacter(Value(), At) : At; }
 
-            void Replace(int32 Begin, int32 End, FStringView With)
+            // Changes the value without anybody hearing of it.
+            void Write(FStringView Text)
             {
+                bEditing = true;
+                Known = FString(Text);
+                Element.SetAttribute(Element.Context.Resources.Names.Value, Text);
+                bEditing = false;
+            }
+
+            // Letters typed or erased one after another are one step back together.
+            void Remember(EEdit Edit)
+            {
+                const bool bGoesOn = Edit != EEdit::Other && Edit == LastEdit && Cursor == EditedTo && Cursor == Anchor;
+                LastEdit = Edit;
+                Redone.Reset();
+                if (bGoesOn || (!Undone.IsEmpty() && Undone.Last().Text == Value()))
+                {
+                    return;
+                }
+                if (Undone.Num() == kMostUndone)
+                {
+                    Undone.RemoveAt(0);
+                }
+                Undone.Add({ FString(Value()), Cursor, Anchor });
+            }
+
+            void StepBack(TVector<FState>& From, TVector<FState>& Into)
+            {
+                KeepComposed();
+                if (From.IsEmpty() || IsLocked())
+                {
+                    return;
+                }
+                Into.Add({ FString(Value()), Cursor, Anchor });
+                const FState State = Move(From.Last());
+                From.Pop();
+                LastEdit = EEdit::Other;
+                Write(State.Text);
+                Anchor = Math::Min(State.Anchor, Extent());
+                MoveTo(State.Cursor, true);
+                SendChange(State.Text);
+            }
+
+            void ShowComposed(FStringView Text, int32 At)
+            {
+                const FString Old(Value());
+                FString New(Old.View().Left(ComposedFrom));
+                New.Append(Text);
+                New.Append(Old.View().Mid(ComposedTo));
+                ComposedTo = ComposedFrom + Text.Len();
+                Write(New);
+                MoveTo(ComposedFrom + Math::Clamp(At, 0, Text.Len()), false);
+            }
+
+            void Uncompose()
+            {
+                ShowComposed({}, 0);
+                bComposing = false;
+            }
+
+            // Ends the composition with whatever it shows by now.
+            void KeepComposed()
+            {
+                if (std::exchange(bComposing, false))
+                {
+                    SendChange(Value());
+                }
+            }
+
+            void Replace(int32 Begin, int32 End, FStringView With, EEdit Edit)
+            {
+                Remember(Edit);
                 const FString Old(Value());
                 const int32 From = ToValue(Begin);
                 FString New(Old.View().Left(From));
                 New.Append(With);
                 const int32 After = New.Len();
                 New.Append(Old.View().Mid(ToValue(End)));
-                Element.SetAttribute(Element.Context.Resources.Names.Value, New);
+                Write(New);
                 MoveTo(IsPassword() ? CountCharacters(New.View().Left(After)) : After, false);
+                EditedTo = Cursor;
                 SendChange(New);
             }
 
-            void Insert(FStringView Text)
+            void Insert(FStringView Text, EEdit Edit = EEdit::Other)
             {
+                if (IsLocked())
+                {
+                    return;
+                }
                 const int32 First = Math::Min(Cursor, Anchor);
                 const int32 Last = Math::Max(Cursor, Anchor);
                 FString Added = Clean(Text);
@@ -365,22 +523,25 @@ namespace Lumina
                 }
                 if (!Added.IsEmpty() || First != Last)
                 {
-                    Replace(First, Last, Added);
+                    // A new word is a step of its own.
+                    const bool bNewWord = Added == " " || Added == "\n";
+                    LastEdit = bNewWord ? EEdit::Other : LastEdit;
+                    Replace(First, Last, Added, Edit);
                 }
             }
 
             void Erase(int32 Towards)
             {
                 const int32 Other = Cursor == Anchor ? Towards : Anchor;
-                if (Other != Cursor)
+                if (Other != Cursor && !IsLocked())
                 {
-                    Replace(Math::Min(Cursor, Other), Math::Max(Cursor, Other), {});
+                    Replace(Math::Min(Cursor, Other), Math::Max(Cursor, Other), {}, Cursor == Anchor ? EEdit::Erasing : EEdit::Other);
                 }
             }
 
             void Copy() const
             {
-                if (Cursor != Anchor && Element.Context.Resources.WriteClipboard)
+                if (Cursor != Anchor && !IsPassword() && Element.Context.Resources.WriteClipboard)
                 {
                     Element.Context.Resources.WriteClipboard(Shown.View().Mid(Math::Min(Cursor, Anchor), Math::Abs(Cursor - Anchor)));
                 }
@@ -691,6 +852,21 @@ namespace Lumina
                     if (bMultiline)
                     {
                         Insert("\n");
+                        break;
+                    }
+                    SendChange(Value(), true);
+                    SubmitForm();
+                    break;
+                case EKey::Z:
+                    if (bPlainControl)
+                    {
+                        bSelect ? StepBack(Redone, Undone) : StepBack(Undone, Redone);
+                    }
+                    break;
+                case EKey::Y:
+                    if (bPlainControl)
+                    {
+                        StepBack(Redone, Undone);
                     }
                     break;
                 case EKey::A:
@@ -741,6 +917,16 @@ namespace Lumina
             // How far across the cursor tries to stay while it moves up and down.
             float          Column = 0.0f;
             double         NextBlink = 0.0;
+            TVector<FState> Undone;
+            TVector<FState> Redone;
+            // The last text this field wrote itself.
+            FString        Known;
+            int32          EditedTo = -1;
+            int32          ComposedFrom = 0;
+            int32          ComposedTo = 0;
+            EEdit          LastEdit = EEdit::Other;
+            bool           bEditing = false;
+            bool           bComposing = false;
             bool           bAtLineEnd = false;
             bool           bFocused = false;
             bool           bCaretOn = false;

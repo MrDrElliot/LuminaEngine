@@ -112,6 +112,13 @@ namespace Lumina
         bool MouseLeave();
         bool Key(EKey Key, bool bDown, uint8 Modifiers = 0);
         bool TextInput(FStringView Text);
+        // Text that an input method is still putting together, shown in the focused field until it is typed or emptied. At counts bytes of it.
+        bool TextEdit(FStringView Text, int32 At);
+        // Fingers scroll what they lie on, and the first one presses and drags like the mouse. Any number may be down at once.
+        bool TouchBegin(uint32 Finger, FVector2 At, uint8 Modifiers = 0);
+        bool TouchMove(uint32 Finger, FVector2 At, uint8 Modifiers = 0);
+        bool TouchEnd(uint32 Finger, FVector2 At, uint8 Modifiers = 0);
+        bool TouchCancel(uint32 Finger);
 
         NODISCARD FUIElement* ElementAt(FVector2 Point, const FUIElement* Ignore = nullptr);
         NODISCARD FUIElement* GetHovered() const { return Hovered; }
@@ -121,7 +128,10 @@ namespace Lumina
         // The middle of the nearest thing to press on one side of the mouse, scrolled into view.
         NODISCARD TOptional<FVector2> FindTarget(EUISide Side);
         NODISCARD bool IsUsingMouse() const { return Hovered || Pressed || Scroll.Mode == EScrollMode::Auto; }
-        NODISCARD FName GetCursor() const { return Cursor; }
+        // The cursor style under the mouse, or an arrow for the way the page scrolls by itself.
+        NODISCARD FName GetCursor() const;
+        // Where the focused field types next, as the corner and the size of its caret on the page. Nothing while no field takes text.
+        NODISCARD TOptional<FVector4> FindCaret() const;
         bool Focus(FUIElement& Element, bool bVisible = false);
         void Blur(FUIElement& Element);
         void Click(FUIElement& Element);
@@ -164,7 +174,7 @@ namespace Lumina
 
     private:
 
-        enum class EScrollMode : uint8 { None, Smooth, Auto };
+        enum class EScrollMode : uint8 { None, Smooth, Auto, Glide };
 
         struct FScroll
         {
@@ -174,8 +184,25 @@ namespace Lumina
             FVector2    Wanted{ 0.0f, 0.0f };
             FVector2    Done{ 0.0f, 0.0f };
             FVector2    Fraction{ 0.0f, 0.0f };
+            FVector2    Speed{ 0.0f, 0.0f };
             double      LastTime = 0.0;
             bool        bMoved = false;
+        };
+
+        struct FTouch
+        {
+            uint32   Finger = 0;
+            // Handle of what it scrolls.
+            uint64   Target = 0;
+            FVector2 Start{ 0.0f, 0.0f };
+            FVector2 At{ 0.0f, 0.0f };
+            // Since the speed was last worked out.
+            FVector2 Moved{ 0.0f, 0.0f };
+            FVector2 Speed{ 0.0f, 0.0f };
+            double   MovedTime = 0.0;
+            bool     bMouse = false;
+            bool     bScrolls = false;
+            bool     bUsed = false;
         };
 
         struct FListenerEntry
@@ -224,6 +251,8 @@ namespace Lumina
         bool MouseDown(int32 Button, uint8 Modifiers);
         bool MouseUp(int32 Button, uint8 Modifiers);
         void EndDrag(uint8 Modifiers);
+        void ReleasePress();
+        NODISCARD FTouch* FindTouch(uint32 Finger);
         void BeginClone(FVector2 At);
         void MoveClone();
         void AdvanceScroll();
@@ -261,6 +290,7 @@ namespace Lumina
         FChain                               PressChain;
         FChain                               DragChain;
         FScroll                              Scroll;
+        TVector<FTouch>                      Touches;
         FName                                Cursor;
         TVector<FName>                       Themes;
         bool                                 bMouseInside = false;

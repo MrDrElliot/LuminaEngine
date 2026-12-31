@@ -23,6 +23,9 @@ namespace Lumina
         WindowFocus,
 
         FileDrop,
+
+        TextEdit,
+        Touch,
     };
     
     class FEvent
@@ -160,6 +163,44 @@ namespace Lumina
         
     private:
         uint32 Codepoint;
+    };
+
+    // What an input method is putting together before any of it counts as typed. Empty once that is over.
+    class FTextEditEvent : public FEvent
+    {
+    public:
+        FTextEditEvent(FStringView InText, int32 InCursor) : Text(InText), Cursor(InCursor) {}
+
+        FStringView GetText() const { return Text; }
+        // In bytes of the text.
+        int32 GetCursor() const { return Cursor; }
+
+        EVENT_CLASS_TYPE(TextEdit)
+
+    private:
+        FString Text;
+        int32   Cursor;
+    };
+
+    enum class ETouchPhase : uint8 { Began, Moved, Ended, Canceled };
+
+    class FTouchEvent : public FEvent
+    {
+    public:
+        FTouchEvent(uint32 InFinger, ETouchPhase InPhase, float InX, float InY) : Finger(InFinger), Phase(InPhase), X(InX), Y(InY) {}
+
+        // Stays the same from when a finger comes down until it lifts.
+        uint32 GetFinger() const { return Finger; }
+        ETouchPhase GetPhase() const { return Phase; }
+        float GetX() const { return X; }
+        float GetY() const { return Y; }
+
+        EVENT_CLASS_TYPE(Touch)
+
+    private:
+        uint32      Finger;
+        ETouchPhase Phase;
+        float       X, Y;
     };
 
     class FMouseMovedEvent : public FEvent

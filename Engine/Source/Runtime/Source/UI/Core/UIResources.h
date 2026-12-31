@@ -89,6 +89,8 @@ namespace Lumina
         FName EdgeMargin{ "edge_margin" };
         FName HandleX{ "handle_x" };
         FName HandleY{ "handle_y" };
+        FName LineBreak{ "linebreak" };
+        FName ReadOnly{ "readonly" };
     };
 
     // Files, fonts and pictures shared by every page of every surface.

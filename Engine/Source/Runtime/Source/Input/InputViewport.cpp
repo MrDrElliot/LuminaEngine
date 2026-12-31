@@ -125,6 +125,18 @@ namespace Lumina
             return SendKeyToPages(Event);
         }
 
+        if (Event.IsA<FTextEditEvent>())
+        {
+            const FUIPageLock Pages;
+            FUIScreen* Screen = Pages.FindScreen(World);
+            const FTextEditEvent& Edit = Event.As<FTextEditEvent>();
+            return Screen && Screen->Context.TextEdit(Edit.GetText(), Edit.GetCursor());
+        }
+        if (Event.IsA<FTouchEvent>())
+        {
+            return SendTouchToPages(Event.As<FTouchEvent>());
+        }
+
         // A move or press outside the panel is not the UI's, while a release always goes through so a drag can finish.
         if (Event.IsA<FMouseMovedEvent>())
         {
@@ -137,6 +149,52 @@ namespace Lumina
             return ContainsWindowPoint(int(Press.GetX()), int(Press.GetY())) && SendMouseToPages(Event);
         }
         return SendMouseToPages(Event);
+    }
+
+    FVector2 FInputViewport::PictureToPages(FVector2 Point, FVector2 PageSize) const
+    {
+        const FVector2 Picture(float(Context->GetRenderTargetWidth()), float(Context->GetRenderTargetHeight()));
+        return Picture.x > 0.0f && Picture.y > 0.0f ? Point * PageSize / Picture : Point;
+    }
+
+    TOptional<FVector4> FInputViewport::FindCaret() const
+    {
+        const FUIPageLock Pages;
+        const FUIScreen* Screen = Pages.FindScreen(World);
+        const TOptional<FVector4> Caret = Screen ? Screen->Context.FindCaret() : TOptional<FVector4>();
+        if (!Caret)
+        {
+            return {};
+        }
+        const FVector2 Picture(float(Context->GetRenderTargetWidth()), float(Context->GetRenderTargetHeight()));
+        const FVector2 Scale = Picture.x > 0.0f && Picture.y > 0.0f ? Picture / Screen->Context.Size : FVector2(1.0f, 1.0f);
+        double Left, Top, Right, Bottom;
+        Context->ContextToWindow(Caret->x * Scale.x, Caret->y * Scale.y, Left, Top);
+        Context->ContextToWindow((Caret->x + Caret->z) * Scale.x, (Caret->y + Caret->w) * Scale.y, Right, Bottom);
+        return FVector4(float(Left), float(Top), float(Right - Left), float(Bottom - Top));
+    }
+
+    bool FInputViewport::SendTouchToPages(const FTouchEvent& Event)
+    {
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.FindScreen(World);
+        if (!Screen)
+        {
+            return false;
+        }
+        double X, Y;
+        Context->WindowToContext(Event.GetX(), Event.GetY(), X, Y);
+        FUIContext& UI = Screen->Context;
+        const FVector2 At = PictureToPages(FVector2(float(X), float(Y)), UI.Size);
+        const uint8 Modifiers = HeldModifiers(*Context);
+        switch (Event.GetPhase())
+        {
+        case ETouchPhase::Began:    return UI.TouchBegin(Event.GetFinger(), At, Modifiers);
+        case ETouchPhase::Moved:    return UI.TouchMove(Event.GetFinger(), At, Modifiers);
+        case ETouchPhase::Ended:    return UI.TouchEnd(Event.GetFinger(), At, Modifiers);
+        case ETouchPhase::Canceled: return UI.TouchCancel(Event.GetFinger());
+        }
+        return false;
     }
 
     bool FInputViewport::SendMouseToPages(FEvent& Event)
@@ -159,11 +217,8 @@ namespace Lumina
         const uint8 Modifiers = HeldModifiers(*Context);
         if (bMoved)
         {
-            // The picture may be stretched to the panel that pages are laid out in.
-            const FVector2 Picture(float(Context->GetRenderTargetWidth()), float(Context->GetRenderTargetHeight()));
-            const bool bSized = Picture.x > 0.0f && Picture.y > 0.0f;
             LastPageMouse = Mouse;
-            bLastPageMoveUsed = UI.MouseMove(bSized ? Mouse * UI.Size / Picture : Mouse, Modifiers);
+            bLastPageMoveUsed = UI.MouseMove(PictureToPages(Mouse, UI.Size), Modifiers);
             return bLastPageMoveUsed;
         }
         if (Event.IsA<FMouseButtonPressedEvent>())
@@ -492,6 +547,7 @@ namespace Lumina
 
         // Hover moves without any event the registry sees, so the cursor image follows it once a frame.
         ApplyActiveCursor();
+        ApplyTextEntry();
     }
 
     void FInputViewportRegistry::EndFrame()
@@ -561,8 +617,13 @@ namespace Lumina
         const bool bIsKeyEvent =
                Event.IsA<FKeyPressedEvent>()
             || Event.IsA<FKeyReleasedEvent>()
-            || Event.IsA<FCharInputEvent>();
+            || Event.IsA<FCharInputEvent>()
+            || Event.IsA<FTextEditEvent>();
 
+        if (Event.IsA<FTouchEvent>())
+        {
+            return RouteTouch(Event.As<FTouchEvent>());
+        }
         if (!bIsMouseEvent && !bIsKeyEvent)
         {
             return false;
@@ -589,6 +650,37 @@ namespace Lumina
         const bool bKeyPress = Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>();
         return bKeyPress && Target == ActiveViewport && IsGameOwningInput()
             && FInputActionMap::Get().IsKeyBound(SKey(static_cast<FKeyEvent&>(Event).GetKeyCode()), Target->GetContext());
+    }
+
+    bool FInputViewportRegistry::RouteTouch(FTouchEvent& Event)
+    {
+        const ETouchPhase Phase = Event.GetPhase();
+        const bool bBegins = Phase == ETouchPhase::Began;
+        const bool bUsed = ActiveViewport != nullptr && ActiveViewport->RouteEvent(Event);
+        if (bBegins && !bUsed && !MouseFinger)
+        {
+            MouseFinger = Event.GetFinger();
+        }
+        if (MouseFinger != Event.GetFinger())
+        {
+            return bUsed;
+        }
+
+        const FVector2 Before = GetLastMousePosition();
+        FMouseMovedEvent Move(Event.GetX(), Event.GetY(), bBegins ? 0.0f : Event.GetX() - Before.x, bBegins ? 0.0f : Event.GetY() - Before.y);
+        OnEvent(Move);
+        if (bBegins)
+        {
+            FMouseButtonPressedEvent Press(EMouseKey::ButtonLeft, Event.GetX(), Event.GetY());
+            OnEvent(Press);
+        }
+        else if (Phase != ETouchPhase::Moved)
+        {
+            MouseFinger.Reset();
+            FMouseButtonReleasedEvent Release(EMouseKey::ButtonLeft, Event.GetX(), Event.GetY());
+            OnEvent(Release);
+        }
+        return true;
     }
 
     FInputViewport* FInputViewportRegistry::ResolveMouseTarget(FEvent& Event)
@@ -736,6 +828,20 @@ namespace Lumina
         return SystemCursors[Index];
     }
 
+    void FInputViewportRegistry::ApplyTextEntry()
+    {
+        FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
+        if (Window == nullptr)
+        {
+            return;
+        }
+        void* const Shown = ActiveViewport != nullptr ? ActiveViewport->GetNativeWindowHandle() : nullptr;
+        const bool bGame = IsGameOwningInput() && (Shown == nullptr || Shown == Window->GetWindow());
+        const TOptional<FVector4> Caret = bGame ? ActiveViewport->FindCaret() : TOptional<FVector4>();
+        Window->SetTextEntry(Caret ? ETextEntry::Inline : bGame ? ETextEntry::Off : ETextEntry::System, Caret ? *Caret : FVector4(0.0f));
+        Window->SetTakesTouch(bGame && GetActiveEffectiveMouseMode() == EMouseMode::Normal);
+    }
+
     void FInputViewportRegistry::ApplyActiveCursor()
     {
         // Without a window there is no platform cursor to make, as in a headless run or a test.
@@ -757,7 +863,9 @@ namespace Lumina
         }
 
         // Set every frame rather than on change, since the editor's own UI may swap the cursor in the frame before it stands back.
-        Windowing::SetCursorForNativeWindow(Window, ResolveCursor(Owner->GetContext().GetMouseCursor()));
+        const EMouseCursor Chosen = Owner->GetContext().GetMouseCursor();
+        FUIManager* UI = FUIManager::TryGet();
+        Windowing::SetCursorForNativeWindow(Window, ResolveCursor(UI && Owner->GetWorld() ? UI->GetCursor(*Owner->GetWorld(), Chosen) : Chosen));
         AppliedCursorWindow = Window;
         bGameCursorApplied = true;
     }

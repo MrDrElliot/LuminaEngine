@@ -80,6 +80,28 @@ namespace
             return false;
         }
 
+        void Touch(ETouchPhase Phase, float X, float Y, uint32 Finger = 1)
+        {
+            FTouchEvent Event(Finger, Phase, X, Y);
+            FInputViewportRegistry::Get().OnEvent(Event);
+            Tick();
+        }
+
+        void Mouse(float X, float Y)
+        {
+            Viewport.SetWindowRect(0, 0, 1000, 1000);
+            FMouseMovedEvent Event(X, Y, 1.0f, 1.0f);
+            FInputViewportRegistry::Get().OnEvent(Event);
+            Tick();
+        }
+
+        void Compose(const char* Text, int32 Cursor)
+        {
+            FTextEditEvent Event(Text, Cursor);
+            FInputViewportRegistry::Get().OnEvent(Event);
+            Tick();
+        }
+
         static FString StyleOf(const SUIDocument& Document, const char* Id, const char* Name) { return UI::GetProperty(UI::GetElementById(Document, Id), Name); }
 
         void Press(EKey Key, bool bControl = false, bool bShift = false)
@@ -717,4 +739,130 @@ TEST_F(UIPages, ARoundBarCutsASliceOutOfItsFill)
     UI::SetElementValue(Bar, "1");
     Tick();
     EXPECT_FALSE(UI::GetProperty(Fill, "mask-image").Contains("conic")) << "a full one is whole";
+}
+
+TEST_F(UIPages, AFingerScrollsAndAnotherTaps)
+{
+    const SUIDocument Document = Show("<div id='box'><div class='row' id='first'></div><div class='row'></div><div class='row'></div><div class='row'></div></div><button id='side'></button>",
+        "div { display: block; } #box { position: absolute; left: 0px; top: 0px; width: 100px; height: 100px; overflow: hidden scroll; } .row { height: 400px; } scrollbarvertical { width: 5px; }"
+        "#side { position: absolute; left: 200px; top: 0px; width: 50px; height: 50px; }");
+    const SUIElement Box = UI::GetElementById(Document, "box");
+    int32 Rows = 0;
+    int32 Sides = 0;
+    Subsystem->AddEventHandler(UI::GetElementById(Document, "first"), "click", [&](const FUIEvent&) { ++Rows; });
+    Subsystem->AddEventHandler(UI::GetElementById(Document, "side"), "click", [&](const FUIEvent&) { ++Sides; });
+
+    Touch(ETouchPhase::Began, 40.0f, 80.0f);
+    Touch(ETouchPhase::Moved, 41.0f, 78.0f);
+    EXPECT_EQ(UI::GetScrollOffset(Box).y, 0.0f) << "a shaky finger only means to press";
+    Touch(ETouchPhase::Ended, 41.0f, 78.0f);
+    EXPECT_EQ(Rows, 1);
+
+    Touch(ETouchPhase::Began, 40.0f, 80.0f);
+    for (int32 Step = 1; Step <= 6; ++Step)
+    {
+        PlatformTime::Sleep(0.005);
+        Touch(ETouchPhase::Moved, 40.0f, 80.0f - 10.0f * float(Step));
+    }
+    const float Dragged = UI::GetScrollOffset(Box).y;
+    EXPECT_GE(Dragged, 50.0f);
+    Touch(ETouchPhase::Began, 210.0f, 10.0f, 2);
+    Touch(ETouchPhase::Ended, 210.0f, 10.0f, 2);
+    EXPECT_EQ(Sides, 1) << "a second finger presses while the first one holds";
+    Touch(ETouchPhase::Ended, 40.0f, 20.0f);
+    EXPECT_EQ(Rows, 1) << "a finger that scrolled presses nothing";
+    EXPECT_TRUE(TickUntil([&] { return UI::GetScrollOffset(Box).y > Dragged + 20.0f; })) << "it glides on";
+    Touch(ETouchPhase::Began, 40.0f, 50.0f);
+    const float Caught = UI::GetScrollOffset(Box).y;
+    PlatformTime::Sleep(0.05);
+    Tick();
+    EXPECT_EQ(UI::GetScrollOffset(Box).y, Caught) << "a finger stops it";
+    Touch(ETouchPhase::Canceled, 40.0f, 50.0f);
+}
+
+TEST_F(UIPages, AnInputMethodWritesIntoTheField)
+{
+    const SUIDocument Document = Show("<input id='field' type='text' value='ab' maxlength='6'/>", "input { display: inline-block; width: 300px; height: 20px; }");
+    const SUIElement Field = UI::GetElementById(Document, "field");
+    FString Last;
+    Subsystem->AddEventHandler(Field, "change", [&](const FUIEvent& Event) { Last = Event.Text; });
+    EXPECT_FALSE(Engine.GetUserInterface()->FindCaret(*World).IsSet());
+    UI::FocusElement(Field);
+    Press(EKey::End);
+    ASSERT_TRUE(Engine.GetUserInterface()->FindCaret(*World).IsSet());
+
+    Compose("ni", 2);
+    EXPECT_EQ(UI::GetElementValue(Field), FString("abni"));
+    EXPECT_TRUE(Last.IsEmpty()) << "nothing was typed yet";
+    Compose("nih", 1);
+    EXPECT_EQ(UI::GetElementValue(Field), FString("abnih"));
+    Type("N");
+    EXPECT_EQ(UI::GetElementValue(Field), FString("abN")) << "what is typed takes the place of what was put together";
+    EXPECT_EQ(Last, FString("abN"));
+    Compose("x", 1);
+    Compose("", 0);
+    EXPECT_EQ(UI::GetElementValue(Field), FString("abN"));
+}
+
+TEST_F(UIPages, ATextBoxStepsBackAndForward)
+{
+    const SUIDocument Document = Show("<input id='field' type='text' value=''/><input id='locked' type='text' value='keep' readonly/>", "input { display: inline-block; width: 300px; height: 20px; }");
+    const SUIElement Field = UI::GetElementById(Document, "field");
+    const auto Value = [&] { return UI::GetElementValue(Field); };
+    UI::FocusElement(Field);
+    Type("one two");
+    Press(EKey::Backspace);
+    Press(EKey::Backspace);
+    EXPECT_EQ(Value(), FString("one t"));
+    Press(EKey::Z, true);
+    EXPECT_EQ(Value(), FString("one two"));
+    Press(EKey::Z, true);
+    EXPECT_EQ(Value(), FString("one"));
+    Press(EKey::Z, true);
+    EXPECT_EQ(Value(), FString(""));
+    Press(EKey::Y, true);
+    Press(EKey::Z, true, true);
+    EXPECT_EQ(Value(), FString("one two"));
+    Type("!");
+    Press(EKey::Y, true);
+    EXPECT_EQ(Value(), FString("one two!")) << "typing leaves nothing to go forward to";
+    UI::SetElementValue(Field, "fresh");
+    Press(EKey::Z, true);
+    EXPECT_EQ(Value(), FString("fresh"));
+
+    UI::FocusElement(UI::GetElementById(Document, "locked"));
+    Type("x");
+    Press(EKey::Backspace);
+    EXPECT_EQ(UI::GetElementValue(UI::GetElementById(Document, "locked")), FString("keep"));
+}
+
+TEST_F(UIPages, ThePageChoosesTheCursor)
+{
+    Show("<div id='a'></div><div id='b'></div>", "div { position: absolute; top: 0px; width: 50px; height: 50px; } #a { left: 0px; cursor: ew-resize; } #b { left: 100px; }");
+    const auto Shown = [&] { return Engine.GetUserInterface()->GetCursor(*World, EMouseCursor::Crosshairs); };
+    Mouse(10.0f, 10.0f);
+    EXPECT_EQ(Shown(), EMouseCursor::ResizeLeftRight);
+    Mouse(110.0f, 10.0f);
+    EXPECT_EQ(Shown(), EMouseCursor::Crosshairs) << "the game's own stays where the page asks for none";
+}
+
+TEST_F(UIPages, AHandleMovesAndSizesItsWindow)
+{
+    const SUIDocument Document = Show("<div id='window'><handle id='bar' move_target='window'></handle><handle id='grip' size_target='window'></handle></div>",
+        "body { display: block; width: 1000px; height: 800px; } #window { position: absolute; left: 50px; top: 40px; width: 200px; height: 100px; } handle { position: absolute; width: 20px; height: 20px; } #bar { left: 0px; top: 0px; } #grip { right: 0px; bottom: 0px; }");
+    const auto Drag = [&](FVector2 From, FVector2 To)
+    {
+        Touch(ETouchPhase::Began, From.x, From.y);
+        Touch(ETouchPhase::Moved, (From.x + To.x) * 0.5f, (From.y + To.y) * 0.5f);
+        Touch(ETouchPhase::Moved, To.x, To.y);
+        Touch(ETouchPhase::Ended, To.x, To.y);
+        return UI::GetElementBox(UI::GetElementById(Document, "window"));
+    };
+    const FVector4 Moved = Drag(FVector2(60.0f, 50.0f), FVector2(90.0f, 70.0f));
+    EXPECT_EQ(Moved.x, 80.0f);
+    EXPECT_EQ(Moved.y, 60.0f);
+    const FVector4 Sized = Drag(FVector2(270.0f, 150.0f), FVector2(300.0f, 140.0f));
+    EXPECT_EQ(Sized.x, 80.0f);
+    EXPECT_EQ(Sized.z, 230.0f);
+    EXPECT_EQ(Sized.w, 90.0f);
 }

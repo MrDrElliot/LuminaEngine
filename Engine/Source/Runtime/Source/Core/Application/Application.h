@@ -8,6 +8,8 @@
 namespace Lumina
 {
 	struct FKeyInput;
+	struct FTextEditInput;
+	struct FTouchInput;
 	struct FWindowSpecs;
 	struct FMouseButtonInput;
 	struct FMouseMoveInput;
@@ -53,6 +55,8 @@ namespace Lumina
 
 		void ForwardKey(FWindow* Window, const FKeyInput& Input);
 		void ForwardChar(FWindow* Window, uint32 Codepoint);
+		void ForwardTextEdit(FWindow* Window, const FTextEditInput& Input);
+		void ForwardTouch(FWindow* Window, const FTouchInput& Input);
 		void ForwardMouseButton(FWindow* Window, const FMouseButtonInput& Input);
 		void ForwardMouseMove(FWindow* Window, const FMouseMoveInput& Input);
 		void ForwardScroll(FWindow* Window, const FMouseScrollInput& Input);

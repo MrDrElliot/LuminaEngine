@@ -5,6 +5,8 @@
 #include "Containers/Vector.h"
 #include "Core/Delegates/Delegate.h"
 #include "Core/Threading/Mutex.h"
+#include "Core/Templates/Optional.h"
+#include "Input/InputMode.h"
 #include "Memory/SmartPtr.h"
 #include "Renderer/RHI.h"
 #include "UI/UITypes.h"
@@ -56,6 +58,10 @@ namespace Lumina
         NODISCARD bool WantsMouse(const CWorld& World);
         // Whether somebody is typing in a page, or changing one of its controls.
         NODISCARD bool WantsKeyboard(const CWorld& World);
+        // What the page under the mouse asks for in its cursor style, or Otherwise when it leaves that to the game.
+        NODISCARD EMouseCursor GetCursor(const CWorld& World, EMouseCursor Otherwise);
+        // Corner and size of the caret in the field somebody types in, in pixels of the layout.
+        NODISCARD TOptional<FVector4> FindCaret(const CWorld& World);
 
     private:
 

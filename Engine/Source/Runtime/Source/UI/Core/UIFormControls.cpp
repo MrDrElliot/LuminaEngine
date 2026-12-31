@@ -397,11 +397,34 @@ namespace Lumina
         Element.SetAttribute(Element.Context.Resources.Names.Value, Value);
     }
 
-    void FUIFormControl::SendChange(FStringView Value)
+    void FUIFormControl::SubmitForm()
+    {
+        const FUINames& Names = Element.Context.Resources.Names;
+        FUIElement* Form = Element.Parent;
+        while (Form && !Form->Is(Names.Form))
+        {
+            Form = Form->Parent;
+        }
+        FUIElement* Button = nullptr;
+        if (Form)
+        {
+            Form->ForEachBelow([&](FUIElement& Other)
+            {
+                Button = !Button && Other.Control && Other.Attribute(Names.Type) == "submit" ? &Other : Button;
+            });
+        }
+        if (Button)
+        {
+            Element.Context.Click(*Button);
+        }
+    }
+
+    void FUIFormControl::SendChange(FStringView Value, bool bLineBreak)
     {
         FUIElementEvent Change;
         Change.Id = EUIEvent::Change;
         Change.Text = FString(Value);
+        Change.Values.Add({ Element.Context.Resources.Names.LineBreak, bLineBreak ? "1" : "0" });
         Element.Context.Dispatch(Element, Change);
     }
 

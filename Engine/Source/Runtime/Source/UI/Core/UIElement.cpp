@@ -655,14 +655,13 @@ namespace Lumina
         return true;
     }
 
-    FVector2 FUIElement::MiddleOnPage() const
+    FVector2 FUIElement::ToPage(FVector2 Point) const
     {
-        const FVector2 Middle = Absolute + Box.BorderSize() * 0.5f;
         if (!Transform)
         {
-            return Middle;
+            return Point;
         }
-        const FVector4 Shown = Transform->Matrix * FVector4(Middle.x, Middle.y, 0.0f, 1.0f);
+        const FVector4 Shown = Transform->Matrix * FVector4(Point.x, Point.y, 0.0f, 1.0f);
         return FVector2(Shown.x, Shown.y) / (Shown.w != 0.0f ? Shown.w : 1.0f);
     }
 

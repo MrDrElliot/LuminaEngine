@@ -24,7 +24,9 @@ namespace Lumina
 
         NODISCARD bool IsDisabled() const { return Element.HasPseudo(EUIPseudo::Disabled); }
         // Tells listeners and bound variables about a value the user picked.
-        void SendChange(FStringView Value);
+        void SendChange(FStringView Value, bool bLineBreak = false);
+        // Presses the submit button of the form around the control, if there is one.
+        void SubmitForm();
     };
 
     // The rail, the handle and the two arrows that scrollbars and sliders are made of.

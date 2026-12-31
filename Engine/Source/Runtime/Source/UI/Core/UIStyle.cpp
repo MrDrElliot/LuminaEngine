@@ -1326,6 +1326,13 @@ namespace Lumina
                 return ParseTile(Arguments, true, Out.Tiles.AddDefaultedGetRef());
             }
 
+            if (Name == "shader")
+            {
+                Out.Kind = EUIDecorator::Image;
+                Out.Tiles.AddDefaultedGetRef().Source = FName(Unquote(Arguments));
+                return !Arguments.IsEmpty();
+            }
+
             TVector<FStringView> Parts;
             UIStyle::SplitTopLevel(Arguments, ',', Parts);
             if (Name == "ninepatch")
