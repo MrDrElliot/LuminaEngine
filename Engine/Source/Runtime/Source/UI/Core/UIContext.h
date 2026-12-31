@@ -54,7 +54,6 @@ namespace Lumina
         FName                   ModelTo;
     };
 
-    // All pages shown on one surface, together with the pointer and the keyboard focus on it.
     // What the player holds, for the pictures of its buttons.
     struct FUIDevice
     {
@@ -66,6 +65,7 @@ namespace Lumina
         bool operator==(const FUIDevice&) const = default;
     };
 
+    // All pages shown on one surface, together with the pointer and the keyboard focus on it.
     class FUIContext
     {
     public:

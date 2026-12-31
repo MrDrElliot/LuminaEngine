@@ -439,6 +439,7 @@ namespace Lumina
     void FUIContext::Move(FUIElement& Element, FUIElement& Parent, FUIElement* Before)
     {
         FUIDocument* From = Element.Document;
+        const bool bLeadsToFocus = Element.Parent == &Parent && Parent.FocusChild == &Element;
         Element.Remove();
         if (From != Parent.Document)
         {
@@ -458,6 +459,7 @@ namespace Lumina
             });
         }
         Parent.InsertChild(&Element, Before);
+        Parent.FocusChild = bLeadsToFocus ? &Element : Parent.FocusChild;
         RequestUpdate();
     }
 

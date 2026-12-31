@@ -51,6 +51,8 @@ namespace Lumina
 
         FName Member;
         int32 Index = -1;
+        // The row that the index is of, for rows that can change places, and zero for all others.
+        uint32 Row = 0;
     };
 
     // Compiled text, value or commands of a page, shared by everything written the same way.

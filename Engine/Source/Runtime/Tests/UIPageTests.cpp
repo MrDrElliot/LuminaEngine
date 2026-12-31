@@ -1169,6 +1169,100 @@ TEST_F(UIWidgets, TypingInTheWorldStaysOutOfTheGame)
     EXPECT_TRUE(Hold(EKey::W));
 }
 
+TEST_F(UIPages, RowsWithAKeyFollowTheirItem)
+{
+    int32 Items = 0;
+    const SUIDataModel Model = Subsystem->CreateDataModel("bag", {}, {});
+    Items = UI::BindList(Model, "Items");
+    std::ignore = UI::BindListMember(Model, Items, "Id");
+    std::ignore = UI::BindScalar(Model, "Picked", EUIVarType::String);
+    std::ignore = UI::BindListMember(Model, Items, "Name");
+    const auto Fill = [&](std::initializer_list<const char*> Ids)
+    {
+        UI::ResizeList(Model, Items, int32(Ids.size()));
+        int32 Row = 0;
+        for (const char* Id : Ids)
+        {
+            UI::SetListCell(Model, Items, Row, 0, Id);
+            UI::SetListCell(Model, Items, Row++, 1, Format("item {}", Id));
+        }
+        UI::MarkListDirty(Model, Items);
+        Tick();
+    };
+    Fill({ "a", "b", "c", "d" });
+    const SUIDocument Page = Show(R"(<div id="list" data-model="bag"><b id="picked">{{ Picked }}</b><p data-for="Item, i : Items" data-key="Item.Id" data-attr-id="Item.Id" data-attr-place="i"><input type="text" value="kept"/><span data-event-click="Picked = i + ' ' + Item.Name">{{ i }} {{ Item.Name }}</span></p></div>)");
+    const auto Row = [&](const char* Id) { return UI::GetElementById(Page, Id); };
+    const auto Order = [&]
+    {
+        FString Out;
+        for (const SUIElement Each : UI::QuerySelectorAll(UI::GetElementById(Page, "list"), "p"))
+        {
+            Out.Append(UI::GetAttribute(Each, "id"));
+        }
+        return Out;
+    };
+    const SUIElement Second = Row("b");
+    const SUIElement Field = UI::QuerySelector(Second, "input");
+    UI::FocusElement(Field);
+
+    // Something new comes first, the last goes away and two change places.
+    Fill({ "x", "c", "b", "a" });
+    EXPECT_STREQ(*Order(), "xcba");
+    EXPECT_EQ(Row("b").Handle, Second.Handle);
+    EXPECT_STREQ(*UI::GetAttribute(Second, "place"), "2");
+    EXPECT_STREQ(*UI::GetInnerRml(UI::QuerySelector(Second, "span")), "2 item b");
+    EXPECT_EQ(Row("d").Handle, 0u);
+
+    // The field still has the focus, and a click is one on the row's new place.
+    Type("!");
+    EXPECT_NE(UI::GetAttribute(Field, "value").View().Find("!"), Constants::kIndexNone);
+    UI::ClickElement(UI::QuerySelector(Second, "span"));
+    Tick();
+    EXPECT_STREQ(*UI::GetInnerRml(UI::GetElementById(Page, "picked")), "2 item b");
+    EXPECT_STREQ(*UI::GetInnerRml(UI::QuerySelector(Row("c"), "span")), "1 item c");
+
+    Fill({ "b" });
+    EXPECT_STREQ(*Order(), "b");
+    EXPECT_EQ(Row("b").Handle, Second.Handle);
+    EXPECT_STREQ(*UI::GetInnerRml(UI::QuerySelector(Second, "span")), "0 item b");
+    Fill({});
+    EXPECT_STREQ(*Order(), "");
+}
+
+TEST_F(UIPages, ALongListWithKeysKeepsTheRowsInView)
+{
+    int32 Items = 0;
+    const SUIDataModel Model = MakeList("bag", 1000, Items);
+    const SUIDocument Page = Show("<div id='list' data-model='bag'><p data-for='Item, i : Items' data-key='Item.Name' data-virtual data-attr-place='i'>{{ Item.Name }}</p></div>",
+        "p { display: block; height: 20px; } #list { display: block; width: 200px; height: 200px; overflow: auto; } scrollbarvertical { width: 10px; }");
+    const SUIElement List = UI::GetElementById(Page, "list");
+    UI::ScrollToRow(List, 500, EUIScrollTo::Start);
+    Tick();
+    const auto Find = [&](FStringView Name)
+    {
+        for (const SUIElement Each : UI::QuerySelectorAll(List, "p"))
+        {
+            if (UI::GetInnerRml(Each) == Name)
+            {
+                return Each;
+            }
+        }
+        return SUIElement();
+    };
+    const SUIElement Seen = Find("Item 503");
+    ASSERT_NE(Seen.Handle, 0u);
+
+    for (int32 Row = 0; Row < 1000; ++Row)
+    {
+        UI::SetListCell(Model, Items, Row, 0, Row == 0 ? FString("New") : Format("Item {}", Row - 1));
+    }
+    UI::MarkListDirty(Model, Items);
+    Tick();
+    EXPECT_EQ(Find("Item 503").Handle, Seen.Handle);
+    EXPECT_STREQ(*UI::GetAttribute(Seen, "place"), "504");
+    EXPECT_LT(UI::QuerySelectorAll(List, "p").Num(), 40);
+}
+
 TEST_F(UIPages, APromptShowsWhatThePlayerHolds)
 {
     SInputActionDefinition Action;

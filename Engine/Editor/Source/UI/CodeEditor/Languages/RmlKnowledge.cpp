@@ -517,7 +517,7 @@ namespace Lumina::RmlKnowledge
             { "<prompt>", "The key or button an input action is bound to.", "<prompt action=\"$1\"/>\n$0" },
             { "<handle> (drag)", "A handle that drags its parent.", "<handle move_target=\"#parent\">${1:drag}</handle>\n$0" },
             { "<template> include", "Places a registered template.", "<template src=\"$1\"/>\n$0" },
-            { "Long data-for list", "A scrolling list that only builds the rows in view.", "<div style=\"overflow: auto; height: ${1:300dp};\">\n\t<div data-for=\"${2:item} : ${3:items}\" data-virtual>{{ $4 }}</div>\n</div>\n$0" },
+            { "Long data-for list", "A scrolling list that only builds the rows in view.", "<div style=\"overflow: auto; height: ${1:300dp};\">\n\t<div data-for=\"${2:item} : ${3:items}\" data-key=\"$2.${4:Id}\" data-virtual>{{ $5 }}</div>\n</div>\n$0" },
             { "data-for list", "Repeats an element for each item of a model list.", "<div data-for=\"${1:item} : ${2:items}\">{{ $3 }}</div>\n$0" },
         };
 

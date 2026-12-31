@@ -53,6 +53,7 @@ namespace Lumina
         FName DataModel{ "data-model" };
         FName DataFor{ "data-for" };
         FName DataVirtual{ "data-virtual" };
+        FName DataKey{ "data-key" };
         FName Spacer{ "spacer" };
         FName SliderProgress{ "sliderprogress" };
         FName Input{ "input" };

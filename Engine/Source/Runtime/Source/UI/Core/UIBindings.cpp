@@ -339,6 +339,18 @@ namespace Lumina
         }
     }
 
+    bool FUIModels::FBound::PointAt(uint32 Id, int32 Row)
+    {
+        bool bFound = false;
+        for (FUIPathStep& Step : Steps)
+        {
+            const bool bOfRow = Id != 0 && Step.Row == Id;
+            Step.Index = bOfRow ? Row : Step.Index;
+            bFound |= bOfRow;
+        }
+        return bFound;
+    }
+
     // Reads and writes a model from one place on a page.
     struct FUIModels::FScope final : public FUIExpression::IScope
     {
@@ -709,6 +721,19 @@ namespace Lumina
         Views[View]->Model->Variables[Bound.Variable].Readers.Add({ View, Views[View]->Serial, Part });
     }
 
+    void FUIModels::WatchAll(int32 Index)
+    {
+        const FView& View = *Views[Index];
+        for (const FBound& Place : View.Bound)
+        {
+            Watch(Index, Place, false);
+        }
+        if (View.Rows)
+        {
+            Watch(Index, View.Rows->List, !View.Rows->Key);
+        }
+    }
+
     FUIModels::FView* FUIModels::AddView(FUIElement& Element, const TSharedPtr<FUIModel>& Model, EView Kind, FName Target, FStringView Text)
     {
         TVector<FBound, 2> Bound;
@@ -736,10 +761,7 @@ namespace Lumina
         View.Model = Model;
         View.Expression = Move(Expression);
         View.Bound = Move(Bound);
-        for (const FBound& Place : View.Bound)
-        {
-            Watch(Index, Place, false);
-        }
+        WatchAll(Index);
         Element.bHasBinding = true;
         Nodes[&Element].Views.Add(Index);
         Queue(Index);
@@ -770,6 +792,7 @@ namespace Lumina
         }
         Handler->Model = Model;
         Handler->Expression = Expression;
+        KeepHandler(Element, Handler);
         // The handler may take its own element away.
         std::ignore = Context.Listen(Element, UIEvents::Find(*Event), [&Context = Context, Handler](FUIElementEvent& Sent)
         {
@@ -777,6 +800,16 @@ namespace Lumina
             FUIData Unused;
             Handler->Expression->Evaluate(Scope, Unused);
         }, bCapture, Event);
+    }
+
+    void FUIModels::KeepHandler(FUIElement& Element, const TSharedPtr<FHandler>& Handler)
+    {
+        const auto IsOfRow = [](const FBound& Place) { return Algo::AnyOf(Place.Steps, [](const FUIPathStep& Step) { return Step.Row != 0; }); };
+        if (Algo::AnyOf(Handler->Bound, IsOfRow))
+        {
+            Element.bHasBinding = true;
+            Nodes[&Element].Handlers.Add(Handler);
+        }
     }
 
     void FUIModels::AddWriter(FUIElement& Element, const TSharedPtr<FUIModel>& Model, const FView& View)
@@ -787,13 +820,17 @@ namespace Lumina
         }
         const bool bChecked = View.Kind == EView::Checked;
         const EUIEvent Event = Element.Is(Context.Resources.Names.TabSet) ? EUIEvent::TabChange : EUIEvent::Change;
-        std::ignore = Context.Listen(Element, Event, [&Context = Context, Model, Bound = View.Bound, bChecked, Handle = Element.Handle](FUIElementEvent& Sent)
+        TSharedPtr<FHandler> Handler = MakeShared<FHandler>();
+        Handler->Model = Model;
+        Handler->Bound = View.Bound;
+        KeepHandler(Element, Handler);
+        std::ignore = Context.Listen(Element, Event, [&Context = Context, Handler, bChecked, Handle = Element.Handle](FUIElementEvent& Sent)
         {
             if (!Sent.Target || Sent.Target->Handle != Handle)
             {
                 return;
             }
-            FScope Scope(Context, *Model, Bound, &Sent);
+            FScope Scope(Context, *Handler->Model, Handler->Bound, &Sent);
             FUIData Now;
             Scope.Read(0, {}, Now);
             const bool bSwitch = bChecked && !Now.IsText();
@@ -832,6 +869,17 @@ namespace Lumina
         View->Rows->Item = FName(Item.IsEmpty() ? FStringView("it") : Item);
         View->Rows->Index = FName(Index.IsEmpty() ? FStringView("it_index") : Index);
         View->Rows->List = Move(Bound[0]);
+        if (const FString* Key = Node.FindAttribute(Context.Resources.Names.DataKey))
+        {
+            // The names of a row mean something to the key for as long as it is looked up.
+            NameRow(Element, *View->Rows, 0, kEveryRow);
+            const TSharedPtr<const FUIExpression> Told = FindExpression(Element, *Key, FUIExpression::EForm::Value);
+            if (Told && ResolveAll(Element, *Model, *Told, View->Rows->KeyBound))
+            {
+                View->Rows->Key = Told;
+            }
+            Nodes[&Element].Aliases.Reset();
+        }
         if (Node.FindAttribute(Context.Resources.Names.DataVirtual))
         {
             for (uint64* Handle : { &View->Rows->Above, &View->Rows->Below })
@@ -847,7 +895,7 @@ namespace Lumina
             }
             Windows.Add({ Nodes[&Element].Views.Last(), View->Serial });
         }
-        Watch(Nodes[&Element].Views.Last(), View->Rows->List, true);
+        WatchAll(Nodes[&Element].Views.Last());
         return true;
     }
 
@@ -861,7 +909,7 @@ namespace Lumina
             return;
         }
         // Enough of them to measure, and the rest follows once it is known where they are.
-        const int32 Num = Math::Min(Math::Max(Rows.Elements.Num(), kFirstRows), Wanted);
+        const int32 Num = Math::Min(Math::Max(Rows.Shown.Num(), kFirstRows), Wanted);
         const int32 First = Math::Min(Rows.First, Wanted - Num);
         ShowRows(View, First, First + Num);
     }
@@ -869,63 +917,192 @@ namespace Lumina
     void FUIModels::ShowRows(FView& View, int32 First, int32 End)
     {
         FRows& Rows = *View.Rows;
-        const auto Drop = [&](int32 Index)
+        TVector<FRow> Old = Move(Rows.Shown);
+        TVector<bool> Taken;
+        Taken.SetNum(Old.Num());
+        THashMap<FString, int32> Places;
+        if (Rows.Key)
         {
-            if (FUIElement* Row = Context.Resolve(Rows.Elements[Index]))
+            for (int32 Index = 0; Index < Old.Num(); ++Index)
+            {
+                Places.FindOrAdd(Old[Index].Key) = Index;
+            }
+        }
+
+        TVector<int32> From;
+        THashSet<FString> Keys;
+        Rows.Shown.Reset();
+        for (int32 Index = First; Index < End; ++Index)
+        {
+            FRow& Row = Rows.Shown.AddDefaultedGetRef();
+            int32 Place = Index - Rows.First;
+            if (Rows.Key)
+            {
+                Row.Key = KeyOf(View, Index);
+                const int32* Known = Places.Find(Row.Key);
+                Place = Known ? *Known : -1;
+                if (Keys.Contains(Row.Key) && !Rows.bWarned)
+                {
+                    Rows.bWarned = true;
+                    Warn(*View.Element, Format("Two rows have the same data-key '{}'", Row.Key));
+                }
+                Keys.Add(Row.Key);
+            }
+            const bool bKnown = Old.IsValidIndex(Place) && !Taken[Place];
+            From.Add(bKnown ? Place : -1);
+            if (bKnown)
+            {
+                Taken[Place] = true;
+                Row.Element = Old[Place].Element;
+                Row.Id = Old[Place].Id;
+            }
+        }
+
+        FUIElement* Next = Rows.Below ? Context.Resolve(Rows.Below) : nullptr;
+        Next = Next ? Next : View.Element;
+        for (int32 Index = Old.Num() - 1; Index >= 0; --Index)
+        {
+            FUIElement* Row = Context.Resolve(Old[Index].Element);
+            if (Row && Taken[Index])
+            {
+                Next = Row;
+            }
+            else if (Row)
             {
                 Context.Destroy(*Row);
             }
-            Rows.Elements.RemoveAt(Index);
-        };
-        while (!Rows.Elements.IsEmpty() && Rows.End() > End)
-        {
-            Drop(Rows.Elements.Num() - 1);
         }
-        while (!Rows.Elements.IsEmpty() && Rows.First < First)
-        {
-            Drop(0);
-            ++Rows.First;
-        }
-        Rows.First = Rows.Elements.IsEmpty() ? First : Rows.First;
 
-        FUIElement* Behind = Rows.Below ? Context.Resolve(Rows.Below) : View.Element;
-        const auto Make = [&](int32 Index, FUIElement* Before)
+        for (int32 Index = First; Index < End; ++Index)
         {
-            BuildingRows = &Rows;
-            BuildingRow = Index;
-            FUIElement* Row = Context.Build(*View.Element->Parent, *Rows.Node, Rows.Owner, Before ? Before : View.Element);
-            BuildingRows = nullptr;
-            return Row;
+            FRow& Row = Rows.Shown[Index - First];
+            const int32 Place = From[Index - First];
+            if (Place < 0)
+            {
+                Row.Id = Rows.Key ? ++LastRowId : 0;
+                BuildingRows = &Rows;
+                BuildingRow = Index;
+                BuildingId = Row.Id;
+                const FUIElement* Made = Context.Build(*View.Element->Parent, *Rows.Node, Rows.Owner, Next);
+                BuildingRows = nullptr;
+                Row.Element = Made ? Made->Handle : 0;
+                continue;
+            }
+            FUIElement* Element = Context.Resolve(Row.Element);
+            if (!Element)
+            {
+                continue;
+            }
+            if (Element == Next)
+            {
+                Next = Element->Next;
+            }
+            else
+            {
+                Context.Move(*Element, *Element->Parent, Next);
+            }
+            if (Place + Rows.First != Index)
+            {
+                PointRowAt(*Element, Row.Id, Index);
+            }
+        }
+        Rows.First = First;
+    }
+
+    FString FUIModels::KeyOf(FView& View, int32 Row)
+    {
+        FRows& Rows = *View.Rows;
+        for (FBound& Place : Rows.KeyBound)
+        {
+            Place.PointAt(kEveryRow, Row);
+        }
+        FScope Scope(Context, *View.Model, Rows.KeyBound);
+        FUIData Key;
+        Rows.Key->Evaluate(Scope, Key);
+        return Key.AsText();
+    }
+
+    void FUIModels::NameRow(FUIElement& Element, const FRows& Rows, int32 Row, uint32 Id)
+    {
+        Element.bHasBinding = true;
+        FNode& Entry = Nodes[&Element];
+        FBound Item = Rows.List;
+        Item.Steps.Add({ FName(), Row, Id });
+        Entry.Aliases.Add({ Rows.Item, Move(Item) });
+        FBound Index;
+        Index.Variable = FBound::kNumber;
+        Index.Steps.Add({ FName(), Row, Id });
+        Entry.Aliases.Add({ Rows.Index, Move(Index) });
+    }
+
+    void FUIModels::PointRowAt(FUIElement& Element, uint32 Id, int32 Row)
+    {
+        const auto PointAll = [&](TVector<FBound, 2>& Bound)
+        {
+            bool bMoved = false;
+            for (FBound& Place : Bound)
+            {
+                bMoved |= Place.PointAt(Id, Row);
+            }
+            return bMoved;
         };
-        for (FUIElement* Before = Rows.Elements.IsEmpty() ? nullptr : Context.Resolve(Rows.Elements[0]); Before && Rows.First > First;)
+        Element.ForEachBelow([&](FUIElement& Below)
         {
-            Before = Make(Rows.First - 1, Before);
-            Rows.Elements.Insert(Before ? Before->Handle : 0, 0);
-            --Rows.First;
-        }
-        while (Rows.End() < End)
-        {
-            const FUIElement* Row = Make(Rows.End(), Behind);
-            Rows.Elements.Add(Row ? Row->Handle : 0);
-        }
+            FNode* Node = Below.bHasBinding ? Nodes.Find(&Below) : nullptr;
+            if (!Node)
+            {
+                return;
+            }
+            for (FAlias& Alias : Node->Aliases)
+            {
+                Alias.Means.PointAt(Id, Row);
+            }
+            for (const TSharedPtr<FHandler>& Handler : Node->Handlers)
+            {
+                PointAll(Handler->Bound);
+            }
+            for (const int32 Index : Node->Views)
+            {
+                FView& View = *Views[Index];
+                bool bMoved = PointAll(View.Bound);
+                if (View.Rows)
+                {
+                    bMoved |= View.Rows->List.PointAt(Id, Row);
+                    PointAll(View.Rows->KeyBound);
+                }
+                if (!bMoved)
+                {
+                    continue;
+                }
+                // Those that watched the old place are dropped with the old serial.
+                const uint32 Before = View.Serial++;
+                for (TPair<int32, uint32>& Window : Windows)
+                {
+                    Window.Value = Window.Key == Index && Window.Value == Before ? View.Serial : Window.Value;
+                }
+                WatchAll(Index);
+                View.bQueued = false;
+                Queue(Index);
+            }
+        });
     }
 
     bool FUIModels::MeasureRows(const FView& View, int32& OutAcross, float& OutPitch, float& OutTop) const
     {
         const FRows& Rows = *View.Rows;
-        const FUIElement* Top = Rows.Elements.IsEmpty() ? nullptr : Context.Resolve(Rows.Elements[0]);
-        const FUIElement* Last = Top ? Context.Resolve(Rows.Elements.Last()) : nullptr;
+        const FUIElement* Top = Rows.Shown.IsEmpty() ? nullptr : Context.Resolve(Rows.Shown[0].Element);
+        const FUIElement* Last = Top ? Context.Resolve(Rows.Shown.Last().Element) : nullptr;
         if (!Last)
         {
             return false;
         }
         const auto IsLevel = [Top](const FUIElement* Row) { return Row && Math::Abs(Row->Absolute.y - Top->Absolute.y) < 0.5f; };
         OutAcross = 1;
-        while (OutAcross < Rows.Elements.Num() && IsLevel(Context.Resolve(Rows.Elements[OutAcross])))
+        while (OutAcross < Rows.Shown.Num() && IsLevel(Context.Resolve(Rows.Shown[OutAcross].Element)))
         {
             ++OutAcross;
         }
-        const int32 Lines = (Rows.Elements.Num() + OutAcross - 1) / OutAcross;
+        const int32 Lines = (Rows.Shown.Num() + OutAcross - 1) / OutAcross;
         OutPitch = Lines > 1 ? (Last->Absolute.y - Top->Absolute.y) / float(Lines - 1) : Top->Box.MarginSize().y;
         OutTop = Top->Absolute.y - Top->Box.Margin[UITop] - float(Rows.First / OutAcross) * OutPitch;
         return OutPitch >= 1.0f;
@@ -985,7 +1162,10 @@ namespace Lumina
         };
         Fill(*Above, First / Across, First);
         Fill(*Below, Lines - (End + Across - 1) / Across, Total - End);
-        ShowRows(View, First, End);
+        if (First != Rows.First || End != Rows.End())
+        {
+            ShowRows(View, First, End);
+        }
         return bChanged;
     }
 
@@ -1018,7 +1198,7 @@ namespace Lumina
         const FRows& Rows = *View.Rows;
         if (Row >= Rows.First && Row < Rows.End())
         {
-            return Context.Resolve(Rows.Elements[Row - Rows.First]);
+            return Context.Resolve(Rows.Shown[Row - Rows.First].Element);
         }
         int32 Across;
         float Pitch;
@@ -1041,15 +1221,7 @@ namespace Lumina
         const bool bRow = BuildingRows && BuildingRows->Node == &Node;
         if (bRow)
         {
-            Element.bHasBinding = true;
-            FNode& Entry = Nodes[&Element];
-            FBound Item = BuildingRows->List;
-            Item.Steps.Add({ FName(), BuildingRow });
-            Entry.Aliases.Add({ BuildingRows->Item, Move(Item) });
-            FBound Index;
-            Index.Variable = FBound::kNumber;
-            Index.Steps.Add({ FName(), BuildingRow });
-            Entry.Aliases.Add({ BuildingRows->Index, Move(Index) });
+            NameRow(Element, *BuildingRows, BuildingRow, BuildingId);
             BuildingRows = nullptr;
         }
         const FString* Rows = bRow ? nullptr : Node.FindAttribute(Names.DataFor);
