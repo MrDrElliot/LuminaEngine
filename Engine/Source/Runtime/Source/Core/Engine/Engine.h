@@ -90,6 +90,9 @@ namespace Lumina
         NODISCARD RUNTIME_API bool IsCloseRequested() const { return bCloseRequested; }
         
         RUNTIME_API FProjectLoadedDelegate& GetProjectLoadedDelegate() { return OnProjectLoaded; }
+
+        // The project's assets can be found and none of them has loaded yet, so a content pack may still replace any.
+        TMulticastDelegate<void> OnProjectContentFound;
         
         NODISCARD RUNTIME_API FStringView GetProjectName() const { return ProjectName; }
         NODISCARD RUNTIME_API FStringView GetProjectPath() const { return ProjectPath; }

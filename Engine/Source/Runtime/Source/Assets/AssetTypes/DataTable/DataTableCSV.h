@@ -40,6 +40,9 @@ namespace Lumina
          *  untouched. Individual bad cells are reported and skipped, not fatal. */
         RUNTIME_API FDataTableCSVResult ImportText(CDataTable* Table, FStringView Text);
 
+        // Adds the rows Table lacks, each a copy of the row its Like column names if any, and changes the ones it has only where Text fills a cell.
+        RUNTIME_API FDataTableCSVResult MergeText(CDataTable* Table, FStringView Text);
+
         /** Round-trips ImportText. Columns are RowStruct's text-convertible properties in declared
          *  order; non-convertible properties are omitted since a CSV cell cannot represent them. */
         RUNTIME_API FString ExportText(const CDataTable* Table);

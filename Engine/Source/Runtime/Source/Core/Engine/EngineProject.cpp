@@ -490,6 +490,7 @@ namespace Lumina
         RefreshWindowTitle();
         ApplyProjectIcon();
         ApplyUserSettings();
+        OnProjectContentFound.Broadcast();
         LoadStartupMap();
 
         OnProjectLoaded.Broadcast();

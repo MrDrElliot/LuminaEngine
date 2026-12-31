@@ -12,6 +12,7 @@ namespace Lumina::DataTableCSV
     {
         // The count still reflects reality, and only the listing is capped.
         constexpr int32 GMaxReportedErrors = 32;
+        constexpr FStringView kLikeColumn = "Like";
 
         /** One parsed record. Fields keep their order; a short row simply has fewer of them. */
         using FCSVRecord = TVector<FString>;
@@ -182,7 +183,7 @@ namespace Lumina::DataTableCSV
         }
     }
 
-    FDataTableCSVResult ImportText(CDataTable* Table, FStringView Text)
+    static FDataTableCSVResult ReadRows(CDataTable* Table, FStringView Text, bool bOntoExisting)
     {
         FDataTableCSVResult Result;
 
@@ -217,9 +218,16 @@ namespace Lumina::DataTableCSV
         ColumnProperties.Add(nullptr);
 
         THashSet<FName> MatchedProperties;
+        int32 LikeColumn = Constants::kIndexNone;
         for (int32 Col = 1; Col < Header.Num(); ++Col)
         {
             const FString ColumnName = Trim(Header[Col]);
+            if (bOntoExisting && ColumnName == kLikeColumn && RowStruct->GetProperty(FName(ColumnName)) == nullptr)
+            {
+                LikeColumn = Col;
+                ColumnProperties.Add(nullptr);
+                continue;
+            }
             FProperty* Property = ColumnName.IsEmpty() ? nullptr : RowStruct->GetProperty(FName(ColumnName));
 
             if (Property != nullptr && !Reflection::IsTextConvertible(Property))
@@ -255,7 +263,16 @@ namespace Lumina::DataTableCSV
 
         // A parse that dies partway must not leave the asset holding half of two files.
         TVector<SDataTableRow> NewRows;
-        NewRows.Reserve(Records.Num() - 1);
+        THashMap<FName, int32> Known;
+        if (bOntoExisting)
+        {
+            NewRows = Table->Rows;
+            for (int32 Index = 0; Index < NewRows.Num(); ++Index)
+            {
+                Known.Add(NewRows[Index].Name, Index);
+            }
+        }
+        NewRows.Reserve(NewRows.Num() + Records.Num() - 1);
         THashSet<FName> SeenNames;
 
         for (int32 RecordIndex = 1; RecordIndex < Records.Num(); ++RecordIndex)
@@ -286,9 +303,23 @@ namespace Lumina::DataTableCSV
             }
             SeenNames.Add(RowName);
 
-            SDataTableRow& Row = NewRows.EmplaceGetRef();
-            Row.Name = RowName;
-            Row.Value.InitializeAs(RowStruct);
+            const int32* const Existing = Known.Find(RowName);
+            const FString Like = Existing == nullptr && Record.IsValidIndex(LikeColumn) ? Trim(Record[LikeColumn]) : FString();
+            const int32* const Pattern = Like.IsEmpty() ? nullptr : Known.Find(FName(Like));
+            if (!Like.IsEmpty() && Pattern == nullptr && Result.Errors.Num() < GMaxReportedErrors)
+            {
+                Result.Errors.Add(Format("Line {}: there is no row '{}' to be like.", (int32)RecordIndex + 1, Like));
+            }
+            SDataTableRow& Row = Existing != nullptr ? NewRows[*Existing] : NewRows.EmplaceGetRef();
+            if (Existing == nullptr)
+            {
+                Row.Name = RowName;
+                Row.Value.InitializeAs(RowStruct);
+                if (Pattern != nullptr)
+                {
+                    Row.Value = NewRows[*Pattern].Value;
+                }
+            }
 
             void* RowMemory = Row.Value.GetMutableMemory();
 
@@ -303,6 +334,10 @@ namespace Lumina::DataTableCSV
                 }
 
                 const FString Cell = Trim(Record[Col]);
+                if (bOntoExisting && Cell.IsEmpty())
+                {
+                    continue;
+                }
                 if (!Reflection::FromText(Property, RowMemory, Cell))
                 {
                     if (Result.Errors.Num() < GMaxReportedErrors)
@@ -327,6 +362,16 @@ namespace Lumina::DataTableCSV
         Table->Rows = Move(NewRows);
         Result.bSucceeded = true;
         return Result;
+    }
+
+    FDataTableCSVResult ImportText(CDataTable* Table, FStringView Text)
+    {
+        return ReadRows(Table, Text, false);
+    }
+
+    FDataTableCSVResult MergeText(CDataTable* Table, FStringView Text)
+    {
+        return ReadRows(Table, Text, true);
     }
 
     FString ExportText(const CDataTable* Table)
