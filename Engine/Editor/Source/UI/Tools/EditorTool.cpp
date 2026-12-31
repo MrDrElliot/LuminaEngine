@@ -915,7 +915,7 @@ namespace Lumina
 
         ViewportPanel.bFocused = ImGui::IsWindowFocused();
         // A click that picks an element of a page is not one for the world.
-        const FUIInspector* PageInspector = ToolContext->GetPageInspector();
+        const FUIInspector* PageInspector = ToolContext != nullptr ? ToolContext->GetPageInspector() : nullptr;
         ViewportPanel.bPicksElement = PageInspector != nullptr && PageInspector->IsPicking();
         ViewportPanel.bHovered = ImGui::IsWindowHovered() && !ViewportPanel.bPicksElement;
         UpdateViewportInput(UpdateContext);
