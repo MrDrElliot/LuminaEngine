@@ -39,8 +39,10 @@ void RequestPages(uint Level, float3 WorldPos)
         for (int x = Lo.x; x <= Hi.x; ++x)
         {
             const uint Index = VirtualShadowPageIndex(Level, Lv.PageOrigin + int2(x, y));
+            // Voted on by every lane, since a short circuit would leave the first lane's page out of what the others compare.
+            const bool bWaveAgrees = WaveActiveAllEqual(Index);
             // Identical stores from every pixel of the page, so no atomic is needed, and a wave writes each page once.
-            if (WaveIsFirstLane() || !WaveActiveAllEqual(Index))
+            if (WaveIsFirstLane() || !bWaveAgrees)
             {
                 Pass().Pages.At(Index).LastRequested = Pass().Frame;
             }

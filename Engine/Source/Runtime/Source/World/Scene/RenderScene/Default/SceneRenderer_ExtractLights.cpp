@@ -647,7 +647,7 @@ namespace Lumina
     }
 
     void FDefaultSceneRenderer::ProcessVirtualSunShadow(const SDirectionalLightComponent& DirectionalLight, const FVector3& LightDir,
-                                                        const FVector3& ShadowUp, FLightShadowData* ShadowData, int32 ShadowDataBase, float ShadowFar)
+                                                        FLightShadowData* ShadowData, int32 ShadowDataBase, float ShadowFar)
     {
         FFrameData& Frame     = *ExtractFrame;
         auto& LightData       = Frame.Lighting.LightData;
@@ -671,13 +671,19 @@ namespace Lumina
         Placement.Frame = Placement.Frame + 1u == 0u ? 1u : Placement.Frame + 1u;
 
         // Any turn of the sun moves every texel, and a new pool holds nothing.
-        const bool bLightMoved = !Placement.bPlaced || Math::Length(LightDir - Placement.LightDir) > 1e-6f;
+        const bool bLightMoved = !Placement.bPlaced || SunShadow::HasSunTurned(Placement.LightDir, LightDir);
+        Placement.LightDir = bLightMoved ? LightDir : Placement.LightDir;
+        const FVector3 PagesDir = Placement.LightDir;
+        // LookAt degenerates when the light runs along the up axis, as a noon sun overhead does.
+        const FVector3 PagesUp = Math::Abs(Math::Dot(Math::Normalize(PagesDir), FViewVolume::UpAxis)) > 0.9f
+            ? FVector3(1.0f, 0.0f, 0.0f)
+            : FViewVolume::UpAxis;
         const bool bPoolMoved  = Placement.PoolPages != RoundedPool;
         const float MinHalfDepth = Math::Max(DirectionalLight.ShadowCasterReach, 1.0f);
         const FVector3 Camera = Frame.RenderView.GetViewPosition();
         for (int32 Level = 0; Level < (int32)VSM_MAX_LEVELS; ++Level)
         {
-            const SunShadow::FVirtualShadowLevelBox Box = SunShadow::MakeVirtualShadowLevel(Camera, Level, MinHalfDepth, LightDir, ShadowUp, Frame.Origin.Value);
+            const SunShadow::FVirtualShadowLevelBox Box = SunShadow::MakeVirtualShadowLevel(Camera, Level, MinHalfDepth, PagesDir, PagesUp, Frame.Origin.Value);
             FVirtualShadowLevelGPU& GPU = Virtual.Levels[Level];
             GPU.ViewProjection = Box.ViewProjection;
             GPU.PageOrigin     = Box.PageOrigin;
@@ -693,7 +699,6 @@ namespace Lumina
                 ShadowData[Level / 6].ViewProjection[Level % 6] = Box.ViewProjection;
             }
         }
-        Placement.LightDir  = LightDir;
         Placement.PoolPages = RoundedPool;
         Placement.bPlaced   = true;
 
@@ -841,12 +846,7 @@ namespace Lumina
             .LocalFilterRadiusTexels = Filter.LocalRadiusTexels,
         };
 
-        // LookAt degenerates when the light runs along the up axis, as a noon sun overhead does.
-        const FVector3 LightDir = Light.Direction;
-        const FVector3 ShadowUp = Math::Abs(Math::Dot(Math::Normalize(LightDir), FViewVolume::UpAxis)) > 0.9f
-            ? FVector3(1.0f, 0.0f, 0.0f)
-            : FViewVolume::UpAxis;
-        ProcessVirtualSunShadow(DirectionalLight, LightDir, ShadowUp, ShadowData, (int32)ShadowSlot, ShadowFar);
+        ProcessVirtualSunShadow(DirectionalLight, Light.Direction, ShadowData, (int32)ShadowSlot, ShadowFar);
 
         // The commit appends the local lights' requests after this one, and runs only once this node is done.
         if (DirectionalLight.LightFunctionMaterial.Get() != nullptr)

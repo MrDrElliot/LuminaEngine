@@ -24,6 +24,12 @@ namespace Lumina::SunShadow
         return (int32)std::ceil(std::log2(Math::Max(Distance * FootprintScale, 1e-8f)));
     }
 
+    // Whether the sun has left the direction the cached pages were drawn for, however slowly it got there.
+    inline bool HasSunTurned(const FVector3& PagesDir, const FVector3& LightDir)
+    {
+        return Math::Length(LightDir - PagesDir) > 1e-6f;
+    }
+
     struct FVirtualShadowLevelBox
     {
         FMatrix4    ViewProjection = FMatrix4(1.0f);

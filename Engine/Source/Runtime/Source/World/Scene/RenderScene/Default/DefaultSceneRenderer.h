@@ -1666,7 +1666,7 @@ namespace Lumina
         void ProcessAreaLight(uint32 Slot, const SAreaLightComponent& AreaLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch);
         void ProcessDirectionalLight(const SDirectionalLightComponent& DirectionalLight, const FSkyLightInputs& Sky);
         // Places the sun's virtual shadow levels around the camera and decides which of them lost their cached pages.
-        void ProcessVirtualSunShadow(const SDirectionalLightComponent& DirectionalLight, const FVector3& LightDir, const FVector3& ShadowUp,
+        void ProcessVirtualSunShadow(const SDirectionalLightComponent& DirectionalLight, const FVector3& LightDir,
                                      FLightShadowData* ShadowData, int32 ShadowDataBase, float ShadowFar);
 
         void AllocateShadowTiles();

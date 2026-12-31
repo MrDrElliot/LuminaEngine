@@ -36,6 +36,24 @@ TEST(SunShadowMath, VirtualLevelKeepsItsTexelsWhileTheCameraMoves)
     }
 }
 
+TEST(SunShadowMath, ASunTooSlowToSeeInOneFrameStillTurnsThePages)
+{
+    FVector3 PagesDir(0.0f, 1.0f, 0.0f);
+    int32 Turns = 0;
+    for (int32 Frame = 1; Frame <= 1000; ++Frame)
+    {
+        const float Angle = 2e-7f * (float)Frame;
+        const FVector3 LightDir(std::sin(Angle), std::cos(Angle), 0.0f);
+        if (SunShadow::HasSunTurned(PagesDir, LightDir))
+        {
+            PagesDir = LightDir;
+            ++Turns;
+        }
+        EXPECT_LT(Math::Length(LightDir - PagesDir), 2e-6f);
+    }
+    EXPECT_GT(Turns, 100);
+}
+
 TEST(SunShadowMath, VirtualLevelCentersTheCameraWithinAPage)
 {
     const FVector3 LightDir = Math::Normalize(FVector3(-0.4f, 0.7f, 0.2f));
