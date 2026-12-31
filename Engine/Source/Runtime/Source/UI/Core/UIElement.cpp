@@ -562,6 +562,11 @@ namespace Lumina
         for (FUIElement* Element = this; Element; Element = Element->Parent)
         {
             Element->bLayoutDirty = true;
+            if (Element->bOnTop)
+            {
+                Element->DirtyOffsets();
+                return;
+            }
             // Nothing inside of what is not displayed can be seen, and it is laid out in full once it is.
             if (Element->bStyled && Element->Style.Box.Display == EUIDisplay::None)
             {
@@ -640,7 +645,7 @@ namespace Lumina
             default:                  return Start >= 0.0f && End <= 0.0f ? 0.0f : Math::Abs(Start) < Math::Abs(End) ? Start : End;
             }
         };
-        for (FUIElement* Outer = Parent; Outer; Outer = Outer->Parent)
+        for (FUIElement* Outer = bOnTop ? nullptr : Parent; Outer; Outer = Outer->bOnTop ? nullptr : Outer->Parent)
         {
             const bool bX = Outer->Style.Box.OverflowX >= EUIOverflow::Auto;
             const bool bY = Outer->Style.Box.OverflowY >= EUIOverflow::Auto;

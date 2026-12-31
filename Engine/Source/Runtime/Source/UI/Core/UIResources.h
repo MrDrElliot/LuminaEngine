@@ -115,6 +115,17 @@ namespace Lumina
         FName Numeric{ "numeric" };
         FName Locked{ "locked" };
         FName On{ "on" };
+        FName Popup{ "popup" };
+        FName Tooltip{ "tooltip" };
+        FName TooltipSide{ "tooltip-side" };
+        FName Side{ "side" };
+        FName Align{ "align" };
+        FName Trigger{ "trigger" };
+        FName Delay{ "delay" };
+        FName Follow{ "follow" };
+        FName Open{ "open" };
+        FName Closes{ "closes" };
+        FName Placed{ "placed" };
     };
 
     // Files, fonts and pictures shared by every page of every surface.

@@ -6,6 +6,7 @@
 #include "UI/Core/UILayout.h"
 #include "UI/Core/UIPainter.h"
 #include "UI/Core/UIPlacement.h"
+#include "UI/Core/UIPopup.h"
 #include "UI/Core/UIResources.h"
 #include "UI/Core/UIStylePass.h"
 
@@ -725,6 +726,10 @@ namespace Lumina
         if (Element.Is(Names.Label))
         {
             return MakeUnique<FLabel>(Element);
+        }
+        if (Element.Is(Names.Popup) || Element.Is(Names.Tooltip))
+        {
+            return MakeUnique<FUIPopup>(Element, Element.Is(Names.Tooltip));
         }
         if (Element.Is(Names.Prompt))
         {

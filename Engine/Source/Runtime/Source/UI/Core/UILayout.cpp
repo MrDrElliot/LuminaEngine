@@ -1039,7 +1039,7 @@ namespace Lumina
                 TVector<FUIElement*, 16> Children;
                 for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
                 {
-                    if (!Child->bInternal)
+                    if (!Child->IsApart())
                     {
                         Children.Add(Child);
                     }
@@ -1089,7 +1089,7 @@ namespace Lumina
                 }
                 for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
                 {
-                    if (!Child->bInternal && !FormatChild(Block, *Child))
+                    if (!Child->IsApart() && !FormatChild(Block, *Child))
                     {
                         return false;
                     }
@@ -1174,7 +1174,7 @@ namespace Lumina
                 const int32 Item = AddInline(Block, Child, BuildBox(Child, ContainingBlock(Block, Child.Style.Box.Position).Size, EBoxRole::Inline), 0.0f);
                 for (FUIElement* Inner = Child.FirstChild; Inner; Inner = Inner->Next)
                 {
-                    if (!Inner->bInternal && !FormatChild(Block, *Inner))
+                    if (!Inner->IsApart() && !FormatChild(Block, *Inner))
                     {
                         return false;
                     }
@@ -2073,7 +2073,7 @@ namespace Lumina
             static bool IsItem(FContainer& Container, FUIElement& Child)
             {
                 const FUIBoxStyle& Style = Child.Style.Box;
-                if (Child.bInternal || (!Child.bText && Style.Display == EUIDisplay::None))
+                if (Child.IsApart() || (!Child.bText && Style.Display == EUIDisplay::None))
                 {
                     return false;
                 }
@@ -3253,7 +3253,7 @@ namespace Lumina
                 int32 Column = 0;
                 for (FUIElement* Cell : Cells)
                 {
-                    if (Cell->bText || Cell->bInternal || Cell->Style.Box.Display != EUIDisplay::TableCell)
+                    if (Cell->bText || Cell->IsApart() || Cell->Style.Box.Display != EUIDisplay::TableCell)
                     {
                         continue;
                     }
@@ -3312,7 +3312,7 @@ namespace Lumina
                 };
                 for (FUIElement* Child = Table.Element->FirstChild; Child; Child = Child->Next)
                 {
-                    if (Child->bText || Child->bInternal)
+                    if (Child->bText || Child->IsApart())
                     {
                         continue;
                     }
@@ -3514,6 +3514,13 @@ namespace Lumina
             FUILayoutOutput Out;
             Formatter.Format(Window, Root, nullptr, false, true, false, Out);
             Formatter.FinishScrolling();
+        }
+        for (FUIElement* Element : Document.OnTop)
+        {
+            if (Element->bLayoutDirty)
+            {
+                Format(*Element, Document.Context.Size);
+            }
         }
         const FUIBoxStyle& Style = Root.Style.Box;
         const FVector2 Size = Document.Context.Size;

@@ -27,6 +27,8 @@ namespace Lumina
         TVector<FUIClipArea>                     Clips;
         TVector<FUIClipMask>                     ClipMasks;
         TVector<FUIElement*>                     Animated;
+        // What is open over the page, the newest last.
+        TVector<FUIElement*>                     OnTop;
         // Elements with behavior, which get a turn every update.
         TVector<FUIElement*>                     Controls;
         // A page may be told to use one model under the name of another.
@@ -140,6 +142,7 @@ namespace Lumina
         NODISCARD FUIElement* ElementAt(FVector2 Point, const FUIElement* Ignore = nullptr);
         NODISCARD FUIElement* GetHovered() const { return Hovered; }
         NODISCARD FUIElement* GetFocused() const { return Focused; }
+        NODISCARD FVector2 GetMouse() const { return Mouse; }
         // Whether the mouse is over something it can press or drag.
         NODISCARD bool IsOverTarget() const;
         using FRanked = TVector<TPair<float, FUIElement*>>;
@@ -258,6 +261,17 @@ namespace Lumina
             uint32      Generation = 1;
         };
 
+        // The one tooltip that shows the tooltip attribute of whatever is pointed at.
+        struct FTip
+        {
+            uint64  Element = 0;
+            uint64  Owner = 0;
+            // Less than zero once a press took it away, until something else is pointed at.
+            double  ShowAt = 0.0;
+            double  HiddenAt = -1.0;
+            FString Text;
+        };
+
         struct FQueuedEvent
         {
             uint64   Target = 0;
@@ -294,6 +308,13 @@ namespace Lumina
         NODISCARD FTouch* FindTouch(uint32 Finger);
         void BeginClone(FVector2 At);
         void MoveClone();
+        NODISCARD FUIElement* FindTipOwner() const;
+        void UpdateTip();
+        void HideTip();
+        // Closes every popup a press outside of it takes away.
+        void DismissBeside(const FUIElement* PressedOn);
+        // Returns whether Escape closed a popup that does not hold the focus.
+        bool DismissNewest();
         void AdvanceScroll();
         void ScrollTargetBy(FVector2 Distance);
 
@@ -331,6 +352,7 @@ namespace Lumina
         FChain                               PressChain;
         FChain                               DragChain;
         FScroll                              Scroll;
+        FTip                                 Tip;
         TVector<FTouch>                      Touches;
         FName                                Cursor;
         TVector<FName>                       Themes;

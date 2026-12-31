@@ -6,6 +6,7 @@
 #include "UI/Core/UIBindings.h"
 #include "UI/Core/UIControl.h"
 #include "UI/Core/UILayout.h"
+#include "UI/Core/UIPopup.h"
 #include "UI/Core/UIResources.h"
 #include "UI/Core/UIStylePass.h"
 
@@ -456,6 +457,10 @@ namespace Lumina
                     From->Controls.Remove(&Below);
                     Parent.Document->Controls.Add(&Below);
                 }
+                if (From->OnTop.Remove(&Below) > 0)
+                {
+                    Parent.Document->OnTop.Add(&Below);
+                }
             });
         }
         Parent.InsertChild(&Element, Before);
@@ -484,6 +489,11 @@ namespace Lumina
         if (Element.Control)
         {
             Element.Document->Controls.Remove(&Element);
+        }
+        if (Element.bOnTop)
+        {
+            Element.Document->OnTop.Remove(&Element);
+            FUIPopup::Of(Element).Detach();
         }
         Hovered = Hovered == &Element ? nullptr : Hovered;
         Focused = Focused == &Element ? nullptr : Focused;
@@ -638,6 +648,10 @@ namespace Lumina
         {
             Document->bStylesDirty = true;
             Document->Root->bLayoutDirty = true;
+            for (FUIElement* Element : Document->OnTop)
+            {
+                Element->DirtyLayout();
+            }
         }
         RequestUpdate();
     }
@@ -680,6 +694,7 @@ namespace Lumina
         {
             UpdateHover(Mouse, 0);
         }
+        UpdateTip();
         FlushQueue();
         // Whatever the listeners changed shows in this same frame.
         Models->Update();
@@ -1242,7 +1257,7 @@ namespace Lumina
 
     bool FUIContext::IsTarget(const FUIElement& Element) const
     {
-        if (Element.Control && !Element.bInternal)
+        if (Element.Control && !Element.bInternal && !Element.bOnTop)
         {
             return Element.Style.Ink.bFocusable;
         }
@@ -1379,6 +1394,11 @@ namespace Lumina
         GatherChain(Hovered, NewChain);
         SendDifference(HoverChain, NewChain, MouseEvent(EUIEvent::MouseOut, Modifiers));
         SendDifference(NewChain, HoverChain, MouseEvent(EUIEvent::MouseOver, Modifiers));
+        if (HoverChain != NewChain)
+        {
+            // Tooltips count from now.
+            RequestUpdate();
+        }
         HoverChain = NewChain;
 
         if (Dragging && bMouseInside)
@@ -1422,6 +1442,9 @@ namespace Lumina
 
     bool FUIContext::MouseDown(int32 Button, uint8 Modifiers)
     {
+        HideTip();
+        Tip.ShowAt = -1.0;
+        DismissBeside(Hovered);
         bool bGoesOn = true;
         const auto Send = [&](EUIEvent Id)
         {
@@ -1625,6 +1648,10 @@ namespace Lumina
 
     bool FUIContext::Key(EKey Key, bool bDown, uint8 Modifiers)
     {
+        if (bDown && Key == EKey::Escape && DismissNewest())
+        {
+            return true;
+        }
         if (!Focused)
         {
             return false;

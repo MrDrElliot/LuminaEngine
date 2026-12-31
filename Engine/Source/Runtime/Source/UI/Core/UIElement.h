@@ -141,6 +141,8 @@ namespace Lumina
         bool bText : 1 = false;
         // Built by a control rather than written on the page, kept behind every other child.
         bool bInternal : 1 = false;
+        // Drawn over the whole page wherever it is written, and only while it is open.
+        bool bOnTop : 1 = false;
         // Stays where it is while the element it belongs to scrolls.
         bool bPinned : 1 = false;
         // What scrolls out is cut off at the content instead of at the border.
@@ -160,6 +162,8 @@ namespace Lumina
         bool bHasBinding : 1 = false;
 
         NODISCARD bool Is(FName InTag) const { return Tag == InTag; }
+        // Takes up no room among its siblings.
+        NODISCARD bool IsApart() const { return bInternal || bOnTop; }
         NODISCARD bool HasPseudo(EUIPseudo State) const { return (Pseudo & uint16(State)) != 0; }
         NODISCARD bool HasClass(FName Name) const { return Classes.Contains(Name); }
 

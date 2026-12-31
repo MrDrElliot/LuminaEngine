@@ -1355,3 +1355,158 @@ TEST_F(UIKeyboard, TheKeyboardOnScreenLeavesOnceSomebodyTypes)
     Press(EKey::A);
     EXPECT_FALSE(Subsystem->IsKeyboardOpen());
 }
+
+namespace
+{
+    constexpr const char* kPopupStyles = "body { width: 1000px; height: 1000px; } popup, tooltip { position: absolute; margin: 10px; width: 100px; height: 40px; }"
+        " p { display: block; height: 10px; } button { position: absolute; display: block; width: 80px; height: 20px; }";
+
+    class UIPopups : public UIPages
+    {
+    protected:
+
+        void Click(EMouseKey Button, float X, float Y)
+        {
+            Mouse(X, Y);
+            FMouseButtonPressedEvent Down(Button, X, Y);
+            FInputViewportRegistry::Get().OnEvent(Down);
+            Tick();
+            FMouseButtonReleasedEvent Up(Button, X, Y);
+            FInputViewportRegistry::Get().OnEvent(Up);
+            Tick();
+        }
+
+        static SUIElement Find(const SUIDocument& Document, const char* Selector) { return UI::QuerySelector(SUIElement{ Document.Handle }, Selector); }
+
+        void ExpectCorner(const SUIDocument& Document, const char* Selector, float X, float Y)
+        {
+            const FVector4 Box = UI::GetElementBox(Find(Document, Selector));
+            EXPECT_FLOAT_EQ(Box.x, X) << Selector;
+            EXPECT_FLOAT_EQ(Box.y, Y) << Selector;
+        }
+
+        static bool Has(const SUIDocument& Document, const char* Selector) { return Find(Document, Selector).Handle != 0; }
+    };
+}
+
+TEST_F(UIPopups, APopupOpensNextToItsButtonAndClosesAgain)
+{
+    const SUIDocument Document = Show("<button id=\"sort\" style=\"left: 100px; top: 50px;\">Sort</button>"
+        "<popup id=\"menu\" for=\"sort\"><p id=\"pick\" closes>By name</p><p id=\"stay\">More</p></popup>", kPopupStyles);
+    EXPECT_FALSE(Has(Document, "#menu[open]"));
+
+    Click(EMouseKey::ButtonLeft, 120.0f, 60.0f);
+    EXPECT_TRUE(Has(Document, "#menu[open][placed=\"bottom\"]"));
+    ExpectCorner(Document, "#menu", 100.0f, 80.0f);
+
+    Click(EMouseKey::ButtonLeft, 120.0f, 95.0f);
+    EXPECT_TRUE(Has(Document, "#menu[open]")) << "a press inside keeps it";
+    Click(EMouseKey::ButtonLeft, 120.0f, 85.0f);
+    EXPECT_FALSE(Has(Document, "#menu[open]")) << "a row that closes it";
+
+    Click(EMouseKey::ButtonLeft, 120.0f, 60.0f);
+    Click(EMouseKey::ButtonLeft, 120.0f, 60.0f);
+    EXPECT_FALSE(Has(Document, "#menu[open]")) << "the button again";
+
+    Click(EMouseKey::ButtonLeft, 120.0f, 60.0f);
+    Click(EMouseKey::ButtonLeft, 600.0f, 600.0f);
+    EXPECT_FALSE(Has(Document, "#menu[open]")) << "a press elsewhere";
+
+    Click(EMouseKey::ButtonLeft, 120.0f, 60.0f);
+    EXPECT_TRUE(Has(Document, "#menu[open]"));
+    Press(EKey::Escape);
+    EXPECT_FALSE(Has(Document, "#menu[open]")) << "Escape";
+}
+
+TEST_F(UIPopups, APopupStaysOnTheScreenAndOutsideOfWhatScrolls)
+{
+    const SUIDocument Document = Show("<button style=\"left: 1890px; top: 1050px;\"><popup id=\"corner\" trigger=\"none\" open/></button>"
+        "<div style=\"display: block; position: absolute; left: 200px; top: 0px; width: 100px; height: 100px; overflow: auto; transform: scale(2); transform-origin: 0 0; opacity: 0.5;\">"
+        "<p style=\"height: 60px;\"/><p id=\"row\" style=\"height: 20px;\"><popup id=\"inside\" side=\"right\" align=\"center\" trigger=\"none\" open/></p><p style=\"height: 500px;\"/></div>", kPopupStyles);
+    ExpectCorner(Document, "#corner", 1810.0f, 1000.0f);
+    EXPECT_TRUE(Has(Document, "#corner[placed=\"top\"]")) << "no room below";
+
+    const FVector4 Row = UI::GetElementBox(Find(Document, "#row"));
+    ExpectCorner(Document, "#inside", 200.0f + Row.z * 2.0f + 10.0f, 120.0f);
+    Mouse(200.0f + Row.z * 2.0f + 20.0f, 130.0f);
+    EXPECT_TRUE(Has(Document, "#inside:hover")) << "neither the scrolling nor the scale around it reaches it";
+
+    UI::ScrollElementTo(Find(Document, "div"), FVector2(0.0f, 30.0f));
+    Tick();
+    ExpectCorner(Document, "#inside", 200.0f + Row.z * 2.0f + 10.0f, 60.0f);
+    UI::ScrollElementTo(Find(Document, "div"), FVector2(0.0f, 300.0f));
+    Tick();
+    EXPECT_FALSE(Has(Document, "#inside[open]")) << "what it belongs to scrolled out of view";
+}
+
+TEST_F(UIPopups, AMenuOpensWhereTheRightButtonWasPressed)
+{
+    const SUIDocument Document = Show("<button id=\"item\" style=\"left: 100px; top: 100px; width: 300px; height: 300px;\"/><popup id=\"menu\" for=\"item\" trigger=\"right-click\"/>", kPopupStyles);
+    Click(EMouseKey::ButtonLeft, 200.0f, 200.0f);
+    EXPECT_FALSE(Has(Document, "#menu[open]"));
+    Click(EMouseKey::ButtonRight, 200.0f, 200.0f);
+    ExpectCorner(Document, "#menu[open]", 200.0f, 210.0f);
+    Click(EMouseKey::ButtonRight, 150.0f, 300.0f);
+    ExpectCorner(Document, "#menu[open]", 150.0f, 310.0f);
+    Click(EMouseKey::ButtonLeft, 120.0f, 120.0f);
+    EXPECT_FALSE(Has(Document, "#menu[open]"));
+}
+
+TEST_F(UIPopups, ATooltipShowsAfterAMomentAndFollowsItsText)
+{
+    const SUIDocument Document = Show("<button id=\"buy\" tooltip=\"Costs five\" style=\"left: 300px; top: 300px;\"><b id=\"word\">Buy</b></button>"
+        "<button id=\"sell\" tooltip=\"Pays two\" tooltip-side=\"right\" style=\"left: 300px; top: 500px;\"/><button id=\"plain\" style=\"left: 600px; top: 500px;\"/>", kPopupStyles);
+    const auto Shown = [&]() -> FString { return Has(Document, "tooltip[open]") ? UI::GetInnerRml(Find(Document, "tooltip")) : FString(); };
+    Mouse(310.0f, 310.0f);
+    EXPECT_EQ(Shown(), "");
+    EXPECT_TRUE(TickUntil([&] { return Shown() == "Costs five"; }));
+    ExpectCorner(Document, "tooltip", 290.0f, 250.0f);
+
+    UI::SetAttribute(Find(Document, "#buy"), "tooltip", "Costs six");
+    Tick();
+    EXPECT_EQ(Shown(), "Costs six");
+
+    Mouse(310.0f, 510.0f);
+    EXPECT_EQ(Shown(), "Pays two") << "the next one shows at once";
+    ExpectCorner(Document, "tooltip", 390.0f, 490.0f);
+
+    Click(EMouseKey::ButtonLeft, 310.0f, 510.0f);
+    EXPECT_EQ(Shown(), "") << "a press takes it away";
+    Mouse(610.0f, 510.0f);
+    EXPECT_EQ(Shown(), "");
+}
+
+TEST_F(UIPopups, AWrittenTooltipShowsWhileItsParentIsPointedAt)
+{
+    const SUIDocument Document = Show("<button id=\"rifle\" style=\"left: 300px; top: 300px;\">Rifle<tooltip delay=\"0\" follow><b>Rifle</b> fires slowly</tooltip></button>", kPopupStyles);
+    EXPECT_FALSE(Has(Document, "tooltip[open]"));
+    Mouse(310.0f, 310.0f);
+    Tick();
+    ExpectCorner(Document, "tooltip[open]", 310.0f, 336.0f);
+    Mouse(330.0f, 305.0f);
+    Tick();
+    ExpectCorner(Document, "tooltip[open]", 330.0f, 331.0f);
+    Mouse(10.0f, 10.0f);
+    Tick();
+    EXPECT_FALSE(Has(Document, "tooltip[open]"));
+}
+
+TEST_F(UIPopups, AModelKnowsWhenAPopupClosedItself)
+{
+    const SUIDataModel Model = Subsystem->CreateDataModel("Shop", {}, {});
+    const int32 Open = UI::BindScalar(Model, "bOpen", EUIVarType::Bool);
+    UI::SetNumber(Model, Open, 0.0);
+    const SUIDocument Document = Show("<div data-model=\"Shop\"><button id=\"at\" style=\"left: 100px; top: 100px;\"/>"
+        "<popup id=\"menu\" for=\"at\" data-attrif-open=\"bOpen\" data-event-show=\"bOpen = 1\" data-event-hide=\"bOpen = 0\"/></div>", kPopupStyles);
+    UI::SetNumber(Model, Open, 1.0);
+    UI::MarkDirty(Model, Open);
+    Tick();
+    EXPECT_TRUE(Has(Document, "#menu[open]"));
+    Click(EMouseKey::ButtonLeft, 700.0f, 700.0f);
+    Tick();
+    EXPECT_FALSE(Has(Document, "#menu[open]"));
+    UI::SetNumber(Model, Open, 1.0);
+    UI::MarkDirty(Model, Open);
+    Tick();
+    EXPECT_TRUE(Has(Document, "#menu[open]"));
+}

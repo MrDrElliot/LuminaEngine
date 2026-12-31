@@ -25,6 +25,22 @@ prompt { display: inline-block; vertical-align: middle; white-space: nowrap; }
 prompt img { display: inline-block; height: 1.5em; vertical-align: middle; image-color: currentcolor; }
 prompt cap { display: inline-block; min-width: 0.8em; padding: 0em 0.35em; line-height: 1.35em; border: 1dp currentcolor; border-radius: 3dp; text-align: center; }
 
+/* Both float over the page, and their margin is the gap to what they belong to and to the edges of the screen. */
+popup, tooltip
+{
+    position: absolute;
+    margin: 6dp;
+    padding: 6dp 10dp;
+    max-width: 340dp;
+    background-color: #16181cf4;
+    border: 1dp #ffffff24;
+    border-radius: 4dp;
+    color: #eeeeee;
+    font-size: 14dp;
+    text-align: left;
+}
+tooltip { pointer-events: none; }
+
 textarea, input[type="text"], input[type="password"] { cursor: text; }
 
 /* A page that lets something scroll without a word on scrollbars still gets narrow ones. */

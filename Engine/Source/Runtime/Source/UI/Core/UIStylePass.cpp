@@ -91,7 +91,8 @@ namespace Lumina
                 }
                 Child.bChildrenMatchDirty |= bRematch;
                 const bool bAny = bRematch || bRecompute || Child.bMatchDirty || Child.bComputeDirty || Child.bBelowStyleDirty || Child.bChildrenMatchDirty || Child.bChildrenComputeDirty;
-                return bAny ? Visit(Child, bRematch, bRecompute) : uint8(StyleUnchanged);
+                const uint8 Impact = bAny ? Visit(Child, bRematch, bRecompute) : uint8(StyleUnchanged);
+                return Child.bOnTop ? uint8(Impact & ~StyleMovesBoxes) : Impact;
             }
 
             uint8 VisitChildren(FUIElement& Element, bool bRematch, bool bRecompute)
@@ -270,7 +271,7 @@ namespace Lumina
                 }
                 if (bPaint || bBox)
                 {
-                    const bool bOwnStack = !Element.Parent || !New.Paint.bZIndexAuto || New.Paint.ContainsPositioned();
+                    const bool bOwnStack = !Element.Parent || !New.Paint.bZIndexAuto || New.Paint.ContainsPositioned() || Element.bOnTop;
                     if (bOwnStack != Element.bOwnStack || New.Paint.ZIndex != Before.Paint.ZIndex || New.Paint.bVisible != Before.Paint.bVisible || bBox)
                     {
                         Impact |= StyleReorders;

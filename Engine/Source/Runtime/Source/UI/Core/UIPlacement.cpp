@@ -3,6 +3,7 @@
 #include "Containers/Algorithm.h"
 #include "Core/Math/Matrix/MatrixMath.h"
 #include "UI/Core/UIContext.h"
+#include "UI/Core/UIPopup.h"
 #include "UI/Core/UIScrollbars.h"
 
 namespace Lumina
@@ -84,7 +85,7 @@ namespace Lumina
             const bool bFlex = Element.Style.Box.Display == EUIDisplay::Flex || Element.Style.Box.IsGrid();
             for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
             {
-                if (!Child->bText && (Child->Style.Box.Display == EUIDisplay::None || !Child->Style.Paint.bVisible))
+                if (Child->bOnTop || (!Child->bText && (Child->Style.Box.Display == EUIDisplay::None || !Child->Style.Paint.bVisible)))
                 {
                     continue;
                 }
@@ -127,6 +128,13 @@ namespace Lumina
             {
                 Element.Stacking.Add(Entry.Element);
             }
+            for (FUIElement* OnTop : Element.Document->OnTop)
+            {
+                if (!Element.Parent && OnTop->Style.Paint.bVisible)
+                {
+                    Element.Stacking.Add(OnTop);
+                }
+            }
             Element.bStackDirty = false;
         }
 
@@ -161,7 +169,7 @@ namespace Lumina
                 }
                 for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
                 {
-                    if (Child->bText || Child->Style.Box.Display != EUIDisplay::None)
+                    if (!Child->bOnTop && (Child->bText || Child->Style.Box.Display != EUIDisplay::None))
                     {
                         Visit(*Child, Element.Transform);
                     }
@@ -335,7 +343,14 @@ namespace Lumina
     {
         Document.bOffsetsDirty = false;
         Document.bPaintDirty = true;
-        FPlacer(Document).Visit(*Document.Root, nullptr);
+        FPlacer Placer(Document);
+        Placer.Visit(*Document.Root, nullptr);
+        for (FUIElement* Element : Document.OnTop)
+        {
+            Element->OffsetParent = nullptr;
+            Element->Offset = FUIPopup::Of(*Element).FindPlace();
+            Placer.Visit(*Element, nullptr);
+        }
     }
 
     FUIElement* UIPlacement::ElementAt(FUIElement& Root, FVector2 Point, const FUIElement* Ignore)
