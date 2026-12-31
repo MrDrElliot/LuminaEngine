@@ -71,6 +71,14 @@ namespace Lumina
         // The entity a placed copy grows from, or ECS::NullEntity for an empty prefab.
         NODISCARD ECS::FEntity FindRoot() const;
 
+        // The root's own component as authored, for code that gives a placed copy its defaults back, or null when it has none.
+        template<typename T>
+        NODISCARD const T* FindRootComponent() const
+        {
+            const ECS::FEntity Root = FindRoot();
+            return Root != ECS::NullEntity ? Registry.TryGet<T>(Root) : nullptr;
+        }
+
         // Copies Nodes, or every node when null, into Target as parts of one placed copy, and adds each to OutCopies. Placing it and starting its scripts is up to the caller.
         void CopyNodes(ECS::FRegistry& Target, THashMap<ECS::FEntity, ECS::FEntity>& OutCopies, const TVector<ECS::FEntity>* Nodes = nullptr);
 

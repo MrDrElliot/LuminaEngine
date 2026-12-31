@@ -161,6 +161,18 @@ TEST(PrefabSpawnLifecycle, SetUpRunsOnThePlacedInstanceBeforeItsScriptsStart)
     EXPECT_EQ(Fixture.ScriptOn(Root)->ReadyCount, 1);
 }
 
+TEST(PrefabSpawnLifecycle, TheAuthoredValuesOfTheRootStayReadableOnceAnInstanceHasItsOwn)
+{
+    FSpawnWorld Fixture(EWorldType::Game);
+    const ECS::FEntity Root = Fixture.Prefab->Instantiate(Fixture.World.Get());
+    Fixture.Registry->Get<STransformComponent>(Root).SetTransform(FTransform(FVector3(7.0f, 0.0f, 0.0f)));
+
+    const STransformComponent* Authored = Fixture.Prefab->FindRootComponent<STransformComponent>();
+    ASSERT_NE(Authored, nullptr);
+    EXPECT_FLOAT_EQ(Authored->Transform.GetLocation().x, 0.0f);
+    EXPECT_EQ(Fixture.Prefab->FindRootComponent<SPrefabInstanceComponent>(), nullptr) << "the root was never given one";
+}
+
 TEST(PrefabSpawnLifecycle, AnInstanceItsSetUpDestroysComesBackAsNothing)
 {
     FSpawnWorld Fixture(EWorldType::Game);
