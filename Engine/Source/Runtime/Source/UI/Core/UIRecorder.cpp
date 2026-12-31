@@ -1,5 +1,6 @@
 #include "UIRecorder.h"
 
+#include "Containers/Algorithm.h"
 #include "Core/Math/SIMD/VFloat8.h"
 #include "Core/Math/SIMD/VInt8.h"
 #include "Core/Profiler/Profile.h"
@@ -133,6 +134,23 @@ namespace Lumina
         {
             const FVector4 Cut = CutBounds(Bounds, FVector4(0.0f, 0.0f, Size.x, Size.y));
             return FVector4(std::floor(Cut.x), std::floor(Cut.y), std::ceil(Cut.z), std::ceil(Cut.w));
+        }
+
+        // How many times as large as laid out an element has to be made to look sharp, in steps so that one growing is not made anew all the time.
+        float FindDetail(const FUIElement& Element)
+        {
+            const FUITransformState* State = Element.Transform;
+            if (!State || !(Element.bText || Element.Control || Element.Style.Paint.Decorators))
+            {
+                return 1.0f;
+            }
+            constexpr float kSteps[] = { 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
+            constexpr float kStretch = 1.1f;
+            const FMatrix4& M = State->Matrix;
+            const float Depth = Math::Abs(M[0][3] * Element.Absolute.x + M[1][3] * Element.Absolute.y + M[3][3]);
+            const float Scale = Math::Sqrt(Math::Max(M[0][0] * M[0][0] + M[0][1] * M[0][1], M[1][0] * M[1][0] + M[1][1] * M[1][1])) / Math::Max(Depth, FLT_EPSILON);
+            const float* Step = Algo::FindIf(kSteps, [&](float Entry) { return Scale <= Entry * kStretch; });
+            return Step != std::end(kSteps) ? *Step : kSteps[std::size(kSteps) - 1];
         }
 
         bool DrawsAnything(const FUIElement& Element)
@@ -312,8 +330,15 @@ namespace Lumina
         {
             return;
         }
-        if (Element.bPaintDirty || !Element.Paint)
+        const float Detail = FindDetail(Element);
+        if (!Element.Paint)
         {
+            Element.Paint = MakeUnique<FUIPaintCache>();
+            Element.bPaintDirty = true;
+        }
+        if (Element.bPaintDirty || Element.Paint->Detail != Detail)
+        {
+            Element.Paint->Detail = Detail;
             Unpainted.Add(&Element);
         }
         Items.Add({ &Element, Transform | Clip << 16 });

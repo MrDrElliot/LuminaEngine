@@ -40,6 +40,8 @@ namespace Lumina
         uint64            Version = 0;
         // The last quads are what the mask image of the element looks like.
         int32             NumMasks = 0;
+        // How many times as large as laid out it shows, which letters and drawings are made for.
+        float             Detail = 1.0f;
         // Everything the other quads cover, as left, top, right and bottom.
         FVector4          Bounds{ 0.0f, 0.0f, 0.0f, 0.0f };
 

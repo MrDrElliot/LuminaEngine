@@ -191,12 +191,12 @@ namespace Lumina
         const int32 NumBefore = ProjectFonts.Num();
         for (const SUIFontFace& Face : GetDefault<CUISettings>()->FontFaces)
         {
-            FString Key = Format("{}|{}|{}|{}", Face.Path, Face.Family, Face.bBold, Face.bItalic);
+            FString Key = Format("{}|{}|{}|{}|{}", Face.Path, Face.Family, Face.bBold, Face.bItalic, Face.bFallback);
             if (Face.Path.IsEmpty() || ProjectFonts.Contains(Key))
             {
                 continue;
             }
-            LoadFont(Face.Path, FName(Face.Family), Face.bBold ? kBold : kNormal, Face.bItalic, false);
+            LoadFont(Face.Path, FName(Face.Family), Face.bBold ? kBold : kNormal, Face.bItalic, Face.bFallback);
             ProjectFonts.Add(Move(Key));
         }
         if (ProjectFonts.Num() != NumBefore)
@@ -362,6 +362,7 @@ namespace Lumina
             return;
         }
         ReloadChangedFiles();
+        TrimGlyphs();
         if (Renderer && Renderer->RefreshImages())
         {
             for (const auto& [Id, Screen] : Screens)
@@ -384,8 +385,36 @@ namespace Lumina
 
     void FUIManager::TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio)
     {
+        Screen.Context.Resize(FVector2(float(Size.x), float(Size.y)), DpRatio);
+        UpdateScreen(Screen);
+    }
+
+    void FUIManager::TrimGlyphs()
+    {
+        if (!Renderer)
+        {
+            return;
+        }
+        Resources->Fonts.Trim([this]
+        {
+            LUMINA_PROFILE_SECTION("UI::TrimGlyphs");
+            // Pages that hear about it may open and close others.
+            TVector<uint32> Ids;
+            Screens.GenerateKeyArray(Ids);
+            for (const uint32 Id : Ids)
+            {
+                if (FUIScreen* Screen = FindScreen(Id))
+                {
+                    Screen->Context.PaintAgain();
+                    UpdateScreen(*Screen);
+                }
+            }
+        });
+    }
+
+    void FUIManager::UpdateScreen(FUIScreen& Screen)
+    {
         FUIContext& Context = Screen.Context;
-        Context.Resize(FVector2(float(Size.x), float(Size.y)), DpRatio);
         if (const double Now = PlatformTime::Seconds() - StartTime; Context.NeedsUpdate(Now))
         {
             LUMINA_PROFILE_SECTION("UI::Update");

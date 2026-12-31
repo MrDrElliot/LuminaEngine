@@ -1,4 +1,5 @@
 #include "UI/Core/UIExpression.h"
+#include "Containers/Unicode.h"
 
 #include <charconv>
 #include <cmath>
@@ -764,9 +765,8 @@ namespace Lumina
             case EOp::Lower:
             case EOp::Upper:
             {
-                FString Changed = Stack.Last().AsText();
-                Step.Op == EOp::Lower ? Changed.ToLower() : Changed.ToUpper();
-                Stack.Last() = FUIData(Move(Changed));
+                const FString Text = Stack.Last().AsText();
+                Stack.Last() = FUIData(Step.Op == EOp::Lower ? Unicode::ToLower(Text) : Unicode::ToUpper(Text));
                 continue;
             }
             case EOp::Format:

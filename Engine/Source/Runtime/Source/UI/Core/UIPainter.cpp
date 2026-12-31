@@ -260,7 +260,7 @@ namespace Lumina
         if (Image.bDrawing)
         {
             const FVector2 Share(Math::Max(Math::Abs(UVSize.x), FLT_EPSILON), Math::Max(Math::Abs(UVSize.y), FLT_EPSILON));
-            Shown = Element.Context.FindImage(Element, FUIResources::SizedPath(Image.Path, (To - From) / Share));
+            Shown = Element.Context.FindImage(Element, FUIResources::SizedPath(Image.Path, (To - From) * Out.Detail / Share));
             if (!Shown || Shown->Size.x <= 0.0f)
             {
                 return;
@@ -740,7 +740,10 @@ namespace Lumina
         const int32 Width = Font->ForEachCharacter(Text, Styled.Style.Font, Before, [&](uint32 Codepoint, int32 X) { Placed.Add({ Codepoint, float(X) }); });
 
         constexpr float kTexel = 1.0f / float(FUIGlyphAtlas::kPageSize);
-        const auto Draw = [&](FUIGlyphLook Look, FVector2 Offset, FUIColor Ink)
+        // Letters are made as large as they show, and laid out as if they were not.
+        const FUIFont& Drawn = Font->Scaled(Out.Detail);
+        const float Ratio = float(Drawn.Size) / float(Font->Size);
+        const auto Draw = [&](FUIGlyphLook Look, FVector2 Offset, FUIColor Ink, bool bOwnColors)
         {
             if (Ink.A == 0)
             {
@@ -750,30 +753,40 @@ namespace Lumina
             for (const FPlaced& Character : Placed)
             {
                 FUIGlyph Glyph;
-                if (!Font->FindGlyph(Character.Codepoint, Look, Glyph))
+                if (!Drawn.FindGlyph(Character.Codepoint, Look, Glyph))
                 {
                     continue;
                 }
-                const FVector2 Corner = RoundPixels(Pen + Offset + FVector2(Character.X + float(Glyph.OffsetX), float(Glyph.OffsetY)));
-                FUIQuad& Quad = Add(EUIQuad::Glyph, Corner, FVector2(float(Glyph.Width), float(Glyph.Height)), Packed, Glyph.Page);
+                const FVector2 Pixels(float(Glyph.Width), float(Glyph.Height));
+                const FVector2 Corner = RoundPixels((Pen + Offset + FVector2(Character.X, 0.0f)) * Ratio + FVector2(float(Glyph.OffsetX), float(Glyph.OffsetY))) / Ratio;
+                if (Glyph.bColored)
+                {
+                    if (const FUIImage* Picture = Element.Context.FindImage(Element, FUIResources::GlyphPath(Glyph.Page)); Picture && Picture->Size.x > 0.0f)
+                    {
+                        const uint32 Tint = bOwnColors ? FUIColor{ 255, 255, 255, Ink.A }.Premultiplied(Opacity).Packed() : Packed;
+                        Add(EUIQuad::Image, Corner, Pixels / Ratio, Tint, Picture->Index);
+                    }
+                    continue;
+                }
+                FUIQuad& Quad = Add(EUIQuad::Glyph, Corner, Pixels / Ratio, Packed, Glyph.Page);
                 Quad.UV = FVector2(float(Glyph.X), float(Glyph.Y)) * kTexel;
-                Quad.UVSize = Quad.Size * kTexel;
+                Quad.UVSize = Pixels * kTexel;
             }
         };
 
         if (const FUIFontEffectList* Effects = Styled.Style.Ink.FontEffects.Get())
         {
             const FUIUnits Units = Styled.Units();
-            const auto Pixels = [&](const FUINumeric& Length) { return uint8(Math::Clamp(Units.Length(Length) + 0.5f, 0.0f, 255.0f)); };
+            const auto Pixels = [&](const FUINumeric& Length) { return uint8(Math::Clamp(Units.Length(Length) * Ratio + 0.5f, 0.0f, 255.0f)); };
             for (const FUIFontEffect& Effect : Effects->Effects)
             {
                 FUIGlyphLook Look;
                 Look.Outline = Effect.Kind == EUIFontEffect::Outline || Effect.Kind == EUIFontEffect::Glow ? Pixels(Effect.Width) : uint8(0);
                 Look.Blur = Effect.Kind == EUIFontEffect::Glow ? Pixels(Effect.Blur) : Effect.Kind == EUIFontEffect::Blur ? Pixels(Effect.Width) : uint8(0);
-                Draw(Look, FVector2(Units.Length(Effect.OffsetX), Units.Length(Effect.OffsetY)), Effect.Color);
+                Draw(Look, FVector2(Units.Length(Effect.OffsetX), Units.Length(Effect.OffsetY)), Effect.Color, false);
             }
         }
-        Draw(FUIGlyphLook(), FVector2(0.0f, 0.0f), Color);
+        Draw(FUIGlyphLook(), FVector2(0.0f, 0.0f), Color, true);
         return float(Width);
     }
 

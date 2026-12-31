@@ -80,6 +80,8 @@ namespace Lumina
         void ReloadStyles();
         // For pictures that were loaded before and have another size now.
         void ImagesChanged();
+        // For when what was painted refers to something that is gone.
+        void PaintAgain();
 
         NODISCARD FUIElement* Create(FName Tag);
         FUIElement* CreateChild(FUIElement& Parent, FName Tag, bool bInternal = false);

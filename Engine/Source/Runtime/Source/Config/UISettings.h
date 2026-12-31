@@ -26,6 +26,10 @@ namespace Lumina
 
         PROPERTY(Editable, Category = "Font")
         bool bItalic = false;
+
+        // Stands in wherever other fonts lack a character, such as one with emoji or Chinese.
+        PROPERTY(Editable, Category = "Font")
+        bool bFallback = false;
     };
 
     // The image the OS draws for one cursor type, as Unreal's hardware cursors do.

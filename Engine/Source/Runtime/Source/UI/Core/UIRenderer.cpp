@@ -425,8 +425,6 @@ namespace Lumina
             while (Pages.Num() <= Index)
             {
                 Pages.Add(RHI::Textures::Create({ .Width = kSize, .Height = kSize, .Format = EFormat::R8_UNORM, .DebugName = "UI.Glyphs" }));
-                FirstRow = 0;
-                NumRows = kSize;
             }
             bUploaded |= RHI::Textures::UploadLayer(Pages[Index], 0, 0, Pixels + FirstRow * int32(kSize), uint64(NumRows) * kSize, kSize, kSize, uint32(NumRows), uint32(FirstRow));
         });

@@ -745,6 +745,14 @@ namespace Lumina
         }
     }
 
+    void FUIContext::PaintAgain()
+    {
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            Document->Root->ForEachBelow([](FUIElement& Element) { Element.DirtyPaint(); });
+        }
+    }
+
     bool FUIContext::LoadMissingImages()
     {
         if (AwaitingImages.IsEmpty())

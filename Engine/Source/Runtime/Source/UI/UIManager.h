@@ -79,6 +79,9 @@ namespace Lumina
         void TickWidgets(CWorld& World, FWorldUI& UI);
         void TickWidget(CWorld& World, FWorldUI& UI, SWidgetComponent& Widget);
         void TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio);
+        void UpdateScreen(FUIScreen& Screen);
+        // Starts over with the letters that are on screen once those that were have piled up.
+        void TrimGlyphs();
         void DrawTo(FUIScreen& Screen, RHI::FCmdListH List, RHI::FTextureH Target, FUIntVector2 Size, bool bClear);
 
         bool LoadFont(FStringView Path, FName Family, uint16 Weight, bool bItalic, bool bFallback);

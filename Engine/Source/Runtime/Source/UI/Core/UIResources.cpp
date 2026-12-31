@@ -10,6 +10,7 @@ namespace Lumina
     {
         constexpr FStringView kDrawingFile = ".svg";
         constexpr FStringView kCropMark = "#crop";
+        constexpr FStringView kGlyphMark = "glyph:";
 
         // Written as path.svg#crop?w=64&h=64, where the last two parts may be missing.
         struct FDrawingPath
@@ -125,8 +126,16 @@ namespace Lumina
         return FName(Format("{}?w={}&h={}", Drawing, Math::Max(int32(Math::Round(Pixels.x)), 1), Math::Max(int32(Math::Round(Pixels.y)), 1)));
     }
 
+    FName FUIResources::GlyphPath(int32 Index) { return FName(Format("{}{}", kGlyphMark, Index)); }
+
     bool FUIResources::MakePixels(FName Path, FUIPixels& Out)
     {
+        if (const FStringView Text(*Path); Text.StartsWith(kGlyphMark))
+        {
+            int32 Index = 0;
+            std::from_chars(Text.GetData() + kGlyphMark.Len(), Text.GetData() + Text.Len(), Index);
+            return Fonts.FindColored(Index, Out);
+        }
         const FDrawingPath Asked(Path);
         TVector<FUIDiagnostic> Problems;
         const TSharedPtr<const FUIDrawing> Drawing = Asked.File.IsNone() || !Asked.IsSized() ? nullptr : FindDrawing(Asked.File, Problems);

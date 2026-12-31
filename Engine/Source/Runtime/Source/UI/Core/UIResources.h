@@ -18,13 +18,6 @@ namespace Lumina
         bool     bDrawing = false;
     };
 
-    // A picture that was made here instead of coming from an asset, its colors multiplied with the alpha.
-    struct FUIPixels
-    {
-        FUIntVector2   Size{ 0u, 0u };
-        TVector<uint8> Colors;
-    };
-
     // Names compared on every change, looked up once.
     struct FUINames
     {
@@ -120,6 +113,8 @@ namespace Lumina
         NODISCARD FName AddDrawing(const FUIMarkupNode& Root, FName Page, TVector<FUIDiagnostic>& Out);
         // The path of a drawing at about the size it shows at.
         NODISCARD static FName SizedPath(FName Drawing, FVector2 Size);
+        // The path of a character with colors of its own.
+        NODISCARD static FName GlyphPath(int32 Index);
         // Fails for every path that names an asset.
         bool MakePixels(FName Path, FUIPixels& Out);
 

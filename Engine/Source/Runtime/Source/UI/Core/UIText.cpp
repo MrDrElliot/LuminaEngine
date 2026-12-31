@@ -101,6 +101,41 @@ namespace Lumina
             return Out;
         }
 
+        // Turns premultiplied blue, green, red and alpha around.
+        void ReadColors(const FT_Bitmap& Bitmap, FUIPixels& Out)
+        {
+            Out.Size = FUIntVector2(Bitmap.width, Bitmap.rows);
+            Out.Colors.SetNum(int32(Bitmap.width * Bitmap.rows * 4));
+            for (int32 Y = 0; Y < int32(Bitmap.rows); ++Y)
+            {
+                const uint8* Row = Bitmap.buffer + Y * Bitmap.pitch;
+                uint8* Target = Out.Colors.GetData() + Y * int32(Bitmap.width) * 4;
+                for (int32 X = 0; X < int32(Bitmap.width) * 4; X += 4)
+                {
+                    Target[X] = Row[X + 2];
+                    Target[X + 1] = Row[X + 1];
+                    Target[X + 2] = Row[X];
+                    Target[X + 3] = Row[X + 3];
+                }
+            }
+        }
+
+        // Whether a line may end between two characters without a blank there.
+        NODISCARD bool MayBreakBetween(uint32 Left, uint32 Right)
+        {
+            constexpr uint32 kBreakHere = 0x200B;
+            if (Left == kBreakHere || (!Unicode::IsIdeographic(Left) && !Unicode::IsIdeographic(Right)))
+            {
+                return Left == kBreakHere;
+            }
+            // Closing marks, small kana and the like never start a line, and opening ones never end it.
+            constexpr uint32 kNeverFirst[] = { ' ', ')', ']', '}', '.', ',', '!', '?', ':', ';', '%', '\'', '"', 0xBB, 0x2019, 0x201D, 0x2026, 0x3001, 0x3002, 0x3005, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x3015,
+                0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30FB, 0x30FC,
+                0xFF01, 0xFF05, 0xFF09, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF3D, 0xFF5D };
+            constexpr uint32 kNeverLast[] = { '(', '[', '{', '$', '\'', '"', 0xAB, 0x2018, 0x201C, 0x3008, 0x300A, 0x300C, 0x300E, 0x3010, 0x3014, 0xFF04, 0xFF08, 0xFF3B, 0xFF5B, 0xFFE5 };
+            return !Unicode::IsInvisible(Right) && !Algo::Contains(kNeverFirst, Right) && !Algo::Contains(kNeverLast, Left);
+        }
+
         void ReadBitmap(const FT_Bitmap& Bitmap, FCoverage& Out)
         {
             Out.Width = int32(Bitmap.width);
@@ -163,11 +198,27 @@ namespace Lumina
         return true;
     }
 
-    FUIFont::FUIFont(FUIFonts& InFonts, FUIFace& InFace, int32 InSize) : Size(InSize), Fonts(InFonts), Face(InFace)
+    int32 FUIGlyphAtlas::GetNumPages() const
+    {
+        FScopeLock Guard(Lock);
+        return Pages.Num();
+    }
+
+    void FUIGlyphAtlas::Reset()
+    {
+        FScopeLock Guard(Lock);
+        Pages.Reset();
+    }
+
+    FUIFont::FUIFont(FUIFonts& InFonts, FUIFace& InFace, int32 InSize, FName InFamilies) : Size(InSize), Fonts(InFonts), Face(InFace), Families(InFamilies)
     {
         for (TAtomic<int16>& Entry : Advances)
         {
             Entry.store(kUnknownAdvance, Atomic::MemoryOrderRelaxed);
+        }
+        for (TAtomic<int8>& Entry : AsciiKerning)
+        {
+            Entry.store(kUnknownKerning, Atomic::MemoryOrderRelaxed);
         }
         FScopeLock Guard(Face.Lock);
         FT_Face Handle = Face.Handle;
@@ -185,27 +236,6 @@ namespace Lumina
         bHasEllipsis = FT_Get_Char_Index(Handle, kEllipsis) != 0;
         const FT_UInt SmallX = FT_Get_Char_Index(Handle, 'x');
         XHeight = SmallX != 0 && FT_Load_Glyph(Handle, SmallX, FT_LOAD_DEFAULT) == 0 ? FromFixed(Handle->glyph->metrics.height) : LineSpacing * 0.5f;
-
-        if (Face.bKerning)
-        {
-            FT_UInt Indices[kNumKerned];
-            for (uint32 Index = 0; Index < kNumKerned; ++Index)
-            {
-                Indices[Index] = FT_Get_Char_Index(Handle, kFirstPrintable + Index);
-            }
-            AsciiKerning.SetNum(int32(kNumKerned * kNumKerned));
-            for (uint32 Left = 0; Left < kNumKerned; ++Left)
-            {
-                for (uint32 Right = 0; Right < kNumKerned; ++Right)
-                {
-                    FT_Vector Move{};
-                    if (FT_Get_Kerning(Handle, Indices[Left], Indices[Right], FT_KERNING_DEFAULT, &Move) == 0)
-                    {
-                        AsciiKerning[int32(Left * kNumKerned + Right)] = int8(Move.x >> 6);
-                    }
-                }
-            }
-        }
     }
 
     FUIFont::~FUIFont()
@@ -230,6 +260,17 @@ namespace Lumina
         TVector<FUIFace*, 4> Fallbacks;
         {
             FReadScopeLock Guard(Fonts.Lock);
+            if (!Families.IsNone())
+            {
+                StringUtils::ForEachPart(*Families, ',', [&](FStringView Part)
+                {
+                    if (FUIFace* Other = Fonts.FindFace(FName(Part), Face.Weight, Face.bItalic); Other && Other != &Face)
+                    {
+                        Fallbacks.Add(Other);
+                    }
+                    return true;
+                });
+            }
             for (const TUniquePtr<FUIFace>& Other : Fonts.Faces)
             {
                 if (Other->bFallback && Other.Get() != &Face)
@@ -300,7 +341,14 @@ namespace Lumina
         const uint32 RightIndex = Right - kFirstPrintable;
         if (LeftIndex < kNumKerned && RightIndex < kNumKerned)
         {
-            return AsciiKerning.IsEmpty() ? 0 : AsciiKerning[int32(LeftIndex * kNumKerned + RightIndex)];
+            TAtomic<int8>& Entry = AsciiKerning[LeftIndex * kNumKerned + RightIndex];
+            int8 Known = Entry.load(Atomic::MemoryOrderRelaxed);
+            if (Known == kUnknownKerning)
+            {
+                Known = MeasureKerning(Left, Right);
+                Entry.store(Known, Atomic::MemoryOrderRelaxed);
+            }
+            return Known;
         }
         const uint64 Pair = uint64(Left) << 32 | Right;
         {
@@ -310,17 +358,39 @@ namespace Lumina
                 return *Known;
             }
         }
-        FT_Vector Move{};
-        {
-            FScopeLock Guard(Face.Lock);
-            FT_Activate_Size(FaceSize);
-            FT_Get_Kerning(Face.Handle, FT_Get_Char_Index(Face.Handle, Left), FT_Get_Char_Index(Face.Handle, Right), FT_KERNING_DEFAULT, &Move);
-        }
+        const int8 Measured = MeasureKerning(Left, Right);
         FWriteScopeLock Guard(Lock);
-        return FarKerning.FindOrAdd(Pair) = int8(Move.x >> 6);
+        return FarKerning.FindOrAdd(Pair) = Measured;
+    }
+
+    int8 FUIFont::MeasureKerning(uint32 Left, uint32 Right) const
+    {
+        FT_Vector Move{};
+        FScopeLock Guard(Face.Lock);
+        FT_Activate_Size(FaceSize);
+        FT_Get_Kerning(Face.Handle, FT_Get_Char_Index(Face.Handle, Left), FT_Get_Char_Index(Face.Handle, Right), FT_KERNING_DEFAULT, &Move);
+        return int8(Math::Clamp(int32(Move.x >> 6), -127, 127));
+    }
+
+    const FUIFont& FUIFont::Scaled(float Factor) const
+    {
+        // Larger ones hardly fit on a page of the atlas.
+        constexpr int32 kLargest = 400;
+        const int32 Wanted = Math::Min(int32(Math::Round(float(Size) * Factor)), kLargest);
+        return Wanted > Size ? *Fonts.FindSize(Face, Wanted, Families) : *this;
     }
 
     bool FUIFont::HasKerning() const { return Face.bKerning; }
+
+    void FUIFont::ForgetMissing()
+    {
+        for (TAtomic<int16>& Entry : Advances)
+        {
+            Entry.store(kUnknownAdvance, Atomic::MemoryOrderRelaxed);
+        }
+        FarAdvances.Reset();
+        Glyphs.RemoveAll([](const auto& Entry) { return Entry.Value.bMissing; });
+    }
 
     int32 FUIFont::Measure(FStringView Text, const FUIFontStyle& Style, uint32 Before) const
     {
@@ -361,6 +431,7 @@ namespace Lumina
     {
         Out = FUIGlyph();
         FCoverage Coverage;
+        FUIPixels Colors;
         FT_UInt Index = 0;
         {
             FScopeLock Guard(Face.Lock);
@@ -369,19 +440,48 @@ namespace Lumina
             Index = FT_Get_Char_Index(Handle, Codepoint);
             if (Index != 0)
             {
-                if (FT_Load_Glyph(Handle, Index, FT_LOAD_DEFAULT) != 0 || FT_Render_Glyph(Handle->glyph, FT_RENDER_MODE_NORMAL) != 0)
+                if (FT_Load_Glyph(Handle, Index, FT_HAS_COLOR(Handle) ? FT_LOAD_COLOR : FT_LOAD_DEFAULT) != 0 || FT_Render_Glyph(Handle->glyph, FT_RENDER_MODE_NORMAL) != 0)
                 {
                     return false;
                 }
                 Out.OffsetX = int16(Handle->glyph->bitmap_left);
                 Out.OffsetY = int16(-Handle->glyph->bitmap_top);
-                ReadBitmap(Handle->glyph->bitmap, Coverage);
+                if (Handle->glyph->bitmap.pixel_mode == FT_PIXEL_MODE_BGRA)
+                {
+                    ReadColors(Handle->glyph->bitmap, Colors);
+                }
+                else
+                {
+                    ReadBitmap(Handle->glyph->bitmap, Coverage);
+                }
+            }
+        }
+        if (!Colors.Colors.IsEmpty() && Look == FUIGlyphLook())
+        {
+            Out.bColored = true;
+            Out.Width = uint16(Colors.Size.x);
+            Out.Height = uint16(Colors.Size.y);
+            FWriteScopeLock Guard(Fonts.Lock);
+            Out.Page = uint16(Fonts.Colored.Num());
+            Fonts.Colored.Add(std::move(Colors));
+            return true;
+        }
+        if (!Colors.Colors.IsEmpty())
+        {
+            // An outline or a glow only follows the shape.
+            Coverage.Width = int32(Colors.Size.x);
+            Coverage.Height = int32(Colors.Size.y);
+            Coverage.Pixels.SetNum(Coverage.Width * Coverage.Height);
+            for (int32 Pixel = 0; Pixel < Coverage.Pixels.Num(); ++Pixel)
+            {
+                Coverage.Pixels[Pixel] = Colors.Colors[Pixel * 4 + 3];
             }
         }
         if (Index == 0)
         {
             Coverage.Width = Size / 3;
             Coverage.Height = Size * 2 / 3;
+            Out.bMissing = true;
             Out.OffsetX = 1;
             Out.OffsetY = int16(-Coverage.Height);
             Coverage.Pixels.SetNum(Coverage.Width * Coverage.Height);
@@ -430,6 +530,36 @@ namespace Lumina
         {
             FT_Done_FreeType(Library);
         }
+    }
+
+    void FUIFonts::Trim(TFunctionRef<void()> Repaint)
+    {
+        constexpr int32 kFewestPages = 8;
+        if (Atlas.GetNumPages() <= MostPages)
+        {
+            return;
+        }
+        Atlas.Reset();
+        for (const TUniquePtr<FUIFace>& Face : Faces)
+        {
+            for (const TUniquePtr<FUIFont>& Font : Face->Sizes)
+            {
+                Font->Glyphs.RemoveAll([](const auto& Entry) { return !Entry.Value.bColored; });
+            }
+        }
+        Repaint();
+        MostPages = Math::Max(kFewestPages, Atlas.GetNumPages() * 2);
+    }
+
+    bool FUIFonts::FindColored(int32 Index, FUIPixels& Out) const
+    {
+        FReadScopeLock Guard(Lock);
+        if (!Colored.IsValidIndex(Index))
+        {
+            return false;
+        }
+        Out = Colored[Index];
+        return true;
     }
 
     bool FUIFonts::Load(const FUIFontFace& Face, TVector<FUIDiagnostic>& Out)
@@ -520,6 +650,10 @@ namespace Lumina
             return Fail("It has no characters to look up.");
         }
         Loaded.Add(Key);
+        for (const TUniquePtr<FUIFace>& Known : Faces)
+        {
+            Algo::ForEach(Known->Sizes, [](const TUniquePtr<FUIFont>& Font) { Font->ForgetMissing(); });
+        }
         return true;
     }
 
@@ -529,6 +663,7 @@ namespace Lumina
         {
             if (Face->Family == Wanted.Family && Face->Weight == Weight && Face->bItalic == Wanted.bItalic)
             {
+                Face->bFallback |= Wanted.bFallback;
                 return true;
             }
         }
@@ -554,70 +689,63 @@ namespace Lumina
         return true;
     }
 
-    const FUIFont* FUIFonts::FindSize(FUIFace& Face, int32 Size)
+    const FUIFont* FUIFonts::FindSize(FUIFace& Face, int32 Size, FName Families)
     {
+        const auto Known = [&] { return Algo::FindIf(Face.Sizes, [&](const TUniquePtr<FUIFont>& Font) { return Font->Size == Size && Font->Families == Families; }); };
         {
             FReadScopeLock Guard(Lock);
-            for (const TUniquePtr<FUIFont>& Font : Face.Sizes)
+            if (const auto Font = Known(); Font != Face.Sizes.end())
             {
-                if (Font->Size == Size)
-                {
-                    return Font.Get();
-                }
+                return Font->Get();
             }
         }
         FWriteScopeLock Guard(Lock);
-        for (const TUniquePtr<FUIFont>& Font : Face.Sizes)
+        if (const auto Font = Known(); Font != Face.Sizes.end())
         {
-            if (Font->Size == Size)
+            return Font->Get();
+        }
+        Face.Sizes.Add(MakeUnique<FUIFont>(*this, Face, Size, Families));
+        return Face.Sizes.Last().Get();
+    }
+
+    FUIFace* FUIFonts::FindFace(FName Family, uint16 Weight, bool bItalic) const
+    {
+        constexpr int32 kOtherSlant = 10000;
+        FUIFace* Best = nullptr;
+        int32 BestDistance = TNumericLimits<int32>::Max();
+        for (const TUniquePtr<FUIFace>& Face : Faces)
+        {
+            const int32 Distance = Math::Abs(int32(Face->Weight) - int32(Weight)) + (Face->bItalic != bItalic ? kOtherSlant : 0);
+            if (Face->Family == Family && Distance < BestDistance)
             {
-                return Font.Get();
+                BestDistance = Distance;
+                Best = Face.Get();
             }
         }
-        Face.Sizes.Add(MakeUnique<FUIFont>(*this, Face, Size));
-        return Face.Sizes.Last().Get();
+        return Best;
     }
 
     const FUIFont* FUIFonts::Find(const FUIFontStyle& Style)
     {
+        const bool bList = FStringView(*Style.Family).Contains(',');
         FUIFace* Best = nullptr;
         bool bKnownFamily = false;
         {
             FReadScopeLock Guard(Lock);
-            int32 BestDistance = TNumericLimits<int32>::Max();
-            const auto Consider = [&](FUIFace& Face)
+            Best = FindFace(Style.Family, Style.Weight, Style.bItalic);
+            if (!Best && bList)
             {
-                constexpr int32 OtherSlant = 10000;
-                const int32 Distance = Math::Abs(int32(Face.Weight) - int32(Style.Weight)) + (Face.bItalic != Style.bItalic ? OtherSlant : 0);
-                if (Distance < BestDistance)
+                StringUtils::ForEachPart(*Style.Family, ',', [&](FStringView Part)
                 {
-                    BestDistance = Distance;
-                    Best = &Face;
-                }
-            };
-            const auto ConsiderFamily = [&](FName Family)
-            {
-                for (const TUniquePtr<FUIFace>& Face : Faces)
-                {
-                    if (Face->Family == Family)
-                    {
-                        bKnownFamily = true;
-                        Consider(*Face);
-                    }
-                }
-                return !bKnownFamily;
-            };
-            // The first family of a list that is there wins.
-            if (ConsiderFamily(Style.Family) && FStringView(*Style.Family).Contains(','))
-            {
-                StringUtils::ForEachPart(*Style.Family, ',', [&](FStringView Part) { return ConsiderFamily(FName(Part)); });
+                    Best = FindFace(FName(Part), Style.Weight, Style.bItalic);
+                    return !Best;
+                });
             }
-            for (const TUniquePtr<FUIFace>& Face : Faces)
+            bKnownFamily = Best != nullptr;
+            if (!Best)
             {
-                if (!bKnownFamily && Face->bFallback && !Best)
-                {
-                    Best = Face.Get();
-                }
+                const auto Fallback = Algo::FindIf(Faces, [](const TUniquePtr<FUIFace>& Face) { return Face->bFallback; });
+                Best = Fallback != Faces.end() ? Fallback->Get() : nullptr;
             }
         }
         if (!bKnownFamily && !Style.Family.IsNone())
@@ -629,7 +757,7 @@ namespace Lumina
                 LOG_WARN("[UI] There is no font family '{}', so its text uses the default font.", *Style.Family);
             }
         }
-        return Best ? FindSize(*Best, Math::Max(int32(Style.Size), 1)) : nullptr;
+        return Best ? FindSize(*Best, Math::Max(int32(Style.Size), 1), bList ? Style.Family : FName()) : nullptr;
     }
 
     FUILineBreaker::FUILineBreaker(FStringView InText, const FUIFontStyle& InStyle, const FUIFont& InFont)
@@ -671,7 +799,8 @@ namespace Lumina
     bool FUILineBreaker::AppendToken(FString& Line, int32& At, int32 End, bool bTrimStart) const
     {
         bool bInBlanks = IsTextBlank(Text[At]);
-        for (; At < End; ++At)
+        bool bWordStart = At == 0 || IsTextBlank(Text[At - 1]);
+        while (At < End)
         {
             const char C = Text[At];
             if (bKeepNewlines && C == '\n')
@@ -708,11 +837,34 @@ namespace Lumina
                 {
                     Line.AppendChar(' ');
                 }
+                bWordStart = true;
+                ++At;
                 continue;
             }
-            const bool bUpper = Style.Transform == EUITextTransform::Uppercase && C >= 'a' && C <= 'z';
-            const bool bLower = Style.Transform == EUITextTransform::Lowercase && C >= 'A' && C <= 'Z';
-            Line.AppendChar(bUpper ? char(C - 'a' + 'A') : bLower ? char(C - 'A' + 'a') : C);
+            const int32 Begin = At;
+            const uint32 Letter = DecodeUTF8Codepoint(Text, At);
+            const bool bFirst = bWordStart && Unicode::IsLetterOrDigit(Letter);
+            bWordStart &= !bFirst;
+            if (Style.Transform == EUITextTransform::Uppercase || (Style.Transform == EUITextTransform::Capitalize && bFirst))
+            {
+                Unicode::AppendUpper(Line, Letter);
+            }
+            else if (Style.Transform == EUITextTransform::Lowercase)
+            {
+                StringUtils::AppendUtf8(Line, Unicode::ToLower(Letter));
+            }
+            else
+            {
+                Line.Append(Text.Mid(Begin, At - Begin));
+            }
+            if (bWrap && At < End && (uint8(C) | uint8(Text[At])) >= 0x80)
+            {
+                int32 After = At;
+                if (MayBreakBetween(Letter, DecodeUTF8Codepoint(Text, After)))
+                {
+                    return false;
+                }
+            }
         }
         return false;
     }
