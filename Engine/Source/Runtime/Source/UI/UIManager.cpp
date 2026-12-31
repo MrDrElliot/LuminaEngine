@@ -18,12 +18,12 @@
 #include "Log/Log.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Renderer/RHITexture.h"
-#include "Scripting/DotNet/DotNetUI.h"
 #include "UI/Core/UIControl.h"
 #include "UI/UIPreview.h"
 #include "UI/UIScreen.h"
-#include "UI/UIScript.h"
+#include "UI/UIStructModel.h"
 #include "UI/WorldUI.h"
+#include "World/Entity/Components/UIPageComponent.h"
 #include "World/Entity/Components/WidgetComponent.h"
 #include "World/Entity/Systems/SystemSingletons.h"
 #include "World/Scene/RenderScene/RenderScene.h"
@@ -185,7 +185,7 @@ namespace Lumina
         return Global::GEngine ? Global::GEngine->GetUserInterface() : nullptr;
     }
 
-    FUIManager::FUIManager(bool bWithRenderer) : Resources(MakeUnique<FUIResources>()), StartTime(PlatformTime::Seconds())
+    FUIManager::FUIManager(bool bWithRenderer) : Resources(MakeUnique<FUIResources>()), ModelTypes(MakeUnique<FUIModelTypes>()), StartTime(PlatformTime::Seconds())
     {
         Resources->BaseSheet = "/Engine/Resources/UI/Default.rcss";
         Resources->Fonts.Reader = &ReadFont;
@@ -325,12 +325,12 @@ namespace Lumina
         {
             return Existing;
         }
-        FUIScreen* Screen = CreateScreen();
+        FUIScreen* Screen = CreateScreen(UI);
         UI->Screen = Screen->Id;
         return Screen;
     }
 
-    FUIScreen* FUIManager::CreateScreen()
+    FUIScreen* FUIManager::CreateScreen(const FWorldUI* UI)
     {
         LUMINA_ASSERT(Screens.Num() + 1 < int32(FUIContext::kMostSlots));
         FScopeLock Guard(DrawLock);
@@ -342,6 +342,13 @@ namespace Lumina
         while (Screens.Contains(LastScreen));
         TUniquePtr<FUIScreen>& Screen = Screens.FindOrAdd(LastScreen);
         Screen = MakeUnique<FUIScreen>(*this, LastScreen);
+        if (UI)
+        {
+            for (const auto& [Name, Function] : UI->Functions)
+            {
+                Screen->Context.Models->AddFunction(Name, Function);
+            }
+        }
         return Screen.Get();
     }
 
@@ -361,9 +368,9 @@ namespace Lumina
     void FUIManager::ForgetWorld(CWorld& World)
     {
         FRecursiveScopeLock Guard(PageLock);
-        UIScripts::ForgetWorld(&World);
         if (FWorldUI* UI = World.GetUIState())
         {
+            UI->Pages.Forget();
             DestroyScreen(UI->Screen);
             UI->Screen = 0;
             UI->InlinePage = 0;
@@ -408,18 +415,104 @@ namespace Lumina
         {
             Global::GWorldManager->ForEachWorld([&](CWorld& World)
             {
-                World.View<SWidgetComponent>().ForEach([&](ECS::FEntity, SWidgetComponent& Widget)
+                if (FWorldUI* UI = World.GetUIState())
                 {
-                    if (Pages.Contains(Widget.Runtime.LoadedPath))
-                    {
-                        Widget.Runtime.LoadedPath.Reset();
-                    }
+                    UI->Pages.FilesChanged(Pages);
+                }
+                World.View<ECS::Write<SWidgetComponent>>().ForEach([&](ECS::FEntity, ECS::TMut<SWidgetComponent> Widget)
+                {
+                    Widget.BypassChangeDetection().Runtime.Page.FilesChanged(Pages);
                 });
             });
         }
-        for (const FString& Page : Pages)
+    }
+
+    bool FUIManager::RefreshPage(CWorld& World, ECS::FEntity Entity, FUIScreen& Screen, FUILoadedPage& Page, FStringView Path)
+    {
+        ModelTypes->Refresh();
+        ECS::FRegistry& Registry = World.GetEntityRegistry();
+        TVector<const FUIModelTypes::FEntry*, 8> Found;
+        for (const FUIModelTypes::FEntry& Entry : ModelTypes->GetEntries())
         {
-            UIScripts::DocumentChanged(Page);
+            const ECS::FSparseSet* Pool = Registry.FindStorage(Entry.Id);
+            if (Pool && Pool->Contains(Entity))
+            {
+                Found.Add(&Entry);
+                Path = Path.IsEmpty() ? Entry.Document.View() : Path;
+            }
+        }
+        bool bSame = !Page.bStale && Page.Path.View() == Path && Page.Models.Num() == Found.Num();
+        for (int32 Index = 0; Index < Found.Num() && bSame; ++Index)
+        {
+            bSame = Page.Models[Index]->Shows(*Found[Index]);
+        }
+        if (bSame)
+        {
+            for (const TSharedPtr<FUIStructModel>& Model : Page.Models)
+            {
+                Model->Poll();
+            }
+            return false;
+        }
+
+        ClosePage(Screen, Page);
+        Page.bStale = false;
+        Page.Path = FString(Path);
+        if (Path.IsEmpty())
+        {
+            return true;
+        }
+        TVector<TSharedPtr<FUIModel>> Models;
+        for (const FUIModelTypes::FEntry* Entry : Found)
+        {
+            Page.Models.Add(MakeShared<FUIStructModel>(*Entry, Registry, Entity));
+            Models.Add(Page.Models.Last());
+        }
+        if (const FUIDocument* Loaded = Screen.Load(FName(Path), Models))
+        {
+            Page.Document = Loaded->Root->Handle;
+            for (const TSharedPtr<FUIStructModel>& Model : Page.Models)
+            {
+                Model->FindElements(*Loaded);
+            }
+            ECS::SendEventIfRead(&World.GetEventQueues(), SUIPageLoadedEvent{ Entity, { Page.Document } });
+        }
+        return true;
+    }
+
+    void FUIManager::ClosePage(FUIScreen& Screen, FUILoadedPage& Page)
+    {
+        if (FUIDocument* Loaded = Screen.Context.ResolveDocument(Page.Document))
+        {
+            Screen.Context.Unload(*Loaded);
+        }
+        Page.Forget();
+    }
+
+    void FUIManager::AddFunction(CWorld& World, FName Name, FUIFunction Function)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        FWorldUI* UI = World.GetUIState();
+        if (!UI)
+        {
+            return;
+        }
+        const auto AddTo = [&](FUIScreen* Screen)
+        {
+            if (Screen)
+            {
+                Screen->Context.Models->AddFunction(Name, Function);
+            }
+        };
+        AddTo(FindScreen(UI->Screen));
+        World.View<const SWidgetComponent>().ForEach([&](ECS::FEntity, const SWidgetComponent& Widget) { AddTo(FindScreen(Widget.Runtime.Screen)); });
+        if (Function)
+        {
+            UI->Functions[Name] = Move(Function);
+        }
+        else
+        {
+            UI->Functions.Remove(Name);
         }
     }
 
@@ -442,12 +535,10 @@ namespace Lumina
             }
         }
 
-        UIScripts::Tick(&World);
-        DotNetUI::PollModels(&World);
+        UI->Pages.Follow(*this, World);
         UI->Keyboard.Follow(World);
         if (FUIScreen* Screen = FindScreen(UI->Screen))
         {
-            Screen->PollObjects();
             const FWorldPicture Picture = FindWorldPicture(World);
             const FUIntVector2 Size = RHI::IsValid(Picture.Texture) ? LayoutSizeOf(*UI, Picture.Size) : FUIntVector2(uint32(Screen->Context.Size.x), uint32(Screen->Context.Size.y));
             TickScreen(*Screen, Size, Math::Max(1.0f, float(Size.y) / kNominalHeight), FindDevice(World));
@@ -575,39 +666,30 @@ namespace Lumina
         });
     }
 
-    FUIScreen& FUIManager::OpenWidgetScreen(FWidgetRuntime& Widget)
+    FUIScreen& FUIManager::OpenWidgetScreen(const FWorldUI* UI, FWidgetRuntime& Widget)
     {
         FUIScreen* Screen = FindScreen(Widget.Screen);
         if (!Screen)
         {
-            Screen = CreateScreen();
+            Screen = CreateScreen(UI);
             Widget.Screen = Screen->Id;
         }
         return *Screen;
     }
 
-    FUIDocument* FUIManager::OpenWidgetPage(SWidgetComponent& Widget)
+    FUIDocument* FUIManager::OpenWidgetPage(CWorld& World, ECS::FEntity Entity, SWidgetComponent& Widget)
     {
         FRecursiveScopeLock Guard(PageLock);
         FWidgetRuntime& Runtime = Widget.Runtime;
-        FUIScreen& Screen = OpenWidgetScreen(Runtime);
-        const FStringView Path = Widget.DocumentPath.ResolvePath();
-        if (Runtime.LoadedPath.View() != Path)
+        FUIScreen& Screen = OpenWidgetScreen(World.GetUIState(), Runtime);
+        const bool bLoaded = RefreshPage(World, Entity, Screen, Runtime.Page, Widget.DocumentPath.ResolvePath());
+        FUIDocument* Page = Screen.Context.ResolveDocument(Runtime.Page.Document);
+        if (Page && bLoaded)
         {
-            if (FUIDocument* Before = Screen.Context.ResolveDocument(Runtime.Document))
-            {
-                Screen.Context.Unload(*Before);
-            }
-            Runtime.LoadedPath = FString(Path);
-            FUIDocument* Page = Path.IsEmpty() ? nullptr : Screen.Load(FName(Path));
-            Runtime.Document = Page ? Page->Root->Handle : 0;
-            if (Page)
-            {
-                Page->FillScreen();
-                Screen.Context.Show(*Page);
-            }
+            Page->FillScreen();
+            Screen.Context.Show(*Page);
         }
-        return Screen.Context.ResolveDocument(Runtime.Document);
+        return Page;
     }
 
     bool FUIManager::FitWidgetTarget(const FWorldUI& UI, SWidgetComponent& Widget, float Scale)
@@ -650,7 +732,7 @@ namespace Lumina
         Runtime.ResourceID = int32(Runtime.Target.SampledSlot);
         Runtime.BuiltSize = Size;
         Runtime.Detail = Detail;
-        FUIScreen& Screen = OpenWidgetScreen(Runtime);
+        FUIScreen& Screen = OpenWidgetScreen(&UI, Runtime);
         Screen.Recorder.Detail = Detail;
         Screen.RecordedGeneration = FUIScreen::kNeverRecorded;
         return bExists;
@@ -663,13 +745,12 @@ namespace Lumina
         {
             return;
         }
-        std::ignore = OpenWidgetPage(Widget);
-        FUIScreen& Screen = OpenWidgetScreen(Runtime);
+        std::ignore = OpenWidgetPage(World, Entity, Widget);
+        FUIScreen& Screen = OpenWidgetScreen(&UI, Runtime);
         const bool bReplaced = Renderer && FitWidgetTarget(UI, Widget, FindWidgetScale(World, Entity, Widget));
 
         constexpr float kLeastRatio = 0.1f;
         const FUIntVector2 Size(uint32(Math::Max(1, Widget.DrawWidth)), uint32(Math::Max(1, Widget.DrawHeight)));
-        Screen.PollObjects();
         TickScreen(Screen, Size, Math::Max(kLeastRatio, float(Size.y) / kNominalHeight), FindDevice(World));
         if (Runtime.Target.IsValid() && (Screen.bNeedsDraw || Screen.Surface.HasBrushes()))
         {
@@ -711,6 +792,8 @@ namespace Lumina
             FScopeLock Drawing(DrawLock);
             UI->WidgetJobs.RemoveAll([&](const FWidgetRenderJob& Job) { return Job.Screen == Widget.Screen; });
         }
+        // Closing a page can still run its commands, and the components they are for are going.
+        Widget.Page.Forget();
         DestroyScreen(Widget.Screen);
         if (Widget.Target.IsValid())
         {
@@ -728,7 +811,7 @@ namespace Lumina
         {
             if (FUIScreen* Screen = FindScreen(Preview->Screen); Screen && RHI::IsValid(Preview->Target))
             {
-                Screen->PollObjects();
+                Preview->Poll();
                 TickScreen(*Screen, Preview->Size, Preview->Scale, FUIDevice());
             }
         }

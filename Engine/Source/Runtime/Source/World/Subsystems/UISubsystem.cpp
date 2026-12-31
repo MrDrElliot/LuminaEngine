@@ -1,9 +1,7 @@
 #include "World/Subsystems/UISubsystem.h"
 
 #include "Containers/Algorithm.h"
-#include "UI/UIObjectModel.h"
 #include "UI/UIScreen.h"
-#include "UI/UIScript.h"
 #include "World/Entity/Components/WidgetComponent.h"
 #include "World/Subsystems/CameraSubsystem.h"
 #include "World/World.h"
@@ -12,19 +10,6 @@ namespace Lumina
 {
     namespace
     {
-        void PassWritten(FScriptCallbackOwner& Callback, const FUIValueModel& Model, int32 Value, const FUIData& Written)
-        {
-            const EUIVarType Type = Model.GetType(Value);
-            const FString Text = Type == EUIVarType::String ? Written.AsText() : FString();
-            FUIDataSet Set;
-            Set.Field = Value;
-            Set.Type = int32(Type);
-            Set.Number = Type == EUIVarType::String ? 0.0 : Written.AsNumber();
-            Set.Str = *Text;
-            Set.StrLen = Text.Len();
-            Callback.Invoke(reinterpret_cast<uint64>(&Set));
-        }
-
         // Hands values to a script as text.
         struct FTextArguments
         {
@@ -43,13 +28,6 @@ namespace Lumina
             TVector<FString, 8> Texts;
             TVector<FUIArg, 8>  Args;
         };
-
-        void PassCommand(FScriptCallbackOwner& Callback, int32 Command, TSpan<const FUIData> Arguments)
-        {
-            const FTextArguments Passed(Arguments);
-            const FUIDataEvent Event{ Command, Passed.Args.Num(), Passed.Args.GetData() };
-            Callback.Invoke(reinterpret_cast<uint64>(&Event));
-        }
 
         FUIData PassFunction(FScriptCallbackOwner& Callback, TSpan<const FUIData> Arguments)
         {
@@ -118,8 +96,15 @@ namespace Lumina
     {
         FUIManager* Manager = FUIManager::TryGet();
         SWidgetComponent* Widget = Manager ? GetWorld()->TryGetComponent<SWidgetComponent>(Entity) : nullptr;
-        const FUIDocument* Page = Widget ? Manager->OpenWidgetPage(*Widget) : nullptr;
+        const FUIDocument* Page = Widget ? Manager->OpenWidgetPage(*GetWorld(), Entity, *Widget) : nullptr;
         return { Page ? Page->Root->Handle : 0 };
+    }
+
+    SUIDocument CUISubsystem::GetPageDocument(ECS::FEntity Entity)
+    {
+        const FUIPageLock Pages;
+        const FWorldUI* UI = GetWorld()->GetUIState();
+        return { UI ? UI->Pages.FindDocument(Entity) : 0 };
     }
 
     ECS::FEntity CUISubsystem::GetPointedWidget()
@@ -178,10 +163,9 @@ namespace Lumina
 
     void CUISubsystem::AddFunction(const FString& Name, FUIFunction Function)
     {
-        const FUIPageLock Pages;
-        if (FUIScreen* Screen = Pages.OpenScreen(GetWorld()))
+        if (FUIManager* Manager = FUIManager::TryGet())
         {
-            Screen->Context.Models->AddFunction(FName(Name), Move(Function));
+            Manager->AddFunction(*GetWorld(), FName(Name), Move(Function));
         }
     }
 
@@ -264,70 +248,5 @@ namespace Lumina
             Handler(Native);
         });
         return Listener;
-    }
-
-    SUIDataModel CUISubsystem::BindObject(CObject* Object, const FString& Name)
-    {
-        const FUIPageLock Pages;
-        FUIScreen* Screen = Object ? Pages.OpenScreen(GetWorld()) : nullptr;
-        if (!Screen)
-        {
-            return {};
-        }
-        const FString ModelName = Name.IsEmpty() ? UIBinding::ModelName(Object->GetClass()) : Name;
-        const auto Model = MakeShared<FUIObjectModel>(FName(ModelName), *Object, false);
-        if (!Screen->AddObject(Model))
-        {
-            return {};
-        }
-        const uint64 Handle = NextBoundObject++;
-        BoundObjects.Add({ Handle, Model, TStrongObjectPtr<CObject>(Object) });
-        return { Handle };
-    }
-
-    void CUISubsystem::Release(FBoundObject& Bound)
-    {
-        const FUIPageLock Pages;
-        Bound.Model->Release();
-        if (FUIScreen* Screen = Pages.FindScreen(GetWorld()))
-        {
-            Screen->RemoveObject(*Bound.Model);
-        }
-    }
-
-    void CUISubsystem::UnbindObject(SUIDataModel Model)
-    {
-        const int32 Index = BoundObjects.IndexOfByPredicate([&](const FBoundObject& Bound) { return Bound.Handle == Model.Handle; });
-        if (Index != Constants::kIndexNone)
-        {
-            Release(BoundObjects[Index]);
-            BoundObjects.RemoveAtSwap(Index);
-        }
-    }
-
-    void CUISubsystem::OnTeardown()
-    {
-        for (FBoundObject& Bound : BoundObjects)
-        {
-            Release(Bound);
-        }
-        BoundObjects.Reset();
-    }
-
-    SUIDataModel CUISubsystem::CreateDataModel(const FString& Name, SScriptCallback OnSet, SScriptCallback OnEvent)
-    {
-        // These let go of the script's side whether or not a model comes of it.
-        const auto Set = MakeShared<FScriptCallbackOwner>(OnSet);
-        const auto Event = MakeShared<FScriptCallbackOwner>(OnEvent);
-        const FUIPageLock Pages;
-        FUIScreen* Screen = Pages.OpenScreen(GetWorld());
-        if (!Screen)
-        {
-            return {};
-        }
-        const auto Model = MakeShared<FUIValueModel>(FName(Name));
-        Model->OnWritten = [Set, &Values = *Model](int32 Value, const FUIData& Written) { PassWritten(*Set, Values, Value, Written); };
-        Model->OnCommand = [Event](int32 Command, TSpan<const FUIData> Arguments) { PassCommand(*Event, Command, Arguments); };
-        return Screen->AddModel(Model);
     }
 }

@@ -23,7 +23,6 @@ namespace Lumina
         {
             TStrongObjectPtr<CEntityScript> Script;
             ECS::FEntity                    Entity;
-            bool                            bUIHidden = false;
         };
 
         // Written the way a level is, so runtime state such as body and network ids starts over in the new world.

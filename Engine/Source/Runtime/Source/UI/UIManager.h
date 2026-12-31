@@ -9,12 +9,14 @@
 #include "Input/InputMode.h"
 #include "Memory/SmartPtr.h"
 #include "Renderer/RHI.h"
+#include "UI/Core/UIFunction.h"
 #include "UI/UITypes.h"
 #include "World/ECS/Entity.h"
 
 namespace Lumina
 {
     class CWorld;
+    class FUIModelTypes;
     class FUIPreview;
     class FUIRenderer;
     class FUIResources;
@@ -23,6 +25,7 @@ namespace Lumina
     struct FUIDocument;
     struct FUIScreen;
     struct FUIImage;
+    struct FUILoadedPage;
     struct FWidgetRuntime;
     struct FWorldUI;
     struct SWidgetComponent;
@@ -60,7 +63,9 @@ namespace Lumina
         void ForgetWorld(CWorld& World);
         void ReleaseWidget(CWorld& World, FWidgetRuntime& Widget);
         // The page on a widget, loaded if that did not happen yet, or null without one.
-        NODISCARD FUIDocument* OpenWidgetPage(SWidgetComponent& Widget);
+        NODISCARD FUIDocument* OpenWidgetPage(CWorld& World, ECS::FEntity Entity, SWidgetComponent& Widget);
+        // Has every page of the world call it by that name, those shown later included. An empty one takes it away.
+        void AddFunction(CWorld& World, FName Name, FUIFunction Function);
 
         void RenderWorld(const CWorld& World, RHI::FCmdListH List);
         void RenderWidgets(const CWorld& World, RHI::FCmdListH List);
@@ -93,19 +98,25 @@ namespace Lumina
     private:
 
         friend class FUIPageLock;
+        friend class FUIPages;
         friend class FUIPreview;
         friend struct FUIScreen;
 
-        FUIScreen* CreateScreen();
+        // Knows the functions of the world whose pages it is for.
+        FUIScreen* CreateScreen(const FWorldUI* UI);
         void DestroyScreen(uint32 Id);
         // Null for zero and for a screen that is gone.
         NODISCARD FUIScreen* FindScreen(uint32 Id) const;
         NODISCARD FUIScreen* FindScreen(const CWorld* World) const;
         FUIScreen* OpenScreen(CWorld* World);
 
+        // Loads what an entity shows, unless that is on the page already as it is now. Returns whether it did.
+        bool RefreshPage(CWorld& World, ECS::FEntity Entity, FUIScreen& Screen, FUILoadedPage& Page, FStringView Path);
+        static void ClosePage(FUIScreen& Screen, FUILoadedPage& Page);
+
         void TickWidgets(CWorld& World, FWorldUI& UI);
         void TickWidget(CWorld& World, FWorldUI& UI, ECS::FEntity Entity, SWidgetComponent& Widget);
-        FUIScreen& OpenWidgetScreen(FWidgetRuntime& Widget);
+        FUIScreen& OpenWidgetScreen(const FWorldUI* UI, FWidgetRuntime& Widget);
         // Makes the texture anew once the page looks much larger or smaller than it. Returns whether it did.
         bool FitWidgetTarget(const FWorldUI& UI, SWidgetComponent& Widget, float Scale);
         void TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio, const FUIDevice& Device);
@@ -130,6 +141,7 @@ namespace Lumina
         // Changed with both locks held.
         THashMap<uint32, TUniquePtr<FUIScreen>>    Screens;
         TVector<FUIPreview*>                       Previews;
+        TUniquePtr<FUIModelTypes>                  ModelTypes;
         uint32                                     LastScreen = 0;
         double                                     StartTime = 0.0;
         TVector<FString>                           ProjectFonts;

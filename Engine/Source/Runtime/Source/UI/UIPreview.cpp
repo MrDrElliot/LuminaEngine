@@ -1,7 +1,8 @@
 #include "UI/UIPreview.h"
 
-#include "UI/UIObjectModel.h"
+#include "Containers/Algorithm.h"
 #include "UI/UIScreen.h"
+#include "UI/UIStructModel.h"
 
 namespace Lumina
 {
@@ -10,7 +11,7 @@ namespace Lumina
         const FUIPageLock Pages;
         if (FUIManager* Manager = FUIManager::TryGet())
         {
-            FUIScreen* Made = Manager->CreateScreen();
+            FUIScreen* Made = Manager->CreateScreen(nullptr);
             Made->bMadeUpData = true;
             Screen = Made->Id;
             FScopeLock Drawing(Manager->DrawLock);
@@ -59,11 +60,17 @@ namespace Lumina
         {
             return;
         }
-        for (const uint64 Model : Models)
+        for (const TSharedPtr<FUIValueModel>& Model : Models)
         {
-            Found->RemoveModel({ Model });
+            Found->Context.Models->Remove(*Model);
         }
         Models.Reset();
+        for (const TSharedPtr<FUIStructModel>& Model : Structs)
+        {
+            Model->Release();
+            Found->Context.Models->Remove(*Model);
+        }
+        Structs.Reset();
         for (const FUIDesignModel& Design : Designs)
         {
             const TSharedPtr<FUIValueModel> Model = MakeDesignModel(Design);
@@ -71,28 +78,38 @@ namespace Lumina
             {
                 RecordFiredCommand(Fired, *Named.GetCommandName(Command), Arguments);
             };
-            if (const SUIDataModel Added = Found->AddModel(Model); Added.Handle != 0)
+            if (Found->Context.Models->Add(Model))
             {
-                Models.Add(Added.Handle);
+                Models.Add(Model);
             }
         }
     }
 
-    TSharedPtr<FUIObjectModel> FUIPreview::AddObject(FStringView Name, CObject& Object)
+    TSharedPtr<FUIStructModel> FUIPreview::AddStruct(FStringView Name, CStruct& Type, void* Data)
     {
         const FUIPageLock Pages;
         FUIScreen* Found = Pages.FindScreen(Screen);
-        TSharedPtr<FUIObjectModel> Model = Found ? MakeShared<FUIObjectModel>(FName(Name), Object, true) : nullptr;
-        return Model && Found->AddObject(Model) ? Model : nullptr;
+        TSharedPtr<FUIStructModel> Model = Found ? MakeShared<FUIStructModel>(FName(Name), Type, Data) : nullptr;
+        if (!Model || !Found->Context.Models->Add(Model))
+        {
+            return nullptr;
+        }
+        Structs.Add(Model);
+        return Model;
     }
 
-    void FUIPreview::RemoveObject(FUIObjectModel& Model)
+    void FUIPreview::Poll()
     {
-        const FUIPageLock Pages;
-        if (FUIScreen* Found = Pages.FindScreen(Screen))
+        for (const TSharedPtr<FUIStructModel>& Model : Structs)
         {
-            Found->RemoveObject(Model);
+            Model->Poll();
         }
+    }
+
+    FUIValueModel* FUIPreview::FindModel(FStringView Name) const
+    {
+        const TSharedPtr<FUIValueModel>* Found = Algo::FindIf(Models, [Wanted = FName(Name)](const TSharedPtr<FUIValueModel>& Model) { return Model->GetName() == Wanted; });
+        return Found != Models.end() ? Found->Get() : nullptr;
     }
 
     bool FUIPreview::ShowPage(FStringView Markup, FStringView Path, TVector<FUIDiagnostic>& OutProblems, TSpan<const FUIUnsavedSheet> Unsaved)
@@ -142,43 +159,30 @@ namespace Lumina
     void FUIPreview::SetValue(FStringView Model, FStringView Variable, FStringView Text)
     {
         const FUIPageLock Pages;
-        for (const uint64 Handle : Models)
+        FUIValueModel* Found = FindModel(Model);
+        const int32 Index = Found ? Found->FindVariable(FName(Variable)) : -1;
+        if (Index >= 0)
         {
-            FUIValueModel* Found = Pages.Find(SUIDataModel{ Handle });
-            const int32 Index = Found && Found->GetName() == FName(Model) ? Found->FindVariable(FName(Variable)) : -1;
-            if (Index >= 0)
-            {
-                Found->SetText(Index, Text);
-                Found->TouchValue(Index);
-            }
+            Found->SetText(Index, Text);
+            Found->TouchValue(Index);
         }
     }
 
     FString FUIPreview::GetValue(FStringView Model, FStringView Variable) const
     {
         const FUIPageLock Pages;
-        for (const uint64 Handle : Models)
-        {
-            const FUIValueModel* Found = Pages.Find(SUIDataModel{ Handle });
-            if (Found && Found->GetName() == FName(Model))
-            {
-                return Found->GetText(Found->FindVariable(FName(Variable)));
-            }
-        }
-        return {};
+        const FUIValueModel* Found = FindModel(Model);
+        return Found ? Found->GetText(Found->FindVariable(FName(Variable))) : FString();
     }
 
     void FUIPreview::SetRows(FStringView Model, FStringView List, const TVector<TVector<FString>>& Rows)
     {
         const FUIPageLock Pages;
-        for (const uint64 Handle : Models)
+        FUIValueModel* Found = FindModel(Model);
+        const int32 Index = Found ? Found->FindVariable(FName(List)) : -1;
+        if (Index >= 0)
         {
-            FUIValueModel* Found = Pages.Find(SUIDataModel{ Handle });
-            const int32 Index = Found && Found->GetName() == FName(Model) ? Found->FindVariable(FName(List)) : -1;
-            if (Index >= 0)
-            {
-                SetDesignRows(*Found, Index, Rows);
-            }
+            SetDesignRows(*Found, Index, Rows);
         }
     }
 
@@ -194,12 +198,9 @@ namespace Lumina
             From.Reset();
         };
         Take(Fired);
-        if (const FUIScreen* Found = Pages.FindScreen(Screen))
+        for (const TSharedPtr<FUIStructModel>& Model : Structs)
         {
-            for (const TSharedPtr<FUIObjectModel>& Object : Found->Objects)
-            {
-                Take(Object->Fired);
-            }
+            Take(Model->Fired);
         }
     }
 

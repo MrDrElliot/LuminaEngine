@@ -47,16 +47,17 @@ namespace
             Subsystem = World->EnsureSubsystem<CUISubsystem>();
             ASSERT_NE(Subsystem, nullptr);
 
-            const SUIDataModel Model = Subsystem->CreateDataModel("Bag", {}, {});
-            Count = UI::BindScalar(Model, "Count", EUIVarType::Double);
-            const int32 Items = UI::BindList(Model, "Items");
-            std::ignore = UI::BindListMember(Model, Items, "Name");
-            UI::ResizeList(Model, Items, 12);
+            Bag = MakeShared<FUIValueModel>(FName("Bag"));
+            Subsystem->UnloadDocument(Subsystem->LoadDocumentFromMemory("<rml><body/></rml>", "test://empty.rml"));
+            ASSERT_TRUE(FUIPageLock().FindScreen(World.Get())->Context.Models->Add(Bag));
+            Count = Bag->AddValue("Count", EUIVarType::Double);
+            const int32 Items = Bag->AddList("Items");
+            std::ignore = Bag->AddListMember(Items, "Name");
+            Bag->ResizeList(Items, 12);
             for (int32 Row = 0; Row < 12; ++Row)
             {
-                UI::SetListCell(Model, Items, Row, 0, Format("Thing {}", Row));
+                Bag->SetCell(Items, Row, 0, Format("Thing {}", Row));
             }
-            Bag = Model;
             Show();
         }
 
@@ -114,7 +115,7 @@ namespace
         TStrongObjectPtr<CWorld> World;
         CUISubsystem*            Subsystem = nullptr;
         SUIDocument              Document;
-        SUIDataModel             Bag;
+        TSharedPtr<FUIValueModel> Bag;
         int32                    Count = 0;
         FUIInspector             Inspector;
         EUIInspectorPanel        Panel = EUIInspectorPanel::Elements;
@@ -185,8 +186,8 @@ TEST_F(UIInspecting, NothingAnybodyClicksOrTypesBreaksThePage)
         }
         for (int32 Step = 0; Step < 8; ++Step)
         {
-            UI::SetNumber(Bag, Count, double(Upto(8)));
-            UI::MarkDirty(Bag, Count);
+            Bag->SetNumber(Count, double(Upto(8)));
+            Bag->TouchValue(Count);
             Click(ImVec2(float(Upto(640)), float(Upto(720))), Upto(6) == 0 ? ImGuiMouseButton_Right : ImGuiMouseButton_Left);
             if (Upto(3) == 0)
             {

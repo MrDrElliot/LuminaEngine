@@ -19,8 +19,7 @@
     </style>
 </head>
 
-<!-- Everything here binds to the ShowcaseModel that UIShowcaseExample.cs registers as "showcase". -->
-<!-- The data model has to exist before this page is loaded, which looks for it once. -->
+<!-- Everything here binds to the UIShowcaseExample component on the same entity as this page. -->
 <body data-model="showcase">
 <div class="shell panel anim-rise">
 
@@ -245,7 +244,7 @@
             <div class="divider"/>
 
             <div class="h2">Lists</div>
-            <div class="muted">data-for repeats its element once per item. A list crosses as a one-way snapshot, so mutate it in C# and re-push.</div>
+            <div class="muted">data-for repeats its element once per item of a list, and follows it when items come, go or change.</div>
             <div class="row wrap" style="margin-top: 12dp;">
                 <div class="card member" data-for="member : Members">
                     <div class="row between">
@@ -320,7 +319,7 @@
             <div class="divider"/>
 
             <div class="h2">Commands</div>
-            <div class="muted">data-event-click calls a [BindCommand]. Arguments cross as strings and convert to the parameter type.</div>
+            <div class="muted">data-event-click calls a [Function(Bind)]. Arguments convert to the parameter types.</div>
             <div class="row wrap" style="margin-top: 12dp;">
                 <div class="btn" data-event-click="ApplyPreset('low')">Preset: low</div>
                 <div class="btn" data-event-click="ApplyPreset('high')">Preset: high</div>

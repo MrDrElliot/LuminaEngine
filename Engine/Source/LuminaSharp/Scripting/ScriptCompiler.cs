@@ -246,25 +246,12 @@ internal static class ScriptCompiler
                 Native.Log(ELogLevel.Error, $"C# {Stage}: {Diagnostic}");
                 ExplainShadowedGameNamespace(Diagnostic);
             }
-            else if (Diagnostic.Severity == DiagnosticSeverity.Warning && !IsAssignedByEngine(Diagnostic))
+            else if (Diagnostic.Severity == DiagnosticSeverity.Warning)
             {
                 Native.Log(ELogLevel.Warn, $"C# {Stage}: {Diagnostic}");
             }
         }
         return bHadError;
-    }
-
-    // An [Element] field is filled when its UI document loads, so a never-assigned warning is wrong about it.
-    internal static bool IsAssignedByEngine(Diagnostic Diagnostic)
-    {
-        if (Diagnostic.Id != "CS0649" || Diagnostic.Location.SourceTree is not { } Tree)
-        {
-            return false;
-        }
-        SyntaxNode Node = Tree.GetRoot().FindNode(Diagnostic.Location.SourceSpan);
-        FieldDeclarationSyntax? Field = Node.FirstAncestorOrSelf<FieldDeclarationSyntax>();
-        return Field != null && Field.AttributeLists.SelectMany(List => List.Attributes)
-            .Any(Attribute => Attribute.Name.ToString() is "Element" or "ElementAttribute" or "LuminaSharp.Element");
     }
 
     // CS0234 names the missing member, never the shadowing namespace that actually caused it.

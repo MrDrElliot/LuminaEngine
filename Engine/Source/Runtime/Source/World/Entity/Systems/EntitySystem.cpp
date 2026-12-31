@@ -520,6 +520,12 @@ namespace Lumina
 
         Configure();
 
+        const CScriptClass* Script = Cast<CScriptClass>(GetClass());
+        if (StageMask == 0 && Script != nullptr && Script->ScriptOverrideFunctions.Contains(FName("OnUpdate")))
+        {
+            LOG_WARN("Entity system '{}' has an OnUpdate that never runs, since its Configure calls RequireUpdate for no stage.", Script->GetName());
+        }
+
         for (const FRegisteredParam& Registered : Params)
         {
             if (Registered.Ops->Declare != nullptr)

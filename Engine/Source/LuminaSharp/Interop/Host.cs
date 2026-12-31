@@ -160,7 +160,6 @@ public static unsafe partial class Host
     {
         try
         {
-            UIDataModel.RemoveForWorld(World);
             GameTaskRegistry.CancelWorld(World);
             WorldResources.RemoveForWorld(World);
             DropWorldReference((IntPtr)World);

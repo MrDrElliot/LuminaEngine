@@ -54,15 +54,22 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
             return null;
         }
 
-        // Only a minted class is called through a reflected frame, and a view model's commands go through UI reflection instead.
+        // A struct in native memory has its own, generated inside of it.
         INamedTypeSymbol Owner = Method.ContainingType;
         if (!ScriptPropertyClassifier.IsNativeObject(Owner) || !IsReachable(Method))
         {
             return null;
         }
-        SymbolDisplayFormat Qualified = SymbolDisplayFormat.FullyQualifiedFormat;
-        string OwnerName = Owner.ToDisplayString(Qualified);
+        string OwnerName = Owner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        string Target = "var __target = (" + OwnerName + ")global::System.Runtime.InteropServices.GCHandle.FromIntPtr(__instance).Target!;";
+        string? Body = Invoker(Method, "Invoke_" + Method.Name, Target, "ScriptFunctionDispatch.EnterFunction(__target)", "ReportFunctionException(__target");
+        return Body == null ? null : new Model(OwnerName, Owner.ToDisplayString().Replace('.', '_'), Method.Name, Body);
+    }
 
+    // An entry point native calls directly, so it has to make the GC transition. Null for a signature the frame cannot hand over.
+    internal static string? Invoker(IMethodSymbol Method, string Name, string Target, string Enter, string Report)
+    {
+        SymbolDisplayFormat Qualified = SymbolDisplayFormat.FullyQualifiedFormat;
         var Reads = new List<string>();
         var WriteBacks = new List<string>();
         var CallArguments = new List<string>();
@@ -113,8 +120,8 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
             CallArguments.Add(RefPrefix(Parameter.RefKind) + Local);
         }
 
-        string Arguments = string.Join(", ", CallArguments);
-        string Invocation = "__target." + Method.Name + "(" + Arguments + ");";
+        string Call = Method.AssociatedSymbol is IPropertySymbol Property ? "__target." + Property.Name : "__target." + Method.Name + "(" + string.Join(", ", CallArguments) + ")";
+        string Invocation = Call + ";";
         string ReturnWrite = string.Empty;
         if (!Method.ReturnsVoid)
         {
@@ -125,19 +132,18 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
 
             string ReturnSlot = "(void*)(__frame + __offsets[" + Method.Parameters.Length + "])";
             string ReturnAddress = "__frame + __offsets[" + Method.Parameters.Length + "]";
-            Invocation = ReturnType + " __result = __target." + Method.Name + "(" + Arguments + ");";
+            Invocation = ReturnType + " __result = " + Call + ";";
             ReturnWrite = IsMarshalledType(Method.ReturnType)
                 ? "global::LuminaSharp.ElementMarshal.Write<" + ReturnType + ">(" + ReturnAddress + ", __result);"
                 : WriteStatement(ReturnSlot, "__result", ReturnType, bReturnIsBool);
         }
 
-        // Native calls the published pointer directly, so it has to be an entry point that makes the GC transition.
         var Builder = new StringBuilder();
         Builder.Append("        [global::System.Runtime.InteropServices.UnmanagedCallersOnly]\n");
-        Builder.Append("        private static void Invoke_").Append(Method.Name)
+        Builder.Append("        private static void ").Append(Name)
                .Append("(nint __instance, nint __frame, int* __offsets)\n        {\n");
-        Builder.Append("            var __target = (").Append(OwnerName).Append(")global::System.Runtime.InteropServices.GCHandle.FromIntPtr(__instance).Target!;\n");
-        Builder.Append("            using var __scope = global::LuminaSharp.ScriptFunctionDispatch.EnterFunction(__target);\n");
+        Builder.Append("            ").Append(Target).Append('\n');
+        Builder.Append("            using var __scope = global::LuminaSharp.").Append(Enter).Append(";\n");
         Builder.Append("            try\n            {\n");
         foreach (string Read in Reads)
         {
@@ -153,11 +159,10 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
             Builder.Append("                ").Append(ReturnWrite).Append('\n');
         }
         Builder.Append("            }\n            catch (global::System.Exception __e)\n            {\n");
-        Builder.Append("                global::LuminaSharp.ScriptFunctionDispatch.ReportFunctionException(__target, \"").Append(Method.Name).Append("\", __e);\n");
+        Builder.Append("                global::LuminaSharp.ScriptFunctionDispatch.").Append(Report).Append(", \"").Append(Method.Name).Append("\", __e);\n");
         Builder.Append("            }\n        }\n");
 
-        string Hint = Owner.ToDisplayString().Replace('.', '_');
-        return new Model(OwnerName, Hint, Method.Name, Builder.ToString());
+        return Builder.ToString();
     }
 
     // The invoker is a separate class, so a private or protected method or owner keeps the reflection path.

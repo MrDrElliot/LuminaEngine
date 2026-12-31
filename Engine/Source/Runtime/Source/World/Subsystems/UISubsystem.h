@@ -5,8 +5,8 @@
 #include "Containers/Function.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
-#include "Core/Object/ObjectHandleTyped.h"
 #include "Scripting/ScriptCallback.h"
+#include "UI/Core/UIFunction.h"
 #include "UI/UITypes.h"
 #include "World/Entity/Components/CameraComponent.h"
 #include "World/Subsystems/WorldSubsystem.h"
@@ -14,14 +14,6 @@
 
 namespace Lumina
 {
-    class CEntityScript;
-    class FUIObjectModel;
-
-    struct FUIData;
-
-    // Works out one value from others, for expressions such as {{ Price | money }}.
-    using FUIFunction = TFunction<FUIData(TSpan<const FUIData> Arguments)>;
-
     // One element event as a native handler sees it, with its elements as handles the UI library takes.
     struct FUIEvent
     {
@@ -43,7 +35,7 @@ namespace Lumina
 
     using FUIEventHandler = TFunction<void(const FUIEvent&)>;
 
-    // UI documents, their event listeners and data models.
+    // Pages, their event listeners and what they can call. SUIPageComponent and SWidgetComponent show one with the data beside them.
     REFLECT()
     class RUNTIME_API CUISubsystem : public CWorldSubsystem
     {
@@ -97,7 +89,11 @@ namespace Lumina
         FUNCTION()
         void UnloadDocument(SUIDocument Document);
 
-        //~ Pages on widgets in the world. A UI script on the entity of one shows its page there.
+        /** The page an entity's SUIPageComponent shows, or nothing until the world's UI updated once with it there. */
+        FUNCTION()
+        SUIDocument GetPageDocument(ECS::FEntity Entity);
+
+        //~ Pages on widgets in the world
 
         /** The page a widget's DocumentPath shows, loaded if it was not yet. */
         FUNCTION()
@@ -134,13 +130,9 @@ namespace Lumina
         // Runs Handler for each EventType event on Element, and RemoveEventListener drops it like any other listener.
         SUIEventListener AddEventHandler(SUIElement Element, const FString& EventType, FUIEventHandler Handler);
 
-        //~ Data models
+        //~ Functions
 
-        // OnSet gets an FUIDataSet and OnEvent an FUIDataEvent by address, and the model owns both from here.
-        FUNCTION(ScriptInternal)
-        SUIDataModel CreateDataModel(const FString& Name, SScriptCallback OnSet, SScriptCallback OnEvent);
-
-        // Pages call it as {{ Name(Value) }} or {{ Value | Name }}. Add it before loading the pages that use it.
+        // Pages of the world call it as {{ Name(Value) }} or {{ Value | Name }}. Add it before loading those that use it.
         void AddFunction(const FString& Name, FUIFunction Function);
 
         // Function gets an FUIFunctionCall by address.
@@ -149,28 +141,5 @@ namespace Lumina
 
         FUNCTION()
         void RemoveFunction(const FString& Name);
-
-        // Binds Object's PROPERTY(Bind) values and FUNCTION(Bind) commands as a UI script's are, held until UnbindObject; an empty Name uses the class's model name.
-        FUNCTION()
-        SUIDataModel BindObject(CObject* Object, const FString& Name);
-
-        FUNCTION()
-        void UnbindObject(SUIDataModel Model);
-
-        void OnTeardown() override;
-
-    private:
-
-        struct FBoundObject
-        {
-            uint64                     Handle = 0;
-            TSharedPtr<FUIObjectModel> Model;
-            TStrongObjectPtr<CObject>  Object;
-        };
-
-        void Release(FBoundObject& Bound);
-
-        TVector<FBoundObject> BoundObjects;
-        uint64                NextBoundObject = 1;
     };
 }

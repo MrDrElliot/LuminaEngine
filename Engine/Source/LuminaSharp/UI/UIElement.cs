@@ -16,6 +16,12 @@ public readonly unsafe struct UIElement
         this.Handle = Handle;
     }
 
+    // Such as one a [Property(Element = "id")] of a data model holds.
+    public UIElement(Lumina.CWorld World, Lumina.SUIElement Handle)
+        : this(World.WorldHandle, Handle)
+    {
+    }
+
     // Indexers and properties hand elements out by readonly ref, which is what lets doc["id"].Text = ... compile.
     internal static ref readonly UIElement Hold(UIElement Value) => ref HeldElement<UIElement>.Hold(Value);
 

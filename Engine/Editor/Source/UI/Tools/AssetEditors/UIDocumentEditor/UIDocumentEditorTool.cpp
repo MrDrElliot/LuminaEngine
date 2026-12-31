@@ -186,7 +186,7 @@ namespace Lumina
         // The preview instances belong to classes the reload is about to replace, and the next frame rebuilds them.
         ScriptsWillReloadHandle = FCoreDelegates::OnScriptsWillReload.AddLambda([this]
         {
-            ReleaseDesignObjects();
+            ReleaseDesignStructs();
         });
 
         SettingsSavedHandle = FCoreDelegates::OnSettingsSaved.AddLambda([this](CClass* Class)
@@ -1356,8 +1356,8 @@ namespace Lumina
     void FUIDocumentEditorTool::TearDownPreview()
     {
         PagePreview.Reset();
-        DesignObjectModels.Reset();
-        DesignObjects.Reset();
+        DesignStructModels.Reset();
+        DesignStructs.Reset();
 
         if (PreviewTarget.IsValid())
         {

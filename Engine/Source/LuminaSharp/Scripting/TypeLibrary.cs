@@ -10,15 +10,15 @@ namespace LuminaSharp;
 // The managed reflection registry for one loaded script generation, resolving any type to a cached TypeDescription. Rebuilt on every load.
 internal sealed class TypeLibrary
 {
-    // C# subclasses of reflected native classes, keyed by full name, the host minting a CClass per one.
-    private readonly Dictionary<string, Type> Scriptables = new();
+    // C# subclasses of reflected native classes, keyed by full name, the host minting a CClass per one. Native names do not tell capitals apart.
+    private readonly Dictionary<string, Type> Scriptables = new(StringComparer.OrdinalIgnoreCase);
     // Every [Reflect] struct, keyed by the simple name an asset stores; the host mints a CScriptStruct per one.
-    private readonly Dictionary<string, ScriptStructEntry> ScriptStructs = new();
+    private readonly Dictionary<string, ScriptStructEntry> ScriptStructs = new(StringComparer.OrdinalIgnoreCase);
     // Every [Reflect] enum, keyed by its simple name; the host mints a CScriptEnum per one.
-    private readonly Dictionary<string, Type> Enums = new();
+    private readonly Dictionary<string, Type> Enums = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<Type, TypeDescription> ByType = new();
     // Prior full type names to current full name, so renamed script references resolve.
-    private readonly Dictionary<string, string> ScriptAliases = new();
+    private readonly Dictionary<string, string> ScriptAliases = new(StringComparer.OrdinalIgnoreCase);
     // Every loaded script type, the universe an instanced field's candidate concrete types are drawn from.
     private readonly List<Type> AllTypes;
 
@@ -719,6 +719,10 @@ internal sealed class TypeLibrary
         {
             Result.Add(new(nameof(ESpecifier.Bind), Meta.Bind ?? ""));
         }
+        if (Meta.Has(ESpecifier.Element))
+        {
+            Result.Add(new(nameof(ESpecifier.Element), Meta.Element ?? ""));
+        }
         AddIfSet(nameof(PropertyAttribute.Change), Meta.Change);
         if (Meta.Has(ESpecifier.Sync))
         {
@@ -785,14 +789,14 @@ internal sealed class TypeDescription
             || NamedByProperty.Contains(Method.Name);
     }
 
-    // A [Function(Bind)] method, or the getter of a get-only [Property(Bind)] property, which a UI document reads as a computed value.
+    // A [Function(Bind)] method, or the getter of a worked out [Property(Bind)], where one that returns a ref is a stored field the script compiler rewrote.
     private static bool IsUIBound(MethodInfo Method)
     {
         if (Method.GetCustomAttribute<FunctionAttribute>()?.Has(ESpecifier.Bind) == true)
         {
             return true;
         }
-        if (!Method.IsSpecialName || !Method.Name.StartsWith("get_", StringComparison.Ordinal) || Method.DeclaringType == null)
+        if (!Method.IsSpecialName || Method.ReturnType.IsByRef || !Method.Name.StartsWith("get_", StringComparison.Ordinal) || Method.DeclaringType == null)
         {
             return false;
         }

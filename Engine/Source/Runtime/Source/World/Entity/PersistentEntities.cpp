@@ -10,7 +10,6 @@
 #include "EntityUtils.h"
 #include "Networking/INetworkRuntime.h"
 #include "Scripting/EntityScript.h"
-#include "UI/UIScript.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
 #include "World/Entity/TransformUtils.h"
@@ -155,11 +154,7 @@ namespace Lumina
                     continue;
                 }
                 ECS::Utils::RemapEntityReferences(Script.Get(), ToStaging, /*bClearUnmapped*/ true);
-
-                // The document belongs to the old world's UI, which goes with it.
-                const bool bUIHidden = UIScripts::GetDocument(Script.Get()).Handle != 0 && !UIScripts::IsShown(Script.Get());
-                UIScripts::Close(Script.Get());
-                Scripts.Emplace(Move(Script), ToStaging[Entity], bUIHidden);
+                Scripts.Emplace(Move(Script), ToStaging[Entity]);
             }
         }
 
@@ -215,11 +210,6 @@ namespace Lumina
 
         for (FCarriedScript& Carried : Scripts)
         {
-            UIScripts::Open(Carried.Script.Get());
-            if (Carried.bUIHidden)
-            {
-                UIScripts::Hide(Carried.Script.Get());
-            }
             if (!FEntityScriptAccess::IsFaulted(*Carried.Script))
             {
                 Carried.Script->OnTraveled();

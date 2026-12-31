@@ -11,8 +11,6 @@ namespace LuminaSharp;
 public sealed class ReflectAttribute : Attribute
 {
     private EScriptUpdatePhase UpdatePhaseValue;
-    private bool InteractiveValue;
-    private bool ShowOnStartValue = true;
 
     public string? DisplayName { get; set; }
 
@@ -20,10 +18,10 @@ public sealed class ReflectAttribute : Attribute
 
     public string? ToolTip { get; set; }
 
-    // The name an .rml's data-model attribute uses for this class. The class name when no class in the chain sets one.
+    // The name an .rml's data-model attribute uses for this component. Its own name without the S prefix when it sets none.
     public string? DataModel { get; set; }
 
-    // The .rml a UI script shows when the entity leaves its Document property empty.
+    // The .rml an entity with this component shows when its SUIPageComponent or SWidgetComponent names none.
     public string? UIDocument { get; set; }
 
     // Backs a settings class with this config file, which the config system loads and saves its properties to.
@@ -76,48 +74,7 @@ public sealed class ReflectAttribute : Attribute
         }
     }
 
-    // A UI script's starting Interactive value, which a C++ subclass would set in its constructor.
-    public bool Interactive
-    {
-        get => InteractiveValue;
-        set
-        {
-            InteractiveValue = value;
-            HasInteractive = true;
-        }
-    }
-
-    // A UI script's starting ShowOnStart value, which a C++ subclass would set in its constructor.
-    public bool ShowOnStart
-    {
-        get => ShowOnStartValue;
-        set
-        {
-            ShowOnStartValue = value;
-            HasShowOnStart = true;
-        }
-    }
-
     internal bool HasUpdatePhase { get; private set; }
-
-    internal bool HasInteractive { get; private set; }
-
-    internal bool HasShowOnStart { get; private set; }
-
-    // The nearest [Reflect] up Type's chain that sets what Picks reads, mirroring how native reads class metadata.
-    internal static ReflectAttribute? Nearest(Type? Type, Func<ReflectAttribute, bool> Picks)
-    {
-        for (Type? Current = Type; Current != null; Current = Current.BaseType)
-        {
-            if (Current.GetCustomAttribute<ReflectAttribute>(inherit: false) is { } Reflect && Picks(Reflect))
-            {
-                return Reflect;
-            }
-        }
-        return null;
-    }
-
-    internal static string DataModelOf(Type Type) => Nearest(Type, Reflect => Reflect.DataModel != null)?.DataModel ?? Type.Name;
 
     // Specifier name and value as C++ REFLECT spells them, with an empty value for a flag.
     internal IEnumerable<KeyValuePair<string, string>> Specifiers()
@@ -307,6 +264,9 @@ public enum ESpecifier
     Sync,
     Bind,
 
+    // Points a Lumina.SUIElement at the element whose id is the member's name, each time the page this is a data model of loads.
+    Element,
+
     // C++ spells this Color, which a bare name in C# cannot, since it would collide with LuminaSharp.Color.
     ColorPicker,
 
@@ -356,6 +316,9 @@ public sealed class PropertyAttribute : Attribute
     // The name a UI document binds this under, which implies Bind.
     public string? Bind { get; set; }
 
+    // The id of the element a Lumina.SUIElement is pointed at, which implies Element.
+    public string? Element { get; set; }
+
     // Implies Sync. FromOwner lets the owning client write the field too, OwnerOnly sends it to no other client, SkipOwner to every client but that one, and Once only with its component.
     public Lumina.ESyncFlags Sync
     {
@@ -388,7 +351,8 @@ public sealed class PropertyAttribute : Attribute
     {
         return Array.IndexOf(Specifiers, Specifier) >= 0
             || (Specifier == ESpecifier.Sync && bSyncNamed)
-            || (Specifier == ESpecifier.Bind && Bind != null);
+            || (Specifier == ESpecifier.Bind && Bind != null)
+            || (Specifier == ESpecifier.Element && Element != null);
     }
 
     public bool Has(string Specifier) => Enum.TryParse(Specifier, out ESpecifier Parsed) && Has(Parsed);

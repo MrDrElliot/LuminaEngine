@@ -21,11 +21,6 @@ public partial struct SUIEventListener
     public bool IsValid => Handle != 0;
 }
 
-public partial struct SUIDataModel
-{
-    public bool IsValid => Handle != 0;
-}
-
 public partial class CUISubsystem
 {
     // Pages call it as {{ Name(Value) }} or {{ Value | Name }}. Add it before loading the pages that use it.

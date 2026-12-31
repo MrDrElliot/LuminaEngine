@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
@@ -25,6 +26,14 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         id: "LUM0111",
         title: "Script struct must be top level",
         messageFormat: "Script struct '{0}' is nested inside another type. Declare it at namespace scope, where its name is the identity an asset stores.",
+        category: "LuminaSharp",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor NotCallable = new(
+        id: "LUM0113",
+        title: "Script struct function cannot be called from outside",
+        messageFormat: "'{0}' takes or returns something that cannot be passed to it when a page or native code calls it. Numbers, bool, enums, strings, objects and plain structs can be.",
         category: "LuminaSharp",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -92,12 +101,27 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         {
             Source.Append("namespace ").Append(Namespace).AppendLine(";");
         }
+        List<(string Name, string Body)> Invokers = new();
+        foreach (IMethodSymbol Method in Symbol.GetMembers().OfType<IMethodSymbol>().Where(Method => !Method.IsStatic && IsCalledFromOutside(Symbol, Method)))
+        {
+            string Shown = Symbol.Name + "." + (Method.AssociatedSymbol?.Name ?? Method.Name);
+            if (Invokers.Any(Known => Known.Name == Method.Name))
+            {
+                continue;
+            }
+            string? Body = Method.IsGenericMethod ? null : ScriptFunctionInvokerGenerator.Invoker(Method, "__Invoke_" + Method.Name, TargetOf(Symbol), "ScriptFunctionDispatch.EnterStructFunction()", "ReportStructException(typeof(" + Symbol.Name + ")");
+            if (Body == null)
+            {
+                return new Model(Shown, SourceSpot.Of(Method), NotCallable);
+            }
+            Invokers.Add((Method.Name, Body));
+        }
         if (ScriptPropertyClassifier.IsComponent(Symbol))
         {
-            EmitComponent(Source, Symbol);
+            EmitComponent(Source, Symbol, Invokers);
             return new Model(Name, Where, null, Hint, Source.ToString(), ReadAccess(Symbol));
         }
-        Source.Append("partial struct ").Append(Name).Append(" : global::LuminaSharp.INativeStruct<").Append(Name).AppendLine(">");
+        Source.Append(Invokers.Count > 0 ? "unsafe partial struct " : "partial struct ").Append(Name).Append(" : global::LuminaSharp.INativeStruct<").Append(Name).AppendLine(">");
         Source.AppendLine("{");
         Source.AppendLine("    private readonly global::LuminaSharp.NativeRef __Ref;");
         Source.Append("    public ").Append(Name).AppendLine("(global::LuminaSharp.NativeRef Ref) { __Ref = Ref; }");
@@ -113,8 +137,60 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         Source.AppendLine("    private readonly nint __Self => __Ref.Address;");
         Source.AppendLine("    private readonly bool __HasNativeStorage => !__Ref.IsNull;");
         EmitCopyFrom(Source, Symbol, string.Empty);
+        EmitInvokers(Source, Symbol, Invokers);
         Source.AppendLine("}");
         return new Model(Name, Where, null, Hint, Source.ToString());
+    }
+
+    // A component is the memory it is called on, while any other struct is a handle to it.
+    private static string TargetOf(INamedTypeSymbol Symbol)
+    {
+        return ScriptPropertyClassifier.IsComponent(Symbol)
+            ? "ref " + Symbol.Name + " __target = ref global::System.Runtime.CompilerServices.Unsafe.AsRef<" + Symbol.Name + ">((void*)__instance);"
+            : "var __target = new " + Symbol.Name + "(__instance);";
+    }
+
+    // The same methods TypeLibrary describes to native, which are [Function] ones, those a [Property] names and bound values that are worked out.
+    private static bool IsCalledFromOutside(INamedTypeSymbol Symbol, IMethodSymbol Method)
+    {
+        if (Method.AssociatedSymbol is IPropertySymbol Computed)
+        {
+            return Method.MethodKind == MethodKind.PropertyGet && IsWorkedOut(Computed)
+                && ScriptPropertyClassifier.SpecifiersOf(Computed, ScriptPropertyTypeNames.PropertyAttribute)?.Contains("Bind") == true
+                && !ScriptPropertyTypeNames.IsViewAccess(ScriptPropertyClassifier.Classify(Computed.Type).Access);
+        }
+        return Method.MethodKind == MethodKind.Ordinary
+            && (ScriptPropertyClassifier.FindAttribute(Method, ScriptPropertyTypeNames.FunctionAttribute) != null || IsNamedByProperty(Symbol, Method.Name));
+    }
+
+    // A stored value is a field, or has a setter or a ref to it once the script compiler has rewritten it.
+    private static bool IsWorkedOut(ISymbol Member) => Member is IPropertySymbol { SetMethod: null, RefKind: RefKind.None };
+
+    private static bool IsNamedByProperty(INamedTypeSymbol Symbol, string Method)
+    {
+        return Symbol.GetMembers().Any(Member => ScriptPropertyClassifier.FindAttribute(Member, ScriptPropertyTypeNames.PropertyAttribute) is { } Property
+            && new[] { "Change", "Validate", "EditValidate" }.Any(Key => ScriptPropertyClassifier.NamedArgument(Property, Key) as string == Method));
+    }
+
+    private static void EmitInvokers(StringBuilder Source, INamedTypeSymbol Symbol, List<(string Name, string Body)> Invokers)
+    {
+        if (Invokers.Count == 0)
+        {
+            return;
+        }
+        foreach ((string _, string Body) in Invokers)
+        {
+            Source.Append(Body);
+        }
+        Source.AppendLine("    [global::System.Runtime.CompilerServices.ModuleInitializer]");
+        Source.AppendLine("    internal static void __RegisterInvokers()");
+        Source.AppendLine("    {");
+        foreach ((string Name, string _) in Invokers)
+        {
+            Source.Append("        global::LuminaSharp.ScriptInvokerRegistry.Register(typeof(").Append(Symbol.Name).Append("), \"").Append(Name)
+                .Append("\", (nint)(delegate* unmanaged<nint, nint, int*, void>)&__Invoke_").Append(Name).AppendLine(");");
+        }
+        Source.AppendLine("    }");
     }
 
     // A member the author declared keeps its name, so the helper called the same steps aside.
@@ -136,7 +212,7 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
     }
 
     // A component is only ever reached in place, so its own address is the storage, and the private constructor only satisfies field initializers.
-    private static void EmitComponent(StringBuilder Source, INamedTypeSymbol Symbol)
+    private static void EmitComponent(StringBuilder Source, INamedTypeSymbol Symbol, List<(string Name, string Body)> Invokers)
     {
         string Name = Symbol.Name;
         Source.Append("unsafe partial struct ").AppendLine(Name);
@@ -146,6 +222,7 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         Source.AppendLine("    private readonly nint __Self => (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in this));");
         EmitCopyFrom(Source, Symbol, "in ");
         EmitReadOnlyView(Source, Symbol);
+        EmitInvokers(Source, Symbol, Invokers);
         Source.AppendLine("}");
     }
 
@@ -175,6 +252,11 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
             }
             string Member = SyntaxFacts.GetKeywordKind(Stored.Name) != SyntaxKind.None ? "@" + Stored.Name : Stored.Name;
             string Type = FieldType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (IsWorkedOut(Stored))
+            {
+                Source.Append("        public ").Append(Type).Append(' ').Append(Member).Append(" => __Owner.").Append(Member).AppendLine(";");
+                continue;
+            }
             switch (ScriptPropertyClassifier.ClassifyMember(Stored, FieldType).Access)
             {
                 case EScriptAccess.Blittable or EScriptAccess.Enum:

@@ -3,7 +3,6 @@
 #include "Config/UISettings.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
-#include "EngineStandInTestUtil.h"
 #include "Events/Event.h"
 #include "FileSystem/FileSystem.h"
 #include "GUID/GUID.h"
@@ -13,178 +12,24 @@
 #include "Input/InputViewport.h"
 #include "Paths/Paths.h"
 #include "Platform/Time/PlatformTime.h"
-#include "ScriptTestUtil.h"
 #include "UI/Core/UIExpression.h"
 #include "UI/Core/UIStyleSheet.h"
 #include "UI/UILibrary.h"
 #include "UI/UIManager.h"
 #include "UI/UIPreview.h"
 #include "UI/UIScreen.h"
+#include "UIPageTestUtil.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WidgetComponent.h"
 #include "World/Entity/Systems/SystemSingletons.h"
 #include "World/Subsystems/UISubsystem.h"
 #include "World/World.h"
-#include "WorldTestAccess.h"
 
 using namespace Lumina;
 
 namespace
 {
-    // A world that shows pages, with a keyboard and a mouse that reach them.
-    class UIPages : public testing::Test
-    {
-    protected:
-
-        void SetUp() override
-        {
-            Engine.StartUserInterface();
-            World = TStrongObjectPtr<CWorld>(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
-            FWorldTestAccess::CreateUIState(*World);
-            Subsystem = World->EnsureSubsystem<CUISubsystem>();
-            ASSERT_NE(Subsystem, nullptr);
-
-            FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
-            Viewport.SetWorld(World.Get());
-            Viewport.GetContext().SetInputMode(EInputMode::UI);
-            Registry.Register(&Viewport);
-            PreviousViewport = Registry.GetActiveViewport();
-            Registry.SetActiveViewport(&Viewport);
-        }
-
-        void TearDown() override
-        {
-            FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
-            Registry.SetActiveViewport(PreviousViewport == &Viewport ? nullptr : PreviousViewport);
-            Registry.Unregister(&Viewport);
-            FWorldTestAccess::DestroySubsystems(*World);
-            Engine.GetUserInterface()->ForgetWorld(*World);
-            World.Reset();
-            Engine.StopUserInterface();
-        }
-
-        SUIDocument Show(FStringView Body, FStringView Styles = {})
-        {
-            const FString Page = Format("<rml><head><style>{}</style></head><body>{}</body></rml>", Styles, Body);
-            const SUIDocument Document = Subsystem->LoadDocumentFromMemory(Page, "test://page.rml");
-            EXPECT_NE(Document.Handle, 0u);
-            UI::ShowDocument(Document, false, false);
-            Tick();
-            return Document;
-        }
-
-        // A model with one list of rows that have a Name.
-        SUIDataModel MakeList(const char* Name, int32 NumRows, int32& OutItems)
-        {
-            const SUIDataModel Model = Subsystem->CreateDataModel(Name, {}, {});
-            OutItems = UI::BindList(Model, "Items");
-            std::ignore = UI::BindListMember(Model, OutItems, "Name");
-            UI::ResizeList(Model, OutItems, NumRows);
-            for (int32 Row = 0; Row < NumRows; ++Row)
-            {
-                UI::SetListCell(Model, OutItems, Row, 0, Format("Item {}", Row));
-            }
-            UI::MarkListDirty(Model, OutItems);
-            return Model;
-        }
-
-        void Tick() { Engine.GetUserInterface()->TickWorld(*World); }
-
-        // Pages move by the clock on the wall.
-        template<typename TDone>
-        bool TickUntil(TDone&& Done, double Longest = 3.0)
-        {
-            for (const double End = PlatformTime::Seconds() + Longest; PlatformTime::Seconds() < End;)
-            {
-                Tick();
-                if (Done())
-                {
-                    return true;
-                }
-                PlatformTime::Sleep(0.001);
-            }
-            return false;
-        }
-
-        void Touch(ETouchPhase Phase, float X, float Y, uint32 Finger = 1)
-        {
-            FTouchEvent Event(Finger, Phase, X, Y);
-            FInputViewportRegistry::Get().OnEvent(Event);
-            Tick();
-        }
-
-        void Mouse(float X, float Y)
-        {
-            Viewport.SetWindowRect(0, 0, 1000, 1000);
-            FMouseMovedEvent Event(X, Y, 1.0f, 1.0f);
-            FInputViewportRegistry::Get().OnEvent(Event);
-            Tick();
-        }
-
-        void Compose(const char* Text, int32 Cursor)
-        {
-            FTextEditEvent Event(Text, Cursor);
-            FInputViewportRegistry::Get().OnEvent(Event);
-            Tick();
-        }
-
-        static FString StyleOf(const SUIDocument& Document, const char* Id, const char* Name) { return UI::GetProperty(UI::GetElementById(Document, Id), Name); }
-
-        void Press(EKey Key, bool bControl = false, bool bShift = false)
-        {
-            FKeyPressedEvent Down(Key, bControl, bShift, false, false);
-            FInputViewportRegistry::Get().OnEvent(Down);
-            FKeyReleasedEvent Up(Key, bControl, bShift, false, false);
-            FInputViewportRegistry::Get().OnEvent(Up);
-            Tick();
-        }
-
-        void Type(const char* Text)
-        {
-            for (; *Text != 0; ++Text)
-            {
-                FCharInputEvent Event{ uint32(*Text) };
-                FInputViewportRegistry::Get().OnEvent(Event);
-            }
-            Tick();
-        }
-
-        // Plays a pad over a page as large as the element named Page, starting at its top left corner.
-        void TapPad(const SUIDocument& Document, const char* Page, std::initializer_list<EGamepadButton> Buttons)
-        {
-            FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
-            const bool bWasFocused = Registry.IsGameInputFocused();
-            Registry.SetGameInputFocused(true);
-            Registry.SetHoveredViewport(&Viewport);
-            const FVector4 Area = UI::GetElementBox(UI::GetElementById(Document, Page));
-            Viewport.SetWindowRect(0, 0, int(Area.z), int(Area.w));
-            Viewport.SetRenderTargetSize(uint32(Area.z), uint32(Area.w));
-            Viewport.GetContext().SetMouseMode(EMouseMode::Normal);
-            FMouseMovedEvent Start(300.0f, 2.0f, 1.0f, 1.0f);
-            Registry.OnEvent(Start);
-            Tick();
-            for (const EGamepadButton Button : Buttons)
-            {
-                for (const bool bDown : { true, false })
-                {
-                    Registry.GetGamepads().Pretend(Button, bDown);
-                    Registry.BeginFrame(1.0 / 60.0);
-                    Tick();
-                    Registry.EndFrame();
-                }
-            }
-            Registry.GetGamepads().StopPretending();
-            Registry.BeginFrame(1.0 / 60.0);
-            Registry.EndFrame();
-            Registry.SetGameInputFocused(bWasFocused);
-        }
-
-        TestUtil::FEngineStandIn Engine;
-        TStrongObjectPtr<CWorld> World;
-        CUISubsystem*            Subsystem = nullptr;
-        FInputViewport           Viewport;
-        FInputViewport*          PreviousViewport = nullptr;
-    };
+    class UIPages : public UITest::TPageTest<> {};
 }
 
 TEST_F(UIPages, AHandlerRunsWithTheElementsThatRaisedTheEvent)
@@ -274,22 +119,21 @@ TEST_F(UIPages, BoxesShareARowAndKeepTheirPadding)
 
 TEST_F(UIPages, ValuesAndListsReachThePage)
 {
-    const SUIDataModel Model = Subsystem->CreateDataModel("shop", {}, {});
-    ASSERT_NE(Model.Handle, 0u);
-    const int32 Money = UI::BindScalar(Model, "Money", EUIVarType::Int);
-    const int32 Items = UI::BindList(Model, "Items");
-    ASSERT_EQ(UI::BindListMember(Model, Items, "Name"), 0);
-    ASSERT_EQ(UI::BindListMember(Model, Items, "Price"), 1);
-    UI::SetNumber(Model, Money, 30.0);
+    const TSharedPtr<FUIValueModel> Model = AddModel("shop");
+    const int32 Money = Model->AddValue("Money", EUIVarType::Int);
+    const int32 Items = Model->AddList("Items");
+    ASSERT_EQ(Model->AddListMember(Items, "Name"), 0);
+    ASSERT_EQ(Model->AddListMember(Items, "Price"), 1);
+    Model->SetNumber(Money, 30.0);
     const auto Fill = [&](TSpan<const char* const> Names)
     {
-        UI::ResizeList(Model, Items, Names.Num());
+        Model->ResizeList(Items, Names.Num());
         for (int32 Row = 0; Row < Names.Num(); ++Row)
         {
-            UI::SetListCell(Model, Items, Row, 0, Names[Row]);
-            UI::SetListCell(Model, Items, Row, 1, Format("{}", (Row + 1) * 10));
+            Model->SetCell(Items, Row, 0, Names[Row]);
+            Model->SetCell(Items, Row, 1, Format("{}", (Row + 1) * 10));
         }
-        UI::MarkListDirty(Model, Items);
+        Model->TouchList(Items);
     };
     constexpr const char* kFirst[] = { "Rope", "Lamp" };
     Fill(kFirst);
@@ -306,16 +150,17 @@ TEST_F(UIPages, ValuesAndListsReachThePage)
 
     constexpr const char* kSecond[] = { "Rope", "Lamp", "Tent" };
     Fill(kSecond);
-    UI::SetNumber(Model, Money, 5.0);
-    UI::MarkDirty(Model, Money);
+    Model->SetNumber(Money, 5.0);
+    Model->TouchValue(Money);
     Tick();
     EXPECT_EQ(Inner("money"), FString("10 left"));
     EXPECT_TRUE(Inner("rows").Contains("2 Tent"));
 
-    UI::DestroyDataModel(Model);
-    UI::SetNumber(Model, Money, 1.0);
+    GetModels().Remove(*Model);
+    Model->SetNumber(Money, 1.0);
+    Model->TouchValue(Money);
     Tick();
-    EXPECT_NE(Subsystem->CreateDataModel("shop", {}, {}).Handle, 0u) << "a destroyed model must free its name";
+    std::ignore = AddModel("shop");
 }
 
 // A name keeps the capitals it was first written with anywhere in the engine, which a page must not notice.
@@ -323,11 +168,11 @@ TEST_F(UIPages, CapitalsInNamesDoNotMatter)
 {
     const FName Spelled[] = { "FOCUS", "MARGIN-LEFT", "DATA-STYLE-MARGIN-LEFT", "DATA-EVENT-FOCUS", "KEY_IDENTIFIER", "SIZE" };
     EXPECT_FALSE(Spelled[0].IsNone());
-    const SUIDataModel Model = Subsystem->CreateDataModel("capitals", {}, {});
-    const int32 Seen = UI::BindScalar(Model, "Size", EUIVarType::Int);
+    const TSharedPtr<FUIValueModel> Model = AddModel("capitals");
+    const int32 Seen = Model->AddValue("Size", EUIVarType::Int);
     ASSERT_GE(Seen, 0);
-    const int32 Rows = UI::BindList(Model, "Rows");
-    UI::ResizeList(Model, Rows, 3);
+    const int32 Rows = Model->AddList("Rows");
+    Model->ResizeList(Rows, 3);
 
     const SUIDocument Document = Show(
         "<div data-model='capitals'><div id='moved' data-style-margin-left=\"'12px'\"></div>"
@@ -337,42 +182,6 @@ TEST_F(UIPages, CapitalsInNamesDoNotMatter)
     UI::FocusElement(UI::GetElementById(Document, "field"));
     Tick();
     EXPECT_EQ(UI::GetInnerRml(UI::GetElementById(Document, "seen")), FString("5 3"));
-}
-
-TEST_F(UIPages, ABoundObjectShowsAndTakesItsBindValues)
-{
-    Scripting::FScriptExportSchema Schema;
-    Schema.Fields.Add(ScriptTest::ScalarField("Health", EPropertyTypeFlags::Int32));
-    Schema.Fields[0].Meta.Set(FName("Bind"), "Health");
-    CScriptClass* Class = ScriptTest::MintWith("UIPages_ViewModel", Schema);
-    ASSERT_NE(Class, nullptr);
-
-    CObject* ViewModel = NewObjectUnowned(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    FProperty* Health = Class->GetProperty(FName("Health"));
-    ASSERT_NE(Health, nullptr);
-    *Health->GetValuePtr<int32>(ViewModel) = 42;
-
-    const SUIDataModel Model = Subsystem->BindObject(ViewModel, "HudModel");
-    ASSERT_NE(Model.Handle, 0u);
-    const SUIDocument Document = Show("<div data-model='HudModel'><span id='text'>{{ Health }}</span><input id='field' type='text' data-value='Health'/></div>");
-    const SUIElement Text = UI::GetElementById(Document, "text");
-    const SUIElement Field = UI::GetElementById(Document, "field");
-    EXPECT_EQ(UI::GetInnerRml(Text), FString("42"));
-    EXPECT_EQ(UI::GetAttribute(Field, "value"), FString("42"));
-
-    *Health->GetValuePtr<int32>(ViewModel) = 43;
-    Tick();
-    EXPECT_EQ(UI::GetInnerRml(Text), FString("43"));
-
-    UI::FocusElement(Field);
-    Press(EKey::A, true);
-    Type("7");
-    EXPECT_EQ(*Health->GetValuePtr<int32>(ViewModel), 7);
-    EXPECT_EQ(UI::GetInnerRml(Text), FString("7"));
-
-    EXPECT_EQ(Subsystem->BindObject(ViewModel, "HudModel").Handle, 0u) << "a taken model name must be refused";
-    Subsystem->UnbindObject(Model);
-    EXPECT_NE(Subsystem->BindObject(ViewModel, "HudModel").Handle, 0u) << "unbinding must free the name";
 }
 
 TEST_F(UIPages, ATextBoxCopiesCutsAndPastesFromTheKeyboard)
@@ -737,9 +546,9 @@ TEST_F(UIPages, CodeCanScroll)
 TEST_F(UIPages, PagesCallFunctionsAndRunCommandsFromPlainListeners)
 {
     Subsystem->AddFunction("money", [](TSpan<const FUIData> Arguments) { return FUIData(Format("{} rub", Arguments[0].AsText())); });
-    const SUIDataModel Model = Subsystem->CreateDataModel("till", {}, {});
-    const int32 Price = UI::BindScalar(Model, "Price", EUIVarType::Int);
-    UI::SetNumber(Model, Price, 5.0);
+    const TSharedPtr<FUIValueModel> Model = AddModel("till");
+    const int32 Price = Model->AddValue("Price", EUIVarType::Int);
+    Model->SetNumber(Price, 5.0);
     const SUIDocument Document = Show(
         "<div data-model='till'><p id='piped'>{{ Price | money }}</p><p id='called'>{{ money(Price + 1) }}</p><button id='up' onclick='Price += 1'>Up</button>"
         "<tabset id='tabs' data-value='Price'><tab>a</tab><panel>A</panel><tab>b</tab><panel>B</panel></tabset></div>");
@@ -995,7 +804,7 @@ TEST_F(UIPages, LongListsOnlyBuildWhatCanBeSeen)
 {
     constexpr int32 kNumRows = 5000;
     int32 Items = -1;
-    const SUIDataModel Model = MakeList("bag", kNumRows, Items);
+    const TSharedPtr<FUIValueModel> Model = MakeList("bag", kNumRows, Items);
     const SUIDocument Document = Show("<div id='list' data-model='bag'><p data-for='Item, i : Items' data-virtual data-attr-id='i'>{{ Item.Name }}</p></div>",
         "p { display: block; height: 18px; margin-bottom: 2px; } p:nth-child(even) { width: 50px; } #list { display: block; width: 200px; height: 200px; overflow: auto; } scrollbarvertical { width: 10px; }");
     const SUIElement List = UI::GetElementById(Document, "list");
@@ -1020,8 +829,8 @@ TEST_F(UIPages, LongListsOnlyBuildWhatCanBeSeen)
     EXPECT_TRUE(UI::GetInnerRml(List).Contains(Format("Item {}", kNumRows - 1)));
     EXPECT_EQ(BoxOf(kNumRows - 1).y, 180.0f);
 
-    UI::ResizeList(Model, Items, 4);
-    UI::MarkListDirty(Model, Items);
+    Model->ResizeList(Items, 4);
+    Model->TouchList(Items);
     Tick();
     EXPECT_EQ(NumBuilt(), 5) << "four rows and their pattern";
     EXPECT_EQ(UI::GetScrollRange(List).y, 0.0f);
@@ -1174,21 +983,21 @@ TEST_F(UIWidgets, TypingInTheWorldStaysOutOfTheGame)
 TEST_F(UIPages, RowsWithAKeyFollowTheirItem)
 {
     int32 Items = 0;
-    const SUIDataModel Model = Subsystem->CreateDataModel("bag", {}, {});
-    Items = UI::BindList(Model, "Items");
-    std::ignore = UI::BindListMember(Model, Items, "Id");
-    std::ignore = UI::BindScalar(Model, "Picked", EUIVarType::String);
-    std::ignore = UI::BindListMember(Model, Items, "Name");
+    const TSharedPtr<FUIValueModel> Model = AddModel("bag");
+    Items = Model->AddList("Items");
+    std::ignore = Model->AddListMember(Items, "Id");
+    std::ignore = Model->AddValue("Picked", EUIVarType::String);
+    std::ignore = Model->AddListMember(Items, "Name");
     const auto Fill = [&](std::initializer_list<const char*> Ids)
     {
-        UI::ResizeList(Model, Items, int32(Ids.size()));
+        Model->ResizeList(Items, int32(Ids.size()));
         int32 Row = 0;
         for (const char* Id : Ids)
         {
-            UI::SetListCell(Model, Items, Row, 0, Id);
-            UI::SetListCell(Model, Items, Row++, 1, Format("item {}", Id));
+            Model->SetCell(Items, Row, 0, Id);
+            Model->SetCell(Items, Row++, 1, Format("item {}", Id));
         }
-        UI::MarkListDirty(Model, Items);
+        Model->TouchList(Items);
         Tick();
     };
     Fill({ "a", "b", "c", "d" });
@@ -1234,7 +1043,7 @@ TEST_F(UIPages, RowsWithAKeyFollowTheirItem)
 TEST_F(UIPages, ALongListWithKeysKeepsTheRowsInView)
 {
     int32 Items = 0;
-    const SUIDataModel Model = MakeList("bag", 1000, Items);
+    const TSharedPtr<FUIValueModel> Model = MakeList("bag", 1000, Items);
     const SUIDocument Page = Show("<div id='list' data-model='bag'><p data-for='Item, i : Items' data-key='Item.Name' data-virtual data-attr-place='i'>{{ Item.Name }}</p></div>",
         "p { display: block; height: 20px; } #list { display: block; width: 200px; height: 200px; overflow: auto; } scrollbarvertical { width: 10px; }");
     const SUIElement List = UI::GetElementById(Page, "list");
@@ -1256,9 +1065,9 @@ TEST_F(UIPages, ALongListWithKeysKeepsTheRowsInView)
 
     for (int32 Row = 0; Row < 1000; ++Row)
     {
-        UI::SetListCell(Model, Items, Row, 0, Row == 0 ? FString("New") : Format("Item {}", Row - 1));
+        Model->SetCell(Items, Row, 0, Row == 0 ? FString("New") : Format("Item {}", Row - 1));
     }
-    UI::MarkListDirty(Model, Items);
+    Model->TouchList(Items);
     Tick();
     EXPECT_EQ(Find("Item 503").Handle, Seen.Handle);
     EXPECT_STREQ(*UI::GetAttribute(Seen, "place"), "504");
@@ -1495,20 +1304,20 @@ TEST_F(UIPopups, AWrittenTooltipShowsWhileItsParentIsPointedAt)
 
 TEST_F(UIPopups, AModelKnowsWhenAPopupClosedItself)
 {
-    const SUIDataModel Model = Subsystem->CreateDataModel("Shop", {}, {});
-    const int32 Open = UI::BindScalar(Model, "bOpen", EUIVarType::Bool);
-    UI::SetNumber(Model, Open, 0.0);
+    const TSharedPtr<FUIValueModel> Model = AddModel("Shop");
+    const int32 Open = Model->AddValue("bOpen", EUIVarType::Bool);
+    Model->SetNumber(Open, 0.0);
     const SUIDocument Document = Show("<div data-model=\"Shop\"><button id=\"at\" style=\"left: 100px; top: 100px;\"/>"
         "<popup id=\"menu\" for=\"at\" data-attrif-open=\"bOpen\" data-event-show=\"bOpen = 1\" data-event-hide=\"bOpen = 0\"/></div>", kPopupStyles);
-    UI::SetNumber(Model, Open, 1.0);
-    UI::MarkDirty(Model, Open);
+    Model->SetNumber(Open, 1.0);
+    Model->TouchValue(Open);
     Tick();
     EXPECT_TRUE(Has(Document, "#menu[open]"));
     Click(EMouseKey::ButtonLeft, 700.0f, 700.0f);
     Tick();
     EXPECT_FALSE(Has(Document, "#menu[open]"));
-    UI::SetNumber(Model, Open, 1.0);
-    UI::MarkDirty(Model, Open);
+    Model->SetNumber(Open, 1.0);
+    Model->TouchValue(Open);
     Tick();
     EXPECT_TRUE(Has(Document, "#menu[open]"));
 }
@@ -1590,13 +1399,13 @@ TEST_F(UIWatching, AnUpdateKnowsWhatMadeItNecessary)
 
 TEST_F(UIWatching, DataNothingOnScreenDependsOnDrawsNothing)
 {
-    const SUIDataModel Model = Subsystem->CreateDataModel("Clock", {}, {});
-    const int32 Seconds = UI::BindScalar(Model, "Seconds", EUIVarType::Double);
-    UI::SetNumber(Model, Seconds, 1.0);
+    const TSharedPtr<FUIValueModel> Model = AddModel("Clock");
+    const int32 Seconds = Model->AddValue("Seconds", EUIVarType::Double);
+    Model->SetNumber(Seconds, 1.0);
     std::ignore = Show("<p data-model=\"Clock\" data-class-late=\"Seconds &gt; 100\">Time</p>");
     StartWatching();
-    UI::SetNumber(Model, Seconds, 2.0);
-    UI::MarkDirty(Model, Seconds);
+    Model->SetNumber(Seconds, 2.0);
+    Model->TouchValue(Seconds);
     Tick();
     Look([](FUIContext& Context)
     {
@@ -1607,8 +1416,8 @@ TEST_F(UIWatching, DataNothingOnScreenDependsOnDrawsNothing)
         EXPECT_EQ(FindCause(Update, EUIChange::Data, "Clock.Seconds")->Where, "read in 1 places");
         EXPECT_EQ(Context.Trace->GetNumDrawn(), 0u);
     });
-    UI::SetNumber(Model, Seconds, 101.0);
-    UI::MarkDirty(Model, Seconds);
+    Model->SetNumber(Seconds, 101.0);
+    Model->TouchValue(Seconds);
     Tick();
     Look([](FUIContext& Context) { EXPECT_EQ(Context.Trace->GetNumDrawn(), 1u); });
 }
@@ -1635,9 +1444,9 @@ TEST_F(UIWatching, EventsTellWhoHeardThem)
 TEST_F(UIWatching, DataBehindAnElementIsSpelledOut)
 {
     int32 Items = 0;
-    const SUIDataModel Model = MakeList("Bag", 3, Items);
-    const int32 Weight = UI::BindScalar(Model, "Weight", EUIVarType::Double);
-    UI::SetNumber(Model, Weight, 12.0);
+    const TSharedPtr<FUIValueModel> Model = MakeList("Bag", 3, Items);
+    const int32 Weight = Model->AddValue("Weight", EUIVarType::Double);
+    Model->SetNumber(Weight, 12.0);
     const SUIDocument Document = Show("<div data-model=\"Bag\"><p id=\"heavy\" data-class-over=\"Weight &gt; 10\">{{Weight}} kg</p>"
         "<p class=\"row\" data-for=\"Item, At : Items\" data-attr-title=\"Item.Name\">{{At}}</p></div>");
     Look([&](FUIContext& Context)
@@ -1671,7 +1480,7 @@ TEST_F(UIWatching, DataBehindAnElementIsSpelledOut)
         EXPECT_FALSE(Context.Models->Evaluate(*Row, "Nothing + 1", false, Answer, Problem));
         EXPECT_FALSE(Problem.IsEmpty());
 
-        const FUIModel* Bag = Context.Models->Find("Bag");
+        const TSharedPtr<FUIModel> Bag = Context.Models->Find("Bag");
         ASSERT_NE(Bag, nullptr);
         int32 Readers = 0;
         Context.Models->ForEachReader(*Bag, Bag->FindVariable("Weight"), [&](FUIElement&) { ++Readers; });

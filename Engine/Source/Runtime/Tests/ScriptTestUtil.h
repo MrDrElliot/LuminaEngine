@@ -66,6 +66,7 @@ namespace ScriptTest
             TVector<Scripting::FManagedTypeAlias> Aliases;
             DotNet::GatherManagedTypeDefinitions(Definitions, Aliases);
             Scripting::FManagedTypeRegistry::Get().CompileAll(Definitions, Aliases);
+            Scripting::FManagedTypeRegistry::Get().BroadcastReload(1, Definitions);
             return true;
         }
     };

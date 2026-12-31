@@ -6,6 +6,7 @@
 #include "Containers/HashTable.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
+#include "Core/Object/InstancedStruct.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Threading/Atomic.h"
 #include "Platform/Filesystem/DirectoryWatcher.h"
@@ -19,7 +20,7 @@
 
 namespace Lumina
 {
-    class FUIObjectModel;
+    class FUIStructModel;
     class FUIPreview;
 
     // Edits raw .rml and .rcss text rather than a package, so documents can include each other without a binary layer.
@@ -124,7 +125,7 @@ namespace Lumina
         void RefreshDesignModels(const std::string& Body);
 
         // Unbinds and drops the preview's class instances, which the page would keep reading.
-        void ReleaseDesignObjects();
+        void ReleaseDesignStructs();
 
         void MarkProblems();
         void ConfigureAutoComplete();
@@ -182,9 +183,9 @@ namespace Lumina
         TVector<FUIDesignModel>             DesignModels;
         TVector<bool>                       DesignDescribed;
 
-        // Per design model, the transient instance of its class and the object model binding it, both null when inferred.
-        TVector<TStrongObjectPtr<CObject>>  DesignObjects;
-        TVector<TSharedPtr<FUIObjectModel>> DesignObjectModels;
+        // Per design model, a component of its type and the model showing it, both empty when inferred.
+        TVector<FInstancedStruct>           DesignStructs;
+        TVector<TSharedPtr<FUIStructModel>> DesignStructModels;
         TVector<FUIModelInfo>               AvailableModels;
 
         // Values typed into the Data panel, keyed "Model.Member", which the project keeps for the next time.

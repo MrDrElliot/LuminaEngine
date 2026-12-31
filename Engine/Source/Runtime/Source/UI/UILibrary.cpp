@@ -3,7 +3,6 @@
 #include "Core/Math/Hash/Hash.h"
 #include "UI/Core/UIControl.h"
 #include "UI/UIScreen.h"
-#include "UI/UIScript.h"
 
 namespace Lumina
 {
@@ -41,26 +40,6 @@ namespace Lumina
                 Element->InnerMarkupHash = 0;
             }
         }
-    }
-
-    void UI::ShowScriptUI(CEntityScript* Script)
-    {
-        UIScripts::Show(Script);
-    }
-
-    void UI::HideScriptUI(CEntityScript* Script)
-    {
-        UIScripts::Hide(Script);
-    }
-
-    bool UI::IsScriptUIShown(CEntityScript* Script)
-    {
-        return UIScripts::IsShown(Script);
-    }
-
-    SUIDocument UI::GetScriptDocument(CEntityScript* Script)
-    {
-        return UIScripts::GetDocument(Script);
     }
 
     void UI::ShowDocument(SUIDocument Document, bool bModal, bool bAutoFocus)
@@ -575,105 +554,5 @@ namespace Lumina
         const FUIScreen* Screen = Pages.ScreenOf(Listener.Handle);
         const auto* Found = Screen ? Screen->Listeners.Find(Listener.Handle) : nullptr;
         return Found ? reinterpret_cast<uint64>(static_cast<FScriptDelegateBase*>(Found->Get())) : 0;
-    }
-
-    void UI::DestroyDataModel(SUIDataModel Model)
-    {
-        const FUIPageLock Pages;
-        if (FUIScreen* Screen = Pages.ScreenOf(Model.Handle))
-        {
-            Screen->RemoveModel(Model);
-        }
-    }
-
-    int32 UI::BindScalar(SUIDataModel Model, const FString& Name, EUIVarType Type)
-    {
-        const FUIPageLock Pages;
-        FUIValueModel* Found = Pages.Find(Model);
-        return Found ? Found->AddValue(FName(Name), Type) : Constants::kIndexNone;
-    }
-
-    int32 UI::BindCommand(SUIDataModel Model, const FString& Name)
-    {
-        const FUIPageLock Pages;
-        FUIValueModel* Found = Pages.Find(Model);
-        return Found ? Found->AddCommand(FName(Name)) : Constants::kIndexNone;
-    }
-
-    void UI::SetNumber(SUIDataModel Model, int32 Field, double Value)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->SetNumber(Field, Value);
-        }
-    }
-
-    void UI::SetString(SUIDataModel Model, int32 Field, const FString& Value)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->SetText(Field, Value);
-        }
-    }
-
-    void UI::MarkDirty(SUIDataModel Model, int32 Field)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->TouchValue(Field);
-        }
-    }
-
-    void UI::MarkAllDirty(SUIDataModel Model)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->TouchAll();
-        }
-    }
-
-    int32 UI::BindList(SUIDataModel Model, const FString& Name)
-    {
-        const FUIPageLock Pages;
-        FUIValueModel* Found = Pages.Find(Model);
-        return Found ? Found->AddList(FName(Name)) : Constants::kIndexNone;
-    }
-
-    int32 UI::BindListMember(SUIDataModel Model, int32 ListField, const FString& MemberName)
-    {
-        const FUIPageLock Pages;
-        FUIValueModel* Found = Pages.Find(Model);
-        return Found ? Found->AddListMember(ListField, FName(MemberName)) : Constants::kIndexNone;
-    }
-
-    void UI::ResizeList(SUIDataModel Model, int32 ListField, int32 RowCount)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->ResizeList(ListField, RowCount);
-        }
-    }
-
-    void UI::SetListCell(SUIDataModel Model, int32 ListField, int32 Row, int32 Col, const FString& Value)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->SetCell(ListField, Row, Col, Value);
-        }
-    }
-
-    void UI::MarkListDirty(SUIDataModel Model, int32 ListField)
-    {
-        const FUIPageLock Pages;
-        if (FUIValueModel* Found = Pages.Find(Model))
-        {
-            Found->TouchList(ListField);
-        }
     }
 }

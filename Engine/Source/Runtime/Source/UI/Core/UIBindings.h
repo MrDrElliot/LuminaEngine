@@ -2,6 +2,7 @@
 
 #include "UI/Core/UIContext.h"
 #include "UI/Core/UIExpression.h"
+#include "UI/Core/UIFunction.h"
 #include "UI/UITypes.h"
 
 namespace Lumina
@@ -69,6 +70,8 @@ namespace Lumina
         };
 
         FName              Name;
+        // The only page that can use it, or null for one that every page of the surface can.
+        const FUIDocument* OnlyPage = nullptr;
         TVector<FVariable> Variables;
         TVector<FName>     Commands;
         bool               bTouched = false;
@@ -134,9 +137,6 @@ namespace Lumina
         TVector<FSlot> Slots;
     };
 
-    // Works out one value from others, for expressions such as {{ Price | money }}.
-    using FUIFunction = TFunction<FUIData(TSpan<const FUIData> Arguments)>;
-
     // One place where a page shows something from a model, the way a tool lists it.
     struct FUIReading
     {
@@ -152,10 +152,11 @@ namespace Lumina
 
         explicit FUIModels(FUIContext& InContext) : Context(InContext) {}
 
-        // False when a model with that name is already there.
-        RUNTIME_API bool Add(TSharedPtr<FUIModel> Model);
+        // False when a model with that name is already there. One for a page alone goes with it, and is found before those for all pages.
+        RUNTIME_API bool Add(TSharedPtr<FUIModel> Model, const FUIDocument* Page = nullptr);
         RUNTIME_API void Remove(FUIModel& Model);
-        NODISCARD RUNTIME_API FUIModel* Find(FName Name) const;
+        void RemoveModelsOf(const FUIDocument& Page);
+        NODISCARD RUNTIME_API TSharedPtr<FUIModel> Find(FName Name, const FUIDocument* Page = nullptr) const;
         NODISCARD TSpan<const TSharedPtr<FUIModel>> GetModels() const { return Models; }
         // Takes the place of an earlier one with the same name, and an empty one takes it away.
         RUNTIME_API void AddFunction(FName Name, FUIFunction Function);

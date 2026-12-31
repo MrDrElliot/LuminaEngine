@@ -8,7 +8,7 @@
     <link type="text/template" href="Gauge.rml"/>
 </head>
 
-<!-- data-model="hud" binds the HUD and every widget slotted into it to the HudModel from HudExample.cs. -->
+<!-- data-model="hud" binds the HUD and every widget slotted into it to the HudExample component. -->
 <body data-model="hud">
     <!-- Each id'd div is an empty slot positioned by Hud.rcss, and stays empty on purpose. -->
     <!-- Open this in the editor, then drag a widget from the Palette onto a slot to fill it in. -->

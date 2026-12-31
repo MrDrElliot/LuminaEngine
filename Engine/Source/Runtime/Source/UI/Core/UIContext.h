@@ -11,6 +11,7 @@
 namespace Lumina
 {
     class FUIContext;
+    class FUIModel;
     class FUIModels;
     class FUIResources;
     struct FUIImage;
@@ -33,9 +34,6 @@ namespace Lumina
         TVector<FUIElement*>                     OnTop;
         // Elements with behavior, which get a turn every update.
         TVector<FUIElement*>                     Controls;
-        // A page may be told to use one model under the name of another.
-        FName                                    ModelFrom;
-        FName                                    ModelTo;
         bool                                     bVisible = false;
         bool                                     bModal = false;
         bool                                     bStylesDirty = true;
@@ -54,8 +52,8 @@ namespace Lumina
     {
         // Problems go here instead of to the context.
         TVector<FUIDiagnostic>* Problems = nullptr;
-        FName                   ModelFrom;
-        FName                   ModelTo;
+        // Data for this page alone.
+        TVector<TSharedPtr<FUIModel>> Models = {};
         // Used in place of the files of the same path, for sheets that are still being written.
         TVector<TSharedPtr<const FUIStyleSheet>> Unsaved = {};
     };
@@ -92,7 +90,7 @@ namespace Lumina
         void Hide(FUIDocument& Document);
         void PullToFront(FUIDocument& Document);
         // A page goes by the handle of its root element.
-        NODISCARD FUIDocument* ResolveDocument(uint64 Handle) const;
+        NODISCARD RUNTIME_API FUIDocument* ResolveDocument(uint64 Handle) const;
         // Back to front.
         NODISCARD TSpan<const TUniquePtr<FUIDocument>> GetDocuments() const { return Documents; }
         // Back to front with z-index taken into account.

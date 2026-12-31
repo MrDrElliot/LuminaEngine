@@ -10,8 +10,9 @@
 
 namespace Lumina
 {
-    class CObject;
-    class FUIObjectModel;
+    class CStruct;
+    class FUIStructModel;
+    class FUIValueModel;
     struct FUIDiagnostic;
 
     // The text of a sheet as it is being written, ahead of what its file says.
@@ -41,9 +42,8 @@ namespace Lumina
 
         // Takes the page away, which has to be loaded again to use the new models.
         void SetModels(const TVector<FUIDesignModel>& Designs);
-        // Null when there is a model of that name already.
-        TSharedPtr<FUIObjectModel> AddObject(FStringView Name, CObject& Object);
-        void RemoveObject(FUIObjectModel& Model);
+        // Data has to stay where it is until the next call of SetModels. Null when there is a model of that name already.
+        TSharedPtr<FUIStructModel> AddStruct(FStringView Name, CStruct& Type, void* Data);
 
         // Returns false when the markup cannot be shown at all.
         bool ShowPage(FStringView Markup, FStringView Path, TVector<FUIDiagnostic>& OutProblems, TSpan<const FUIUnsavedSheet> Unsaved = {});
@@ -63,6 +63,10 @@ namespace Lumina
 
         friend class FUIManager;
 
+        NODISCARD FUIValueModel* FindModel(FStringView Name) const;
+        // Shows what changed in the structs behind the page.
+        void Poll();
+
         uint32           Screen = 0;
         uint64           Page = 0;
         RHI::FTextureH   Target = {};
@@ -70,7 +74,8 @@ namespace Lumina
         float            Scale = 1.0f;
         bool             bLeftDown = false;
         bool             bRightDown = false;
-        TVector<uint64>  Models;
         TVector<FString> Fired;
+        TVector<TSharedPtr<FUIValueModel>>  Models;
+        TVector<TSharedPtr<FUIStructModel>> Structs;
     };
 }

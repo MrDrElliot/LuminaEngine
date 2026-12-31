@@ -9,25 +9,9 @@
 
 namespace Lumina
 {
-    class CEntityScript;
-
     // Everything script does with pages. A handle to something that is gone is accepted and does nothing.
     namespace UI
     {
-        //~ UI scripts, callable on any CUIScript from either language
-
-        FUNCTION()
-        RUNTIME_API void ShowScriptUI(CEntityScript* Script);
-
-        FUNCTION()
-        RUNTIME_API void HideScriptUI(CEntityScript* Script);
-
-        FUNCTION()
-        RUNTIME_API bool IsScriptUIShown(CEntityScript* Script);
-
-        FUNCTION()
-        RUNTIME_API SUIDocument GetScriptDocument(CEntityScript* Script);
-
         /** Modal blocks focus to other documents, AutoFocus focuses the document's first autofocus element. */
         FUNCTION()
         RUNTIME_API void ShowDocument(SUIDocument Document, bool bModal = false, bool bAutoFocus = true);
@@ -216,49 +200,5 @@ namespace Lumina
         /** The listener's FScriptDelegateBase, which script binds its handler to. */
         FUNCTION()
         RUNTIME_API uint64 GetEventListenerDelegate(SUIEventListener Listener);
-
-        FUNCTION()
-        RUNTIME_API void DestroyDataModel(SUIDataModel Model);
-
-        /** Registers a scalar variable and returns its field id, or -1 on failure. */
-        FUNCTION()
-        RUNTIME_API int32 BindScalar(SUIDataModel Model, const FString& Name, EUIVarType Type);
-
-        /** Registers a command for data-event-* and returns the id it is passed back under, or -1 on failure. */
-        FUNCTION()
-        RUNTIME_API int32 BindCommand(SUIDataModel Model, const FString& Name);
-
-        FUNCTION()
-        RUNTIME_API void SetNumber(SUIDataModel Model, int32 Field, double Value);
-
-        FUNCTION()
-        RUNTIME_API void SetString(SUIDataModel Model, int32 Field, const FString& Value);
-
-        /** Shows the variable's new value on the next update. */
-        FUNCTION()
-        RUNTIME_API void MarkDirty(SUIDataModel Model, int32 Field);
-
-        FUNCTION()
-        RUNTIME_API void MarkAllDirty(SUIDataModel Model);
-
-        //~ Data model lists, the array-of-struct variables data-for iterates
-
-        /** Returns the list's field id, or -1. */
-        FUNCTION()
-        RUNTIME_API int32 BindList(SUIDataModel Model, const FString& Name);
-
-        /** Adds a named column that a page reads as {{ item.Name }} and returns its index. */
-        FUNCTION()
-        RUNTIME_API int32 BindListMember(SUIDataModel Model, int32 ListField, const FString& MemberName);
-
-        /** Clears the list to RowCount empty rows. Set every cell next, then mark it dirty. */
-        FUNCTION()
-        RUNTIME_API void ResizeList(SUIDataModel Model, int32 ListField, int32 RowCount);
-
-        FUNCTION()
-        RUNTIME_API void SetListCell(SUIDataModel Model, int32 ListField, int32 Row, int32 Col, const FString& Value);
-
-        FUNCTION()
-        RUNTIME_API void MarkListDirty(SUIDataModel Model, int32 ListField);
     }
 }

@@ -60,16 +60,6 @@ namespace Lumina
         uint64 Handle = 0;
     };
 
-    /** A named data model registered with a world's UI. */
-    REFLECT()
-    struct RUNTIME_API SUIDataModel
-    {
-        GENERATED_BODY()
-
-        PROPERTY(Hidden)
-        uint64 Handle = 0;
-    };
-
     // C# mirrors the layout of everything below.
 
     // One element event as a script listener receives it.
@@ -97,16 +87,6 @@ namespace Lumina
         float       WheelY = 0.0f;
     };
 
-    // A value a page wrote into a script's data model.
-    struct FUIDataSet
-    {
-        int32       Field = 0;
-        int32       Type = 0;
-        double      Number = 0.0;
-        const char* Str = nullptr;
-        int32       StrLen = 0;
-    };
-
     struct FUIArg
     {
         const char* Ptr = nullptr;
@@ -121,13 +101,5 @@ namespace Lumina
         const FUIArg* Args = nullptr;
         int32         ArgCount = 0;
         int32         Pad = 0;
-    };
-
-    // A command of a script's data model that a page ran.
-    struct FUIDataEvent
-    {
-        int32         CommandId = 0;
-        int32         ArgCount = 0;
-        const FUIArg* Args = nullptr;
     };
 }

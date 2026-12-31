@@ -13,8 +13,8 @@
     </style>
 </head>
 
-<!-- Same model as Menu.rml: data models belong to the context, so any document in it can bind to one. -->
-<body template="window" data-model="menu">
+<!-- Bound to the SettingsExample component beside this page, on an entity that Menu.rml's system spawns. -->
+<body template="window" data-model="settings">
 
     <div class="kv">
         <span>Master volume</span>

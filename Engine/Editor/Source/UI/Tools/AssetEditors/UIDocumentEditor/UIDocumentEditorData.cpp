@@ -3,13 +3,11 @@
 #include <algorithm>
 #include <string>
 #include "Core/Object/Class.h"
-#include "Core/Object/Object.h"
-#include "UI/UIScript.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/ImGuiXNumeric.h"
-#include "UI/UIObjectModel.h"
 #include "UI/UIPreview.h"
+#include "UI/UIStructModel.h"
 #include "Core/Reflection/PropertyText.h"
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
 #include "Core/Reflection/Type/Properties/StructProperty.h"
@@ -98,10 +96,10 @@ namespace Lumina
         }
 
         // An empty list on the preview instance gets placeholder items, so a data-for shows its layout before the game fills it.
-        void FillPreviewLists(CObject* Preview, const FString& ModelName, const THashMap<FString, int32>& RowCounts)
+        void FillPreviewLists(const CStruct& Type, void* Preview, const FString& ModelName, const THashMap<FString, int32>& RowCounts)
         {
             TVector<UIBinding::FBoundValue> Values;
-            UIBinding::GetBoundValues(Preview->GetClass(), Values);
+            UIBinding::GetBoundValues(Type, Values);
             for (const UIBinding::FBoundValue& Bound : Values)
             {
                 if (Bound.Property->GetType() != EPropertyTypeFlags::Vector)
@@ -153,28 +151,21 @@ namespace Lumina
     }
 
 
-    void FUIDocumentEditorTool::ReleaseDesignObjects()
+    void FUIDocumentEditorTool::ReleaseDesignStructs()
     {
         if (PagePreview)
         {
             PagePreview->SetModels({});
-            for (const TSharedPtr<FUIObjectModel>& Model : DesignObjectModels)
-            {
-                if (Model)
-                {
-                    PagePreview->RemoveObject(*Model);
-                }
-            }
         }
-        DesignObjectModels.Reset();
-        DesignObjects.Reset();
+        DesignStructModels.Reset();
+        DesignStructs.Reset();
     }
 
     void FUIDocumentEditorTool::RefreshDesignModels(const std::string& Body)
     {
         RmlBinding::Scan(Body, Bindings);
 
-        ReleaseDesignObjects();
+        ReleaseDesignStructs();
         DesignModels.Reset();
         DesignDescribed.Reset();
 
@@ -187,15 +178,12 @@ namespace Lumina
                 continue;
             }
 
-            // A transient instance of the class, bound the way the game binds it, so the preview shows the class's own defaults.
+            // A component of the type, bound the way the game binds it, so the preview shows the type's own defaults.
             FUIDesignModel Model;
-            TStrongObjectPtr<CObject> Preview;
-            if (CClass* Class = UIBinding::FindModelClass(FStringView(*Name, Name.Len())))
-            {
-                Preview = NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
-            }
-
-            if (Preview != nullptr)
+            CStruct* Type = UIBinding::FindModelType(FStringView(*Name, Name.Len()));
+            FInstancedStruct& Preview = DesignStructs.EmplaceGetRef(Type);
+            void* Data = Preview.GetMutableMemory();
+            if (Data != nullptr)
             {
                 for (auto& [Key, Value] : DesignOverrides)
                 {
@@ -204,14 +192,14 @@ namespace Lumina
                     {
                         void* Container = nullptr;
                         const FStringView Member(*Key + Prefix.Len(), Key.Len() - Prefix.Len());
-                        if (const FProperty* Property = UIBinding::ResolvePath(Preview.Get(), Member, Container))
+                        if (const FProperty* Property = UIBinding::ResolvePath(*Type, Data, Member, Container))
                         {
                             Reflection::FromText(Property, Container, FStringView(*Value, Value.Len()));
                         }
                     }
                 }
-                RmlDataPanel::FillPreviewLists(Preview.Get(), Name, DesignRowCounts);
-                UIBinding::Describe(Preview.Get(), Model);
+                RmlDataPanel::FillPreviewLists(*Type, Data, Name, DesignRowCounts);
+                UIBinding::Describe(*Type, Data, Model);
                 Model.Name = Name;
             }
             else
@@ -237,9 +225,8 @@ namespace Lumina
             }
 
             DesignModels.Add(Move(Model));
-            DesignDescribed.Add(Preview != nullptr);
-            DesignObjects.Emplace(Preview);
-            DesignObjectModels.Add(nullptr);
+            DesignDescribed.Add(Data != nullptr);
+            DesignStructModels.Add(nullptr);
         }
 
         TVector<RmlBinding::FProblem> Missing;
@@ -253,14 +240,14 @@ namespace Lumina
         }
 
         PagePreview->SetModels(Inferred);
-        for (int32 Index = 0; Index < DesignObjects.Num(); ++Index)
+        for (int32 Index = 0; Index < DesignStructs.Num(); ++Index)
         {
-            if (CObject* Preview = DesignObjects[Index].Get())
+            if (void* Data = DesignStructs[Index].GetMutableMemory())
             {
-                DesignObjectModels[Index] = PagePreview->AddObject(DesignModels[Index].Name, *Preview);
+                DesignStructModels[Index] = PagePreview->AddStruct(DesignModels[Index].Name, *DesignStructs[Index].GetScriptStruct(), Data);
             }
         }
-        UIBinding::EnumerateModelClasses(AvailableModels);
+        UIBinding::EnumerateModelTypes(AvailableModels);
         bScriptsReloaded = false;
     }
 
@@ -412,7 +399,7 @@ namespace Lumina
             {
                 for (const FUIModelInfo& Info : AvailableModels)
                 {
-                    Add(Info.Name, ECodeCompletionKind::Module, Format("{} {}", Info.bScript ? "UIScript" : "ViewModel", *Info.TypeName), {}, 20);
+                    Add(Info.Name, ECodeCompletionKind::Module, Format("component {}", *Info.TypeName), {}, 20);
                 }
                 break;
             }
@@ -517,7 +504,7 @@ namespace Lumina
             ReloadDocument();
         }
         ImGui::EndDisabled();
-        ImGuiX::TextTooltip("Forget the preview values typed here and go back to what the class starts with.");
+        ImGuiX::TextTooltip("Forget the preview values typed here and go back to what the component starts with.");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##DesignFilter", LE_ICON_MAGNIFY " Filter", DesignFilter, sizeof(DesignFilter));
         ImGui::Separator();
@@ -525,12 +512,12 @@ namespace Lumina
         if (DesignModels.IsEmpty())
         {
             RmlDataPanel::DataSectionHeader(LE_ICON_DATABASE_OUTLINE, "No data model");
-            ImGui::TextWrapped("This document binds no data. Put data-model=\"Name\" on its body, where Name is a class with Bind members, "
-                "a UIScript or CUIScript for instance, or the name its DataModel gives. Then use {{ Member }} and the data-* attributes inside it.");
+            ImGui::TextWrapped("This document binds no data. Put data-model=\"Name\" on its body, where Name is a component with Bind members, "
+                "without the S its type starts with, or the name its DataModel gives. Then use {{ Member }} and the data-* attributes inside it.");
             if (!AvailableModels.IsEmpty())
             {
                 ImGui::Spacing();
-                ImGui::TextDisabled("Models in your scripts");
+                ImGui::TextDisabled("Components a page can show");
                 for (int32 Index = 0; Index < AvailableModels.Num(); ++Index)
                 {
                     const FUIModelInfo& Info = AvailableModels[Index];
@@ -544,7 +531,7 @@ namespace Lumina
                     ImGui::SameLine();
                     ImGui::Text("%s", *Info.Name);
                     ImGui::SameLine();
-                    ImGui::TextColored(RmlDataPanel::kDesignDimColor, "%s %s", Info.bScript ? "UI script" : "Bound class", *Info.TypeName);
+                    ImGui::TextColored(RmlDataPanel::kDesignDimColor, "%s", *Info.TypeName);
                     ImGui::PopID();
                 }
             }
@@ -591,11 +578,11 @@ namespace Lumina
 
         if (bDescribed)
         {
-            ImGui::TextColored(RmlDataPanel::kDesignDimColor, "%s %s", Model.bFromScript ? "UI script" : "Bound class", *Model.SourceType);
+            ImGui::TextColored(RmlDataPanel::kDesignDimColor, "Component %s", *Model.SourceType);
         }
         else
         {
-            ImGui::TextColored(RmlDataPanel::kDesignInfoColor, "Inferred from this document. No class registers '%s' yet.", *Model.Name);
+            ImGui::TextColored(RmlDataPanel::kDesignInfoColor, "Inferred from this document. No component is called '%s' yet.", *Model.Name);
         }
         ImGui::TextColored(RmlDataPanel::kDesignDimColor, "Values here only feed the preview. Insert puts the binding at the code cursor.");
 
@@ -622,9 +609,9 @@ namespace Lumina
 
                 // Read back each frame, since a two-way control in the preview can change it.
                 const FStringView Member(*Scalar.Name, Scalar.Name.Len());
-                FUIObjectModel* ObjectModel = ModelIndex < DesignObjectModels.Num() ? DesignObjectModels[ModelIndex].Get() : nullptr;
-                FString Current = ObjectModel != nullptr ? ObjectModel->GetText(Member) : PagePreview->GetValue(ModelName, Member);
-                if (ObjectModel != nullptr && !Scalar.bWritable)
+                FUIStructModel* StructModel = ModelIndex < DesignStructModels.Num() ? DesignStructModels[ModelIndex].Get() : nullptr;
+                FString Current = StructModel != nullptr ? StructModel->GetText(Member) : PagePreview->GetValue(ModelName, Member);
+                if (StructModel != nullptr && !Scalar.bWritable)
                 {
                     Current = Scalar.Value;
                 }
@@ -682,9 +669,9 @@ namespace Lumina
                     Scalar.Value = Current;
                     DesignOverrides[RmlDataPanel::DesignMemberKey(Model.Name, Scalar.Name)] = Current;
                     bDesignValuesUnsaved = true;
-                    if (ObjectModel != nullptr)
+                    if (StructModel != nullptr)
                     {
-                        ObjectModel->SetText(Member, Current);
+                        StructModel->SetText(Member, Current);
                     }
                     else
                     {
@@ -717,15 +704,15 @@ namespace Lumina
             ImGui::SameLine();
             int Rows = List.Rows.Num();
             ImGui::SetNextItemWidth(90.0f);
-            const bool bClassBacked = ModelIndex < DesignObjectModels.Num() && DesignObjectModels[ModelIndex] != nullptr;
+            const bool bTypeBacked = ModelIndex < DesignStructModels.Num() && DesignStructModels[ModelIndex] != nullptr;
             if (ImGuiX::InputInt("rows", &Rows))
             {
                 Rows = std::clamp(Rows, 0, 64);
                 DesignRowCounts[RmlDataPanel::DesignMemberKey(Model.Name, List.Name)] = Rows;
                 bDesignValuesUnsaved = true;
-                if (bClassBacked)
+                if (bTypeBacked)
                 {
-                    // The instance's own array is what the preview repeats, so it is rebuilt once the panel is drawn.
+                    // The component's own array is what the preview repeats, so it is rebuilt once the panel is drawn.
                     bDesignReloadPending = true;
                 }
                 else

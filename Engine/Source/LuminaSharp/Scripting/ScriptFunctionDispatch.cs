@@ -123,6 +123,32 @@ public static unsafe class ScriptFunctionDispatch
         }
     }
 
+    // Only until the generated entry point is published, since a struct in native memory can be reached by nothing else.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static void InvokeScriptStructFunction(IntPtr Address, IntPtr StructName, IntPtr Function, IntPtr Frame)
+    {
+        try
+        {
+            string Name = Marshal.PtrToStringUTF8(StructName) ?? string.Empty;
+            Type? Owner = Host.Library?.GetScriptStruct(Name)?.Type;
+            if (Owner == null || !TryBind(Owner, Function, out FBound Bound))
+            {
+                return;
+            }
+            if (Bound.Invoker == 0)
+            {
+                Debug.LogError($"{Name}.{Bound.Method.Name} takes or returns something that cannot be passed to it from outside; the call is dropped.");
+                return;
+            }
+            ((delegate* unmanaged<nint, nint, int*, void>)Bound.Invoker)(Address, Frame, Bound.Offsets);
+        }
+        catch (Exception Exception)
+        {
+            Interop.LogException(Exception);
+        }
+    }
+
     // Shared by the reflected path and every generated invoker, which native calls directly once it is published.
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static Engine.Scope EnterFunction(object Target)
@@ -133,9 +159,18 @@ public static unsafe class ScriptFunctionDispatch
     }
 
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static Engine.Scope EnterStructFunction() => Engine.Snapshot();
+
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static void ReportFunctionException(object Target, string Function, Exception Exception)
     {
         NativeBindings.ScriptEventException(Target, Function, Exception);
+    }
+
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static void ReportStructException(Type Owner, string Function, Exception Exception)
+    {
+        Debug.LogError($"{Owner.Name}.{Function} threw: {Exception}");
     }
 
     private static void InvokeBound(object Target, in FBound Bound, IntPtr Frame)
@@ -276,7 +311,7 @@ public static unsafe class ScriptFunctionDispatch
         }
 
         // Registered under the declaring type so a subclass inheriting the function shares its invoker, and only after TryBind validated the signature.
-        nint Invoker = ScriptInvokerRegistry.Find(Method.DeclaringType!, Name);
+        nint Invoker = ScriptInvokerRegistry.Find(Method.DeclaringType!, Method.Name);
         int* Offsets = null;
         if (Invoker != 0)
         {
@@ -312,7 +347,8 @@ public static unsafe class ScriptFunctionDispatch
         foreach (MethodInfo Candidate in Type.GetMethods(
                      BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
-            if (Candidate.Name != Name)
+            // A native name does not tell capitals apart and may come back spelled the way it was first seen anywhere.
+            if (!string.Equals(Candidate.Name, Name, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

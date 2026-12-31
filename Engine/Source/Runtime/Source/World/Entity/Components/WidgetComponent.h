@@ -5,6 +5,7 @@
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Templates/LuminaTemplate.h"
 #include "UI/UIDocumentRef.h"
+#include "UI/UIPages.h"
 #include "Renderer/RHITexture.h"
 #include "Renderer/RenderLayers.h"
 #include "WidgetComponent.generated.h"
@@ -14,14 +15,13 @@ namespace Lumina
     // What a widget shows right now, which a copy starts without.
     struct FWidgetRuntime
     {
-        // The UI manager's screen and page, both zero until the widget is first shown.
+        // The UI manager's, zero until the widget is first shown.
         uint32               Screen = 0;
-        uint64               Document = 0;
+        FUILoadedPage        Page;
         RHI::FManagedTexture Target;
         // Of Target, which is as large as the page looks on screen rather than as it is laid out.
         FUIntVector2         BuiltSize{0, 0};
         float                Detail = 1.0f;
-        FString              LoadedPath;
         // Where shaders find Target.
         int32                ResourceID = -1;
         // Whether a camera could see it last frame.
@@ -35,18 +35,17 @@ namespace Lumina
         FWidgetRuntime& operator=(FWidgetRuntime&& Other) noexcept
         {
             Screen = std::exchange(Other.Screen, 0);
-            Document = std::exchange(Other.Document, 0);
+            Page = std::exchange(Other.Page, {});
             Target = std::exchange(Other.Target, {});
             BuiltSize = Other.BuiltSize;
             Detail = Other.Detail;
-            LoadedPath = Move(Other.LoadedPath);
             ResourceID = std::exchange(Other.ResourceID, -1);
             bVisible = Other.bVisible;
             return *this;
         }
     };
 
-    // Shows a page on a quad in the world.
+    // Shows a page on a quad in the world, with the components beside it that bind anything as its data models.
     REFLECT(Component, Replicated, Category = "UI")
     struct RUNTIME_API SWidgetComponent
     {

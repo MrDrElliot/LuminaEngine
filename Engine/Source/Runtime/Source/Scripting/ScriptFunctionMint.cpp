@@ -12,7 +12,7 @@
 
 namespace Lumina::Scripting
 {
-    FFunction* MintScriptFunction(CScriptClass& Class, CScriptStruct& LayoutRecord, const FName& Name,
+    FFunction* MintScriptFunction(CStruct& Owner, CScriptStruct& LayoutRecord, const FName& Name,
                                   const FScriptExportSchema& ParamSchema, int32 ReturnIndex,
                                   FFunction::FNativeFuncPtr Thunk, EFunctionFlags ExtraFlags,
                                   const FScriptExportMeta& Meta)
@@ -20,24 +20,24 @@ namespace Lumina::Scripting
         TVector<FProperty*> Params;
         Params.Reserve(ParamSchema.Fields.Num());
 
-        const CScriptStruct::FEmittedLayout Layout = LayoutRecord.EmitLayoutInto(&Class, 0, ParamSchema, &Params);
+        const CScriptStruct::FEmittedLayout Layout = LayoutRecord.EmitLayoutInto(&Owner, 0, ParamSchema, &Params);
 
         // A field the emitter could not describe is dropped, which would shift every parameter after it.
         if (Params.Num() != ParamSchema.Fields.Num())
         {
             LOG_ERROR("Script function '{}' on '{}': {} of {} parameters could be described, so it is not minted",
-                Name, Class.GetName(), Params.Num(), ParamSchema.Fields.Num());
+                Name, Owner.GetName(), Params.Num(), ParamSchema.Fields.Num());
             return nullptr;
         }
 
         if (Layout.EndOffset > UINT16_MAX)
         {
             LOG_ERROR("Script function '{}' on '{}': a {}-byte frame is past what a parameter offset can address",
-                Name, Class.GetName(), Layout.EndOffset);
+                Name, Owner.GetName(), Layout.EndOffset);
             return nullptr;
         }
 
-        // Viewing the schema's strings is enough, since the builder copies them into the class's arena.
+        // Viewing the schema's strings is enough, since the builder copies them into the owner's arena.
         TVector<FString> Keys;
         TVector<FMetadataEntry> Metadata;
         Keys.Reserve(Meta.Entries.Num());
@@ -48,7 +48,7 @@ namespace Lumina::Scripting
             Metadata.Emplace(*Keys.Last(), *Entry.Value);
         }
 
-        FFunction* Function = FFunctionBuilder::BuildMinted(Class.GetPropertyArena(), &Class, Name,
+        FFunction* Function = FFunctionBuilder::BuildMinted(Owner.GetPropertyArena(), &Owner, Name,
             EFunctionFlags::ScriptCallable | ExtraFlags, Params, ReturnIndex, (uint16)Layout.EndOffset, Thunk,
             TSpan<const FMetadataEntry>(Metadata.GetData(), Metadata.Num()));
 
@@ -57,14 +57,39 @@ namespace Lumina::Scripting
             return nullptr;
         }
 
-        Class.AddFunction(Function);
+        Owner.AddFunction(Function);
 
         return Function;
+    }
+
+    void MintScriptFunctions(CStruct& Owner, CScriptStruct& LayoutRecord, TSpan<const FScriptExportFunction> Declared, FFunction::FNativeFuncPtr Thunk)
+    {
+        for (const FScriptExportFunction& Entry : Declared)
+        {
+            FScriptExportSchema ParamSchema;
+            ParamSchema.Fields = Entry.Params;
+            MintScriptFunction(Owner, LayoutRecord, Entry.Name, ParamSchema, Entry.ReturnIndex, Thunk, static_cast<EFunctionFlags>(Entry.Flags), Entry.Meta);
+        }
     }
 }
 
 namespace Lumina::Scripting
 {
+    namespace
+    {
+        // Into the generated entry point once one is published, skipping the dispatcher entirely.
+        bool InvokeDirectly(const FFunction& Function, void* Target, void* Frame)
+        {
+            using FDirect = void (*)(void*, void*, const int32*);
+            const auto Invoker = reinterpret_cast<FDirect>(Function.GetManagedInvoker());
+            if (Invoker != nullptr)
+            {
+                Invoker(Target, Frame, Function.GetManagedOffsets());
+            }
+            return Invoker != nullptr;
+        }
+    }
+
     FFunction* MintScriptOverride(CScriptClass& Class, const FFunction& Base, FFunction::FNativeFuncPtr Thunk)
     {
         FFunction* Override = FFunctionBuilder::BuildMinted(Class.GetPropertyArena(), &Class,
@@ -100,11 +125,8 @@ namespace Lumina::Scripting
             return;
         }
 
-        // Straight into the generated entry point once one is published, skipping the dispatcher entirely.
-        if (void* Invoker = Function.GetManagedInvoker())
+        if (InvokeDirectly(Function, Instance, Frame))
         {
-            using FDirect = void (*)(void*, void*, const int32*);
-            reinterpret_cast<FDirect>(Invoker)(Instance, Frame, Function.GetManagedOffsets());
             return;
         }
 
@@ -118,6 +140,19 @@ namespace Lumina::Scripting
         }
 
         Dispatch(Instance, &Function, Frame);
+    }
+
+    void ScriptStructFunctionThunk(const FFunction& Function, void* Context, void* Frame)
+    {
+        if (Context == nullptr || InvokeDirectly(Function, Context, Frame))
+        {
+            return;
+        }
+        static DotNet::TManagedExport<void (*)(void*, const char*, const void*, void*)> Dispatcher("InvokeScriptStructFunction");
+        if (auto* Dispatch = Dispatcher.Get())
+        {
+            Dispatch(Context, *Function.GetOwnerStruct()->GetName(), &Function, Frame);
+        }
     }
 
     void PublishManagedInvoker(const FFunction& Function, void* Invoker, const int32* Offsets)

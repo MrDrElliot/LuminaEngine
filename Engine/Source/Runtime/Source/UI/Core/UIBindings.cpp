@@ -437,12 +437,15 @@ namespace Lumina
         const FUIElementEvent*    Event;
     };
 
-    bool FUIModels::Add(TSharedPtr<FUIModel> Model)
+    bool FUIModels::Add(TSharedPtr<FUIModel> Model, const FUIDocument* Page)
     {
-        if (Find(Model->GetName()))
+        const TSharedPtr<FUIModel> Taken = Find(Model->GetName(), Page);
+        if (Taken && Taken->OnlyPage == Page)
         {
+            LOG_WARN("[UI] There already is a data model '{}' here.", Model->GetName());
             return false;
         }
+        Model->OnlyPage = Page;
         Models.Add(Move(Model));
         return true;
     }
@@ -471,10 +474,30 @@ namespace Lumina
         Models.RemoveAll([&](const TSharedPtr<FUIModel>& Entry) { return Entry.Get() == &Model; });
     }
 
-    FUIModel* FUIModels::Find(FName Name) const
+    void FUIModels::RemoveModelsOf(const FUIDocument& Page)
     {
-        const int32 Index = Models.IndexOfByPredicate([&](const TSharedPtr<FUIModel>& Model) { return Model->GetName() == Name; });
-        return Index >= 0 ? Models[Index].Get() : nullptr;
+        for (int32 Index = Models.Num() - 1; Index >= 0; --Index)
+        {
+            if (Models[Index]->OnlyPage == &Page)
+            {
+                const TSharedPtr<FUIModel> Model = Models[Index];
+                Remove(*Model);
+            }
+        }
+    }
+
+    TSharedPtr<FUIModel> FUIModels::Find(FName Name, const FUIDocument* Page) const
+    {
+        TSharedPtr<FUIModel> Shared;
+        for (const TSharedPtr<FUIModel>& Model : Models)
+        {
+            if (Model->GetName() == Name && Page && Model->OnlyPage == Page)
+            {
+                return Model;
+            }
+            Shared = Model->GetName() == Name && !Model->OnlyPage ? Model : Shared;
+        }
+        return Shared;
     }
 
     bool FUIModels::IsDirty() const
@@ -1352,20 +1375,15 @@ namespace Lumina
         const FString* Rows = bRow ? nullptr : Node.FindAttribute(Names.DataFor);
         if (const FString* Written = Node.FindAttribute(Names.DataModel); Written && !Rows)
         {
-            FName Name(*Written);
-            if (Name == Element.Document->ModelFrom && !Name.IsNone())
+            const FName Name(*Written);
+            if (TSharedPtr<FUIModel> Found = Find(Name, Element.Document))
             {
-                Name = Element.Document->ModelTo;
-            }
-            const int32 Index = Models.IndexOfByPredicate([&](const TSharedPtr<FUIModel>& Model) { return Model->GetName() == Name; });
-            if (Index < 0)
-            {
-                Element.Report(true, Format("There is no data model '{}' for {}", Name, Element.Document->Path));
+                Element.bHasBinding = true;
+                Nodes[&Element].Model = Move(Found);
             }
             else
             {
-                Element.bHasBinding = true;
-                Nodes[&Element].Model = Models[Index];
+                Element.Report(true, Format("There is no data model '{}' for {}", Name, Element.Document->Path));
             }
         }
 

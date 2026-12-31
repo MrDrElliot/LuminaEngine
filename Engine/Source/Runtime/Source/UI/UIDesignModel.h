@@ -8,7 +8,7 @@
 
 namespace Lumina
 {
-    // One bound value as the editor previews it, with the default the C# model would start from.
+    // One bound value as the editor previews it, with the default the component starts from.
     struct FUIDesignScalar
     {
         FString    Name;
@@ -32,13 +32,12 @@ namespace Lumina
         TVector<FString> Params;
     };
 
-    // A data model the editor preview binds in place of the running game's, described by its C# type or inferred from the markup.
+    // A data model the editor preview binds in place of the running game's, described by its component or inferred from the markup.
     struct FUIDesignModel
     {
         FString                   Name;
         FString                   SourceType;
         FString                   DocumentPath;
-        bool                      bFromScript = false;
         TVector<FUIDesignScalar>  Scalars;
         TVector<FUIDesignList>    Lists;
         TVector<FUIDesignCommand> Commands;
@@ -93,13 +92,12 @@ namespace Lumina
         }
     };
 
-    // A C# model type the editor can offer, by the name a data-model attribute uses.
+    // A component the editor can offer, by the name a data-model attribute uses.
     struct FUIModelInfo
     {
         FString Name;
         FString TypeName;
         FString DocumentPath;
-        bool    bScript = false;
     };
 
     class FUIValueModel;

@@ -16,7 +16,6 @@
 #include "World/Entity/Components/ComponentRef.h"
 #include "Networking/INetworkRuntime.h"
 #include "Networking/NetRealm.h"
-#include "UI/UIScript.h"
 #include "World/WorldContext.h"
 #include "Core/Engine/GameLibrary.h"
 #include "World/ECS/CommandBus.h"
@@ -181,7 +180,6 @@ namespace Lumina
     CEntityScript::~CEntityScript()
     {
         EntityScripts::NoteStructureChange();
-        UIScripts::Forget(this);
         if (BindingToken != nullptr)
         {
             BindingToken->End();
@@ -223,7 +221,6 @@ namespace Lumina
         OwningWorld  = Original->OwningWorld;
         bReady       = Original->bReady;
         bFaulted     = Original->bFaulted;
-        UIScripts::Replace(Original, this);
 
         // The original's handlers would keep running on it, so a reload rebinds through OnReloaded instead.
         FEntityScriptAccess::EndBindings(*Original);
@@ -913,9 +910,6 @@ namespace Lumina
 
             // Once per script, so naming it by class costs nothing per frame and splits the script system's time.
             LUMINA_PROFILE_SECTION_NAMED(*Script->GetClass()->GetName());
-
-            // Before OnReady, so a UI script's document, bound values and elements are already there.
-            UIScripts::Open(Script);
 
             // Bound again, since a Get reference made at attach misses a component added before this first tick.
             FEntityScriptAccess::BindComponentRefs(*Script);
@@ -1978,7 +1972,6 @@ namespace Lumina
                 Script->OnDetach();
             }
             FEntityScriptAccess::EndBindings(*Script);
-            UIScripts::Close(Script);
             
             SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity);
             if (Component == nullptr)
@@ -2020,7 +2013,6 @@ namespace Lumina
                         }
                         FEntityScriptAccess::EndBindings(*Script);
                     }
-                    UIScripts::Close(Held.Get());
                 }
 
                 if (SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity))
@@ -2109,11 +2101,6 @@ namespace Lumina
                     return;
                 }
 
-                // Its managed type is gone, so no OnDetach can run, and only the native side is torn down.
-                for (TStrongObjectPtr<CEntityScript>& Script : Released)
-                {
-                    UIScripts::Close(Script.Get());
-                }
                 LOG_WARN("SEntityScriptComponent: {} script(s) of a removed class are held until it comes back.", Released.Num());
             }
         }

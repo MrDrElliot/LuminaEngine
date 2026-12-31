@@ -190,8 +190,10 @@ namespace Lumina
         FUIDocument& Document = *Documents.AddGetRef(MakeUnique<FUIDocument>(*this));
         Document.Path = Markup->Path;
         Document.Title = Markup->Title;
-        Document.ModelFrom = Options.ModelFrom;
-        Document.ModelTo = Options.ModelTo;
+        for (const TSharedPtr<FUIModel>& Model : Options.Models)
+        {
+            Models->Add(Model, &Document);
+        }
         Document.Unsaved = Options.Unsaved;
         for (const FName TemplatePath : Markup->Templates)
         {
@@ -288,6 +290,7 @@ namespace Lumina
         Dispatch(*Document.Root, Event);
         Hide(Document);
         Destroy(*Document.Root);
+        Models->RemoveModelsOf(Document);
         const int32 Index = Documents.IndexOfByPredicate([&](const TUniquePtr<FUIDocument>& Entry) { return Entry.Get() == &Document; });
         // Elements still waiting to be freed point at their page.
         Unloaded.Add(std::move(Documents[Index]));

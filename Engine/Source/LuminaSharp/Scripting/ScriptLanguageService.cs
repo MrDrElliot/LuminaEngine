@@ -526,7 +526,7 @@ internal sealed class ScriptLanguageService
         int Written = 0;
         foreach (Diagnostic Diagnostic in Model.GetDiagnostics().Concat(Analyzers?.Diagnose(Model.Compilation, Model) ?? ImmutableArray<Diagnostic>.Empty))
         {
-            if (Diagnostic.Severity == DiagnosticSeverity.Hidden || Diagnostic.Location.SourceTree != Tree || ScriptCompiler.IsAssignedByEngine(Diagnostic))
+            if (Diagnostic.Severity == DiagnosticSeverity.Hidden || Diagnostic.Location.SourceTree != Tree)
             {
                 continue;
             }
@@ -737,7 +737,7 @@ internal sealed class ScriptLanguageService
         foreach (Diagnostic Diagnostic in Compilation.GetDiagnostics().Concat(Workspace.Analyzers?.Diagnose(Compilation) ?? ImmutableArray<Diagnostic>.Empty))
         {
             if (Diagnostic.Severity is not (DiagnosticSeverity.Error or DiagnosticSeverity.Warning) || Diagnostic.Location.SourceTree is not { } Source
-                || !Sources.Contains(Source) || ScriptCompiler.IsAssignedByEngine(Diagnostic))
+                || !Sources.Contains(Source))
             {
                 continue;
             }

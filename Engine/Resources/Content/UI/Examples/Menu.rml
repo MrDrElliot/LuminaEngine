@@ -27,7 +27,7 @@
     </style>
 </head>
 
-<!-- Bound to the MenuModel that MenuExample.cs registers as "menu". -->
+<!-- Bound to the MenuExample component on the same entity as this page, which calls itself "menu". -->
 <body data-model="menu">
 
     <div class="menu panel anim-rise">

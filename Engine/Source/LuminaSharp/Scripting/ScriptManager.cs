@@ -616,7 +616,6 @@ internal sealed class ScriptManager
 
         // Each process-static holder of script state would otherwise pin the collectible generation across the unload.
         CTimerSubsystem.ClearAllManaged();      // world timers whose Action captures a script instance
-        UIDataModel.DisposeAll();             // MVVM bindings (user ViewModel + native data model)
         ScriptAsync.Clear();                  // tokens for async functions still running in the old generation
         GameTaskRegistry.CancelAll();         // pending awaits, whose continuations close over unloading code
         Interop.ResetExceptionThrottle();     // the reloaded code earns a full stack on its first throw

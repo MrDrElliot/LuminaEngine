@@ -1107,6 +1107,7 @@ namespace Lumina
         Alignment = Math::Max(Layout.Alignment, BaseAlign);
         const uint32 EndOffset = Math::Max(Layout.EndOffset, BaseSize);
         Size = (EndOffset > 0) ? Align(EndOffset, Alignment) : 0;
+        MintScriptFunctions(*this, *this, Schema.Functions, &ScriptStructFunctionThunk);
         Link();
 
         bRequiresLifecycle = Base != nullptr && Base->RequiresValueLifecycle();
@@ -1451,14 +1452,7 @@ namespace Lumina::Scripting
         Target->LayoutRecord = static_cast<CStruct*>(Record.Get());
 
         // After the block, since a function's frame lives in the same record, and before the caller links, which flattens functions.
-        for (const FScriptExportFunction& Declared : Schema.Functions)
-        {
-            FScriptExportSchema ParamSchema;
-            ParamSchema.Fields = Declared.Params;
-
-            MintScriptFunction(*Target, *Record, Declared.Name, ParamSchema, Declared.ReturnIndex,
-                &ScriptFunctionThunk, static_cast<EFunctionFlags>(Declared.Flags), Declared.Meta);
-        }
+        MintScriptFunctions(*Target, *Record, Schema.Functions, &ScriptFunctionThunk);
         Target->ShimSize = ShimSize;
         Target->ShimAlign = ShimAlign;
         Target->bHasAppendedBlock = !Layout.Properties.IsEmpty();
