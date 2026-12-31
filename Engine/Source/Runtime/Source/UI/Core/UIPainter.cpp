@@ -271,6 +271,23 @@ namespace Lumina
         Quad.UVSize = UVSize;
     }
 
+    void FUIPainter::RoundPictures(int32 First, FVector2 Position, FVector2 Size, const float (&Radius)[4])
+    {
+        constexpr FVector2 kCorners[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+        for (int32 Index = First; Index < Out.Quads.Num(); ++Index)
+        {
+            FUIQuad& Quad = Out.Quads[Index];
+            for (int32 Corner = 0; Corner < 4; ++Corner)
+            {
+                const FVector2 Away = Math::Abs(Quad.Position + Quad.Size * kCorners[Corner] - Position - Size * kCorners[Corner]);
+                if (Away.x < 1.0f && Away.y < 1.0f)
+                {
+                    Quad.SetRadius(Corner, Math::Min(Radius[Corner], 0.5f * Math::Min(Quad.Size.x, Quad.Size.y)));
+                }
+            }
+        }
+    }
+
     // Boxes
 
     void FUIPainter::PaintShadows(const FPlate& Plate, bool bInset)
@@ -286,7 +303,7 @@ namespace Lumina
         float Radii[4];
         UIPlacement::WantedRadii(Element, Radii);
         float Corners[4];
-        UIPlacement::FitRadii(Radii, Plate.Padding, Corners);
+        UIPlacement::FitRadii(Radii, Whole, Corners);
         if (bInset)
         {
             UIPlacement::ShrinkRadii(Corners, Box.Border);
@@ -333,6 +350,7 @@ namespace Lumina
     {
         const FUIPaintStyle& Style = Element.Style.Paint;
         const FUIBox& Box = *Plate.Box;
+        const FVector2 Whole = Plate.Padding + FVector2(Box.Border[UILeft] + Box.Border[UIRight], Box.Border[UITop] + Box.Border[UIBottom]);
         bool bBorder = false;
         for (int32 Side = 0; Side < 4; ++Side)
         {
@@ -341,13 +359,13 @@ namespace Lumina
         float Radii[4];
         UIPlacement::WantedRadii(Element, Radii);
         float Corners[4];
-        UIPlacement::FitRadii(Radii, Plate.Padding, Corners);
+        UIPlacement::FitRadii(Radii, Whole, Corners);
         const uint32 Background = Style.Background.Premultiplied(Opacity).Packed();
         FUIQuad* Quad = nullptr;
         if (bBorder)
         {
             // One quad draws both, so that no seam shows between them.
-            Quad = &Add(EUIQuad::Border, Plate.Corner, Plate.Padding + FVector2(Box.Border[UILeft] + Box.Border[UIRight], Box.Border[UITop] + Box.Border[UIBottom]), Background);
+            Quad = &Add(EUIQuad::Border, Plate.Corner, Whole, Background);
             Quad->Extra = uint32(Out.Extras.Num()) + 1;
             Out.Extras.Add(ToVector(Box.Border));
             float Colors[4];
@@ -438,7 +456,9 @@ namespace Lumina
             const FUIImageTile& Tile = Decorator.Tiles[0];
             FUIPicture Picture;
             Picture.Find(Element, *Tile.Source, Decorator.File);
+            const int32 First = NumQuads();
             PaintTile(Picture, Tile, Tile.Flip, Position, Size, Picture.NaturalSize(Element.Context.DpRatio));
+            RoundPictures(First, Position, Size, Radius);
             break;
         }
         case EUIDecorator::NinePatch: PaintNinePatch(Decorator, Position, Size); break;

@@ -8,6 +8,7 @@
 #include "Log/Log.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/FileHelper.h"
+#include "Platform/Time/PlatformTime.h"
 #include "ScreenshotCapture.h"
 #include "Tools/Image/ImageWrite.h"
 #include "VideoEncoder.h"
@@ -22,7 +23,8 @@ namespace Lumina::MovieCapture
 
         // The renderer only resizes to an exact view once the size has held for 8 frames, so the letterboxed view needs a few more.
         constexpr uint32 LetterboxSettleFrames = 12;
-        constexpr uint32 MaximumSizeWaitFrames = 120;
+        // Views settle on a new size after a while, which can be hundreds of frames.
+        constexpr double MaximumSizeWaitSeconds = 3.0;
 
         struct FState
         {
@@ -30,7 +32,7 @@ namespace Lumina::MovieCapture
             FStatus       Status;
             FVideoEncoder Encoder;
             uint32        WarmupRemaining = 0;
-            uint32        SizeWaitFrames = 0;
+            double        SizeWaitStart = 0.0;
             bool          bStartedCallback = false;
             FString       PreviousFixedDelta;
             int32         PreviousFrameRateCap = -1;
@@ -220,7 +222,7 @@ namespace Lumina::MovieCapture
         S.Status.PngDirectory = Settings.PngDirectory;
         S.Status.bAudio = S.bOfflineAudio;
         S.WarmupRemaining = Math::Max(Settings.WarmupFrames, LetterboxSettleFrames);
-        S.SizeWaitFrames = 0;
+        S.SizeWaitStart = 0.0;
         S.bStartedCallback = false;
 
         // Every frame advances the game by exactly one video frame, however long it takes to draw and encode.
@@ -295,7 +297,9 @@ namespace Lumina::MovieCapture
             const FUIntVector2 Extent = Scene->GetRenderExtent();
             if (!Scene->HasCompositedFrame() || Extent.x != S.Settings.Width || Extent.y != S.Settings.Height)
             {
-                if (++S.SizeWaitFrames >= MaximumSizeWaitFrames)
+                const double Now = PlatformTime::Seconds();
+                S.SizeWaitStart = S.SizeWaitStart == 0.0 ? Now : S.SizeWaitStart;
+                if (Now - S.SizeWaitStart >= MaximumSizeWaitSeconds)
                 {
                     Finish(Lumina::Format("The scene did not reach {}x{} for recording. A tab only takes a new size while it is in front.", S.Settings.Width, S.Settings.Height));
                 }

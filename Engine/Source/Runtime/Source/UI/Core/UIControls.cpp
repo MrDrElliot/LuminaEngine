@@ -5,6 +5,7 @@
 #include "UI/Core/UIFormControl.h"
 #include "UI/Core/UILayout.h"
 #include "UI/Core/UIPainter.h"
+#include "UI/Core/UIPlacement.h"
 #include "UI/Core/UIResources.h"
 #include "UI/Core/UIStylePass.h"
 
@@ -246,7 +247,11 @@ namespace Lumina
                     FVector2 Position;
                     FVector2 Size;
                     Painter.FindArea(EUIBoxArea::Content, Position, Size);
+                    float Radius[4];
+                    UIPlacement::FindRadii(Element, EUIBoxArea::Content, Size, Radius);
+                    const int32 First = Painter.NumQuads();
                     Painter.Image(*Picture.Image, Position, Size, Picture.UV(), Picture.UVSize(), Element.Style.Paint.ImageColor);
+                    Painter.RoundPictures(First, Position, Size, Radius);
                 }
             }
 

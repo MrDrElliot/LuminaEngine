@@ -30,7 +30,7 @@ namespace Lumina
         void DrawModels(FUIContext& Context);
         void DrawModelValue(const FUIModel& Model, int32 Variable, TVector<FUIPathStep>& Path, FStringView Name);
         void DrawEvents(FUIContext& Context);
-        void Outline(const FUIElement& Element, const FUIContext& Context, const FVector2& Min, const FVector2& Size) const;
+        void Outline(const FUIElement& Element, const FUIContext& Context, const FVector2& Min, const FVector2& Size, const FVector4& Covered) const;
 
         static constexpr int32 kFilterCapacity = 64;
 

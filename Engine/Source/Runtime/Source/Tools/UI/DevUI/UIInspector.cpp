@@ -88,6 +88,8 @@ namespace Lumina
             }
         }
         const bool bOverWindow = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        const ImVec2 WindowMin = ImGui::GetWindowPos();
+        const ImVec2 WindowMax = ImGui::GetWindowPos() + ImGui::GetWindowSize();
         ImGui::End();
 
         if (Screen && Size.x > 0.0f && Size.y > 0.0f)
@@ -107,7 +109,7 @@ namespace Lumina
             }
             if (const FUIElement* Shown = Context.Resolve(Pointed != 0 ? Pointed : Chosen))
             {
-                Outline(*Shown, Context, Min, Size);
+                Outline(*Shown, Context, Min, Size, FVector4(WindowMin.x, WindowMin.y, WindowMax.x, WindowMax.y));
             }
         }
         if (!bOpen)
@@ -233,7 +235,9 @@ namespace Lumina
     {
         for (const FUIAttribute& Attribute : Element.Attributes)
         {
-            DrawPair(*Attribute.Name, Attribute.Value);
+            FString Name(*Attribute.Name);
+            Name.ToLower();
+            DrawPair(Name, Attribute.Value);
         }
         const TSharedPtr<const FUIStyleSet> Styles = Element.Document ? Element.Document->Styles : nullptr;
 
@@ -438,12 +442,11 @@ namespace Lumina
         ImGui::EndChild();
     }
 
-    void FUIInspector::Outline(const FUIElement& Element, const FUIContext& Context, const FVector2& Min, const FVector2& Size) const
+    void FUIInspector::Outline(const FUIElement& Element, const FUIContext& Context, const FVector2& Min, const FVector2& Size, const FVector4& Covered) const
     {
         const FUIBox& Box = Element.Box;
         const FVector2 Scale = Size / Context.Size;
         ImDrawList* List = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
-        List->PushClipRect(ImVec2(Min.x, Min.y), ImVec2(Min.x + Size.x, Min.y + Size.y));
         const auto Corner = [&](FVector2 Point)
         {
             const FVector2 At = Min + Element.ToPage(Point) * Scale;
@@ -459,18 +462,37 @@ namespace Lumina
             }
         };
         const FVector2 Border = Element.Absolute;
-        Fill(Border - FVector2(Box.Margin[UILeft], Box.Margin[UITop]), Box.MarginSize(), kMarginTint, 0);
-        Fill(Border, Box.BorderSize(), kBorderTint, kOutlineColor);
-        Fill(Border + Box.PaddingOffset(), Box.PaddingSize(), kPaddingTint, 0);
-        Fill(Border + Box.ContentOffset(), Box.Content, kContentTint, 0);
-
-        const FString Label = Format("{}  {} x {}", Element.Describe(), Box.BorderSize().x, Box.BorderSize().y);
+        const FString Label = Format("{}  {:.1f} x {:.1f}", Element.Describe(), Box.BorderSize().x, Box.BorderSize().y);
         const ImVec2 Extent = ImGui::CalcTextSize(*Label);
         const ImVec2 Under = Corner(Border + FVector2(0.0f, Box.BorderSize().y));
         const ImVec2 At(Math::Clamp(Under.x, Min.x, Math::Max(Min.x, Min.x + Size.x - Extent.x)), Math::Clamp(Under.y + 2.0f, Min.y, Math::Max(Min.y, Min.y + Size.y - Extent.y)));
-        List->AddRectFilled(ImVec2(At.x - 3.0f, At.y - 1.0f), ImVec2(At.x + Extent.x + 3.0f, At.y + Extent.y + 1.0f), IM_COL32(20, 22, 26, 230));
-        List->AddText(At, IM_COL32_WHITE, *Label);
-        List->PopClipRect();
+
+        // Everything around the inspector's own window, which has to stay readable.
+        const FVector2 Max = Min + Size;
+        const FVector4 Strips[] =
+        {
+            { Min.x, Min.y, Max.x, Covered.y },
+            { Min.x, Covered.w, Max.x, Max.y },
+            { Min.x, Covered.y, Covered.x, Covered.w },
+            { Covered.z, Covered.y, Max.x, Covered.w },
+        };
+        for (const FVector4& Strip : Strips)
+        {
+            const ImVec2 From(Math::Max(Strip.x, Min.x), Math::Max(Strip.y, Min.y));
+            const ImVec2 To(Math::Min(Strip.z, Max.x), Math::Min(Strip.w, Max.y));
+            if (To.x <= From.x || To.y <= From.y)
+            {
+                continue;
+            }
+            List->PushClipRect(From, To);
+            Fill(Border - FVector2(Box.Margin[UILeft], Box.Margin[UITop]), Box.MarginSize(), kMarginTint, 0);
+            Fill(Border, Box.BorderSize(), kBorderTint, kOutlineColor);
+            Fill(Border + Box.PaddingOffset(), Box.PaddingSize(), kPaddingTint, 0);
+            Fill(Border + Box.ContentOffset(), Box.Content, kContentTint, 0);
+            List->AddRectFilled(ImVec2(At.x - 3.0f, At.y - 1.0f), ImVec2(At.x + Extent.x + 3.0f, At.y + Extent.y + 1.0f), IM_COL32(20, 22, 26, 230));
+            List->AddText(At, IM_COL32_WHITE, *Label);
+            List->PopClipRect();
+        }
     }
 }
 

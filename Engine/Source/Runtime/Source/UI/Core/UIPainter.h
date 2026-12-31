@@ -40,6 +40,9 @@ namespace Lumina
         void Fill(FVector2 Position, FVector2 Size, FUIColor Color);
         // UV and UVSize are shares of the image, where a negative size mirrors it and one above one repeats it.
         void Image(const FUIImage& Image, FVector2 Position, FVector2 Size, FVector2 UV, FVector2 UVSize, FUIColor Color);
+        // Cuts the pictures added since First where they reach a rounded corner of the area.
+        void RoundPictures(int32 First, FVector2 Position, FVector2 Size, const float (&Radius)[4]);
+        NODISCARD int32 NumQuads() const { return Out.Quads.Num(); }
         // Draws a run from the pen on its baseline and returns how far the pen moved. Before is the character it continues from.
         float Text(FStringView Text, FVector2 Pen, FUIColor Color, uint32 Before = 0);
         // Where an area of the element is once aligned with whole pixels.

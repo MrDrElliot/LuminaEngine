@@ -192,7 +192,9 @@ namespace Lumina
 
     FString FUIElement::Describe() const
     {
+        // A name has the capitals of whoever wrote it first anywhere in the engine.
         FString Out(*Tag);
+        Out.ToLower();
         if (!Id.IsNone())
         {
             Out.Append(Format("#{}", Id));

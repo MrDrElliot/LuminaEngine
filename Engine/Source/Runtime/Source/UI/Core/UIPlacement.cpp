@@ -403,17 +403,20 @@ namespace Lumina
     {
         float Wanted[4];
         WantedRadii(Element, Wanted);
-        FitRadii(Wanted, Size, Out);
         if (Area == EUIBoxArea::Border || Area == EUIBoxArea::Margin)
         {
+            FitRadii(Wanted, Size, Out);
             return;
         }
+        float Outer[4];
+        FitRadii(Wanted, Element.Box.BorderSize(), Outer);
         float Edges[4];
         for (int32 Side = 0; Side < 4; ++Side)
         {
             Edges[Side] = Element.Box.Border[Side] + (Area == EUIBoxArea::Content ? Element.Box.Padding[Side] : 0.0f);
         }
-        ShrinkRadii(Out, Edges);
+        ShrinkRadii(Outer, Edges);
+        FitRadii(Outer, Size, Out);
     }
 
     void UIPlacement::SnapArea(const FUIElement& Element, EUIBoxArea Area, FVector2& OutCorner, FVector2& OutSize)
