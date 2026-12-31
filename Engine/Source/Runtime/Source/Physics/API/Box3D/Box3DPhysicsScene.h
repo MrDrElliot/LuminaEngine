@@ -560,6 +560,8 @@ namespace Lumina::Physics
         bool TryCreateComponentConstraint(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void DrainPendingConstraints();
         void SynchronizeConstraints();
+        // Puts a body where its entity was moved to this frame, for whatever has to find it there before the next step.
+        void AdoptPendingTeleport(ECS::FEntity Entity, b3BodyId BodyId);
         bool CommitConstraint(uint32 Handle, const SConstraintDesc& Desc);
         void ApplyConstraintEnabled(uint32 ConstraintID, bool bEnabled);
         void ApplyConstraintMotor(uint32 ConstraintID, EConstraintMotorMode Mode, float Target);

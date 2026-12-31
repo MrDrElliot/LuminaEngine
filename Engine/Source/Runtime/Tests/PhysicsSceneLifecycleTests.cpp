@@ -14,6 +14,7 @@
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TerrainComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 #include "World/Entity/Events/CollisionEvent.h"
 #include "World/Scene/RenderScene/SceneMeshes.h"
 #include "World/Subsystems/WorldSettings.h"
@@ -535,6 +536,83 @@ TEST_F(PhysicsSceneLifecycle, AConstraintWithNoTargetHoldsTheBodyToTheWorld)
     }
     EXPECT_EQ((int)Scene->GetLiveJointCount(), 1);
     EXPECT_LT(Math::Length(Scene->GetBodyPosition(Entity) - FVector3(3.0f, 0.0f, 0.0f)), 0.05f);
+}
+
+TEST_F(PhysicsSceneLifecycle, ADistanceConstraintIsSlackBetweenItsLimitsAndTautAtThem)
+{
+    const ECS::FEntity Front = Spawn(0.0f);
+    const ECS::FEntity Behind = Spawn(-3.0f);
+    Physics::SConstraintDesc Rope;
+    Rope.Type = EPhysicsConstraintType::Distance;
+    Rope.BodyA = Front;
+    Rope.BodyB = Behind;
+    Rope.Anchor = FVector3(0.0f);
+    Rope.AnchorB = FVector3(-3.0f, 0.0f, 0.0f);
+    Rope.bHasLimits = true;
+    Rope.MaxLimit = 4.0f;
+    ASSERT_NE(Scene->CreateConstraint(Rope), 0u);
+    Scene->Update(Dt);
+    Scene->SetLinearVelocity(Front, FVector3(1.0f, 0.0f, 0.0f));
+    for (int Step = 0; Step < 30; ++Step)
+    {
+        Scene->Update(Dt);
+    }
+    EXPECT_NEAR(Scene->GetLinearVelocity(Behind).x, 0.0f, 0.001f);
+    for (int Step = 0; Step < 90; ++Step)
+    {
+        Scene->Update(Dt);
+    }
+    EXPECT_NEAR(Scene->GetLinearVelocity(Behind).x, Scene->GetLinearVelocity(Front).x, 0.05f);
+    EXPECT_NEAR(Math::Distance(Scene->GetBodyPosition(Front), Scene->GetBodyPosition(Behind)), 4.0f, 0.05f);
+}
+
+TEST_F(PhysicsSceneLifecycle, AConstraintHoldsABodyWhereItWasMovedTheSameFrame)
+{
+    const ECS::FEntity Front = Spawn(0.0f);
+    const ECS::FEntity Behind = Spawn(-9.0f);
+    Scene->Update(Dt);
+    ECS::Utils::SetEntityWorldTransform(*Registry, Behind, FTransform(FVector3(-2.0f, 0.0f, 0.0f)));
+    Physics::SConstraintDesc Hitch;
+    Hitch.Type = EPhysicsConstraintType::Point;
+    Hitch.BodyA = Front;
+    Hitch.BodyB = Behind;
+    Hitch.Anchor = FVector3(-1.0f, 0.0f, 0.0f);
+    ASSERT_NE(Scene->CreateConstraint(Hitch), 0u);
+    for (int Step = 0; Step < 30; ++Step)
+    {
+        Scene->Update(Dt);
+    }
+    EXPECT_NEAR(Scene->GetBodyPosition(Front).x, 0.0f, 0.02f);
+    EXPECT_NEAR(Scene->GetBodyPosition(Behind).x, -2.0f, 0.02f);
+}
+
+TEST_F(PhysicsSceneLifecycle, JointedBodiesTouchOnlyWhenAsked)
+{
+    for (const bool bCollide : { false, true })
+    {
+        const ECS::FEntity Front = Spawn(0.0f);
+        const ECS::FEntity Behind = Spawn(-2.0f);
+        Physics::SConstraintDesc Rope;
+        Rope.Type = EPhysicsConstraintType::Distance;
+        Rope.BodyA = Front;
+        Rope.BodyB = Behind;
+        Rope.Anchor = FVector3(0.0f, 2.0f, 0.0f);
+        Rope.AnchorB = FVector3(-2.0f, 0.0f, 0.0f);
+        Rope.bHasLimits = true;
+        Rope.MaxLimit = 4.0f;
+        Rope.bCollide = bCollide;
+        ASSERT_NE(Scene->CreateConstraint(Rope), 0u);
+        Scene->Update(Dt);
+        Scene->SetLinearVelocity(Behind, FVector3(2.0f, 0.0f, 0.0f));
+        for (int Step = 0; Step < 60; ++Step)
+        {
+            Scene->Update(Dt);
+        }
+        EXPECT_EQ(Scene->GetLinearVelocity(Front).x > 0.1f, bCollide);
+        Registry->Destroy(Front);
+        Registry->Destroy(Behind);
+        Scene->Update(Dt);
+    }
 }
 
 TEST_F(PhysicsSceneLifecycle, RagdollRequestsOwnTemporaryPoseDataAndFilterByOwner)

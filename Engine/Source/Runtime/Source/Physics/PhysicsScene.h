@@ -144,6 +144,9 @@ namespace Lumina::Physics
         PROPERTY(Hidden)
         float                   BreakForce  = 0.0f;                  // Disable the joint when applied force exceeds this (N). 0 = unbreakable.
 
+        PROPERTY(Hidden)
+        bool                    bCollide    = false;                 // The two bodies still touch each other.
+
     };
 
     // One static collision instance with no entity of its own (foliage), in world space, built from Collision when set and Mesh otherwise.

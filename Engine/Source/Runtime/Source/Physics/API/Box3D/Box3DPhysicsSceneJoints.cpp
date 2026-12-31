@@ -133,6 +133,21 @@ namespace Lumina::Physics
         b3CreateMotionLockJoint(WorldId, &Def);
     }
 
+    void FBox3DPhysicsScene::AdoptPendingTeleport(ECS::FEntity Entity, b3BodyId BodyId)
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        const FNeedsPhysicsBodyUpdate* Moved = Entity != ECS::NullEntity ? Registry.TryGet<FNeedsPhysicsBodyUpdate>(Entity) : nullptr;
+        if (Moved == nullptr || Moved->MoveMode != EMoveMode::Teleport || b3Body_GetType(BodyId) == b3_kinematicBody)
+        {
+            return;
+        }
+        const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+        if (Box3DUtils::IsSafePose(Pose.GetLocation(), Pose.GetRotation()))
+        {
+            b3Body_SetTransform(BodyId, Box3DUtils::ToB3Vec3(Pose.GetLocation()), Box3DUtils::ToB3Quat(Pose.GetRotation()));
+        }
+    }
+
     // Caller holds ConstraintsMutex, reached from SynchronizeConstraints.
     bool FBox3DPhysicsScene::CommitConstraint(uint32 Handle, const SConstraintDesc& Desc)
     {
@@ -145,11 +160,14 @@ namespace Lumina::Physics
             return 0;
         }
 
+        AdoptPendingTeleport(Desc.BodyA, BodyA);
+        AdoptPendingTeleport(Desc.BodyB, BodyB);
+
         // Every typed default shares this base, whose draw scale and validity cookie a zeroed def lacks.
         b3JointDef Base = b3DefaultWeldJointDef().base;
         Base.bodyIdA = BodyA;
         Base.bodyIdB = BodyB;
-        Base.collideConnected = false;
+        Base.collideConnected = Desc.bCollide;
         Base.forceThreshold = Desc.BreakForce > 0.0f ? Desc.BreakForce : FLT_MAX;
         Base.torqueThreshold = FLT_MAX;
         Base.localFrameA = MakeLocalFrame(BodyA, Desc.Anchor, Desc.Axis);
@@ -200,12 +218,10 @@ namespace Lumina::Physics
                 Def.minLength = Desc.MinLimit;
                 Def.maxLength = Math::Max(Desc.MaxLimit, Desc.MinLimit);
 
-                if (Desc.LimitFrequency > 0.0f)
-                {
-                    Def.enableSpring = true;
-                    Def.hertz = Desc.LimitFrequency;
-                    Def.dampingRatio = Desc.LimitDamping;
-                }
+                // Box3D only leaves a range between the limits free on a soft joint, and a spring of no frequency pulls neither way.
+                Def.enableSpring = Desc.LimitFrequency > 0.0f || (Desc.bHasLimits && Def.minLength < Def.maxLength);
+                Def.hertz = Desc.LimitFrequency;
+                Def.dampingRatio = Desc.LimitDamping;
                 JointId = b3CreateDistanceJoint(WorldId, &Def);
                 break;
             }
@@ -538,6 +554,7 @@ namespace Lumina::Physics
         Desc.bHasLimits = Component->bLimited;
         Desc.MaxFriction = Component->Friction;
         Desc.BreakForce = Component->BreakForce;
+        Desc.bCollide = Component->bCollide;
 
         Component->ConstraintID = CreateConstraint(Desc);
         return Component->ConstraintID != 0;
@@ -553,6 +570,11 @@ namespace Lumina::Physics
         };
 
         FScopeLock Lock(ConstraintsMutex);
+        const auto IsUnmade = [](const auto& Entry) { return !Entry.Value.bDestroy && !Entry.Value.bBroken && !b3Joint_IsValid(Entry.Value.JointId); };
+        if (Algo::AnyOf(Constraints, IsUnmade))
+        {
+            QueueMovedBodies(World->GetEntityRegistry());
+        }
         TVector<uint32> Removed;
         for (auto& [Handle, Constraint] : Constraints)
         {
