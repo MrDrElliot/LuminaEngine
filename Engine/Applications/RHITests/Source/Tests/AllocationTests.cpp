@@ -82,6 +82,19 @@ namespace Lumina::RHITests
             }
         };
 
+        // Memory that earlier tests let go of is still being handed back in the background.
+        constexpr uint32 kQuietFrames   = 64;
+        constexpr uint32 kSettleBatches = 64;
+        for (uint32 Batch = 0; Batch < kSettleBatches; ++Batch)
+        {
+            const uint64 Before = TotalEngineAllocs();
+            Ctx.PumpFrames(kQuietFrames);
+            if (TotalEngineAllocs() == Before)
+            {
+                break;
+            }
+        }
+
         Measure("record+submit", 0, [&] { RecordRepresentativeFrame(Ctx, Buffer, Texture); Ctx.PumpFrames(1); });
 
         Measure("frame pump", 0, [&] { Ctx.PumpFrames(1); });
