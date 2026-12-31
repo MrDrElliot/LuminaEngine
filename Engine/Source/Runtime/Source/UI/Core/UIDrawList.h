@@ -46,7 +46,7 @@ namespace Lumina
     {
         // Draws a range of quads onto the current layer.
         Draw,
-        // Everything until the matching pop goes to an empty layer.
+        // Everything until the matching pop, which is command First, goes to an empty layer that covers Region.
         PushLayer,
         // Filters the current layer, multiplies it with a range of quads when there are any, and draws it onto the one below.
         PopLayer,
@@ -59,6 +59,7 @@ namespace Lumina
         EUICommand Kind = EUICommand::Draw;
         // For a backdrop, whether to read the layer below the current one.
         bool       bBelow = false;
+        EUIBlend   Blend = EUIBlend::Normal;
         uint32     First = 0;
         uint32     Count = 0;
         uint32     FirstFilter = 0;
@@ -67,6 +68,8 @@ namespace Lumina
         float      Opacity = 1.0f;
         // Left, top, right and bottom of what the filters can touch on the page.
         FVector4   Region{ 0.0f, 0.0f, 0.0f, 0.0f };
+        // The same for a layer that looks the same as before, zero when nothing can tell.
+        uint64     Key = 0;
     };
 
     // One picture of a surface, ready for the GPU.

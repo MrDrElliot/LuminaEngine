@@ -36,12 +36,15 @@ namespace Lumina
         FUIElement* Dragged = nullptr;
         FVector2    Mouse{ 0.0f, 0.0f };
         FVector2    Wheel{ 0.0f, 0.0f };
-        // What was typed, or the new value of a control.
+        // What was typed, the new value of a control or the property that is done changing.
         FString     Text;
+        // Everything filled in on a form that is handed in.
+        TVector<TPair<FName, FString>> Values;
         // The event's name when it is a custom one.
         FName       Name;
 
         void Stop(bool bNow = false);
+        NODISCARD const FString* FindValue(FName Field) const;
         NODISCARD bool Has(EUIModifier Modifier) const { return (Modifiers & Modifier) != 0; }
     };
 

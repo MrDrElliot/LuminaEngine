@@ -63,6 +63,34 @@ internal sealed unsafe class UIDataEventClosure : ScriptClosure
     }
 }
 
+// A function a page called in one of its expressions.
+[StructLayout(LayoutKind.Sequential)]
+[NativeLayout("FUIFunctionCall")]
+internal unsafe struct UIFunctionCall
+{
+    public ulong Call;
+    public UIArg* Args;
+    public int ArgCount;
+    public int Pad;
+}
+
+internal sealed unsafe class UIFunctionClosure : ScriptClosure
+{
+    public required Func<string[], string> Function;
+
+    public override ulong Invoke(ulong Payload)
+    {
+        UIFunctionCall* Called = (UIFunctionCall*)Payload;
+        string[] Arguments = new string[Called->ArgCount];
+        for (int Index = 0; Index < Arguments.Length; ++Index)
+        {
+            Arguments[Index] = Marshal.PtrToStringUTF8(Called->Args[Index].Ptr, Called->Args[Index].Len);
+        }
+        Lumina.UI.AnswerFunction(Called->Call, Function(Arguments) ?? string.Empty);
+        return 0;
+    }
+}
+
 // Binds a ViewModel's or CUIScript's Bind members to a named data model, comparing them once a frame so plain assignments reach the view.
 public sealed unsafe class UIDataModel : IDisposable
 {

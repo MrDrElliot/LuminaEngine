@@ -1,5 +1,6 @@
 #include "World/Subsystems/UISubsystem.h"
 
+#include "Containers/Algorithm.h"
 #include "UI/UIObjectModel.h"
 #include "UI/UIScreen.h"
 #include "UI/UIScript.h"
@@ -23,20 +24,39 @@ namespace Lumina
             Callback.Invoke(reinterpret_cast<uint64>(&Set));
         }
 
+        // Hands values to a script as text.
+        struct FTextArguments
+        {
+            explicit FTextArguments(TSpan<const FUIData> Arguments)
+            {
+                for (const FUIData& Argument : Arguments)
+                {
+                    Texts.Add(Argument.AsText());
+                }
+                for (const FString& Text : Texts)
+                {
+                    Args.Add({ *Text, Text.Len() });
+                }
+            }
+
+            TVector<FString, 8> Texts;
+            TVector<FUIArg, 8>  Args;
+        };
+
         void PassCommand(FScriptCallbackOwner& Callback, int32 Command, TSpan<const FUIData> Arguments)
         {
-            TVector<FString, 8> Texts;
-            TVector<FUIArg, 8> Args;
-            for (const FUIData& Argument : Arguments)
-            {
-                Texts.Add(Argument.AsText());
-            }
-            for (const FString& Text : Texts)
-            {
-                Args.Add({ *Text, Text.Len() });
-            }
-            const FUIDataEvent Event{ Command, Args.Num(), Args.GetData() };
+            const FTextArguments Passed(Arguments);
+            const FUIDataEvent Event{ Command, Passed.Args.Num(), Passed.Args.GetData() };
             Callback.Invoke(reinterpret_cast<uint64>(&Event));
+        }
+
+        FUIData PassFunction(FScriptCallbackOwner& Callback, TSpan<const FUIData> Arguments)
+        {
+            const FTextArguments Passed(Arguments);
+            FString Answer;
+            const FUIFunctionCall Call{ reinterpret_cast<uint64>(&Answer), Passed.Args.GetData(), Passed.Args.Num() };
+            Callback.Invoke(reinterpret_cast<uint64>(&Call));
+            return FUIData(Move(Answer));
         }
     }
 
@@ -69,6 +89,42 @@ namespace Lumina
         const FUIElement* Hovered = Screen ? Screen->Context.GetHovered() : nullptr;
         // The page itself covers the whole screen.
         return Hovered && Hovered != Hovered->Document->Root;
+    }
+
+    void CUISubsystem::SetTheme(const FString& Name, bool bActive)
+    {
+        const FUIPageLock Pages;
+        if (FUIScreen* Screen = Pages.OpenScreen(GetWorld()))
+        {
+            Screen->Context.SetTheme(FName(Name), bActive);
+        }
+    }
+
+    bool CUISubsystem::IsThemeActive(const FString& Name)
+    {
+        const FUIPageLock Pages;
+        const FUIScreen* Screen = Pages.FindScreen(GetWorld());
+        return Screen && Algo::Contains(Screen->Context.GetThemes(), FName(Name));
+    }
+
+    void CUISubsystem::AddFunction(const FString& Name, FUIFunction Function)
+    {
+        const FUIPageLock Pages;
+        if (FUIScreen* Screen = Pages.OpenScreen(GetWorld()))
+        {
+            Screen->Context.Models->AddFunction(FName(Name), Move(Function));
+        }
+    }
+
+    void CUISubsystem::AddScriptFunction(const FString& Name, SScriptCallback Function)
+    {
+        const auto Callback = MakeShared<FScriptCallbackOwner>(Function);
+        AddFunction(Name, [Callback](TSpan<const FUIData> Arguments) { return PassFunction(*Callback, Arguments); });
+    }
+
+    void CUISubsystem::RemoveFunction(const FString& Name)
+    {
+        AddFunction(Name, FUIFunction());
     }
 
     SUIDocument CUISubsystem::LoadDocument(const FString& Path)
@@ -133,6 +189,9 @@ namespace Lumina
             Native.bShift        = Holds(UIShiftKey);
             Native.bAlt          = Holds(UIAltKey);
             Native.bMeta         = Holds(UIMetaKey);
+            Native.Text          = FString(FStringView(Data.Text, Data.TextLen));
+            Native.Wheel         = FVector2(Data.WheelX, Data.WheelY);
+            Native.Dragged       = Data.DraggedElement;
             Handler(Native);
         });
         return Listener;

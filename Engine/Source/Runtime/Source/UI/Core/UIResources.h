@@ -82,6 +82,13 @@ namespace Lumina
         FName Step{ "step" };
         FName Orientation{ "orientation" };
         FName Direction{ "direction" };
+        FName StartEdge{ "start-edge" };
+        FName Handle{ "handle" };
+        FName MoveTarget{ "move_target" };
+        FName SizeTarget{ "size_target" };
+        FName EdgeMargin{ "edge_margin" };
+        FName HandleX{ "handle_x" };
+        FName HandleY{ "handle_y" };
     };
 
     // Files, fonts and pictures shared by every page of every surface.
@@ -109,6 +116,8 @@ namespace Lumina
         // Applies beneath the sheets of every page.
         FName        BaseSheet;
         FImageLoader ImageLoader;
+        // How often anything was painted on any page.
+        TAtomic<uint64> NumPainted{ 0 };
         TFunction<FString()>          ReadClipboard;
         TFunction<void(FStringView)>  WriteClipboard;
 

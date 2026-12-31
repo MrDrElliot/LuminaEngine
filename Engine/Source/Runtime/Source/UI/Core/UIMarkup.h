@@ -49,5 +49,7 @@ namespace Lumina
         NODISCARD RUNTIME_API FString Decode(FStringView Text);
         NODISCARD RUNTIME_API FString Encode(FStringView Text);
         void AppendCodepoint(FString& Out, uint32 Codepoint);
+        // Names keep the capitals they were first written with anywhere in the engine, which markup should not show.
+        NODISCARD FString LowerName(FName Name);
     }
 }

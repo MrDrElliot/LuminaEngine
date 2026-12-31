@@ -25,6 +25,8 @@ namespace Lumina
         int32              Iterations = 1;
         int32              Iteration = 0;
         bool               bTransition = false;
+        // Asked for by a script, so the value stays once the track is done.
+        bool               bKeep = false;
         bool               bAlternate = false;
         bool               bReversed = false;
 
@@ -41,7 +43,9 @@ namespace Lumina
         void Transition(const FUITransition& Transition, EUIProp Prop, const FUIValue& From, const FUIValue& To, double Time);
         // Drops transitions the element no longer asks for.
         void KeepTransitions(const FUITransitionList* List);
-        void Animate(const FUIAnimationList* List, const FUIStyleSet& Styles, const FUIComputedStyle& Style, double Time);
+        void Animate(const FUIAnimationList* List, const FUIStyleSet& Styles, const FUIComputedStyle& Style, const FUIVariables* Variables, double Time);
+        // Moves one property to a value from wherever it is, for changes a script asks for.
+        void Move(EUIProp Prop, const FUIValue& From, const FUIValue& To, const FUITransition& Way, int32 Iterations, bool bAlternate, double Time);
     };
 
     namespace UIAnimation

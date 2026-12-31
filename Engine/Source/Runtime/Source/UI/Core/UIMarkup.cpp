@@ -212,7 +212,7 @@ namespace Lumina
                     FUIAttribute& Attribute = Existing >= 0 ? Node.Attributes[Existing] : Node.Attributes.AddDefaultedGetRef();
                     Attribute.Name = KeyName;
                     Attribute.Value = UIMarkup::Decode(Value);
-                    Node.bBound |= Key.StartsWith("data-");
+                    Node.bBound |= Key.StartsWith("data-") || Key.StartsWith("on");
                 }
             }
 
@@ -327,6 +327,13 @@ namespace Lumina
         Markup->Path = Path;
         FMarkupReader(Text, Path, Out).Read(Markup->Body.Children);
         return Markup;
+    }
+
+    FString UIMarkup::LowerName(FName Name)
+    {
+        FString Lower(*Name);
+        Lower.ToLower();
+        return Lower;
     }
 
     void UIMarkup::AppendCodepoint(FString& Out, uint32 Codepoint)

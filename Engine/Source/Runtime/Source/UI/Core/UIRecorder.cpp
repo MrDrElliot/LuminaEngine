@@ -16,6 +16,8 @@ namespace Lumina
         constexpr uint32 kFewestItemsToSplit = 1024;
         constexpr uint32 kItemsPerJob = 128;
         constexpr uint32 kMostPlaces = 0xFFFF;
+        // The soft edge of something that is not on whole pixels.
+        constexpr float  kEdgeReach = 2.0f;
         // How many deviations of a blur can still be seen.
         constexpr float  kBlurReach = 3.0f;
 
@@ -121,6 +123,12 @@ namespace Lumina
             return IsEmptyBounds(Bounds) ? Bounds : FVector4(Bounds.x - Reach.x, Bounds.y - Reach.y, Bounds.z + Reach.z, Bounds.w + Reach.w);
         }
 
+        template<typename... T>
+        void AddToHash(uint64& Hash, const T&... Values)
+        {
+            ((Hash = (Hash ^ Containers::HashBytes(&Values, sizeof(Values))) * 0x9E3779B97F4A7C15ull), ...);
+        }
+
         FVector4 ToWholePixels(const FVector4& Bounds, FVector2 Size)
         {
             const FVector4 Cut = CutBounds(Bounds, FVector4(0.0f, 0.0f, Size.x, Size.y));
@@ -157,7 +165,7 @@ namespace Lumina
         do
         {
             Gather(Context, Out);
-            Paint();
+            Paint(Context);
         }
         while (Context.LoadMissingImages());
         MakeCommands(Out);
@@ -314,7 +322,7 @@ namespace Lumina
     void FUIRecorder::GatherStack(FUIElement& Element, FUIDrawList& Out)
     {
         const FUIPaintStyle& Style = Element.Style.Paint;
-        const bool bLayer = Style.Filter || Style.MaskImage;
+        const bool bLayer = Style.NeedsLayer();
         const uint32 Clip = FirstClip + uint32(Element.Clip);
         const int32 ItemsBefore = Items.Num();
         if (bLayer)
@@ -356,7 +364,7 @@ namespace Lumina
         }
     }
 
-    void FUIRecorder::Paint()
+    void FUIRecorder::Paint(FUIContext& Context)
     {
         LUMINA_PROFILE_SECTION("UI::Paint");
         Jobs::ParallelForOrSerial(uint32(Unpainted.Num()), kFewestPaintedToSplit, [&](uint32 Index)
@@ -367,8 +375,31 @@ namespace Lumina
                 Element.Paint = MakeUnique<FUIPaintCache>();
             }
             Element.bPaintDirty = false;
+            Element.Paint->Version = Context.Resources.NumPainted.fetch_add(1, Atomic::MemoryOrderRelaxed) + 1;
             FUIPainter(Element, *Element.Paint).PaintElement();
         }, 8);
+    }
+
+    uint64 FUIRecorder::HashItem(const FItem& Item, const FUIDrawList& Out)
+    {
+        uint64 Hash = Item.Element->Paint->Version;
+        AddToHash(Hash, RoundCorner(Item.Element->Absolute), Item.From);
+        if (const uint32 Transform = Item.Place & kMostPlaces; Transform != 0)
+        {
+            AddToHash(Hash, Out.Transforms[int32(Transform)]);
+        }
+        HashClip(Hash, Item.Place >> 16, Out);
+        return Hash;
+    }
+
+    void FUIRecorder::HashClip(uint64& Hash, uint32 Clip, const FUIDrawList& Out)
+    {
+        const FUIDrawClip& Area = Out.Clips[int32(Clip)];
+        AddToHash(Hash, Area.Rect);
+        for (uint32 Mask = 0; Mask < Area.NumMasks; ++Mask)
+        {
+            AddToHash(Hash, Out.Masks[int32(Area.FirstMask + Mask)]);
+        }
     }
 
     void FUIRecorder::MakeCommands(FUIDrawList& Out)
@@ -376,7 +407,10 @@ namespace Lumina
         struct FLayer
         {
             int32    Command = -1;
+            uint32   FirstQuad = 0;
             FVector4 Bounds = NoBounds();
+            uint64   Key = 0;
+            bool     bStill = true;
         };
         TVector<FLayer, 8> Layers;
         uint32 NumQuads = 0;
@@ -417,9 +451,10 @@ namespace Lumina
                     const FVector2 Corner = RoundCorner(Item.Element->Absolute);
                     FVector4 Bounds = Item.Element->Paint->Bounds + FVector4(Corner.x, Corner.y, Corner.x, Corner.y);
                     const uint32 Transform = Item.Place & kMostPlaces;
-                    Bounds = Transform != 0 ? MoveBounds(Bounds, Out.Transforms[int32(Transform)]) : Bounds;
+                    Bounds = Transform != 0 ? GrowBounds(MoveBounds(Bounds, Out.Transforms[int32(Transform)]), FVector4(kEdgeReach, kEdgeReach, kEdgeReach, kEdgeReach)) : Bounds;
                     Bounds = CutBounds(Bounds, Out.Clips[int32(Item.Place >> 16)].Rect);
                     Layers.Last().Bounds = IsEmptyBounds(Bounds) ? Layers.Last().Bounds : JoinBounds(Layers.Last().Bounds, Bounds);
+                    AddToHash(Layers.Last().Key, HashItem(Item, Out));
                 }
             }
             if (StepIndex == Steps.Num())
@@ -435,7 +470,7 @@ namespace Lumina
             switch (Step.Kind)
             {
             case EUICommand::PushLayer:
-                Layers.Add({ Out.Commands.Num() });
+                Layers.Add({ .Command = Out.Commands.Num(), .FirstQuad = NumQuads });
                 break;
             case EUICommand::Backdrop:
             {
@@ -459,30 +494,56 @@ namespace Lumina
                 if (!Layers.IsEmpty())
                 {
                     Layers.Last().Bounds = JoinBounds(Layers.Last().Bounds, Bounds);
+                    Layers.Last().bStill = false;
                 }
                 break;
             }
             case EUICommand::PopLayer:
             {
-                const FLayer Layer = Layers.Last();
+                FLayer Layer = Layers.Last();
                 Layers.Pop();
-                const FVector4 Reach = AddFilters(Step.Element->Style.Paint.Filter.Get(), Units, Out, Command);
-                const FVector4 Bounds = CutBounds(GrowBounds(Layer.Bounds, Reach), Out.Clips[int32(Step.Clip)].Rect);
+                const FUIPaintStyle& Style = Step.Element->Style.Paint;
+                const FVector4 Reach = AddFilters(Style.Filter.Get(), Units, Out, Command);
+                const FVector4 Room = Out.Clips[int32(Step.Clip)].Rect;
+                const FVector4 Bounds = CutBounds(GrowBounds(Layer.Bounds, Reach), Room);
                 Command.Region = ToWholePixels(Bounds, Out.Size);
-                // Only this much of the layer has to be cleared.
-                Out.Commands[Layer.Command].Region = Command.Region;
-                if (Step.Element->Style.Paint.MaskImage)
+                Command.Blend = Style.Blend;
+                if (Style.MaskImage)
                 {
                     FItem& Mask = Items[Next++];
                     Place(Mask);
                     Command.First = Mask.First;
                     Command.Count = Mask.Count;
                     FirstUndrawn = NumQuads;
+                    AddToHash(Layer.Key, HashItem(Mask, Out));
+                }
+                for (uint32 Index = 0; Index < Command.NumFilters; ++Index)
+                {
+                    const FUIDrawFilter& Filter = Out.Filters[int32(Command.FirstFilter + Index)];
+                    AddToHash(Layer.Key, Filter.Kind, Filter.Value, Filter.Sigma, Filter.Offset, Filter.Color);
                 }
                 if (!Layers.IsEmpty() && !IsEmptyBounds(Bounds))
                 {
-                    Layers.Last().Bounds = JoinBounds(Layers.Last().Bounds, Bounds);
+                    FLayer& Outer = Layers.Last();
+                    Outer.Bounds = JoinBounds(Outer.Bounds, Bounds);
+                    Outer.bStill &= Layer.bStill;
+                    AddToHash(Outer.Key, Layer.Key, Command.Blend);
+                    HashClip(Outer.Key, Step.Clip, Out);
                 }
+                if (Command.NumFilters == 0 && !Style.MaskImage && NumQuads == Layer.FirstQuad + 1 && Out.Commands.Num() == Layer.Command + 2)
+                {
+                    // One quad blends with the page just as well without a layer in between.
+                    Out.Commands.Last().Blend = Command.Blend;
+                    Out.Commands.RemoveAt(Layer.Command);
+                    continue;
+                }
+                FUICommand& Push = Out.Commands[Layer.Command];
+                // What a clip area hides still shows through a blur.
+                const float Most = Math::Max(Math::Max(Reach.x, Reach.y), Math::Max(Reach.z, Reach.w));
+                Push.Region = ToWholePixels(CutBounds(Layer.Bounds, FVector4(Room.x - Most, Room.y - Most, Room.z + Most, Room.w + Most)), Out.Size);
+                Push.First = uint32(Out.Commands.Num());
+                AddToHash(Layer.Key, Push.Region, Command.Region);
+                Push.Key = Layer.bStill ? Math::Max<uint64>(Layer.Key, 1) : 0;
                 break;
             }
             case EUICommand::Draw: break;

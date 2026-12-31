@@ -416,6 +416,31 @@ namespace Lumina
         Destroyed.Add(&Element);
     }
 
+    void FUIContext::Move(FUIElement& Element, FUIElement& Parent, FUIElement* Before)
+    {
+        FUIDocument* From = Element.Document;
+        Element.Remove();
+        if (From != Parent.Document)
+        {
+            FScopeLock Guard(Lock);
+            Element.ForEachBelow([&](FUIElement& Below)
+            {
+                if (Below.Animation)
+                {
+                    From->Animated.Remove(&Below);
+                    Parent.Document->Animated.Add(&Below);
+                }
+                if (Below.Control)
+                {
+                    From->Controls.Remove(&Below);
+                    Parent.Document->Controls.Add(&Below);
+                }
+            });
+        }
+        Parent.InsertChild(&Element, Before);
+        RequestUpdate();
+    }
+
     void FUIContext::Forget(FUIElement& Element)
     {
         if (Element.bHasBinding)
@@ -548,7 +573,7 @@ namespace Lumina
         return &Parent;
     }
 
-    FUIElement* FUIContext::Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal)
+    FUIElement* FUIContext::Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal, FUIElement* Before)
     {
         FUIElement* Copy = Create(Element.Tag);
         Copy->bText = Element.bText;
@@ -561,7 +586,7 @@ namespace Lumina
         }
         Copy->Classes = Element.Classes;
         Copy->Inline = Element.Inline;
-        Parent.InsertChild(Copy);
+        Parent.InsertChild(Copy, Before);
         AddControl(*Copy);
         for (const FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
         {
@@ -591,6 +616,27 @@ namespace Lumina
         {
             Document->bStylesDirty = true;
             Document->Root->bLayoutDirty = true;
+        }
+        RequestUpdate();
+    }
+
+    void FUIContext::SetTheme(FName Name, bool bOn)
+    {
+        if (Themes.Contains(Name) == bOn)
+        {
+            return;
+        }
+        if (bOn)
+        {
+            Themes.Add(Name);
+        }
+        else
+        {
+            Themes.Remove(Name);
+        }
+        for (const TUniquePtr<FUIDocument>& Document : Documents)
+        {
+            Document->bStylesDirty = true;
         }
         RequestUpdate();
     }
@@ -804,6 +850,7 @@ namespace Lumina
         }
 
         ++DispatchDepth;
+        const FUIElementEvent* PreviousSubmit = std::exchange(Submitting, Event.Id == EUIEvent::Submit ? &Event : Submitting);
         Event.Target = &Target;
         uint64 Previous = 0;
         bool bActed = false;
@@ -846,11 +893,17 @@ namespace Lumina
                 DefaultAction(*Event.Current, Event, Level > 0 || !bActed);
             }
         }
+        Submitting = PreviousSubmit;
         if (--DispatchDepth == 0)
         {
             ReleaseDestroyed();
         }
         return !Event.bStopped;
+    }
+
+    const FString* FUIContext::FindSubmitted(const FUIElement& Form, FName Field) const
+    {
+        return Submitting && Submitting->Target == &Form ? Submitting->FindValue(Field) : nullptr;
     }
 
     void FUIContext::Queue(FUIElement& Target, FUIElementEvent Event)
@@ -1529,6 +1582,76 @@ namespace Lumina
             Scroll.Wanted[Axis] += Math::Clamp(Reached + Distance[Axis], 0.0f, Math::Max(Most[Axis], 0.0f)) - Reached;
         }
         RequestUpdate();
+    }
+
+    bool FUIContext::Animate(FUIElement& Element, FStringView Name, FStringView Value, const FUITransition& Way, int32 Iterations, bool bAlternate)
+    {
+        TVector<FUIPropertyDecl> Decls;
+        if (!Element.Document || Name.StartsWith("--") || !UIStyle::ParseDeclaration(Name, Value, Decls, Element.Document->Path))
+        {
+            return false;
+        }
+        // What it starts from has to be known first.
+        const uint64 Handle = Element.Handle;
+        if (Element.Document->IsDirty())
+        {
+            UpdateDocument(*Element.Document);
+        }
+        if (Resolve(Handle) != &Element)
+        {
+            return false;
+        }
+        if (!Element.Animation)
+        {
+            Element.Animation = MakeUnique<FUIAnimationState>();
+            Element.Document->Animated.Add(&Element);
+        }
+        for (const FUIPropertyDecl& Decl : Decls)
+        {
+            FUIComputedStyle Target = Element.Style;
+            FUIUnits Units = Element.Units();
+            FUIPropertyDecl Known = Decl;
+            if (Decl.Value.Unit == EUIUnit::Pending && !UIStyle::ReadPending(Decl, Element.Variables.Get(), Known))
+            {
+                continue;
+            }
+            const bool bAsWritten = Known.Value.Unit != EUIUnit::Inherit && Known.Value.Unit != EUIUnit::CurrentColor;
+            UIStyle::Apply(Target, Known, Element.Parent ? &Element.Parent->Style : nullptr, Units);
+            Element.Animation->Move(Decl.Prop, UIStyle::Read(Element.Style, Decl.Prop), bAsWritten ? Known.Value : UIStyle::Read(Target, Decl.Prop), Way, Iterations, bAlternate, Time);
+        }
+        Element.DirtyCompute();
+        RequestUpdate();
+        return true;
+    }
+
+    bool FUIContext::AnimateOn(FUIElement& Element, FStringView Name, FStringView Value, float Seconds, FUITween Tween)
+    {
+        TVector<FUIPropertyDecl> Decls;
+        if (!Element.Animation || !UIStyle::ParseDeclaration(Name, Value, Decls))
+        {
+            return false;
+        }
+        bool bFound = false;
+        for (FUITrack& Track : Element.Animation->Tracks)
+        {
+            const int32 Index = Decls.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Track.Prop; });
+            if (Track.bKeep && Index >= 0)
+            {
+                bFound = true;
+                Track.Duration += Seconds;
+                Track.Keys.Add({ Track.Duration, Decls[Index].Value, Tween });
+            }
+        }
+        return bFound;
+    }
+
+    void FUIContext::StopAnimating(FUIElement& Element)
+    {
+        if (Element.Animation)
+        {
+            Element.Animation->Tracks.Reset();
+            Element.DirtyCompute();
+        }
     }
 
     void FUIContext::ScrollTargetBy(FVector2 Distance)

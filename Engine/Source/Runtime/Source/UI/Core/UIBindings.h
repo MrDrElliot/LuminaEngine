@@ -128,6 +128,9 @@ namespace Lumina
         TVector<FSlot> Slots;
     };
 
+    // Works out one value from others, for expressions such as {{ Price | money }}.
+    using FUIFunction = TFunction<FUIData(TSpan<const FUIData> Arguments)>;
+
     // The data models of one surface and every place on its pages that uses them.
     class FUIModels
     {
@@ -139,6 +142,8 @@ namespace Lumina
         RUNTIME_API bool Add(TSharedPtr<FUIModel> Model);
         RUNTIME_API void Remove(FUIModel& Model);
         NODISCARD RUNTIME_API FUIModel* Find(FName Name) const;
+        // Takes the place of an earlier one with the same name, and an empty one takes it away.
+        RUNTIME_API void AddFunction(FName Name, FUIFunction Function);
 
         NODISCARD bool IsDirty() const;
         void Update();
@@ -218,7 +223,7 @@ namespace Lumina
         NODISCARD bool ResolveAll(const FUIElement& Element, const FUIModel& Model, const FUIExpression& Expression, TVector<FBound, 2>& Out) const;
         FView* AddView(FUIElement& Element, const TSharedPtr<FUIModel>& Model, EView Kind, FName Target, FStringView Text);
         void Watch(int32 View, const FBound& Bound, bool bCountOnly);
-        void AddHandler(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FName Event, FStringView Text);
+        void AddHandler(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FName Event, FStringView Text, bool bCapture = false);
         void AddWriter(FUIElement& Element, const TSharedPtr<FUIModel>& Model, const FView& View);
         bool AddRows(FUIElement& Element, const TSharedPtr<FUIModel>& Model, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FStringView Text);
         void AttachAttribute(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FStringView Kind, FStringView Text);
@@ -236,6 +241,7 @@ namespace Lumina
         TVector<int32>                       FreeViews;
         TVector<TPair<int32, uint32>>        Queued;
         THashMap<FString, TSharedPtr<const FUIExpression>> Expressions[3];
+        THashMap<FName, TSharedPtr<const FUIFunction>>     Functions;
         // The row being built, which takes the names its pattern gives to rows.
         const FRows*                         BuildingRows = nullptr;
         int32                                BuildingRow = 0;

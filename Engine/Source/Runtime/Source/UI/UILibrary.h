@@ -50,6 +50,62 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API SUIElement QuerySelector(SUIElement Element, const FString& Selector);
 
+        /** Everything below the element that the selector matches, in document order. */
+        FUNCTION()
+        RUNTIME_API TVector<SUIElement> QuerySelectorAll(SUIElement Element, const FString& Selector);
+
+        /** The element itself or the nearest one around it that the selector matches. */
+        FUNCTION()
+        RUNTIME_API SUIElement FindClosest(SUIElement Element, const FString& Selector);
+
+        FUNCTION()
+        RUNTIME_API bool MatchesSelector(SUIElement Element, const FString& Selector);
+
+        /** True for the element itself as well. */
+        FUNCTION()
+        RUNTIME_API bool IsElementInside(SUIElement Element, SUIElement Ancestor);
+
+        FUNCTION()
+        RUNTIME_API SUIElement GetParentElement(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API TVector<SUIElement> GetChildElements(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API SUIElement GetNextElement(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API SUIElement GetPreviousElement(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API SUIDocument GetElementDocument(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API FString GetElementTag(SUIElement Element);
+
+        /** Adds an empty element at the end of Parent. */
+        FUNCTION()
+        RUNTIME_API SUIElement CreateElement(SUIElement Parent, const FString& Tag);
+
+        /** Adds markup to what is inside Parent already, ahead of Before or at the end, and returns the first new element. */
+        FUNCTION()
+        RUNTIME_API SUIElement InsertRml(SUIElement Parent, const FString& Rml, SUIElement Before);
+
+        /** Adds a copy with everything in it at the end of Parent. */
+        FUNCTION()
+        RUNTIME_API SUIElement CloneElement(SUIElement Element, SUIElement Parent);
+
+        /** Takes the element elsewhere on the same screen, ahead of Before or to the end of Parent. */
+        FUNCTION()
+        RUNTIME_API void MoveElement(SUIElement Element, SUIElement Parent, SUIElement Before);
+
+        FUNCTION()
+        RUNTIME_API void RemoveElement(SUIElement Element);
+
+        /** The element's own tag along with everything in it. */
+        FUNCTION()
+        RUNTIME_API FString GetOuterRml(SUIElement Element);
+
         FUNCTION()
         RUNTIME_API void SetInnerRml(SUIElement Element, const FString& Rml);
 
@@ -69,11 +125,40 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API void RemoveProperty(SUIElement Element, const FString& Name);
 
+        /** What the element ends up with after every rule, as a sheet would spell it. Reads variables too. */
+        FUNCTION()
+        RUNTIME_API FString GetProperty(SUIElement Element, const FString& Name);
+
+        /** Moves a CSS property to a value from wherever it is now. Tween is a name such as cubic-in-out, and a negative count repeats forever. */
+        FUNCTION()
+        RUNTIME_API void AnimateProperty(SUIElement Element, const FString& Name, const FString& Value, float Seconds, const FString& Tween, int32 Iterations = 1, bool bAlternate = false, float Delay = 0.0f);
+
+        /** Goes on to another value once the animation of that property gets to its end. */
+        FUNCTION()
+        RUNTIME_API void AddAnimationKey(SUIElement Element, const FString& Name, const FString& Value, float Seconds, const FString& Tween);
+
+        FUNCTION()
+        RUNTIME_API void StopAnimations(SUIElement Element);
+
         FUNCTION()
         RUNTIME_API void SetClass(SUIElement Element, const FString& Class, bool bActive);
 
         FUNCTION()
         RUNTIME_API bool IsClassSet(SUIElement Element, const FString& Class);
+
+        /** Such as checked or hover, for a state that pages have rules for. */
+        FUNCTION()
+        RUNTIME_API void SetPseudoClass(SUIElement Element, const FString& Name, bool bActive);
+
+        FUNCTION()
+        RUNTIME_API bool IsPseudoClassSet(SUIElement Element, const FString& Name);
+
+        /** What a form control holds, or which tab of a tabset is up. */
+        FUNCTION()
+        RUNTIME_API FString GetElementValue(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API void SetElementValue(SUIElement Element, const FString& Value);
 
         FUNCTION()
         RUNTIME_API void FocusElement(SUIElement Element);
@@ -87,6 +172,32 @@ namespace Lumina
         /** Border box in document pixels as X, Y, Width, Height. Zeroes when the element is gone. */
         FUNCTION()
         RUNTIME_API FVector4 GetElementBox(SUIElement Element);
+
+        /** Sends an event of any name, which bubbles up like the built in ones. False when a listener stopped it. */
+        FUNCTION()
+        RUNTIME_API bool SendEvent(SUIElement Element, const FString& Name, const FString& Text);
+
+        //~ Scrolling
+
+        FUNCTION()
+        RUNTIME_API FVector2 GetScrollOffset(SUIElement Element);
+
+        /** The furthest offset the element can be scrolled to. */
+        FUNCTION()
+        RUNTIME_API FVector2 GetScrollRange(SUIElement Element);
+
+        FUNCTION()
+        RUNTIME_API void ScrollElementTo(SUIElement Element, FVector2 Offset, bool bSmooth = false);
+
+        FUNCTION()
+        RUNTIME_API void ScrollIntoView(SUIElement Element, EUIScrollTo Vertical = EUIScrollTo::Nearest, EUIScrollTo Horizontal = EUIScrollTo::Nearest, bool bSmooth = false);
+
+        /** The value of a named field while a submit event is being handled, empty for one that was not filled in. */
+        FUNCTION()
+        RUNTIME_API FString GetSubmittedValue(SUIElement Form, const FString& Field);
+
+        FUNCTION(ScriptInternal)
+        RUNTIME_API void AnswerFunction(uint64 Call, const FString& Answer);
 
         /** The listener's FScriptDelegateBase, which script binds its handler to. */
         FUNCTION()

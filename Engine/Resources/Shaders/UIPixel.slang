@@ -176,7 +176,7 @@ float4 FragmentMain(FUIVertex Input) : SV_Target0
     const float4  Radii = float4(float(Quad.Radius.x & 0xFFFFu), float(Quad.Radius.x >> 16), float(Quad.Radius.y & 0xFFFFu), float(Quad.Radius.y >> 16)) * 0.5;
     const float2  Half  = Quad.Size * 0.5;
 
-    float Coverage = UIClipCoverage(Args.Clips, Args.Masks, Quad.Place >> 16, Input.Position.xy * Args.PagePerPixel);
+    float Coverage = UIClipCoverage(Args.Clips, Args.Masks, Quad.Place >> 16, (Input.Position.xy + Args.PixelOrigin) * Args.PagePerPixel);
     Coverage *= UICoverage(UIRoundedBox(Local - Half, Half, Radii), Dx, Dy);
 
     float4 Color;

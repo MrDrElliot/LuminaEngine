@@ -37,7 +37,7 @@ namespace Lumina
 
     enum class EUICombinator : uint8 { Descendant, Child, NextSibling, SubsequentSibling };
     enum class EUIAttributeMatch : uint8 { Exists, Equals, Word, Dash, StartsWith, EndsWith, Contains };
-    enum class EUIStructure : uint8 { NthChild, NthLastChild, NthOfType, NthLastOfType, OnlyChild, OnlyOfType, Empty, Scope, Not };
+    enum class EUIStructure : uint8 { NthChild, NthLastChild, NthOfType, NthLastOfType, OnlyChild, OnlyOfType, Empty, Scope, Root, Not, Is, Where };
 
     struct FUIAttributeTest
     {
@@ -54,7 +54,8 @@ namespace Lumina
         // The position is A times n plus B.
         int32                              A = 0;
         int32                              B = 0;
-        TSharedPtr<TVector<FUISelector>>   Not;
+        // What the element may not be, or one of which it has to be.
+        TSharedPtr<TVector<FUISelector>>   Selectors;
     };
 
     // Everything one element has to be, and how it relates to the compound on its left.
@@ -80,7 +81,7 @@ namespace Lumina
         NODISCARD bool Matches(const FUIElement& Element, const FUIElement* Scope = nullptr) const;
     };
 
-    enum class EUIMediaFeature : uint8 { Width, Height, AspectRatio, Resolution, Portrait };
+    enum class EUIMediaFeature : uint8 { Width, Height, AspectRatio, Resolution, Portrait, Theme };
 
     struct FUIMediaTest
     {
@@ -89,14 +90,30 @@ namespace Lumina
         int8            Bound = 0;
         FUINumeric      Value;
         float           Denominator = 1.0f;
+        FName           Theme;
+    };
+
+    // Everything a page can ask about the surface it is on.
+    struct FUIMedia
+    {
+        FUIUnits           Units;
+        TSpan<const FName> Themes;
+    };
+
+    struct FUIMediaQuery
+    {
+        TVector<FUIMediaTest> Tests;
+        bool                  bNot = false;
     };
 
     struct FUIMediaRule
     {
-        TVector<FUIMediaTest> Tests;
-        bool                  bNot = false;
+        // Any of them is enough.
+        TVector<FUIMediaQuery> Queries;
+        // The rule this one was written inside of.
+        int16                  Outer = -1;
 
-        NODISCARD bool Matches(const FUIUnits& Units) const;
+        NODISCARD bool Matches(const FUIMedia& Media) const;
     };
 
     struct FUIStyleRule
@@ -141,6 +158,8 @@ namespace Lumina
         uint16  Weight = 0;
         bool    bItalic = false;
         bool    bFallback = false;
+        // Which font of a collection.
+        uint16  Index = 0;
     };
 
     // One parsed .rcss file or <style> block, never changed after loading and shared by every page that links it.
@@ -159,6 +178,8 @@ namespace Lumina
         // The body of a style attribute.
         static void ParseInline(FStringView Text, FName Path, TVector<FUIPropertyDecl>& OutDecls, TVector<FUIDiagnostic>& Out);
         NODISCARD static bool ParseSelectors(FStringView Text, TVector<FUISelector>& Out);
+        // None for a name that is not a state.
+        NODISCARD static EUIPseudo FindPseudo(FStringView Name);
     };
 
     // The merged declarations of one combination of rules, shared by every element those rules match.
@@ -166,8 +187,33 @@ namespace Lumina
     {
         TVector<uint32>          Rules;
         TVector<FUIPropertyDecl> Decls;
+        TVector<FUIPropertyDecl> Variables;
+        // Whether any value has variables in it.
+        bool                     bPending = false;
+        bool                     bImportant = false;
 
-        NODISCARD const FUIValue* Find(EUIProp Prop) const;
+        NODISCARD const FUIPropertyDecl* Find(EUIProp Prop) const;
+        // The variables of an element these rules match, given those of its parent.
+        NODISCARD TSharedPtr<const FUIVariables> Extend(const TSharedPtr<const FUIVariables>& Parent) const;
+        // The same declarations with every variable put in, without the ones that then make no sense.
+        NODISCARD TSharedPtr<const FUIStyleDefinition> With(const TSharedPtr<const FUIVariables>& Set) const;
+
+    private:
+
+        // Elements that share their rules mostly share their variables too, so a few answers go a long way.
+        template<typename T>
+        struct TKept
+        {
+            TSharedPtr<const FUIVariables> For;
+            TSharedPtr<const T>            Result;
+        };
+
+        template<typename T, typename F>
+        TSharedPtr<const T> FindKept(TVector<TKept<T>>& Kept, const TSharedPtr<const FUIVariables>& For, F&& Make) const;
+
+        mutable FMutex                             KeptLock;
+        mutable TVector<TKept<FUIVariables>>       KeptVariables;
+        mutable TVector<TKept<FUIStyleDefinition>> KeptDefinitions;
     };
 
     // The rules of a list of sheets that apply at one window size, indexed for matching from any thread.
@@ -175,10 +221,10 @@ namespace Lumina
     {
     public:
 
-        FUIStyleSet(TSpan<const TSharedPtr<const FUIStyleSheet>> InSheets, const FUIUnits& Units);
+        FUIStyleSet(TSpan<const TSharedPtr<const FUIStyleSheet>> InSheets, const FUIMedia& Media);
 
         // Whether the same media rules apply, so this set can keep being used.
-        NODISCARD bool Fits(TSpan<const TSharedPtr<const FUIStyleSheet>> OtherSheets, const FUIUnits& Units) const;
+        NODISCARD bool Fits(TSpan<const TSharedPtr<const FUIStyleSheet>> OtherSheets, const FUIMedia& Media) const;
 
         NODISCARD TSharedPtr<const FUIStyleDefinition> Match(const FUIElement& Element) const;
 
@@ -193,7 +239,10 @@ namespace Lumina
 
     private:
 
-        void GatherMedia(const FUIUnits& Units, TVector<bool>& Out) const;
+        void GatherMedia(const FUIMedia& Media, TVector<bool>& Out) const;
+        // What a compound looks at on other elements than the one it tests, which only its inner selectors do.
+        void GatherInnerReach(const FUICompound& Subject);
+        void GatherReach(const FUICompound& Compound);
 
         struct FActiveRule
         {

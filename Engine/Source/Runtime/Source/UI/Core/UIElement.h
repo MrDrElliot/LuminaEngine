@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Containers/FunctionRef.h"
 #include "Core/Math/Matrix/Matrix.h"
 #include "UI/Core/UIStyleSheet.h"
+#include "UI/UITypes.h"
 
 namespace Lumina
 {
@@ -91,6 +93,9 @@ namespace Lumina
 
         // Style
         TSharedPtr<const FUIStyleDefinition> Definition;
+        // The definition with its variables put in, which is the same one when it uses none.
+        TSharedPtr<const FUIStyleDefinition> Applied;
+        TSharedPtr<const FUIVariables>       Variables;
         TVector<FUIPropertyDecl>             Inline;
         FUIComputedStyle                     Style;
         uint64                               Bloom = 0;
@@ -166,14 +171,21 @@ namespace Lumina
 
         // Reads the inline value, then whatever the sheets say, never an inherited one.
         NODISCARD const FUIValue* FindProperty(EUIProp Prop) const;
-        void SetProperty(EUIProp Prop, const FUIValue& Value);
+        void SetProperty(EUIProp Prop, const FUIValue& Value) { SetProperty(FUIPropertyDecl{ Prop, Value }); }
+        void SetProperty(const FUIPropertyDecl& Decl);
+        // Names a property, a shorthand or a variable.
         bool SetProperty(FStringView Name, FStringView Value);
-        void RemoveProperty(EUIProp Prop);
+        // What the element ends up with, as a sheet would spell it, and nothing for an unknown name.
+        NODISCARD FString ReadProperty(FStringView Name) const;
+        void RemoveProperty(EUIProp Prop) { RemoveProperty(FUIPropertyDecl{ Prop, {} }); }
+        void RemoveProperty(const FUIPropertyDecl& Decl);
         bool RemoveProperty(FStringView Name);
 
         void SetText(FStringView NewText);
         void SetInnerMarkup(FStringView Markup);
         NODISCARD FString InnerMarkup() const;
+        // Adds to the insides instead of replacing them, and returns the first new element.
+        FUIElement* InsertMarkup(FStringView Markup, FUIElement* Before = nullptr);
         void WriteMarkup(FString& Out) const;
 
         void InsertChild(FUIElement* Child, FUIElement* Before = nullptr);
@@ -185,7 +197,10 @@ namespace Lumina
         NODISCARD FUIElement* NextElement() const;
         NODISCARD FUIElement* PreviousElement() const;
         NODISCARD FUIElement* FindById(FName InId);
+        // Calls Function for everything below that the selectors match, in document order, until it returns false.
+        void QueryEach(FStringView Selectors, TFunctionRef<bool(FUIElement& Found)> Function);
         NODISCARD FUIElement* Query(FStringView Selectors);
+        NODISCARD bool Matches(FStringView Selectors) const;
         NODISCARD bool IsInside(const FUIElement* Ancestor) const;
         NODISCARD bool IsShown() const;
 
@@ -202,7 +217,7 @@ namespace Lumina
         NODISCARD FVector2 ClientSize() const { return Box.PaddingSize() - ScrollbarSize; }
         NODISCARD FVector2 ScrollSize() const { const FVector2 Client = ClientSize(); return FVector2(Math::Max(ScrollableSize.x, Client.x), Math::Max(ScrollableSize.y, Client.y)); }
         void ScrollTo(FVector2 To);
-        void ScrollIntoView();
+        void ScrollIntoView(EUIScrollTo Down = EUIScrollTo::Nearest, EUIScrollTo Across = EUIScrollTo::Nearest, bool bSmooth = false);
         // Point is on the page and is brought through the transform first.
         NODISCARD bool Contains(FVector2 Point) const;
         NODISCARD bool Project(FVector2& Point) const;

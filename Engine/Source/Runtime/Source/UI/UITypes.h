@@ -17,6 +17,17 @@ namespace Lumina
         String = 4,
     };
 
+    /** Where in the view something ends up that is scrolled to. */
+    REFLECT()
+    enum class EUIScrollTo : uint8
+    {
+        // As little as it takes, and not at all for what can be seen already.
+        Nearest,
+        Start,
+        Center,
+        End,
+    };
+
     // Each of these names something in the UI by number, so using one that is gone does nothing.
 
     /** A document loaded onto a world's screen. Valid until it is unloaded. */
@@ -76,7 +87,14 @@ namespace Lumina
         int32       KeyIdentifier = 0;
         // 1 for control, 2 for shift, 4 for alt and 8 for the system key.
         int32       Modifiers = 0;
-        int32       Pad = 0;
+        // Of Text.
+        int32       TextLen = 0;
+        // What was typed, the new value of a control, the property that is done changing or what a custom event was sent with.
+        const char* Text = nullptr;
+        SUIElement  DraggedElement;
+        // In lines, down and to the right.
+        float       WheelX = 0.0f;
+        float       WheelY = 0.0f;
     };
 
     // A value a page wrote into a script's data model.
@@ -93,6 +111,16 @@ namespace Lumina
     {
         const char* Ptr = nullptr;
         int32       Len = 0;
+    };
+
+    // A function a page called in one of its expressions.
+    struct FUIFunctionCall
+    {
+        // Takes the answer through UI::AnswerFunction.
+        uint64        Call = 0;
+        const FUIArg* Args = nullptr;
+        int32         ArgCount = 0;
+        int32         Pad = 0;
     };
 
     // A command of a script's data model that a page ran.

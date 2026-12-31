@@ -39,6 +39,12 @@ namespace Lumina
         }
     }
 
+    const FString* FUIElementEvent::FindValue(FName Field) const
+    {
+        const int32 Index = Values.IndexOfByPredicate([&](const TPair<FName, FString>& Entry) { return Entry.Key == Field; });
+        return Index >= 0 ? &Values[Index].Value : nullptr;
+    }
+
     EUIEvent UIEvents::Find(FStringView Name)
     {
         for (uint32 Index = 1; Index < uint32(EUIEvent::Custom); ++Index)

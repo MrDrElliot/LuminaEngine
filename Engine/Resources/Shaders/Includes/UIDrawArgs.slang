@@ -16,7 +16,8 @@ struct FUIDrawArgs
     float2                PagePerPixel;
     uint                  FirstQuad;
     uint                  _Pad0;
-    uint2                 _Pad1;
+    // The pixel of the target that a layer starts at.
+    float2                PixelOrigin;
 };
 
 FUIDrawArgs* UIArgs() { return GetArgs<FUIDrawArgs>(); }

@@ -163,7 +163,145 @@ public readonly unsafe struct UIElement
     // First descendant matching a CSS selector, or an invalid element.
     public UIElement Query(string Selector) => new(World, IsValid ? Lumina.UI.QuerySelector(Handle, Selector) : default);
 
+    // Every descendant matching a CSS selector, in document order.
+    public UIElement[] QueryAll(string Selector) => Wrap(IsValid ? Lumina.UI.QuerySelectorAll(Handle, Selector) : null);
+
+    // This element or the nearest one around it matching a CSS selector.
+    public UIElement Closest(string Selector) => new(World, IsValid ? Lumina.UI.FindClosest(Handle, Selector) : default);
+
+    public bool Matches(string Selector) => IsValid && Lumina.UI.MatchesSelector(Handle, Selector);
+
+    // True for the element itself as well.
+    public bool Contains(UIElement Other) => IsValid && Lumina.UI.IsElementInside(Other.Handle, Handle);
+
+    public string Tag => IsValid ? Lumina.UI.GetElementTag(Handle) : string.Empty;
+
+    public UIElement Parent => new(World, IsValid ? Lumina.UI.GetParentElement(Handle) : default);
+
+    public UIElement[] Children => Wrap(IsValid ? Lumina.UI.GetChildElements(Handle) : null);
+
+    public UIElement Next => new(World, IsValid ? Lumina.UI.GetNextElement(Handle) : default);
+
+    public UIElement Previous => new(World, IsValid ? Lumina.UI.GetPreviousElement(Handle) : default);
+
+    public UIDocument Document => new(World, IsValid ? Lumina.UI.GetElementDocument(Handle) : default);
+
+    private UIElement[] Wrap(System.Collections.Generic.IReadOnlyList<Lumina.SUIElement>? Handles)
+    {
+        UIElement[] Elements = new UIElement[Handles?.Count ?? 0];
+        for (int Index = 0; Index < Elements.Length; ++Index)
+        {
+            Elements[Index] = new(World, Handles![Index]);
+        }
+        return Elements;
+    }
+
+    // ---- building ----
+
+    // Adds an empty element at the end of this one.
+    public UIElement Add(string Tag) => new(World, IsValid ? Lumina.UI.CreateElement(Handle, Tag) : default);
+
+    // Adds markup to what is inside already, ahead of Before or at the end, and returns the first new element.
+    public UIElement AddRml(string Markup, UIElement Before = default) => new(World, IsValid ? Lumina.UI.InsertRml(Handle, Markup, Before.Handle) : default);
+
+    // Puts a copy with everything in it at the end of Parent.
+    public UIElement CloneTo(UIElement Parent) => new(World, IsValid ? Lumina.UI.CloneElement(Handle, Parent.Handle) : default);
+
+    public void MoveTo(UIElement Parent, UIElement Before = default)
+    {
+        if (IsValid)
+        {
+            Lumina.UI.MoveElement(Handle, Parent.Handle, Before.Handle);
+        }
+    }
+
+    public void Remove()
+    {
+        if (IsValid)
+        {
+            Lumina.UI.RemoveElement(Handle);
+        }
+    }
+
+    // The element's own tag along with everything in it.
+    public string OuterRml => IsValid ? Lumina.UI.GetOuterRml(Handle) : string.Empty;
+
+    // ---- style and motion ----
+
+    // What the element ends up with after every rule, for a property or a --variable.
+    public string GetStyle(string Property) => IsValid ? Lumina.UI.GetProperty(Handle, Property) : string.Empty;
+
+    // Moves a property to a value from wherever it is now. A negative count repeats forever.
+    public void Animate(string Property, string Value, float Seconds, string Tween = "", int Iterations = 1, bool Alternate = false, float Delay = 0.0f)
+    {
+        if (IsValid)
+        {
+            Lumina.UI.AnimateProperty(Handle, Property, Value, Seconds, Tween, Iterations, Alternate, Delay);
+        }
+    }
+
+    // Goes on to another value once the animation of that property gets to its end.
+    public void ThenAnimate(string Property, string Value, float Seconds, string Tween = "")
+    {
+        if (IsValid)
+        {
+            Lumina.UI.AddAnimationKey(Handle, Property, Value, Seconds, Tween);
+        }
+    }
+
+    public void StopAnimations()
+    {
+        if (IsValid)
+        {
+            Lumina.UI.StopAnimations(Handle);
+        }
+    }
+
+    // A state pages have rules for, such as checked.
+    public void SetState(string PseudoClass, bool Active)
+    {
+        if (IsValid)
+        {
+            Lumina.UI.SetPseudoClass(Handle, PseudoClass, Active);
+        }
+    }
+
+    public bool HasState(string PseudoClass) => IsValid && Lumina.UI.IsPseudoClassSet(Handle, PseudoClass);
+
+    // What a form control holds, or which tab of a tabset is up.
+    public string Value
+    {
+        get => IsValid ? Lumina.UI.GetElementValue(Handle) : string.Empty;
+        set { if (IsValid) Lumina.UI.SetElementValue(Handle, value); }
+    }
+
+    // ---- scrolling ----
+
+    public Lumina.FVector2 ScrollOffset => IsValid ? Lumina.UI.GetScrollOffset(Handle) : default;
+
+    // The furthest offset the element can be scrolled to.
+    public Lumina.FVector2 ScrollRange => IsValid ? Lumina.UI.GetScrollRange(Handle) : default;
+
+    public void ScrollTo(float X, float Y, bool Smooth = false)
+    {
+        if (IsValid)
+        {
+            Lumina.UI.ScrollElementTo(Handle, new Lumina.FVector2(X, Y), Smooth);
+        }
+    }
+
+    public void ScrollIntoView(Lumina.EUIScrollTo Vertical = Lumina.EUIScrollTo.Nearest, Lumina.EUIScrollTo Horizontal = Lumina.EUIScrollTo.Nearest, bool Smooth = false)
+    {
+        if (IsValid)
+        {
+            Lumina.UI.ScrollIntoView(Handle, Vertical, Horizontal, Smooth);
+        }
+    }
+
     // ---- events ----
+
+    // Sends an event of any name, which bubbles up like the built in ones. False when a listener stopped it.
+    public bool Send(string EventType, string Text = "") => IsValid && Lumina.UI.SendEvent(Handle, EventType, Text);
 
     // The handler runs on the game thread; dispose the subscription before the world tears down, e.g. in OnDetach.
     public UIEventSubscription On(string EventType, Action<UIEvent> Handler)

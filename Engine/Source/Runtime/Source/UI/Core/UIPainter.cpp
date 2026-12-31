@@ -211,6 +211,10 @@ namespace Lumina
             {
                 Element.Control->Paint(*this);
             }
+            for (int32 Index = 0; Style.OutlineWidth > 0.0f && Index < Plates.Num(); ++Index)
+            {
+                PaintOutline(Plates[Index]);
+            }
         }
         const int32 NumShown = Out.Quads.Num();
         Out.Bounds = NumShown > 0 ? FVector4(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX) : FVector4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -269,8 +273,10 @@ namespace Lumina
         const FUIUnits Units = Element.Units();
         const FUIBox& Box = *Plate.Box;
         const FVector2 Whole = Plate.Padding + FVector2(Box.Border[UILeft] + Box.Border[UIRight], Box.Border[UITop] + Box.Border[UIBottom]);
+        float Radii[4];
+        UIPlacement::WantedRadii(Element, Radii);
         float Corners[4];
-        UIPlacement::FitRadii(Element.Style.Paint.Radius, Plate.Padding, Corners);
+        UIPlacement::FitRadii(Radii, Plate.Padding, Corners);
         if (bInset)
         {
             UIPlacement::ShrinkRadii(Corners, Box.Border);
@@ -294,7 +300,7 @@ namespace Lumina
             float Wanted[4];
             for (int32 Side = 0; Side < 4; ++Side)
             {
-                Wanted[Side] = SpreadRadius(Element.Style.Paint.Radius[Side], Spread, bInset);
+                Wanted[Side] = SpreadRadius(Radii[Side], Spread, bInset);
             }
             float Rounding[4];
             UIPlacement::FitRadii(Wanted, ShapeSize, Rounding);
@@ -322,8 +328,10 @@ namespace Lumina
         {
             bBorder |= Box.Border[Side] > 0.0f && Style.BorderColor[Side].A > 0;
         }
+        float Radii[4];
+        UIPlacement::WantedRadii(Element, Radii);
         float Corners[4];
-        UIPlacement::FitRadii(Style.Radius, Plate.Padding, Corners);
+        UIPlacement::FitRadii(Radii, Plate.Padding, Corners);
         const uint32 Background = Style.Background.Premultiplied(Opacity).Packed();
         FUIQuad* Quad = nullptr;
         if (bBorder)
@@ -347,6 +355,36 @@ namespace Lumina
         for (int32 Corner = 0; Quad && Corner < 4; ++Corner)
         {
             Quad->SetRadius(Corner, Corners[Corner]);
+        }
+    }
+
+    void FUIPainter::PaintOutline(const FPlate& Plate)
+    {
+        const FUIPaintStyle& Style = Element.Style.Paint;
+        const FUIColor Color = Style.bOutlineInColor ? Element.Style.Ink.Color : Style.OutlineColor;
+        const FUIBox& Box = *Plate.Box;
+        const float Grown = Style.OutlineWidth + Style.OutlineOffset;
+        const FVector2 Size = Plate.Padding + FVector2(Box.Border[UILeft] + Box.Border[UIRight] + 2.0f * Grown, Box.Border[UITop] + Box.Border[UIBottom] + 2.0f * Grown);
+        if (Color.A == 0 || Size.x <= 0.0f || Size.y <= 0.0f)
+        {
+            return;
+        }
+        float Radii[4];
+        UIPlacement::WantedRadii(Element, Radii);
+        for (float& Radius : Radii)
+        {
+            Radius = SpreadRadius(Radius, Grown, false);
+        }
+        float Corners[4];
+        UIPlacement::FitRadii(Radii, Size, Corners);
+        FUIQuad& Quad = Add(EUIQuad::Border, Plate.Corner - FVector2(Grown, Grown), Size, 0);
+        Quad.Extra = uint32(Out.Extras.Num()) + 1;
+        const float Side = std::bit_cast<float>(Color.Premultiplied(Opacity).Packed());
+        Out.Extras.Add(FVector4(Style.OutlineWidth, Style.OutlineWidth, Style.OutlineWidth, Style.OutlineWidth));
+        Out.Extras.Add(FVector4(Side, Side, Side, Side));
+        for (int32 Corner = 0; Corner < 4; ++Corner)
+        {
+            Quad.SetRadius(Corner, Corners[Corner]);
         }
     }
 

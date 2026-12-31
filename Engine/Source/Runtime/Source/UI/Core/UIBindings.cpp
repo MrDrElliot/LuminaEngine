@@ -34,6 +34,9 @@ namespace Lumina
             return Depth;
         }
 
+        constexpr FStringView kListenerPrefix = "on";
+        constexpr FStringView kCaptureSuffix = "capture";
+
         FUIData ReadEvent(FName Member, const FUIElementEvent& Event)
         {
             const auto Is = [Member](FStringView Name) { return EqualsIgnoreCase(Name, *Member); };
@@ -47,8 +50,12 @@ namespace Lumina
             if (Is("shift_key"))      { return FUIData(Event.Has(UIShiftKey)); }
             if (Is("alt_key"))        { return FUIData(Event.Has(UIAltKey)); }
             if (Is("meta_key"))       { return FUIData(Event.Has(UIMetaKey)); }
-            if (Is("value") || Is("text")) { return FUIData(Event.Text); }
-            return FUIData();
+            if (Is("focus_visible"))  { return FUIData(Event.bFocusVisible); }
+            if (Is("dragged"))        { return FUIData(Event.Dragged ? FStringView(*Event.Dragged->Id) : FStringView()); }
+            if (Is("target"))         { return FUIData(Event.Target ? FStringView(*Event.Target->Id) : FStringView()); }
+            if (Is("checked"))        { return FUIData(Event.Target && Event.Target->HasPseudo(EUIPseudo::Checked)); }
+            if (const FString* Value = Event.FindValue(Member)) { return FUIData(*Value); }
+            return Is("value") || Is("text") || Is("property") || Is("tab_index") ? FUIData(Event.Text) : FUIData();
         }
     }
 
@@ -304,6 +311,22 @@ namespace Lumina
         }
     }
 
+    void FUIModels::AddFunction(FName Name, FUIFunction Function)
+    {
+        if (Function)
+        {
+            Functions[Name] = MakeShared<FUIFunction>(Move(Function));
+        }
+        else
+        {
+            Functions.Remove(Name);
+        }
+        for (const TSharedPtr<FUIModel>& Model : Models)
+        {
+            Model->TouchAll();
+        }
+    }
+
     // Reads and writes a model from one place on a page.
     struct FUIModels::FScope final : public FUIExpression::IScope
     {
@@ -373,6 +396,14 @@ namespace Lumina
             else if (!Model.bClosed)
             {
                 Model.Run(Found, Arguments);
+            }
+        }
+
+        void Call(FName Function, TSpan<const FUIData> Arguments, FUIData& Out) override
+        {
+            if (const TSharedPtr<const FUIFunction>* Found = Context.Models->Functions.Find(Function))
+            {
+                Out = (**Found)(Arguments);
             }
         }
 
@@ -455,14 +486,23 @@ namespace Lumina
             Algo::StableSort(Round, [](const FView* A, const FView* B) { return A->Kind < B->Kind; });
             Values.Reset();
             Values.SetNum(Round.Num());
-            Jobs::ParallelForOrSerial(uint32(Round.Num()), kFewestViewsToSplit, [&](uint32 Index)
+            // A script's functions only run on this thread.
+            const auto Evaluate = [&](int32 Index, bool bCalls)
             {
-                FView& View = *Round[int32(Index)];
-                FScope Scope(Context, *View.Model, View.Bound);
-                View.Expression->Evaluate(Scope, Values[int32(Index)]);
-            });
+                FView& View = *Round[Index];
+                if (View.Expression->GetFunctions().IsEmpty() != bCalls)
+                {
+                    FScope Scope(Context, *View.Model, View.Bound);
+                    View.Expression->Evaluate(Scope, Values[Index]);
+                }
+            };
+            Jobs::ParallelForOrSerial(uint32(Round.Num()), kFewestViewsToSplit, [&](uint32 Index) { Evaluate(int32(Index), false); });
             for (int32 Index = 0; Index < Round.Num(); ++Index)
             {
+                if (Round[Index]->Element)
+                {
+                    Evaluate(Index, true);
+                }
                 // New markup can take away elements that were still waiting for their turn.
                 if (Round[Index]->Element)
                 {
@@ -635,6 +675,14 @@ namespace Lumina
                 return false;
             }
         }
+        for (const FName Function : Expression.GetFunctions())
+        {
+            if (!Functions.Contains(Function))
+            {
+                Warn(Element, Format("There is no function called '{}'", Function));
+                return false;
+            }
+        }
         return true;
     }
 
@@ -700,7 +748,7 @@ namespace Lumina
         FreeViews.Add(Index);
     }
 
-    void FUIModels::AddHandler(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FName Event, FStringView Text)
+    void FUIModels::AddHandler(FUIElement& Element, const TSharedPtr<FUIModel>& Model, FName Event, FStringView Text, bool bCapture)
     {
         const TSharedPtr<const FUIExpression> Expression = FindExpression(Element, Text, FUIExpression::EForm::Commands);
         TSharedPtr<FHandler> Handler = MakeShared<FHandler>();
@@ -716,7 +764,7 @@ namespace Lumina
             FScope Scope(Context, *Handler->Model, Handler->Bound, &Sent);
             FUIData Unused;
             Handler->Expression->Evaluate(Scope, Unused);
-        }, false, Event);
+        }, bCapture, Event);
     }
 
     void FUIModels::AddWriter(FUIElement& Element, const TSharedPtr<FUIModel>& Model, const FView& View)
@@ -726,7 +774,8 @@ namespace Lumina
             return;
         }
         const bool bChecked = View.Kind == EView::Checked;
-        std::ignore = Context.Listen(Element, EUIEvent::Change, [&Context = Context, Model, Bound = View.Bound, bChecked, Handle = Element.Handle](FUIElementEvent& Sent)
+        const EUIEvent Event = Element.Is(Context.Resources.Names.TabSet) ? EUIEvent::TabChange : EUIEvent::Change;
+        std::ignore = Context.Listen(Element, Event, [&Context = Context, Model, Bound = View.Bound, bChecked, Handle = Element.Handle](FUIElementEvent& Sent)
         {
             if (!Sent.Target || Sent.Target->Handle != Handle)
             {
@@ -856,6 +905,22 @@ namespace Lumina
                     {
                         AttachAttribute(Element, Model, Name.Mid(kBindingPrefix.Len()), Entry.Value);
                     }
+                }
+            }
+            for (const FUIAttribute& Entry : Node.Attributes)
+            {
+                FStringView Name = *Entry.Name;
+                if (!StartsWithIgnoreCase(Name, kListenerPrefix))
+                {
+                    continue;
+                }
+                Name = Name.Mid(kListenerPrefix.Len());
+                const FStringView Plain = Name.Left(Math::Max(Name.Len() - kCaptureSuffix.Len(), 0));
+                const bool bCapture = EqualsIgnoreCase(Name.Mid(Plain.Len()), kCaptureSuffix);
+                const FStringView Event = bCapture ? Plain : Name;
+                if (const EUIEvent Known = UIEvents::Find(Event); Known != EUIEvent::None && Known != EUIEvent::Custom)
+                {
+                    AddHandler(Element, Model, FName(Event), Entry.Value, bCapture);
                 }
             }
         }

@@ -260,7 +260,7 @@ namespace Lumina
             void OnAttribute(FName Name) override
             {
                 const FUINames& Names = Element.Context.Resources.Names;
-                if (Fill && (Name == Names.Value || Name == Names.Max || Name == Names.Direction))
+                if (Fill && (Name == Names.Value || Name == Names.Max || Name == Names.Direction || Name == Names.StartEdge))
                 {
                     ArrangeFill();
                     Element.DirtyPaint();
@@ -277,7 +277,7 @@ namespace Lumina
 
             void Paint(FUIPainter& Painter) override
             {
-                if (Element.Style.Paint.FillImage.IsNone())
+                if (Element.Style.Paint.FillImage.IsNone() || IsRound())
                 {
                     return;
                 }
@@ -301,14 +301,40 @@ namespace Lumina
             }
 
             FStringView Direction() const { return Element.Attribute(Element.Context.Resources.Names.Direction, "right"); }
+            bool IsRound() const { return Direction() == "clockwise" || Direction() == "counter-clockwise"; }
+
+            // Cuts a slice out of the fill, along with whatever is painted on it.
+            void CutSlice()
+            {
+                constexpr FStringView kEdges[] = { "top", "right", "bottom", "left" };
+                constexpr float kSoftEdge = 0.15f;
+                const float Filled = 100.0f * Share();
+                if (!IsRound() || Filled >= 100.0f)
+                {
+                    Fill->RemoveProperty(EUIProp::MaskImage);
+                }
+                else
+                {
+                    const int32 Edge = Math::Max(Algo::IndexOf(kEdges, Element.Attribute(Element.Context.Resources.Names.StartEdge, "top")), 0);
+                    const float From = Direction() == "clockwise" ? 0.0f : 100.0f - Filled;
+                    const float To = From + Filled;
+                    Fill->SetProperty("mask-image", From > 0.0f ? Format("conic-gradient(from {}deg, transparent {}%, #fff {}%)", 90 * Edge, From - kSoftEdge, From)
+                        : Format("conic-gradient(from {}deg, #fff {}%, transparent {}%)", 90 * Edge, To, To + kSoftEdge));
+                }
+                if (IsRound() && !Element.Style.Paint.FillImage.IsNone())
+                {
+                    Fill->SetProperty("decorator", Format("image({})", Element.Style.Paint.FillImage));
+                }
+            }
 
             // How much of the bar is filled along each side, and where that begins.
-            FVector2 Extent() const { return Direction() == "top" || Direction() == "bottom" ? FVector2(1.0f, Share()) : FVector2(Share(), 1.0f); }
+            FVector2 Extent() const { return IsRound() ? FVector2(1.0f, 1.0f) : Direction() == "top" || Direction() == "bottom" ? FVector2(1.0f, Share()) : FVector2(Share(), 1.0f); }
             FVector2 Start() const { return Direction() == "top" ? FVector2(0.0f, 1.0f - Share()) : Direction() == "left" ? FVector2(1.0f - Share(), 0.0f) : FVector2(0.0f, 0.0f); }
 
             void ArrangeFill()
             {
                 const FVector2 Whole = Element.Box.Content;
+                CutSlice();
                 FUIBox Box = UILayout::MakeBox(*Fill, Whole);
                 const FVector2 Room = Whole - FVector2(Box.FrameX() + Box.MarginX(), Box.FrameY() + Box.MarginY());
                 Box.Content = Room * Extent();
@@ -332,6 +358,17 @@ namespace Lumina
                 return Node.Tag == Names.Tab ? &Group(Names.Tabs) : Node.Tag == Names.Panel ? &Group(Names.Panels) : &Element;
             }
 
+            bool HasValue() const override { return true; }
+            FString GetValue() const override { return Format("{}", Active); }
+            void SetValue(FStringView Value) override
+            {
+                float Wanted = 0.0f;
+                if (UIStyle::ParseFloat(Value, Wanted) > 0 && int32(Wanted) != Active)
+                {
+                    Activate(int32(Wanted));
+                }
+            }
+
             void Finish() override { Select(); }
             // Lists filled from a model can add tabs at any time.
             void Tick() override { Select(); }
@@ -349,12 +386,7 @@ namespace Lumina
                     {
                         if (Index != Active)
                         {
-                            Active = Index;
-                            Select();
-                            FUIElementEvent Change;
-                            Change.Id = EUIEvent::TabChange;
-                            Change.Text = Format("{}", Index);
-                            Element.Context.Dispatch(Element, Change);
+                            Activate(Index);
                         }
                         return;
                     }
@@ -362,6 +394,16 @@ namespace Lumina
             }
 
         private:
+
+            void Activate(int32 Index)
+            {
+                Active = Index;
+                Select();
+                FUIElementEvent Change;
+                Change.Id = EUIEvent::TabChange;
+                Change.Text = Format("{}", Index);
+                Element.Context.Dispatch(Element, Change);
+            }
 
             FUIElement& Group(FName Tag)
             {
@@ -393,6 +435,165 @@ namespace Lumina
             }
 
             int32 Active = 0;
+        };
+
+        // Moves or resizes other elements when it is dragged.
+        class FHandle final : public FUIControl
+        {
+        public:
+
+            using FUIControl::FUIControl;
+
+            void Begin() override { Element.SetProperty(EUIProp::Drag, FUIValue::MakeKeyword(int32(EUIDrag::Drag))); }
+
+            void OnEvent(FUIElementEvent& Event) override
+            {
+                if (Event.Target != &Element || (Event.Id != EUIEvent::DragStart && Event.Id != EUIEvent::Drag))
+                {
+                    return;
+                }
+                const FUINames& Names = Element.Context.Resources.Names;
+                FVector2 Mouse = Event.Mouse;
+                std::ignore = Element.Project(Mouse);
+                if (Event.Id == EUIEvent::DragStart)
+                {
+                    Start = Mouse;
+                    Least = FVector2(-FLT_MAX, -FLT_MAX);
+                    Most = FVector2(FLT_MAX, FLT_MAX);
+                    Grab(Moved, Names.MoveTarget, false);
+                    Grab(Sized, Names.SizeTarget, true);
+                    Least = Math::Min(Least, FVector2(0.0f, 0.0f));
+                    Most = Math::Max(Most, FVector2(0.0f, 0.0f));
+                    return;
+                }
+                const FVector2 Delta = Math::Clamp(Mouse - Start, Least, Most);
+                Shift(Moved, Delta);
+                Shift(Sized, Delta);
+                FUIElementEvent Handled;
+                Handled.Id = EUIEvent::HandleDrag;
+                Handled.Values.Add({ Names.HandleX, Format("{}", Delta.x) });
+                Handled.Values.Add({ Names.HandleY, Format("{}", Delta.y) });
+                Element.Context.Dispatch(Element, Handled);
+            }
+
+        private:
+
+            struct FGrabbed
+            {
+                uint64   Target = 0;
+                // Which properties follow the pointer, one of each for both axes.
+                bool     bNear[2] = {};
+                bool     bFar[2] = {};
+                bool     bSize[2] = {};
+                FVector2 Near{ 0.0f, 0.0f };
+                FVector2 Far{ 0.0f, 0.0f };
+                FVector2 Size{ 0.0f, 0.0f };
+            };
+
+            FUIElement* FindTarget(FName Attribute) const
+            {
+                const FStringView Name = Element.Attribute(Attribute);
+                return Name.IsEmpty() ? nullptr : Name == "#self" ? &Element : Name == "#parent" ? Element.Parent
+                    : Name == "#document" ? Element.Document->Root : Element.Document->Root->FindById(FName(Name));
+            }
+
+            void Grab(FGrabbed& Out, FName Attribute, bool bResize)
+            {
+                Out = FGrabbed();
+                FUIElement* Target = FindTarget(Attribute);
+                if (!Target)
+                {
+                    return;
+                }
+                Out.Target = Target->Handle;
+                const FUIBoxStyle& Style = Target->Style.Box;
+                const FUIElement* Around = Target->OffsetParent;
+                const FVector2 Edge = Around ? Around->Box.PaddingOffset() : FVector2(0.0f, 0.0f);
+                const FVector2 Room = Around ? Around->Box.PaddingSize() : Element.Context.Size;
+                const FVector2 Whole = Around ? Around->ScrollSize() : Room;
+                const FVector2 Extent = Target->Box.BorderSize();
+                const FVector2 Before = Target->Offset - Edge;
+                const FVector2 After = Whole - Extent - Before;
+                float Margins[4];
+                ReadMargins(Extent, Margins);
+                for (int32 Axis = 0; Axis < 2; ++Axis)
+                {
+                    const EUISide NearSide = Axis == 0 ? UILeft : UITop;
+                    const EUISide FarSide = Axis == 0 ? UIRight : UIBottom;
+                    const FUILength& NearInset = Style.Inset[NearSide];
+                    const FUILength& FarInset = Style.Inset[FarSide];
+                    // An automatic margin would go on centering the element while it moves.
+                    for (const EUISide Side : { NearSide, FarSide })
+                    {
+                        if (Style.Margin[Side].IsAuto())
+                        {
+                            Target->SetProperty(EUIProp(uint32(EUIProp::MarginTop) + uint32(Side)), FUIValue::MakeNumber(Math::Round(Target->Box.Margin[Side]), EUIUnit::Px));
+                        }
+                    }
+                    const bool bRelative = Style.Position == EUIPosition::Relative;
+                    Out.Near[Axis] = !NearInset.IsAuto() ? NearInset.Resolve(Room[Axis]) : bRelative ? 0.0f : Before[Axis] - Target->Box.Margin[NearSide];
+                    Out.Far[Axis] = !FarInset.IsAuto() ? FarInset.Resolve(Room[Axis]) : bRelative ? 0.0f : Room[Axis] - Before[Axis] - Extent[Axis] - Target->Box.Margin[FarSide];
+                    Out.bFar[Axis] = !FarInset.IsAuto();
+                    if (bResize)
+                    {
+                        const FUILength& Length = Axis == 0 ? Style.Width : Style.Height;
+                        const FVector2 Bounds((Axis == 0 ? Style.MinWidth : Style.MinHeight).Resolve(Room[Axis]), (Axis == 0 ? Style.MaxWidth : Style.MaxHeight).ResolveOr(Room[Axis], FLT_MAX));
+                        Out.Size[Axis] = (Style.BoxSizing == EUIBoxSizing::BorderBox ? Extent : Target->Box.Content)[Axis];
+                        Out.bSize[Axis] = NearInset.IsAuto() || FarInset.IsAuto() || !Length.IsAuto();
+                        Least[Axis] = Math::Max(Least[Axis], Bounds.x - Out.Size[Axis]);
+                        Most[Axis] = Math::Min(Most[Axis], Bounds.y - Out.Size[Axis]);
+                    }
+                    else
+                    {
+                        Out.bNear[Axis] = !Out.bFar[Axis] || !NearInset.IsAuto();
+                        Least[Axis] = Math::Max(Least[Axis], Margins[NearSide] - Before[Axis]);
+                    }
+                    Most[Axis] = Math::Min(Most[Axis], After[Axis] - Margins[FarSide]);
+                }
+            }
+
+            // How far from each edge around it the target has to stay, one to four of them like a margin.
+            void ReadMargins(FVector2 Extent, float (&Out)[4]) const
+            {
+                const FStringView Text = Element.Attribute(Element.Context.Resources.Names.EdgeMargin, "0px");
+                TVector<FUIPropertyDecl> Decls;
+                const bool bNone = Text == "none" || !UIStyle::ParseDeclaration("padding", Text, Decls) || Decls.Num() != 4;
+                const FUIUnits Units = Element.Units();
+                for (int32 Side = 0; Side < 4; ++Side)
+                {
+                    const float Base = Side == UILeft || Side == UIRight ? Extent.x : Extent.y;
+                    const FUIValue Value = bNone ? FUIValue() : Decls[Side].Value;
+                    Out[Side] = bNone ? -FLT_MAX : Math::Round(Value.Unit == EUIUnit::Percent ? Value.Number * 0.01f * Base : Units.Length(Value.Number, Value.Unit));
+                }
+            }
+
+            void Shift(const FGrabbed& Grabbed, FVector2 Delta)
+            {
+                FUIElement* Target = Element.Context.Resolve(Grabbed.Target);
+                if (!Target)
+                {
+                    return;
+                }
+                for (int32 Axis = 0; Axis < 2; ++Axis)
+                {
+                    const auto Set = [&](bool bSet, EUIProp Prop, float Value)
+                    {
+                        if (bSet)
+                        {
+                            Target->SetProperty(Prop, FUIValue::MakeNumber(Math::Round(Value), EUIUnit::Px));
+                        }
+                    };
+                    Set(Grabbed.bNear[Axis], Axis == 0 ? EUIProp::Left : EUIProp::Top, Grabbed.Near[Axis] + Delta[Axis]);
+                    Set(Grabbed.bFar[Axis], Axis == 0 ? EUIProp::Right : EUIProp::Bottom, Grabbed.Far[Axis] - Delta[Axis]);
+                    Set(Grabbed.bSize[Axis], Axis == 0 ? EUIProp::Width : EUIProp::Height, Math::Max(Grabbed.Size[Axis] + Delta[Axis], 0.0f));
+                }
+            }
+
+            FGrabbed Moved;
+            FGrabbed Sized;
+            FVector2 Start{ 0.0f, 0.0f };
+            FVector2 Least{ 0.0f, 0.0f };
+            FVector2 Most{ 0.0f, 0.0f };
         };
 
         // Passes clicks on to the control it describes.
@@ -474,6 +675,10 @@ namespace Lumina
         if (Element.Is(Names.TabSet))
         {
             return MakeUnique<FTabSet>(Element);
+        }
+        if (Element.Is(Names.Handle))
+        {
+            return MakeUnique<FHandle>(Element);
         }
         if (Element.Is(Names.Label))
         {

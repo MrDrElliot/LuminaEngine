@@ -97,6 +97,33 @@ namespace Lumina
 
             using FUIFormControl::FUIFormControl;
 
+            // Takes what every named control of the form holds, joined where several share a name.
+            void GatherValues(FUIElement& Form, FUIElementEvent& Out) const
+            {
+                const FUINames& Names = Element.Context.Resources.Names;
+                Form.ForEachBelow([&](FUIElement& Other)
+                {
+                    const FName Field(Other.Attribute(Names.Name));
+                    const FStringView Type = Other.Attribute(Names.Type);
+                    const bool bTick = Type == "checkbox" || Type == "radio";
+                    const bool bButton = Other.Is(Names.Button) || Type == "submit" || Type == "button";
+                    if (Field.IsNone() || !Other.Control || !Other.Control->HasValue() || Other.HasPseudo(EUIPseudo::Disabled)
+                        || (bTick && !Other.FindAttribute(Names.Checked)) || (bButton && &Other != &Element))
+                    {
+                        return;
+                    }
+                    const FString Value = bTick ? FString(Other.Attribute(Names.Value, "on")) : Other.Control->GetValue();
+                    const int32 Index = Out.Values.IndexOfByPredicate([&](const TPair<FName, FString>& Entry) { return Entry.Key == Field; });
+                    if (Index < 0)
+                    {
+                        Out.Values.Add({ Field, Value });
+                        return;
+                    }
+                    Out.Values[Index].Value.Append(", ");
+                    Out.Values[Index].Value.Append(Value);
+                });
+            }
+
             void OnEvent(FUIElementEvent& Event) override
             {
                 const FUINames& Names = Element.Context.Resources.Names;
@@ -114,6 +141,7 @@ namespace Lumina
                     FUIElementEvent Submit;
                     Submit.Id = EUIEvent::Submit;
                     Submit.Text = GetValue();
+                    GatherValues(*Form, Submit);
                     Element.Context.Dispatch(*Form, Submit);
                 }
             }

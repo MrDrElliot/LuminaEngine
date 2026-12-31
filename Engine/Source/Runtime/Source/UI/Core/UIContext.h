@@ -84,15 +84,20 @@ namespace Lumina
         NODISCARD FUIElement* Create(FName Tag);
         FUIElement* CreateChild(FUIElement& Parent, FName Tag, bool bInternal = false);
         void Destroy(FUIElement& Element);
+        // Takes an element and everything in it to another place on this surface, on another page too.
+        void Move(FUIElement& Element, FUIElement& Parent, FUIElement* Before = nullptr);
         NODISCARD FUIElement* Resolve(uint64 Handle) const;
         // Builds a node and everything in it, where Owner keeps the node alive for rows that are added later.
         FUIElement* Build(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FUIElement* Before = nullptr);
         void BuildChildren(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner);
-        FUIElement* Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal = false);
+        FUIElement* Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal = false, FUIElement* Before = nullptr);
         // Gives an element the behavior its tag stands for.
         void AddControl(FUIElement& Element);
 
         void Resize(FVector2 InSize, float InDpRatio);
+        // Turns the media rules written for a theme on or off on every page.
+        void SetTheme(FName Name, bool bOn);
+        NODISCARD TSpan<const FName> GetThemes() const { return Themes; }
         void Update(double InTime);
         // Brings one page up to date outside of the frame, so that its boxes can be read.
         void UpdateDocument(FUIDocument& Document);
@@ -120,7 +125,13 @@ namespace Lumina
         bool Focus(FUIElement& Element, bool bVisible = false);
         void Blur(FUIElement& Element);
         void Click(FUIElement& Element);
+        // Glides there over the next frames.
         void ScrollBy(FUIElement& Element, FVector2 Distance);
+        // Moves a property, a shorthand or a variable's users to a value from wherever they are, and leaves them there.
+        bool Animate(FUIElement& Element, FStringView Name, FStringView Value, const FUITransition& Way, int32 Iterations = 1, bool bAlternate = false);
+        // Goes on from the end of what Animate started.
+        bool AnimateOn(FUIElement& Element, FStringView Name, FStringView Value, float Seconds, FUITween Tween);
+        void StopAnimating(FUIElement& Element);
 
         using FListener = TFunction<void(FUIElementEvent&)>;
 
@@ -130,6 +141,8 @@ namespace Lumina
         NODISCARD static uint32 SlotOf(uint64 Handle) { return uint32(Handle >> kSlotShift); }
         // Returns false when something stopped the event.
         bool Dispatch(FUIElement& Target, FUIElementEvent& Event);
+        // A field of the form whose submit event is on its way right now.
+        NODISCARD const FString* FindSubmitted(const FUIElement& Form, FName Field) const;
         // For changes noticed while styles and boxes are being worked out, sent once that is done.
         void Queue(FUIElement& Target, FUIElementEvent Event);
         // Null while the picture is still to be loaded, after which For is laid out and drawn again.
@@ -222,6 +235,7 @@ namespace Lumina
         TVector<FUIElement*>                 Destroyed;
         TVector<TUniquePtr<FUIDocument>>     Unloaded;
         int32                                DispatchDepth = 0;
+        const FUIElementEvent*               Submitting = nullptr;
 
         TVector<TUniquePtr<FUIDocument>>     Documents;
         TVector<uint64>                      FocusHistory;
@@ -248,6 +262,7 @@ namespace Lumina
         FChain                               DragChain;
         FScroll                              Scroll;
         FName                                Cursor;
+        TVector<FName>                       Themes;
         bool                                 bMouseInside = false;
         bool                                 bDragStarted = false;
         // Whether what is dragged over hears about it.

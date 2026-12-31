@@ -434,7 +434,7 @@ namespace Lumina
 
     bool FUIFonts::Load(const FUIFontFace& Face, TVector<FUIDiagnostic>& Out)
     {
-        const FString Key = Format("{}|{}|{}|{}|{}", Face.Path, *Face.Family, Face.Weight, Face.bItalic, Face.bFallback);
+        const FString Key = Format("{}|{}|{}|{}|{}|{}", Face.Path, *Face.Family, Face.Weight, Face.bItalic, Face.bFallback, Face.Index);
         FWriteScopeLock Guard(Lock);
         if (Loaded.Contains(Key))
         {
@@ -451,7 +451,7 @@ namespace Lumina
             return Fail("The file cannot be read.");
         }
         FT_Face Handle = nullptr;
-        if (FT_New_Memory_Face(Library, Data->GetData(), FT_Long(Data->Num()), 0, &Handle) != 0)
+        if (FT_New_Memory_Face(Library, Data->GetData(), FT_Long(Data->Num()), Face.Index, &Handle) != 0)
         {
             return Fail("It is not a font this engine can read.");
         }
@@ -533,7 +533,7 @@ namespace Lumina
             }
         }
         FT_Face Handle = nullptr;
-        if (FT_New_Memory_Face(Library, Data->GetData(), FT_Long(Data->Num()), FT_Long(Instance) << 16, &Handle) != 0)
+        if (FT_New_Memory_Face(Library, Data->GetData(), FT_Long(Data->Num()), FT_Long(Instance) << 16 | FT_Long(Wanted.Index), &Handle) != 0)
         {
             return false;
         }
@@ -595,13 +595,22 @@ namespace Lumina
                     Best = &Face;
                 }
             };
-            for (const TUniquePtr<FUIFace>& Face : Faces)
+            const auto ConsiderFamily = [&](FName Family)
             {
-                if (Face->Family == Style.Family)
+                for (const TUniquePtr<FUIFace>& Face : Faces)
                 {
-                    bKnownFamily = true;
-                    Consider(*Face);
+                    if (Face->Family == Family)
+                    {
+                        bKnownFamily = true;
+                        Consider(*Face);
+                    }
                 }
+                return !bKnownFamily;
+            };
+            // The first family of a list that is there wins.
+            if (ConsiderFamily(Style.Family) && FStringView(*Style.Family).Contains(','))
+            {
+                StringUtils::ForEachPart(*Style.Family, ',', [&](FStringView Part) { return ConsiderFamily(FName(Part)); });
             }
             for (const TUniquePtr<FUIFace>& Face : Faces)
             {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/HashTable.h"
+#include "Containers/Optional.h"
 #include "Core/Delegates/Delegate.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Threading/Mutex.h"
@@ -38,6 +39,8 @@ namespace Lumina
 
         RHI::FUniqueGPUAllocation Memory;
         TVector<uint32>           Brushes;
+        // What every layer looked like when this was last drawn.
+        TVector<uint64>           Layers;
         bool                      bUploaded = false;
     };
 
@@ -80,6 +83,7 @@ namespace Lumina
             RHI::FManagedTexture               Brush;
             FUIntVector2                       BrushSize{ 0u, 0u };
             uint64                             BrushFrame = 0;
+            bool                               bLive = false;
             // The asset it came from was renamed or deleted.
             bool                               bLost = false;
             bool                               bDrawn = false;
@@ -88,13 +92,23 @@ namespace Lumina
         struct FLayer
         {
             RHI::FManagedTexture Texture;
+            // A texture is often larger than what is drawn to it.
+            FUIntVector2         TextureSize{ 0u, 0u };
             FUIntVector2         Size{ 0u, 0u };
+            // How many of its pixels cover one of the target, and the first of those that it has.
+            float                Scale = 1.0f;
+            FIntVector2          Origin{ 0, 0 };
+            // What it shows, for one that is kept to be drawn again.
+            uint64               Key = 0;
             uint64               LastFrame = 0;
             bool                 bTaken = false;
             bool                 bCleared = false;
         };
 
-        // One full screen pass over a layer, described the way UILayer.slang takes it.
+        // How a pass changes what is already there, where nothing means that it replaces it.
+        using FBlend = TOptional<EUIBlend>;
+
+        // One pass over a part of a layer, described the way UILayer.slang takes it.
         struct FPass;
         // Everything one call to Draw keeps passing around.
         struct FFrame;
@@ -105,23 +119,34 @@ namespace Lumina
         void DrawBrushes(RHI::FCmdListH List, const FUISurface& Surface);
         void CheckBrushes(RHI::FCmdListH List);
         NODISCARD RHI::FPipelineH FindBrushPipeline(FShaderH Vertex, FShaderH Pixel);
-        NODISCARD RHI::FPipelineH FindPipeline(EFormat Format, bool bLayer, bool bBlend);
+        NODISCARD RHI::FPipelineH FindPipeline(EFormat Format, bool bLayer, FBlend Blend);
+        // Makes what most pages need up front, so that the first effect on one does not hold up a frame.
+        NODISCARD bool PreparePipelines(EFormat Format);
 
-        void DrawQuads(FFrame& Frame, int32 Into, uint32 First, uint32 Count);
+        void DrawQuads(FFrame& Frame, int32 Into, const FUICommand& Command);
         void DrawBackdrop(FFrame& Frame, const FUICommand& Command);
-        void DrawLayer(FFrame& Frame, const FUICommand& Command, int32 Layer, int32 Into);
-        // Applies the filters to what the pass reads and blends the result into a layer or the target.
-        void Compose(FFrame& Frame, FPass Pass, const FUICommand& Command, int32 Into);
-        void RunPass(FFrame& Frame, const FPass& Pass, int32 Into, const FVector4& Region, float Scale, bool bBlend);
+        void DrawLayer(FFrame& Frame, const FUICommand& Command, int32 Layer, int32 Into, uint64 Key);
+        void DrawKept(FFrame& Frame, const FUICommand& Command, int32 Kept, int32 Into);
+        NODISCARD static FVector4 UVOf(const FLayer& Layer);
+        NODISCARD static FVector4 BoundsOf(const FLayer& Layer);
+        // A pass that shows a layer the way it is.
+        NODISCARD FPass ReadLayer(int32 Index) const;
+        // Applies all filters to a layer and leaves the last of them to the pass it returns.
+        NODISCARD FPass ApplyFilters(FFrame& Frame, const FUICommand& Command, int32 Source, float Opacity);
+        void RunPass(FFrame& Frame, const FPass& Pass, int32 Into, const FVector4& Region, FBlend Blend);
         // Blurs along the first direction and leaves the second one to the pass.
-        void PrepareBlur(FFrame& Frame, FPass& Pass, uint32 Source, float Sigma, const FVector4& Region);
-        void OpenPass(FFrame& Frame, int32 Into, FUIntVector2 Size, bool bClear);
+        void PrepareBlur(FFrame& Frame, FPass& Pass, float Sigma, const FVector4& Reached);
+        void OpenPass(FFrame& Frame, int32 Into, bool bClear);
         void EnsureCleared(FFrame& Frame, int32 Layer);
 
-        NODISCARD int32 TakeLayer(FFrame& Frame);
+        // Region is in pixels of the target. An empty border around it keeps a blur from smearing out what is at the edge.
+        NODISCARD int32 TakeLayer(FFrame& Frame, const FVector4& Region, float Scale = 1.0f);
         void FreeLayer(int32 Layer);
-        // Releases what nothing used for that long, except for layers of one size.
-        void DropUnusedLayers(uint64 IdleFrames, FUIntVector2 KeptSize);
+        void FreeLayers(FPass& Pass);
+        NODISCARD int32 FindKept(uint64 Key);
+        // Whether there is room for another one that is as large as Region.
+        NODISCARD bool CanKeep(const FFrame& Frame, const FVector4& Region) const;
+        void DropUnusedLayers(uint64 IdleFrames);
 
         FUIResources&                        Resources;
         // Pages load pictures while the frame before is still being drawn.
@@ -133,7 +158,8 @@ namespace Lumina
         THashMap<uint64, RHI::FPipelineH>    BrushPipelines;
         uint64                               Frame = 1;
         uint32                               LastFrameIndex = 0;
-        int32                                NumBrushes = 0;
+        // How many pictures may look different every time without the page changing.
+        int32                                NumLive = 0;
         // Set when assets were renamed, deleted or added.
         TAtomic<bool>                        bAssetsChanged{ false };
         TAtomic<bool>                        bAssetsAdded{ false };

@@ -71,4 +71,6 @@ public readonly struct UIDocument : IDisposable
 
     // First element matching a CSS selector, or an invalid element.
     public UIElement Query(string Selector) => new(World, IsValid ? Lumina.UI.QuerySelector(Root.Handle, Selector) : default);
+
+    public UIElement[] QueryAll(string Selector) => Root.QueryAll(Selector);
 }

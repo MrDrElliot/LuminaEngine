@@ -12,6 +12,8 @@ namespace Lumina
         constexpr uint32 kIdSpecificity = 1000000;
 
         constexpr FStringView kBlanks = " \t\r\n";
+        // Pages written for the library this one took over from may still spell their own properties with it.
+        constexpr FStringView kVendorPrefix = "-rmlui-";
 
         struct FPseudoName
         {
@@ -40,7 +42,8 @@ namespace Lumina
             { "first-child", EUIStructure::NthChild, false }, { "last-child", EUIStructure::NthLastChild, false },
             { "first-of-type", EUIStructure::NthOfType, false }, { "last-of-type", EUIStructure::NthLastOfType, false },
             { "only-child", EUIStructure::OnlyChild, false }, { "only-of-type", EUIStructure::OnlyOfType, false },
-            { "empty", EUIStructure::Empty, false }, { "scope", EUIStructure::Scope, false }, { "not", EUIStructure::Not, true },
+            { "empty", EUIStructure::Empty, false }, { "scope", EUIStructure::Scope, false }, { "root", EUIStructure::Root, false }, { "not", EUIStructure::Not, true },
+            { "is", EUIStructure::Is, true }, { "where", EUIStructure::Where, true },
         };
 
         int32 ParseInteger(FStringView Text)
@@ -85,13 +88,13 @@ namespace Lumina
             uint32 NumClassLike = uint32(Compound.Classes.Num() + Compound.Attributes.Num()) + uint32(std::popcount(Compound.Pseudo));
             for (const FUIStructureTest& Test : Compound.Structure)
             {
-                if (!Test.Not)
+                if (!Test.Selectors || Test.Kind == EUIStructure::Where)
                 {
-                    ++NumClassLike;
+                    NumClassLike += Test.Selectors ? 0 : 1;
                     continue;
                 }
                 uint32 Strongest = 0;
-                for (const FUISelector& Selector : *Test.Not)
+                for (const FUISelector& Selector : *Test.Selectors)
                 {
                     Strongest = Math::Max(Strongest, Selector.Specificity);
                 }
@@ -100,17 +103,26 @@ namespace Lumina
             return Sum + NumClassLike * kClassSpecificity;
         }
 
+        // Whether elements coming and going around an element can change if it matches.
+        bool LooksAround(const FUICompound& Compound)
+        {
+            return Algo::AnyOf(Compound.Structure, [](const FUIStructureTest& Test)
+            {
+                return !Test.Selectors ? Test.Kind != EUIStructure::Scope : Algo::AnyOf(*Test.Selectors, [](const FUISelector& Selector)
+                {
+                    return Algo::AnyOf(Selector.Compounds, [](const FUICompound& Inside) { return LooksAround(Inside) || Inside.Left >= EUICombinator::NextSibling; });
+                });
+            });
+        }
+
         bool ParsePseudo(FStringView Text, FUICompound& Out)
         {
             const int32 Open = Text.Find('(');
             const FStringView Name = Open < 0 ? Text : Text.Left(Open);
-            for (const FPseudoName& Pseudo : kPseudoNames)
+            if (const EUIPseudo Pseudo = FUIStyleSheet::FindPseudo(Name); Pseudo != EUIPseudo::None)
             {
-                if (Pseudo.Name == Name)
-                {
-                    Out.Pseudo |= uint16(Pseudo.Pseudo);
-                    return Open < 0;
-                }
+                Out.Pseudo |= uint16(Pseudo);
+                return Open < 0;
             }
             for (const FStructureName& Structure : kStructureNames)
             {
@@ -128,10 +140,10 @@ namespace Lumina
                 if (Open >= 0)
                 {
                     const FStringView Argument = Text.Mid(Open + 1, Text.Len() - Open - 2).TrimStartAndEnd();
-                    if (Structure.Kind == EUIStructure::Not)
+                    if (Structure.Kind >= EUIStructure::Not)
                     {
-                        Test.Not = MakeShared<TVector<FUISelector>>();
-                        return FUIStyleSheet::ParseSelectors(Argument, *Test.Not);
+                        Test.Selectors = MakeShared<TVector<FUISelector>>();
+                        return FUIStyleSheet::ParseSelectors(Argument, *Test.Selectors);
                     }
                     ParseNth(Argument, Test);
                 }
@@ -218,9 +230,10 @@ namespace Lumina
                     const bool bPrefixed = Kind == '#' || Kind == '.' || Kind == ':';
                     const int32 Start = At + (bPrefixed ? 1 : 0);
                     int32 Depth = 0;
-                    for (At = Start; At < Text.Len() && (Depth > 0 || !FStringView("#.:[ \t\r\n>+~").Contains(Text[At])); ++At)
+                    for (At = Start; At < Text.Len() && (Depth > 0 || !FStringView("#.:[ \t\r\n>+~").Contains(Text[At]));)
                     {
                         Depth += Text[At] == '(' ? 1 : Text[At] == ')' ? -1 : 0;
+                        At += Text[At] == '\\' ? UIStyle::EscapeLength(Text.Mid(At)) : 1;
                     }
                     const FStringView Token = Text.Mid(Start, At - Start);
                     if (Token.IsEmpty())
@@ -229,8 +242,8 @@ namespace Lumina
                     }
                     switch (Kind)
                     {
-                    case '#': Compound.Id = FName(Token); break;
-                    case '.': Compound.Classes.Add(FName(Token)); break;
+                    case '#': Compound.Id = UIStyle::UnescapeName(Token); break;
+                    case '.': Compound.Classes.Add(UIStyle::UnescapeName(Token)); break;
                     case ':':
                         if (!ParsePseudo(Token, Compound))
                         {
@@ -240,7 +253,7 @@ namespace Lumina
                     default:
                         if (Token != "*")
                         {
-                            Compound.Tag = FName(Token);
+                            Compound.Tag = UIStyle::UnescapeName(Token);
                         }
                         break;
                     }
@@ -329,8 +342,11 @@ namespace Lumina
             case EUIStructure::OnlyOfType:    return CountSiblings(Element, false, true) + CountSiblings(Element, true, true) == 0;
             case EUIStructure::Empty:         return !Element.FirstChild || Element.FirstChild->bInternal;
             case EUIStructure::Scope:         return &Element == Scope;
+            case EUIStructure::Root:          return !Element.Parent;
             case EUIStructure::Not:
-                return Algo::NoneOf(*Test.Not, [&](const FUISelector& Selector) { return Selector.Matches(Element, Scope); });
+            case EUIStructure::Is:
+            case EUIStructure::Where:
+                return Algo::AnyOf(*Test.Selectors, [&](const FUISelector& Selector) { return Selector.Matches(Element, Scope); }) != (Test.Kind == EUIStructure::Not);
             }
             return false;
         }
@@ -438,8 +454,10 @@ namespace Lumina
                         const FStringView Name = Blank < 0 ? FStringView() : Head.RightChop(Blank).TrimStartAndEnd();
                         if (Keyword == "media")
                         {
-                            Media = int16(Sheet.Media.Num());
-                            ReadMedia(Name, Sheet.Media.AddDefaultedGetRef());
+                            FUIMediaRule& Rule = Sheet.Media.AddDefaultedGetRef();
+                            Rule.Outer = Media;
+                            Media = int16(Sheet.Media.Num() - 1);
+                            ReadMedia(Name, Rule);
                         }
                         else if (Keyword == "keyframes")
                         {
@@ -465,7 +483,7 @@ namespace Lumina
                     }
                     else if (Media >= 0)
                     {
-                        Media = -1;
+                        Media = Sheet.Media[Media].Outer;
                     }
                     else
                     {
@@ -515,7 +533,8 @@ namespace Lumina
                     const FStringView Whole = Text.Mid(Start, At - Start).TrimStartAndEnd();
                     if (Colon >= 0)
                     {
-                        const FStringView Name = Text.Mid(Start, Colon - Start).TrimStartAndEnd();
+                        FStringView Name = Text.Mid(Start, Colon - Start).TrimStartAndEnd();
+                        Name = Name.StartsWith(kVendorPrefix) ? Name.RightChop(kVendorPrefix.Len()) : Name;
                         const FStringView Value = Text.Mid(Colon + 1, At - Colon - 1).TrimStartAndEnd();
                         if (!Take(Name, Value))
                         {
@@ -558,6 +577,21 @@ namespace Lumina
             }
 
             void ReadMedia(FStringView Conditions, FUIMediaRule& Rule)
+            {
+                TVector<FStringView> Queries;
+                UIStyle::SplitTopLevel(Conditions, ',', Queries);
+                for (FStringView Query : Queries)
+                {
+                    for (int32 Or = Query.Find(") or "); Or >= 0; Or = Query.Find(") or "))
+                    {
+                        ReadMediaQuery(Query.Left(Or + 1), Rule.Queries.AddDefaultedGetRef());
+                        Query = Query.RightChop(Or + 5);
+                    }
+                    ReadMediaQuery(Query, Rule.Queries.AddDefaultedGetRef());
+                }
+            }
+
+            void ReadMediaQuery(FStringView Conditions, FUIMediaQuery& Rule)
             {
                 Conditions = Conditions.TrimStartAndEnd();
                 if (Conditions.StartsWith("not"))
@@ -602,6 +636,12 @@ namespace Lumina
                     {
                         Test.Feature = EUIMediaFeature::Portrait;
                         Test.Value.Number = Value == "portrait" ? 1.0f : 0.0f;
+                    }
+                    else if (Name == "theme")
+                    {
+                        Test.Feature = EUIMediaFeature::Theme;
+                        Test.Theme = FName(Value);
+                        Test.Value.Number = 1.0f;
                     }
                     else
                     {
@@ -781,6 +821,13 @@ namespace Lumina
                         Face.bItalic = Value == "italic";
                         return true;
                     }
+                    if (Name == "face-index")
+                    {
+                        float Index = 0.0f;
+                        const bool bParsed = UIStyle::ParseFloat(Value, Index) > 0 && Index >= 0.0f;
+                        Face.Index = uint16(Index);
+                        return bParsed;
+                    }
                     Face.bFallback |= Name == "fallback-face" && Value == "true";
                     return Name == "fallback-face";
                 });
@@ -829,9 +876,10 @@ namespace Lumina
         return (Element.Bloom & AncestorBloom) == AncestorBloom && TestFrom(&Element, Compounds, Scope);
     }
 
-    bool FUIMediaRule::Matches(const FUIUnits& Units) const
+    bool FUIMediaRule::Matches(const FUIMedia& Media) const
     {
-        const bool bAll = Algo::AllOf(Tests, [&](const FUIMediaTest& Test)
+        const FUIUnits& Units = Media.Units;
+        const auto Passes = [&](const FUIMediaTest& Test)
         {
             float Actual = 0.0f;
             float Wanted = Test.Value.Number;
@@ -842,10 +890,11 @@ namespace Lumina
             case EUIMediaFeature::AspectRatio: Actual = Units.ViewWidth * Test.Denominator; Wanted *= Units.ViewHeight; break;
             case EUIMediaFeature::Resolution:  Actual = Units.DpRatio; break;
             case EUIMediaFeature::Portrait:    Actual = Units.ViewWidth <= Units.ViewHeight ? 1.0f : 0.0f; break;
+            case EUIMediaFeature::Theme:       Actual = Algo::Contains(Media.Themes, Test.Theme) ? 1.0f : 0.0f; break;
             }
             return Test.Bound < 0 ? Actual >= Wanted : Test.Bound > 0 ? Actual <= Wanted : Actual == Wanted;
-        });
-        return bAll != bNot;
+        };
+        return Queries.IsEmpty() || Algo::AnyOf(Queries, [&](const FUIMediaQuery& Query) { return Algo::AllOf(Query.Tests, Passes) != Query.bNot; });
     }
 
     TSharedPtr<const FUIStyleSheet> FUIStyleSheet::Parse(FStringView Text, FName Path, TVector<FUIDiagnostic>& Out, int32 FirstLine)
@@ -860,6 +909,12 @@ namespace Lumina
     {
         FUIStyleSheet Unused;
         FSheetReader(Text, Path, 1, Unused, Out).ReadDeclarations(OutDecls);
+    }
+
+    EUIPseudo FUIStyleSheet::FindPseudo(FStringView Name)
+    {
+        const FPseudoName* Found = Algo::FindIf(kPseudoNames, [&](const FPseudoName& Pseudo) { return EqualsIgnoreCase(Pseudo.Name, Name); });
+        return Found != std::end(kPseudoNames) ? Found->Pseudo : EUIPseudo::None;
     }
 
     bool FUIStyleSheet::ParseSelectors(FStringView Text, TVector<FUISelector>& Out)
@@ -877,16 +932,63 @@ namespace Lumina
         return !Out.IsEmpty();
     }
 
-    const FUIValue* FUIStyleDefinition::Find(EUIProp Prop) const
+    const FUIPropertyDecl* FUIStyleDefinition::Find(EUIProp Prop) const
     {
         const int32 Index = Decls.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; });
-        return Index >= 0 ? &Decls[Index].Value : nullptr;
+        return Index >= 0 ? &Decls[Index] : nullptr;
     }
 
-    FUIStyleSet::FUIStyleSet(TSpan<const TSharedPtr<const FUIStyleSheet>> InSheets, const FUIUnits& Units)
+    template<typename T, typename F>
+    TSharedPtr<const T> FUIStyleDefinition::FindKept(TVector<TKept<T>>& Kept, const TSharedPtr<const FUIVariables>& For, F&& Make) const
+    {
+        constexpr int32 kMostKept = 16;
+        FScopeLock Guard(KeptLock);
+        for (const TKept<T>& Entry : Kept)
+        {
+            if (Entry.For == For)
+            {
+                return Entry.Result;
+            }
+        }
+        if (Kept.Num() >= kMostKept)
+        {
+            Kept.RemoveAt(0);
+        }
+        return Kept.AddGetRef({ For, Make() }).Result;
+    }
+
+    TSharedPtr<const FUIVariables> FUIStyleDefinition::Extend(const TSharedPtr<const FUIVariables>& Parent) const
+    {
+        return Variables.IsEmpty() ? Parent : FindKept(KeptVariables, Parent, [&] { return FUIVariables::Extend(Parent.Get(), Variables, {}); });
+    }
+
+    TSharedPtr<const FUIStyleDefinition> FUIStyleDefinition::With(const TSharedPtr<const FUIVariables>& Set) const
+    {
+        return FindKept(KeptDefinitions, Set, [&]() -> TSharedPtr<const FUIStyleDefinition>
+        {
+            auto Result = MakeShared<FUIStyleDefinition>();
+            Result->bImportant = bImportant;
+            Result->Decls.Reserve(Decls.Num());
+            for (const FUIPropertyDecl& Decl : Decls)
+            {
+                FUIPropertyDecl Read;
+                if (Decl.Value.Unit != EUIUnit::Pending)
+                {
+                    Result->Decls.Add(Decl);
+                }
+                else if (UIStyle::ReadPending(Decl, Set.Get(), Read))
+                {
+                    Result->Decls.Add(std::move(Read));
+                }
+            }
+            return Result;
+        });
+    }
+
+    FUIStyleSet::FUIStyleSet(TSpan<const TSharedPtr<const FUIStyleSheet>> InSheets, const FUIMedia& Media)
         : Sheets(InSheets.GetData(), InSheets.Num())
     {
-        GatherMedia(Units, ActiveMedia);
+        GatherMedia(Media, ActiveMedia);
 
         struct FRanked
         {
@@ -897,7 +999,7 @@ namespace Lumina
         int32 FirstMedia = 0;
         for (const TSharedPtr<const FUIStyleSheet>& Sheet : Sheets)
         {
-            const auto IsActive = [&](int16 Media) { return Media < 0 || ActiveMedia[FirstMedia + Media]; };
+            const auto IsActive = [&](int16 Rule) { return Rule < 0 || ActiveMedia[FirstMedia + Rule]; };
             for (const FUIStyleRule& Rule : Sheet->Rules)
             {
                 if (IsActive(Rule.Media))
@@ -941,49 +1043,77 @@ namespace Lumina
             for (int32 Index = 0; Index < Selector.Compounds.Num(); ++Index)
             {
                 const FUICompound& Compound = Selector.Compounds[Index];
-                bSiblingRules |= !Compound.Structure.IsEmpty() || (Index + 1 < Selector.Compounds.Num()
+                bSiblingRules |= LooksAround(Compound) || (Index + 1 < Selector.Compounds.Num()
                     && (Compound.Left == EUICombinator::NextSibling || Compound.Left == EUICombinator::SubsequentSibling));
-                if (Index == 0)
+                Index == 0 ? GatherInnerReach(Compound) : GatherReach(Compound);
+            }
+        }
+    }
+
+    void FUIStyleSet::GatherInnerReach(const FUICompound& Subject)
+    {
+        for (const FUIStructureTest& Test : Subject.Structure)
+        {
+            for (int32 Index = 0; Test.Selectors && Index < Test.Selectors->Num(); ++Index)
+            {
+                const auto& Compounds = (*Test.Selectors)[Index].Compounds;
+                GatherInnerReach(Compounds[0]);
+                for (int32 Outer = 1; Outer < Compounds.Num(); ++Outer)
                 {
-                    continue;
-                }
-                ReachingPseudo |= Compound.Pseudo;
-                if (!Compound.Id.IsNone())
-                {
-                    Reaching.Add(Compound.Id);
-                }
-                for (FName Class : Compound.Classes)
-                {
-                    Reaching.Add(Class);
-                }
-                for (const FUIAttributeTest& Test : Compound.Attributes)
-                {
-                    Reaching.Add(Test.Name);
+                    GatherReach(Compounds[Outer]);
                 }
             }
         }
     }
 
-    void FUIStyleSet::GatherMedia(const FUIUnits& Units, TVector<bool>& Out) const
+    void FUIStyleSet::GatherReach(const FUICompound& Compound)
+    {
+        ReachingPseudo |= Compound.Pseudo;
+        if (!Compound.Id.IsNone())
+        {
+            Reaching.Add(Compound.Id);
+        }
+        for (FName Class : Compound.Classes)
+        {
+            Reaching.Add(Class);
+        }
+        for (const FUIAttributeTest& Test : Compound.Attributes)
+        {
+            Reaching.Add(Test.Name);
+        }
+        for (const FUIStructureTest& Test : Compound.Structure)
+        {
+            for (int32 Index = 0; Test.Selectors && Index < Test.Selectors->Num(); ++Index)
+            {
+                for (const FUICompound& Inside : (*Test.Selectors)[Index].Compounds)
+                {
+                    GatherReach(Inside);
+                }
+            }
+        }
+    }
+
+    void FUIStyleSet::GatherMedia(const FUIMedia& Media, TVector<bool>& Out) const
     {
         for (const TSharedPtr<const FUIStyleSheet>& Sheet : Sheets)
         {
+            const int32 First = Out.Num();
             for (const FUIMediaRule& Rule : Sheet->Media)
             {
-                Out.Add(Rule.Matches(Units));
+                Out.Add((Rule.Outer < 0 || Out[First + Rule.Outer]) && Rule.Matches(Media));
             }
         }
     }
 
-    bool FUIStyleSet::Fits(TSpan<const TSharedPtr<const FUIStyleSheet>> OtherSheets, const FUIUnits& Units) const
+    bool FUIStyleSet::Fits(TSpan<const TSharedPtr<const FUIStyleSheet>> OtherSheets, const FUIMedia& Media) const
     {
         if (!Algo::Equal(Sheets, OtherSheets))
         {
             return false;
         }
-        TVector<bool> Media;
-        GatherMedia(Units, Media);
-        return Media == ActiveMedia;
+        TVector<bool> Active;
+        GatherMedia(Media, Active);
+        return Active == ActiveMedia;
     }
 
     TSharedPtr<const FUIStyleDefinition> FUIStyleSet::Match(const FUIElement& Element) const
@@ -1050,15 +1180,22 @@ namespace Lumina
         {
             for (const FUIPropertyDecl& Decl : *Rules[int32(Rank)].Decls)
             {
+                Definition->bPending |= Decl.Value.Unit == EUIUnit::Pending && !Decl.IsVariable();
+                Definition->bImportant |= Decl.bImportant;
+                if (Decl.IsVariable())
+                {
+                    Definition->Variables.Add(Decl);
+                    continue;
+                }
                 int16& Slot = Slots[uint32(Decl.Prop)];
                 if (Slot < 0)
                 {
                     Slot = int16(Definition->Decls.Num());
                     Definition->Decls.Add(Decl);
                 }
-                else
+                else if (Decl.bImportant || !Definition->Decls[Slot].bImportant)
                 {
-                    Definition->Decls[Slot].Value = Decl.Value;
+                    Definition->Decls[Slot] = Decl;
                 }
             }
         }

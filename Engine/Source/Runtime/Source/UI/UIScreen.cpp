@@ -128,6 +128,11 @@ namespace Lumina
             Data.MouseButton = Sent.Button;
             Data.KeyIdentifier = int32(Sent.Key);
             Data.Modifiers = Sent.Modifiers;
+            Data.Text = *Sent.Text;
+            Data.TextLen = Sent.Text.Len();
+            Data.DraggedElement = { Sent.Dragged ? Sent.Dragged->Handle : 0 };
+            Data.WheelX = Sent.Wheel.x;
+            Data.WheelY = Sent.Wheel.y;
             Delegate->Broadcast(Data);
         }, false, CustomName);
         Listeners.FindOrAdd(Listener) = Move(Delegate);

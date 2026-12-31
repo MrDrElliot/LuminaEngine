@@ -50,7 +50,8 @@ namespace Lumina
     LE_REGISTER_LAYOUT("FUIArg",       FUIArg);
     LE_REGISTER_LAYOUT("FUIDataSet",   FUIDataSet);
     LE_REGISTER_LAYOUT("FUIDataEvent", FUIDataEvent);
-    LE_REGISTER_LAYOUT_FIELDS("FUIEventData", FUIEventData, Id, Phase, CurrentElement, TargetElement, MouseX, MouseY, MouseButton, KeyIdentifier, Modifiers, Pad);
+    LE_REGISTER_LAYOUT("FUIFunctionCall", FUIFunctionCall);
+    LE_REGISTER_LAYOUT_FIELDS("FUIEventData", FUIEventData, Id, Phase, CurrentElement, TargetElement, MouseX, MouseY, MouseButton, KeyIdentifier, Modifiers, TextLen, Text, DraggedElement, WheelX, WheelY);
     LE_REGISTER_LAYOUT("FIntVector2",  FIntVector2);
     LE_REGISTER_LAYOUT("FIntVector3",  FIntVector3);
 

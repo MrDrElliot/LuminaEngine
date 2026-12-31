@@ -10,7 +10,7 @@ namespace Lumina
     enum class EUIData : uint8 { None, Bool, Int, Number, Text };
 
     // One value on its way between a data model and a page.
-    struct FUIData
+    struct RUNTIME_API FUIData
     {
         FUIData() = default;
         explicit FUIData(bool Value) : Type(EUIData::Bool), Int(Value ? 1 : 0) {}
@@ -81,6 +81,8 @@ namespace Lumina
             virtual void Read(int32 Reference, TSpan<const int64> Computed, FUIData& Out) = 0;
             virtual void Write(int32 Reference, TSpan<const int64> Computed, const FUIData& Value) = 0;
             virtual void Run(FName Command, TSpan<const FUIData> Arguments) = 0;
+            // For a function that is not built in.
+            virtual void Call(FName Function, TSpan<const FUIData> Arguments, FUIData& Out) = 0;
         protected:
             ~IScope() = default;
         };
@@ -89,6 +91,8 @@ namespace Lumina
         NODISCARD RUNTIME_API static TSharedPtr<const FUIExpression> Parse(FStringView Text, EForm Form, FString& OutProblem);
         RUNTIME_API void Evaluate(IScope& Scope, FUIData& Out) const;
         NODISCARD TSpan<const FReference> GetReferences() const { return References; }
+        // The functions it needs that are not built in.
+        NODISCARD TSpan<const FName> GetFunctions() const { return Functions; }
         // True for a lone variable, which is the only thing a page can write back to.
         NODISCARD bool IsVariable() const { return Program.Num() == 1 && Program[0].Op == EOp::Read; }
 
@@ -102,7 +106,7 @@ namespace Lumina
             // Both keep the value they looked at when they jump.
             JumpIfFalse, JumpIfTrue,
             SkipIfFalse, Skip,
-            Lower, Upper, Format, Round,
+            Lower, Upper, Format, Round, Call,
         };
 
         struct FStep
@@ -118,5 +122,6 @@ namespace Lumina
         TVector<FUIData>    Literals;
         TVector<FReference> References;
         TVector<FName>      Commands;
+        TVector<FName>      Functions;
     };
 }

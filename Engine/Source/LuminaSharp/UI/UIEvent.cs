@@ -17,7 +17,11 @@ internal struct UIEventData
     public int MouseButton;
     public int KeyIdentifier;
     public int Modifiers;
-    public int Pad;
+    public int TextLen;
+    public IntPtr Text;
+    public Lumina.SUIElement DraggedElement;
+    public float WheelX;
+    public float WheelY;
 }
 
 // Mirrors Lumina::EUIEvent.
@@ -65,6 +69,20 @@ public readonly struct UIEvent
 
     // The same as a number.
     public int KeyIdentifier => Data.KeyIdentifier;
+
+    // What was typed, the new value of a control, the property that is done changing or what a custom event was sent with.
+    public string Text => Data.Text == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUTF8(Data.Text, Data.TextLen);
+
+    // In lines, for a scroll of the mouse wheel.
+    public float WheelX => Data.WheelX;
+
+    public float WheelY => Data.WheelY;
+
+    // What is being dragged, invalid outside of a drag.
+    public ref readonly UIElement Dragged => ref UIElement.Hold(new(World, Data.DraggedElement));
+
+    // What a named field was filled in with when a form is submitted, empty otherwise.
+    public string GetValue(string Field) => Lumina.UI.GetSubmittedValue(Data.TargetElement, Field);
 
     public bool Ctrl  => (Data.Modifiers & 0x1) != 0;
     public bool Shift => (Data.Modifiers & 0x2) != 0;

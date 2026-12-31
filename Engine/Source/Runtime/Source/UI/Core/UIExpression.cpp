@@ -586,7 +586,8 @@ namespace Lumina
                     return;
                 }
             }
-            Fail(Format("There is no function called '{}'", Called));
+            Out.Functions.Add(FName(Called));
+            Emit(EOp::Call, Out.Functions.Num() - 1, Count);
         }
 
         void Command()
@@ -604,10 +605,29 @@ namespace Lumina
                 Emit(EOp::Run, Out.Commands.Num() - 1, Count);
                 return;
             }
+            const int32 Start = At;
             int32 Computed = 0;
             const int32 Reference = Path(Root, Computed);
-            Need('=');
-            Expression();
+            struct FAssignment { char Sign; EOp Op; };
+            constexpr FAssignment kAssignments[] = { { '+', EOp::Add }, { '-', EOp::Subtract }, { '*', EOp::Multiply }, { '/', EOp::Divide } };
+            const FAssignment* Change = Algo::FindIf(kAssignments, [&](const FAssignment& Assignment) { return TakeBoth(Assignment.Sign, '='); });
+            if (Change == std::end(kAssignments))
+            {
+                Need('=');
+                Expression();
+            }
+            else
+            {
+                // Goes over the path once more to read what is there now.
+                const int32 Resume = At;
+                At = Start;
+                int32 ComputedAgain = 0;
+                const int32 Now = Path(Root, ComputedAgain);
+                Emit(EOp::Read, Now, ComputedAgain);
+                At = Resume;
+                Expression();
+                Emit(Change->Op);
+            }
             Emit(EOp::Write, Reference, Computed);
         }
 
@@ -711,6 +731,14 @@ namespace Lumina
                 Scope.Run(Commands[Step.Operand], TSpan<const FUIData>(Stack.GetData() + Stack.Num() - Step.Count, Step.Count));
                 Stack.SetNum(Stack.Num() - Step.Count);
                 continue;
+            case EOp::Call:
+            {
+                FUIData Answer;
+                Scope.Call(Functions[Step.Operand], TSpan<const FUIData>(Stack.GetData() + Stack.Num() - Step.Count, Step.Count), Answer);
+                Stack.SetNum(Stack.Num() - Step.Count);
+                Stack.Add(Move(Answer));
+                continue;
+            }
             case EOp::Skip:
                 At = Step.Operand - 1;
                 continue;

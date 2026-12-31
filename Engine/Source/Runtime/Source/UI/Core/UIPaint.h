@@ -36,6 +36,8 @@ namespace Lumina
     {
         TVector<FUIQuad>  Quads;
         TVector<FVector4> Extras;
+        // Different every time the element is painted.
+        uint64            Version = 0;
         // The last quads are what the mask image of the element looks like.
         int32             NumMasks = 0;
         // Everything the other quads cover, as left, top, right and bottom.

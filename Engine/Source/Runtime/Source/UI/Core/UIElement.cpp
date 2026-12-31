@@ -75,14 +75,14 @@ namespace Lumina
             FUIStyleSheet::ParseInline(Value, File, After, Context.Problems);
             for (const FUIPropertyDecl& Decl : Before)
             {
-                if (!After.ContainsByPredicate([&](const FUIPropertyDecl& Other) { return Other.Prop == Decl.Prop; }))
+                if (!After.ContainsByPredicate([&](const FUIPropertyDecl& Other) { return Other.SetsSame(Decl); }))
                 {
-                    RemoveProperty(Decl.Prop);
+                    RemoveProperty(Decl);
                 }
             }
             for (const FUIPropertyDecl& Decl : After)
             {
-                SetProperty(Decl.Prop, Decl.Value);
+                SetProperty(Decl);
             }
         }
         DirtyMatch();
@@ -168,25 +168,46 @@ namespace Lumina
     const FUIValue* FUIElement::FindProperty(EUIProp Prop) const
     {
         const int32 Index = Inline.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; });
-        return Index >= 0 ? &Inline[Index].Value : Definition ? Definition->Find(Prop) : nullptr;
+        const FUIPropertyDecl* Decl = Index >= 0 ? &Inline[Index] : Applied ? Applied->Find(Prop) : nullptr;
+        return Decl ? &Decl->Value : nullptr;
     }
 
-    void FUIElement::SetProperty(EUIProp Prop, const FUIValue& Value)
+    void FUIElement::SetProperty(const FUIPropertyDecl& Decl)
     {
-        const int32 Index = Inline.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; });
+        const int32 Index = Inline.IndexOfByPredicate([&](const FUIPropertyDecl& Other) { return Other.SetsSame(Decl); });
         if (Index >= 0)
         {
-            if (Inline[Index].Value == Value)
+            if (Inline[Index].Value == Decl.Value && Inline[Index].bImportant == Decl.bImportant)
             {
                 return;
             }
-            Inline[Index].Value = Value;
+            Inline[Index] = Decl;
         }
         else
         {
-            Inline.Add({ Prop, Value });
+            Inline.Add(Decl);
         }
         DirtyCompute();
+    }
+
+    FString FUIElement::ReadProperty(FStringView Name) const
+    {
+        if (Name.StartsWith("--"))
+        {
+            const FString* Value = Variables ? Variables->Find(FName(Name)) : nullptr;
+            return Value ? *Value : FString();
+        }
+        TVector<EUIProp> Props;
+        FString Out;
+        if (UIStyle::ExpandProperty(Name, Props))
+        {
+            for (const EUIProp Prop : Props)
+            {
+                Out.Append(Out.IsEmpty() ? "" : " ");
+                Out.Append(UIStyle::ToText(Prop, UIStyle::Read(Style, Prop)));
+            }
+        }
+        return Out;
     }
 
     bool FUIElement::SetProperty(FStringView Name, FStringView Value)
@@ -198,14 +219,14 @@ namespace Lumina
         }
         for (const FUIPropertyDecl& Decl : Decls)
         {
-            SetProperty(Decl.Prop, Decl.Value);
+            SetProperty(Decl);
         }
         return true;
     }
 
-    void FUIElement::RemoveProperty(EUIProp Prop)
+    void FUIElement::RemoveProperty(const FUIPropertyDecl& Decl)
     {
-        if (Inline.RemoveAll([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; }) > 0)
+        if (Inline.RemoveAll([&](const FUIPropertyDecl& Other) { return Other.SetsSame(Decl); }) > 0)
         {
             DirtyCompute();
         }
@@ -213,6 +234,13 @@ namespace Lumina
 
     bool FUIElement::RemoveProperty(FStringView Name)
     {
+        if (Name.StartsWith("--"))
+        {
+            FUIPropertyDecl Decl;
+            Decl.Value.Text = FName(Name);
+            RemoveProperty(Decl);
+            return true;
+        }
         TVector<EUIProp> Props;
         if (!UIStyle::ExpandProperty(Name, Props))
         {
@@ -245,6 +273,18 @@ namespace Lumina
         }
     }
 
+    FUIElement* FUIElement::InsertMarkup(FStringView Markup, FUIElement* Before)
+    {
+        const TSharedPtr<const FUIMarkup> Parsed = FUIMarkup::ParseFragment(Markup, Document ? Document->Path : FName(), Context.Problems);
+        FUIElement* First = nullptr;
+        for (const FUIMarkupNode& Node : Parsed->Body.Children)
+        {
+            FUIElement* Added = Context.Build(*this, Node, Parsed, Before);
+            First = !First && Added && !Added->bText ? Added : First;
+        }
+        return First;
+    }
+
     FString FUIElement::InnerMarkup() const
     {
         FString Out;
@@ -265,13 +305,14 @@ namespace Lumina
             Out.Append(UIMarkup::Encode(Text));
             return;
         }
+        const FString Name = UIMarkup::LowerName(Tag);
         Out.AppendChar('<');
-        Out.Append(*Tag);
+        Out.Append(Name);
         for (const FUIAttribute& Entry : Attributes)
         {
             if (Entry.Name != Context.Resources.Names.Class)
             {
-                Out.Append(Format(" {}=\"{}\"", Entry.Name, UIMarkup::Encode(Entry.Value)));
+                Out.Append(Format(" {}=\"{}\"", UIMarkup::LowerName(Entry.Name), UIMarkup::Encode(Entry.Value)));
             }
         }
         if (!Classes.IsEmpty())
@@ -290,7 +331,7 @@ namespace Lumina
             Out.Append(" />");
             return;
         }
-        Out.Append(Format(">{}</{}>", Inside, Tag));
+        Out.Append(Format(">{}</{}>", Inside, Name));
     }
 
     void FUIElement::InsertChild(FUIElement* Child, FUIElement* Before)
@@ -408,23 +449,35 @@ namespace Lumina
         return Found;
     }
 
-    FUIElement* FUIElement::Query(FStringView Selectors)
+    void FUIElement::QueryEach(FStringView Selectors, TFunctionRef<bool(FUIElement& Found)> Function)
     {
         TVector<FUISelector> Parsed;
         if (!FUIStyleSheet::ParseSelectors(Selectors, Parsed))
         {
             Context.Problems.Add({ false, Format("Query selector '{}' is empty or malformed", Selectors) });
-            return nullptr;
+            return;
         }
-        FUIElement* Found = nullptr;
+        bool bGoesOn = true;
         ForEachBelow([&](FUIElement& Element)
         {
-            if (!Found && &Element != this && !Element.bText && Algo::AnyOf(Parsed, [&](const FUISelector& Selector) { return Selector.Matches(Element, this); }))
+            if (bGoesOn && &Element != this && !Element.bText && Algo::AnyOf(Parsed, [&](const FUISelector& Selector) { return Selector.Matches(Element, this); }))
             {
-                Found = &Element;
+                bGoesOn = Function(Element);
             }
         });
-        return Found;
+    }
+
+    FUIElement* FUIElement::Query(FStringView Selectors)
+    {
+        FUIElement* First = nullptr;
+        QueryEach(Selectors, [&](FUIElement& Found) { First = &Found; return false; });
+        return First;
+    }
+
+    bool FUIElement::Matches(FStringView Selectors) const
+    {
+        TVector<FUISelector> Parsed;
+        return FUIStyleSheet::ParseSelectors(Selectors, Parsed) && Algo::AnyOf(Parsed, [&](const FUISelector& Selector) { return Selector.Matches(*this); });
     }
 
     bool FUIElement::IsInside(const FUIElement* Ancestor) const
@@ -543,16 +596,18 @@ namespace Lumina
         }
     }
 
-    void FUIElement::ScrollIntoView()
+    void FUIElement::ScrollIntoView(EUIScrollTo Down, EUIScrollTo Across, bool bSmooth)
     {
         const FVector2 Extent = Box.BorderSize();
-        const auto Nearest = [](float Start, float End)
+        const auto Distance = [](EUIScrollTo Place, float Start, float End)
         {
-            if (Start >= 0.0f && End <= 0.0f)
+            switch (Place)
             {
-                return 0.0f;
+            case EUIScrollTo::Start:  return Start;
+            case EUIScrollTo::Center: return 0.5f * (Start + End);
+            case EUIScrollTo::End:    return End;
+            default:                  return Start >= 0.0f && End <= 0.0f ? 0.0f : Math::Abs(Start) < Math::Abs(End) ? Start : End;
             }
-            return Math::Abs(Start) < Math::Abs(End) ? Start : End;
         };
         for (FUIElement* Outer = Parent; Outer; Outer = Outer->Parent)
         {
@@ -561,8 +616,14 @@ namespace Lumina
             const FVector2 Client = Outer->ClientSize();
             const FVector2 Start = Absolute - Outer->Absolute - Outer->Box.PaddingOffset();
             const FVector2 End = Start + Extent - Client;
-            const FVector2 Delta(bX ? Nearest(Start.x, End.x) : 0.0f, bY ? Nearest(Start.y, End.y) : 0.0f);
-            if (Delta.x != 0.0f || Delta.y != 0.0f)
+            const FVector2 Delta(bX ? Distance(Across, Start.x, End.x) : 0.0f, bY ? Distance(Down, Start.y, End.y) : 0.0f);
+            if ((Delta.x != 0.0f || Delta.y != 0.0f) && bSmooth)
+            {
+                // Only one element can glide at a time, and the rest of the way is done at once.
+                Context.ScrollBy(*Outer, Delta);
+                bSmooth = false;
+            }
+            else if (Delta.x != 0.0f || Delta.y != 0.0f)
             {
                 Outer->ScrollTo(Outer->ScrollOffset + Delta);
                 Context.UpdateDocument(*Document);

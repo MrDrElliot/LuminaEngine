@@ -7,7 +7,9 @@
 #include "GUID/GUID.h"
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
+#include "Platform/Time/PlatformTime.h"
 #include "ScriptTestUtil.h"
+#include "UI/Core/UIExpression.h"
 #include "UI/UILibrary.h"
 #include "UI/UIManager.h"
 #include "World/Subsystems/UISubsystem.h"
@@ -61,6 +63,24 @@ namespace
         }
 
         void Tick() { Engine.GetUserInterface()->TickWorld(*World); }
+
+        // Pages move by the clock on the wall.
+        template<typename TDone>
+        bool TickUntil(TDone&& Done, double Longest = 3.0)
+        {
+            for (const double End = PlatformTime::Seconds() + Longest; PlatformTime::Seconds() < End;)
+            {
+                Tick();
+                if (Done())
+                {
+                    return true;
+                }
+                PlatformTime::Sleep(0.001);
+            }
+            return false;
+        }
+
+        static FString StyleOf(const SUIDocument& Document, const char* Id, const char* Name) { return UI::GetProperty(UI::GetElementById(Document, Id), Name); }
 
         void Press(EKey Key, bool bControl = false, bool bShift = false)
         {
@@ -464,4 +484,237 @@ TEST_F(UIPages, APadPressesWhatAMouseWould)
     Registry.BeginFrame(1.0 / 60.0);
     Registry.EndFrame();
     Registry.SetGameInputFocused(bWasFocused);
+}
+
+TEST_F(UIPages, VariablesReachWhatIsInsideAndFallBack)
+{
+    const SUIDocument Document = Show(
+        "<div id='outer'><p id='inner'>a</p></div><p id='plain'>b</p><p id='own' style='--gap: 7px'>c</p>",
+        ":root { --gap: 10px; --tint: #ff0000; --twice: var(--gap) var(--gap); --loop: var(--pool); --pool: var(--loop); }"
+        "#outer { --gap: 24px; } p { margin: var(--twice); color: var(--tint); padding-left: var(--nothing, 3px); padding-right: var(--loop, 5px); width: var(--nothing); }");
+    EXPECT_EQ(StyleOf(Document, "plain", "margin-left"), FString("10px"));
+    EXPECT_EQ(StyleOf(Document, "inner", "margin-left"), FString("10px")) << "a variable is worked out where it is written";
+    EXPECT_EQ(StyleOf(Document, "inner", "--gap"), FString("24px"));
+    EXPECT_EQ(StyleOf(Document, "own", "--gap"), FString("7px"));
+    EXPECT_EQ(StyleOf(Document, "plain", "color"), FString("#ff0000"));
+    EXPECT_EQ(StyleOf(Document, "plain", "padding-left"), FString("3px"));
+    EXPECT_EQ(StyleOf(Document, "plain", "padding-right"), FString("5px")) << "variables that need each other have no value";
+    EXPECT_EQ(StyleOf(Document, "plain", "width"), FString("auto"));
+
+    UI::SetProperty(UI::GetDocumentRoot(Document), "--tint", "#00ff00");
+    EXPECT_EQ(StyleOf(Document, "inner", "color"), FString("#00ff00"));
+    UI::RemoveProperty(UI::GetDocumentRoot(Document), "--tint");
+    EXPECT_EQ(StyleOf(Document, "inner", "color"), FString("#ff0000"));
+}
+
+TEST_F(UIPages, ImportantAndSharedKeywordsDecideWhichValueWins)
+{
+    const SUIDocument Document = Show(
+        "<div id='outer'><p id='a' class='loud' style='width: 5px; height: 5px'>a</p><p id='b'>b</p></div>",
+        "#outer { color: #102030; width: 300px; } p { width: 50px; color: #ffffff; } .loud { width: 80px !important; height: 9px; }"
+        "#b { width: inherit; color: unset; margin-left: 4px; margin-left: initial; }");
+    EXPECT_EQ(StyleOf(Document, "a", "width"), FString("80px"));
+    EXPECT_EQ(StyleOf(Document, "a", "height"), FString("5px"));
+    EXPECT_EQ(StyleOf(Document, "b", "width"), FString("300px"));
+    EXPECT_EQ(StyleOf(Document, "b", "color"), FString("#102030"));
+    EXPECT_EQ(StyleOf(Document, "b", "margin-left"), FString("0px"));
+}
+
+TEST_F(UIPages, SizesCanBeCalculated)
+{
+    const SUIDocument Document = Show(
+        "<div id='outer'><div id='a'></div><div id='b'></div><div id='c'></div><div id='d'></div></div>",
+        "div { display: block; height: 10px; } #outer { --half: calc(50% - 20px); width: 400px; }"
+        "#a { width: calc(100% - 2 * (30px + 10px)); } #b { width: min(75%, 200px); } #c { width: clamp(100px, 5%, 300px); } #d { width: max(var(--half), 1px); margin-left: calc(3 * 4px); }");
+    const auto Width = [&](const char* Id) { return UI::GetElementBox(UI::GetElementById(Document, Id)).z; };
+    EXPECT_EQ(Width("a"), 320.0f);
+    EXPECT_EQ(Width("b"), 200.0f);
+    EXPECT_EQ(Width("c"), 100.0f);
+    EXPECT_EQ(Width("d"), 180.0f);
+    EXPECT_EQ(UI::GetElementBox(UI::GetElementById(Document, "d")).x, 12.0f);
+}
+
+TEST_F(UIPages, ColorsFollowTheTextAndMix)
+{
+    const SUIDocument Document = Show("<p id='a'>a</p>",
+        "p { color: #336699; border: 2px currentcolor; background-color: color-mix(in srgb, #ff0000, #0000ff); image-color: lab(100% 0 0); }"
+        "p.on { color: #ffffff; }");
+    EXPECT_EQ(StyleOf(Document, "a", "border-top-color"), FString("#336699"));
+    EXPECT_EQ(StyleOf(Document, "a", "background-color"), FString("#800080"));
+    EXPECT_EQ(StyleOf(Document, "a", "image-color"), FString("#ffffff"));
+    UI::SetClass(UI::GetElementById(Document, "a"), "on", true);
+    EXPECT_EQ(StyleOf(Document, "a", "border-top-color"), FString("#ffffff"));
+}
+
+TEST_F(UIPages, SelectorsInsideOfSelectorsNoticeChanges)
+{
+    const SUIDocument Document = Show("<div id='outer'><p id='a' class='x'>a</p><p id='b'>b</p></div><p id='c' class='1st'>c</p>",
+        "p { width: 1px; } :is(.open, .wide) :is(p, span) { width: 2px; } p:not(.shut p, .x) { height: 3px; } :where(#a) { width: 9px; } .\\31 st { width: 4px; }");
+    EXPECT_EQ(StyleOf(Document, "a", "width"), FString("1px")) << ":where counts for nothing";
+    EXPECT_EQ(StyleOf(Document, "b", "height"), FString("3px"));
+    EXPECT_EQ(StyleOf(Document, "c", "width"), FString("4px"));
+    UI::SetClass(UI::GetElementById(Document, "outer"), "wide", true);
+    EXPECT_EQ(StyleOf(Document, "b", "width"), FString("2px"));
+    UI::SetClass(UI::GetElementById(Document, "outer"), "shut", true);
+    EXPECT_EQ(StyleOf(Document, "b", "height"), FString("auto"));
+}
+
+TEST_F(UIPages, ThemesAndNestedMediaTurnRulesOn)
+{
+    const SUIDocument Document = Show("<p id='a'>a</p>",
+        "p { width: 1px; height: 1px; } @media (theme: Dark) { p { width: 2px; } @media (min-width: 100px) { p { height: 2px; } } }"
+        "@media (max-width: 10px) or (min-height: 100px) { p { margin-left: 5px; } } @media (max-width: 10px), (orientation: landscape) { p { margin-right: 6px; } }");
+    EXPECT_EQ(StyleOf(Document, "a", "width"), FString("1px"));
+    EXPECT_EQ(StyleOf(Document, "a", "margin-left"), FString("5px"));
+    EXPECT_EQ(StyleOf(Document, "a", "margin-right"), FString("6px"));
+    Subsystem->SetTheme("dark", true);
+    EXPECT_TRUE(Subsystem->IsThemeActive("Dark"));
+    Tick();
+    EXPECT_EQ(StyleOf(Document, "a", "width"), FString("2px"));
+    EXPECT_EQ(StyleOf(Document, "a", "height"), FString("2px"));
+    Subsystem->SetTheme("Dark", false);
+    Tick();
+    EXPECT_EQ(StyleOf(Document, "a", "width"), FString("1px"));
+}
+
+TEST_F(UIPages, ElementsCanBeFoundMadeMovedAndRemoved)
+{
+    const SUIDocument Document = Show("<div id='list' class='box'><p>one</p><p class='mid'>two</p><p>three</p></div><div id='other'></div>");
+    const SUIElement List = UI::GetElementById(Document, "list");
+    const SUIElement Other = UI::GetElementById(Document, "other");
+    const TVector<SUIElement> All = UI::QuerySelectorAll(List, "p");
+    ASSERT_EQ(All.Num(), 3);
+    EXPECT_EQ(UI::GetChildElements(List).Num(), 3);
+    EXPECT_EQ(UI::GetNextElement(All[0]).Handle, All[1].Handle);
+    EXPECT_EQ(UI::GetPreviousElement(All[2]).Handle, All[1].Handle);
+    EXPECT_EQ(UI::GetPreviousElement(All[0]).Handle, 0u);
+    EXPECT_EQ(UI::GetParentElement(All[1]).Handle, List.Handle);
+    EXPECT_EQ(UI::FindClosest(All[1], ".box").Handle, List.Handle);
+    EXPECT_TRUE(UI::MatchesSelector(All[1], "div > .mid"));
+    EXPECT_TRUE(UI::IsElementInside(All[1], List));
+    EXPECT_FALSE(UI::IsElementInside(List, All[1]));
+    EXPECT_EQ(UI::GetElementTag(All[1]), FString("p"));
+    EXPECT_EQ(UI::GetElementDocument(All[1]).Handle, Document.Handle);
+    EXPECT_EQ(UI::GetOuterRml(All[1]), FString("<p class=\"mid\">two</p>"));
+
+    const SUIElement Added = UI::InsertRml(List, "<p id='new'>new</p><p>newer</p>", All[1]);
+    EXPECT_EQ(UI::GetAttribute(Added, "id"), FString("new"));
+    EXPECT_EQ(UI::GetPreviousElement(Added).Handle, All[0].Handle);
+    EXPECT_EQ(UI::GetNextElement(UI::GetNextElement(Added)).Handle, All[1].Handle);
+
+    UI::MoveElement(All[2], List, All[0]);
+    EXPECT_EQ(UI::GetChildElements(List)[0].Handle, All[2].Handle);
+    UI::MoveElement(List, All[0], {});
+    EXPECT_EQ(UI::GetParentElement(All[0]).Handle, List.Handle) << "nothing can go inside of itself";
+    UI::MoveElement(All[1], Other, {});
+    EXPECT_EQ(UI::GetInnerRml(Other), FString("<p class=\"mid\">two</p>"));
+    const SUIElement Copy = UI::CloneElement(All[1], Other);
+    EXPECT_EQ(UI::GetInnerRml(Copy), FString("two"));
+    UI::RemoveElement(All[1]);
+    EXPECT_EQ(UI::GetChildElements(Other).Num(), 1);
+    EXPECT_EQ(UI::GetElementTag(All[1]), FString());
+
+    const SUIElement Field = UI::CreateElement(Other, "input");
+    UI::SetElementValue(Field, "typed");
+    EXPECT_EQ(UI::GetElementValue(Field), FString("typed"));
+    Tick();
+}
+
+TEST_F(UIPages, AFormHandsInEveryNamedField)
+{
+    const SUIDocument Document = Show(
+        "<form id='form'><input name='who' type='text' value='Ann'/><input name='pet' type='checkbox' value='cat' checked/><input name='pet' type='checkbox' value='dog'/>"
+        "<input name='pet' type='checkbox' value='owl' checked/><input name='off' value='x' disabled/><select name='size'><option value='s'>S</option><option value='m' selected>M</option></select>"
+        "<button id='send' type='submit' name='way' value='post'>Send</button><button type='submit' name='way' value='drop'>Drop</button></form>");
+    const SUIElement Form = UI::GetElementById(Document, "form");
+    FString Seen;
+    Subsystem->AddEventHandler(Form, "submit", [&](const FUIEvent& Event)
+    {
+        for (const char* Field : { "who", "pet", "off", "size", "way" })
+        {
+            Seen.Append(Format("{}={};", Field, UI::GetSubmittedValue(Event.Target, Field)));
+        }
+    });
+    UI::ClickElement(UI::GetElementById(Document, "send"));
+    EXPECT_EQ(Seen, FString("who=Ann;pet=cat, owl;off=;size=m;way=post;"));
+    EXPECT_EQ(UI::GetSubmittedValue(Form, "who"), FString()) << "only while the event is on its way";
+}
+
+TEST_F(UIPages, EventsCarryWhatHappened)
+{
+    const SUIDocument Document = Show("<div id='outer'><input id='field' type='text' value='a'/></div>");
+    const SUIElement Outer = UI::GetElementById(Document, "outer");
+    FString Changed;
+    FString Said;
+    Subsystem->AddEventHandler(Outer, "change", [&](const FUIEvent& Event) { Changed = Event.Text; });
+    Subsystem->AddEventHandler(Outer, "news", [&](const FUIEvent& Event) { Said = Event.Text; });
+    UI::FocusElement(UI::GetElementById(Document, "field"));
+    Type("b");
+    EXPECT_TRUE(Changed == "ab" || Changed == "ba");
+    UI::SendEvent(UI::GetElementById(Document, "field"), "news", "rain");
+    EXPECT_EQ(Said, FString("rain"));
+}
+
+TEST_F(UIPages, CodeCanMoveAPropertyAndLeaveItThere)
+{
+    const SUIDocument Document = Show("<div id='outer'><div id='a'></div></div>", "div { display: block; height: 10px; } #outer { width: 1000px; } #a { width: 100px; }");
+    const SUIElement Target = UI::GetElementById(Document, "a");
+    UI::AnimateProperty(Target, "width", "300px", 0.04f, "cubic-in-out");
+    UI::AddAnimationKey(Target, "width", "50%", 0.04f, "");
+    EXPECT_TRUE(TickUntil([&] { const float Width = UI::GetElementBox(Target).z; return Width > 100.0f && Width < 500.0f; }));
+    EXPECT_TRUE(TickUntil([&] { return UI::GetElementBox(Target).z == 500.0f; }));
+    Tick();
+    EXPECT_EQ(StyleOf(Document, "a", "width"), FString("50%"));
+}
+
+TEST_F(UIPages, CodeCanScroll)
+{
+    const SUIDocument Document = Show("<div id='box'><div class='row'></div><div id='mid' class='row'></div><div class='row'></div><div id='last' class='row'></div></div>",
+        "div { display: block; } #box { width: 100px; height: 100px; overflow: hidden scroll; } .row { height: 80px; }");
+    const SUIElement Box = UI::GetElementById(Document, "box");
+    EXPECT_EQ(UI::GetScrollRange(Box).y, 220.0f);
+    UI::ScrollElementTo(Box, FVector2(0.0f, 1000.0f));
+    EXPECT_EQ(UI::GetScrollOffset(Box).y, 220.0f);
+    UI::ScrollIntoView(UI::GetElementById(Document, "mid"), EUIScrollTo::Start);
+    EXPECT_EQ(UI::GetScrollOffset(Box).y, 80.0f);
+    UI::ScrollIntoView(UI::GetElementById(Document, "mid"), EUIScrollTo::Center);
+    EXPECT_EQ(UI::GetScrollOffset(Box).y, 70.0f);
+    UI::ScrollIntoView(UI::GetElementById(Document, "last"));
+    EXPECT_EQ(UI::GetScrollOffset(Box).y, 220.0f);
+    UI::ScrollElementTo(Box, FVector2(0.0f, 0.0f), true);
+    EXPECT_GT(UI::GetScrollOffset(Box).y, 0.0f);
+    EXPECT_TRUE(TickUntil([&] { return UI::GetScrollOffset(Box).y == 0.0f; }));
+}
+
+TEST_F(UIPages, PagesCallFunctionsAndRunCommandsFromPlainListeners)
+{
+    Subsystem->AddFunction("money", [](TSpan<const FUIData> Arguments) { return FUIData(Format("{} rub", Arguments[0].AsText())); });
+    const SUIDataModel Model = Subsystem->CreateDataModel("till", {}, {});
+    const int32 Price = UI::BindScalar(Model, "Price", EUIVarType::Int);
+    UI::SetNumber(Model, Price, 5.0);
+    const SUIDocument Document = Show(
+        "<div data-model='till'><p id='piped'>{{ Price | money }}</p><p id='called'>{{ money(Price + 1) }}</p><button id='up' onclick='Price += 1'>Up</button>"
+        "<tabset id='tabs' data-value='Price'><tab>a</tab><panel>A</panel><tab>b</tab><panel>B</panel></tabset></div>");
+    const auto Inner = [&](const char* Id) { return UI::GetInnerRml(UI::GetElementById(Document, Id)); };
+    EXPECT_EQ(Inner("piped"), FString("5 rub"));
+    EXPECT_EQ(Inner("called"), FString("6 rub"));
+    UI::ClickElement(UI::GetElementById(Document, "up"));
+    Tick();
+    EXPECT_EQ(Inner("piped"), FString("6 rub"));
+    UI::SetElementValue(UI::GetElementById(Document, "tabs"), "1");
+    Tick();
+    EXPECT_EQ(Inner("piped"), FString("1 rub")) << "a tabset tells the model which tab is up";
+}
+
+TEST_F(UIPages, ARoundBarCutsASliceOutOfItsFill)
+{
+    const SUIDocument Document = Show("<progress id='bar' value='0.25' direction='clockwise' start-edge='right'></progress>", "progress { display: block; width: 100px; height: 100px; }");
+    const SUIElement Bar = UI::GetElementById(Document, "bar");
+    const SUIElement Fill = UI::QuerySelector(Bar, "fill");
+    ASSERT_NE(Fill.Handle, 0u);
+    EXPECT_EQ(UI::GetElementBox(Fill).z, 100.0f);
+    EXPECT_TRUE(UI::GetProperty(Fill, "mask-image").Contains("from 90deg"));
+    UI::SetElementValue(Bar, "1");
+    Tick();
+    EXPECT_FALSE(UI::GetProperty(Fill, "mask-image").Contains("conic")) << "a full one is whole";
 }

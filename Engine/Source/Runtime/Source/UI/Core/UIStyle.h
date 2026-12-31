@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Containers/Function.h"
+#include "Containers/HashTable.h"
 #include "Containers/Name.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
@@ -53,11 +55,11 @@ namespace Lumina
     X(BorderRightColor,     "border-right-color",       Color, "", "black", None) \
     X(BorderBottomColor,    "border-bottom-color",      Color, "", "black", None) \
     X(BorderLeftColor,      "border-left-color",        Color, "", "black", None) \
-    X(BorderTopLeftRadius,  "border-top-left-radius",   Length, "", "0px", None) \
-    X(BorderTopRightRadius, "border-top-right-radius",  Length, "", "0px", None) \
-    X(BorderBottomRightRadius, "border-bottom-right-radius", Length, "", "0px", None) \
-    X(BorderBottomLeftRadius, "border-bottom-left-radius", Length, "", "0px", None) \
-    X(Display,              "display",                  Keyword, "none,block,inline,inline-block,flow-root,flex,inline-flex,table,inline-table,table-row,table-row-group,table-column,table-column-group,table-cell", "inline", Layout) \
+    X(BorderTopLeftRadius,  "border-top-left-radius",   LengthPercent, "", "0px", None) \
+    X(BorderTopRightRadius, "border-top-right-radius",  LengthPercent, "", "0px", None) \
+    X(BorderBottomRightRadius, "border-bottom-right-radius", LengthPercent, "", "0px", None) \
+    X(BorderBottomLeftRadius, "border-bottom-left-radius", LengthPercent, "", "0px", None) \
+    X(Display,              "display",                  Keyword, "none,block,inline,inline-block,flow-root,flex,inline-flex,table,inline-table,table-row,table-row-group,table-column,table-column-group,table-cell,grid,inline-grid", "inline", Layout) \
     X(Position,             "position",                 Keyword, "static,relative,absolute,fixed", "static", Layout) \
     X(Top,                  "top",                      LengthPercent, "auto", "auto", Layout) \
     X(Right,                "right",                    LengthPercent, "auto", "auto", Layout) \
@@ -123,6 +125,7 @@ namespace Lumina
     X(FontEffect,           "font-effect",              FontEffect, "", "none", Inherited) \
     X(Filter,               "filter",                   Filter, "", "none", None) \
     X(BackdropFilter,       "backdrop-filter",          Filter, "", "none", None) \
+    X(MixBlendMode,         "mix-blend-mode",           Keyword, "normal,plus-lighter,multiply,screen", "normal", None) \
     X(BoxShadow,            "box-shadow",               BoxShadow, "", "none", None) \
     X(FillImage,            "fill-image",               String, "", "", None) \
     X(AlignContent,         "align-content",            Keyword, "flex-start,flex-end,center,space-between,space-around,space-evenly,stretch", "stretch", Layout) \
@@ -133,7 +136,24 @@ namespace Lumina
     X(FlexGrow,             "flex-grow",                Number, "", "0", Layout) \
     X(FlexShrink,           "flex-shrink",              Number, "", "1", Layout) \
     X(FlexWrap,             "flex-wrap",                Keyword, "nowrap,wrap,wrap-reverse", "nowrap", Layout) \
-    X(JustifyContent,       "justify-content",          Keyword, "flex-start,flex-end,center,space-between,space-around,space-evenly", "flex-start", Layout)
+    X(JustifyContent,       "justify-content",          Keyword, "flex-start,flex-end,center,space-between,space-around,space-evenly,stretch", "flex-start", Layout) \
+    X(JustifyItems,         "justify-items",            Keyword, "flex-start,flex-end,center,baseline,stretch", "stretch", Layout) \
+    X(JustifySelf,          "justify-self",             Keyword, "auto,flex-start,flex-end,center,baseline,stretch", "auto", Layout) \
+    X(Order,                "order",                    Number, "", "0", Layout) \
+    X(AspectRatio,          "aspect-ratio",             Ratio, "auto", "auto", Layout) \
+    X(OutlineWidth,         "outline-width",            Length, "", "0px", None) \
+    X(OutlineColor,         "outline-color",            Color, "", "currentcolor", None) \
+    X(OutlineOffset,        "outline-offset",           Length, "", "0px", None) \
+    X(GridTemplateColumns,  "grid-template-columns",    Tracks, "", "none", Layout) \
+    X(GridTemplateRows,     "grid-template-rows",       Tracks, "", "none", Layout) \
+    X(GridTemplateAreas,    "grid-template-areas",      Areas, "", "none", Layout) \
+    X(GridAutoColumns,      "grid-auto-columns",        Tracks, "", "none", Layout) \
+    X(GridAutoRows,         "grid-auto-rows",           Tracks, "", "none", Layout) \
+    X(GridAutoFlow,         "grid-auto-flow",           Keyword, "row,column,dense,row dense,column dense", "row", Layout) \
+    X(GridRowStart,         "grid-row-start",           GridLine, "auto", "auto", Layout) \
+    X(GridColumnStart,      "grid-column-start",        GridLine, "auto", "auto", Layout) \
+    X(GridRowEnd,           "grid-row-end",             GridLine, "auto", "auto", Layout) \
+    X(GridColumnEnd,        "grid-column-end",          GridLine, "auto", "auto", Layout)
 
     enum class EUIProp : uint8
     {
@@ -146,7 +166,7 @@ namespace Lumina
     inline constexpr uint32 kUIPropCount = uint32(EUIProp::Count);
 
     // The order of every enum below is the keyword order of its property in the table above.
-    enum class EUIDisplay : uint8 { None, Block, Inline, InlineBlock, FlowRoot, Flex, InlineFlex, Table, InlineTable, TableRow, TableRowGroup, TableColumn, TableColumnGroup, TableCell };
+    enum class EUIDisplay : uint8 { None, Block, Inline, InlineBlock, FlowRoot, Flex, InlineFlex, Table, InlineTable, TableRow, TableRowGroup, TableColumn, TableColumnGroup, TableCell, Grid, InlineGrid };
     enum class EUIPosition : uint8 { Static, Relative, Absolute, Fixed };
     enum class EUIFloat : uint8 { None, Left, Right };
     enum class EUIClear : uint8 { None, Left, Right, Both };
@@ -166,6 +186,7 @@ namespace Lumina
     enum class EUIDistribute : uint8 { FlexStart, FlexEnd, Center, SpaceBetween, SpaceAround, SpaceEvenly, Stretch };
     enum class EUIFlexDirection : uint8 { Row, RowReverse, Column, ColumnReverse };
     enum class EUIFlexWrap : uint8 { Nowrap, Wrap, WrapReverse };
+    enum class EUIBlend : uint8 { Normal, PlusLighter, Multiply, Screen };
 
     enum class EUIUnit : uint8
     {
@@ -190,6 +211,13 @@ namespace Lumina
         Color,
         String,
         Data,
+        // A calculation that mixes units, with the FUICalc as its data.
+        Calc,
+        // The color property of the element itself.
+        CurrentColor,
+        Inherit,
+        // Text with variables in it, with the FUISourceText as its data.
+        Pending,
     };
 
     NODISCARD constexpr bool IsUILengthUnit(EUIUnit Unit) { return Unit >= EUIUnit::Px && Unit <= EUIUnit::Pc; }
@@ -199,6 +227,19 @@ namespace Lumina
     {
         virtual ~FUIValueData() = default;
         virtual bool Equals(const FUIValueData& Other) const = 0;
+
+        // As it was written, empty for a value halfway through an animation.
+        FString Written;
+    };
+
+    // Text that is read once the variables in it are known, or what a variable itself stands for.
+    struct FUISourceText final : FUIValueData
+    {
+        // The property or shorthand it was given to.
+        FString Name;
+        FName   File;
+
+        bool Equals(const FUIValueData& Other) const override { const auto& Source = static_cast<const FUISourceText&>(Other); return Written == Source.Written && Name == Source.Name && File == Source.File; }
     };
 
     struct FUIValue
@@ -226,8 +267,25 @@ namespace Lumina
 
     struct FUIPropertyDecl
     {
+        // Count for a variable, whose name is the text of the value.
         EUIProp  Prop = EUIProp::Count;
         FUIValue Value;
+        bool     bImportant = false;
+
+        NODISCARD bool IsVariable() const { return Prop == EUIProp::Count; }
+        NODISCARD bool SetsSame(const FUIPropertyDecl& Other) const { return Prop == Other.Prop && (!IsVariable() || Value.Text == Other.Value.Text); }
+        NODISCARD FStringView SourceText() const { return static_cast<const FUISourceText&>(*Value.Data).Written.View(); }
+    };
+
+    // Every variable an element can use, its ancestors' included, with nothing left to look up in the values.
+    struct FUIVariables
+    {
+        THashMap<FName, FString> Values;
+
+        NODISCARD const FString* Find(FName Name) const { return Values.Find(Name); }
+        NODISCARD bool operator==(const FUIVariables& Other) const;
+        // A variable that depends on itself or on a missing one is left out.
+        NODISCARD static TSharedPtr<const FUIVariables> Extend(const FUIVariables* Parent, TSpan<const FUIPropertyDecl> Sheet, TSpan<const FUIPropertyDecl> Inline);
     };
 
     // A number with a unit inside a payload, resolved where the element's size is known.
@@ -431,12 +489,16 @@ namespace Lumina
         bool Equals(const FUIValueData& Other) const override { return Decorators == static_cast<const FUIDecoratorList&>(Other).Decorators; }
     };
 
-    enum class EUILengthKind : uint8 { Px, Percent, Auto };
+    enum class EUILengthKind : uint8 { Px, Percent, Auto, Mixed };
 
     struct FUILength
     {
         float         Value = 0.0f;
         EUILengthKind Kind = EUILengthKind::Px;
+        // A mixed length is Value in pixels plus this many percent, kept between the two limits.
+        float         Percent = 0.0f;
+        float         Least = -FLT_MAX;
+        float         Most = FLT_MAX;
 
         constexpr bool operator==(const FUILength&) const = default;
 
@@ -450,6 +512,7 @@ namespace Lumina
             {
             case EUILengthKind::Px:      return Value;
             case EUILengthKind::Percent: return Base >= 0.0f ? Value * 0.01f * Base : 0.0f;
+            case EUILengthKind::Mixed:   return Base >= 0.0f ? Math::Max(Least, Math::Min(Value + Percent * 0.01f * Base, Most)) : 0.0f;
             default:                     return 0.0f;
             }
         }
@@ -460,8 +523,78 @@ namespace Lumina
             {
                 return Value;
             }
-            return Kind == EUILengthKind::Percent && Base >= 0.0f ? Value * 0.01f * Base : Fallback;
+            return Kind != EUILengthKind::Auto && Base >= 0.0f ? Resolve(Base) : Fallback;
         }
+    };
+
+    struct FUIUnits;
+
+    enum class EUICalc : uint8 { Value, Add, Subtract, Multiply, Divide, Min, Max };
+
+    // calc(), min(), max() and clamp() with units that only meet once the element is known.
+    struct FUICalc final : FUIValueData
+    {
+        struct FNode
+        {
+            EUICalc    Kind = EUICalc::Value;
+            int16      A = -1;
+            int16      B = -1;
+            FUINumeric Value;
+
+            bool operator==(const FNode&) const = default;
+        };
+
+        // The last one is the result.
+        TVector<FNode> Nodes;
+        // Stands instead of the nodes for a length that is known already.
+        FUILength      Known;
+
+        bool Equals(const FUIValueData& Other) const override { const auto& Calc = static_cast<const FUICalc&>(Other); return Nodes == Calc.Nodes && Known == Calc.Known; }
+        // False for what no mixed length can hold, such as the smaller of two different mixtures.
+        NODISCARD bool Evaluate(const FUIUnits& Units, FUILength& Out) const;
+    };
+
+    // One track of a grid between a least and a most size, where a share of the free space has the unit X.
+    struct FUIGridTrack
+    {
+        enum class EFit : uint8 { Size, Auto, MinContent, MaxContent, Share };
+
+        FUINumeric Least, Most;
+        EFit       LeastFit = EFit::Auto;
+        EFit       MostFit = EFit::Auto;
+
+        bool operator==(const FUIGridTrack&) const = default;
+    };
+
+    struct FUIGridTrackList final : FUIValueData
+    {
+        TVector<FUIGridTrack> Tracks;
+        // The tracks that repeat as often as they fit, none when the count is zero.
+        int32                 RepeatFirst = 0;
+        int32                 RepeatNum = 0;
+        // Tracks nothing was placed in are dropped.
+        bool                  bRepeatFits = false;
+
+        bool Equals(const FUIValueData& Other) const override { const auto& List = static_cast<const FUIGridTrackList&>(Other); return Tracks == List.Tracks && RepeatFirst == List.RepeatFirst && RepeatNum == List.RepeatNum && bRepeatFits == List.bRepeatFits; }
+    };
+
+    struct FUIGridAreas final : FUIValueData
+    {
+        // Row after row, with no name where a dot was written.
+        TVector<FName> Cells;
+        int32          NumColumns = 0;
+
+        bool Equals(const FUIValueData& Other) const override { const auto& Areas = static_cast<const FUIGridAreas&>(Other); return Cells == Areas.Cells && NumColumns == Areas.NumColumns; }
+    };
+
+    // Where an item starts or ends, as a line counted from one side or as a number of tracks.
+    struct FUIGridLine
+    {
+        FName Area;
+        int16 Line = 0;
+        int16 Span = 0;
+
+        bool operator==(const FUIGridLine&) const = default;
     };
 
     enum EUISide : uint8 { UITop, UIRight, UIBottom, UILeft };
@@ -494,7 +627,22 @@ namespace Lumina
         EUIDistribute    JustifyContent = EUIDistribute::FlexStart;
         EUIAlign         AlignItems = EUIAlign::Stretch;
         EUIAlign         AlignSelf = EUIAlign::Stretch;
+        EUIAlign         JustifyItems = EUIAlign::Stretch;
+        EUIAlign         JustifySelf = EUIAlign::Stretch;
         bool             bAlignSelfAuto = true;
+        bool             bJustifySelfAuto = true;
+        bool             bGridByColumn = false;
+        bool             bGridDense = false;
+        int16            Order = 0;
+        // Width over height, zero for none.
+        float            AspectRatio = 0.0f;
+        // Row start, column start, row end and column end.
+        FUIGridLine      GridLines[4];
+        TSharedPtr<const FUIGridTrackList> GridColumns;
+        TSharedPtr<const FUIGridTrackList> GridRows;
+        TSharedPtr<const FUIGridTrackList> GridAutoColumns;
+        TSharedPtr<const FUIGridTrackList> GridAutoRows;
+        TSharedPtr<const FUIGridAreas>     GridAreas;
         EUIFlexDirection FlexDirection = EUIFlexDirection::Row;
         EUIFlexWrap      FlexWrap = EUIFlexWrap::Nowrap;
 
@@ -548,8 +696,12 @@ namespace Lumina
         FUIColor                            Background = UIColors::Transparent;
         FUIColor                            BorderColor[4] = { UIColors::Black, UIColors::Black, UIColors::Black, UIColors::Black };
         FUIColor                            ImageColor = UIColors::White;
-        // Clockwise from the top left corner.
-        float                               Radius[4] = {};
+        // Clockwise from the top left corner, where percentages count in the shorter side.
+        FUILength                           Radius[4];
+        float                               OutlineWidth = 0.0f;
+        float                               OutlineOffset = 0.0f;
+        FUIColor                            OutlineColor = UIColors::White;
+        bool                                bOutlineInColor = true;
         float                               ZIndex = 0.0f;
         bool                                bZIndexAuto = true;
         bool                                bVisible = true;
@@ -559,6 +711,7 @@ namespace Lumina
         EUIClip                             Clip = EUIClip::Auto;
         int8                                ClipNumber = 0;
         EUIDrag                             Drag = EUIDrag::None;
+        EUIBlend                            Blend = EUIBlend::Normal;
         EUINavigation                       Nav[4] = {};
         FName                               NavTarget[4];
         FName                               OverflowText;
@@ -579,8 +732,10 @@ namespace Lumina
 
         bool operator==(const FUIPaintStyle&) const = default;
 
+        // Such an element is drawn on its own first and then onto the page as one picture.
+        bool NeedsLayer() const { return Filter || MaskImage || Blend != EUIBlend::Normal; }
         // Such an element is the containing block of everything positioned inside it.
-        bool ContainsPositioned() const { return Transform || Perspective > 0.0f || Filter || BackdropFilter || MaskImage; }
+        bool ContainsPositioned() const { return Transform || Perspective > 0.0f || BackdropFilter || NeedsLayer(); }
     };
 
     struct FUIComputedStyle
@@ -621,6 +776,7 @@ namespace Lumina
         NODISCARD RUNTIME_API bool ParseDeclaration(FStringView Name, FStringView Text, TVector<FUIPropertyDecl>& Out, FName File = {});
 
         NODISCARD RUNTIME_API bool ParseColor(FStringView Text, FUIColor& Out);
+        // Works out calculations that end up in a single unit.
         NODISCARD bool ParseNumeric(FStringView Text, FUINumeric& Out);
         // Accepts leading and trailing blanks and returns how many characters the number took, zero when there is none.
         NODISCARD RUNTIME_API int32 ParseFloat(FStringView Text, float& Out);
@@ -628,14 +784,27 @@ namespace Lumina
         // Splits on Separator outside of brackets and quotes, trimming each part and dropping empty ones.
         void SplitTopLevel(FStringView Text, char Separator, TVector<FStringView>& Out);
 
+        // Replaces every var() in a text, false when Find knows one of the names as little as the text has a fallback for it.
+        NODISCARD bool Substitute(FStringView Text, TFunctionRef<bool(FName Name, FString& Out)> Find, FString& Out);
+        // Reads a pending value with the variables put in.
+        NODISCARD bool ReadPending(const FUIPropertyDecl& Pending, const FUIVariables* Variables, FUIPropertyDecl& Out);
+        // A backslash makes the character after it part of a name, or the one with that hexadecimal number.
+        NODISCARD FName UnescapeName(FStringView Text);
+        // How much of a text that begins with a backslash belongs to it.
+        NODISCARD int32 EscapeLength(FStringView Text);
+        // A shape with where it applies, such as cubic-in-out.
+        NODISCARD bool ParseTween(FStringView Text, FUITween& Out);
+
         // Everything inherited comes from the parent and everything else starts at its initial value.
         void Begin(FUIComputedStyle& Out, const FUIComputedStyle* Parent, FUIUnits& Units);
-        // The font size has to be applied first and the line height second, because other values count in them.
+        // The font size has to be applied first, then the line height and the color, because other values count in them.
         void Apply(FUIComputedStyle& Out, const FUIPropertyDecl& Decl, const FUIComputedStyle* Parent, FUIUnits& Units);
-        NODISCARD constexpr uint32 ApplyOrder(EUIProp Prop) { return Prop == EUIProp::FontSize ? 0u : Prop == EUIProp::LineHeight ? 1u : 2u; }
+        NODISCARD constexpr uint32 ApplyOrder(EUIProp Prop) { return Prop == EUIProp::FontSize ? 0u : Prop == EUIProp::LineHeight || Prop == EUIProp::Color ? 1u : 2u; }
 
         // The current value of a property as a declaration, which is what animations start from.
         NODISCARD RUNTIME_API FUIValue Read(const FUIComputedStyle& Style, EUIProp Prop);
+        // A value the way a sheet would spell it.
+        NODISCARD RUNTIME_API FString ToText(EUIProp Prop, const FUIValue& Value);
 
         // Size is the border box that percentages count in.
         NODISCARD FMatrix4 MakeMatrix(const FUITransformOp& Op, const FUIUnits& Units, FVector2 Size);

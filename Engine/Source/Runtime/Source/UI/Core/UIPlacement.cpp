@@ -286,7 +286,9 @@ namespace Lumina
                 const FUIPaintStyle& Style = Element.Style.Paint;
                 const FVector2 Hidden = Element.ScrollSize() - Element.ClientSize();
                 const bool bHides = Style.Clip == EUIClip::Always || Hidden.x > kHiddenTolerance || Hidden.y > kHiddenTolerance;
-                const bool bRounded = Style.Radius[0] > 0.0f || Style.Radius[1] > 0.0f || Style.Radius[2] > 0.0f || Style.Radius[3] > 0.0f;
+                float Radii[4];
+                UIPlacement::WantedRadii(Element, Radii);
+                const bool bRounded = Radii[0] > 0.0f || Radii[1] > 0.0f || Radii[2] > 0.0f || Radii[3] > 0.0f;
                 if (!bHides && !bRounded)
                 {
                     return Outer;
@@ -380,6 +382,15 @@ namespace Lumina
         }
     }
 
+    void UIPlacement::WantedRadii(const FUIElement& Element, float (&Out)[4])
+    {
+        const FVector2 Size = Element.Box.BorderSize();
+        for (int32 Corner = 0; Corner < 4; ++Corner)
+        {
+            Out[Corner] = Element.Style.Paint.Radius[Corner].Resolve(Math::Min(Size.x, Size.y));
+        }
+    }
+
     void UIPlacement::ShrinkRadii(float (&Radius)[4], const float (&Edges)[4])
     {
         Radius[0] = Math::Max(0.0f, Radius[0] - Math::Max(Edges[UITop], Edges[UILeft]));
@@ -390,7 +401,9 @@ namespace Lumina
 
     void UIPlacement::FindRadii(const FUIElement& Element, EUIBoxArea Area, FVector2 Size, float (&Out)[4])
     {
-        FitRadii(Element.Style.Paint.Radius, Size, Out);
+        float Wanted[4];
+        WantedRadii(Element, Wanted);
+        FitRadii(Wanted, Size, Out);
         if (Area == EUIBoxArea::Border || Area == EUIBoxArea::Margin)
         {
             return;

@@ -46,9 +46,12 @@ namespace Lumina
         bool FindTransform(const FUITransformState* State, FUIDrawList& Out, uint32& OutIndex);
         void AddMask(const FUIClipMask& Mask, FUIDrawList& Out);
         uint32 AddBackdropClip(FUIElement& Element, uint32 Outer, FUIDrawList& Out);
-        void Paint();
+        void Paint(FUIContext& Context);
         void MakeCommands(FUIDrawList& Out);
         void Copy(FUIDrawList& Out);
+        // The same as long as the item looks the same in the same place.
+        NODISCARD static uint64 HashItem(const FItem& Item, const FUIDrawList& Out);
+        static void HashClip(uint64& Hash, uint32 Clip, const FUIDrawList& Out);
 
         TVector<FItem>                               Items;
         TVector<FStep>                               Steps;

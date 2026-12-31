@@ -6,6 +6,9 @@
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
 #include "Assets/AssetTypes/Textures/Texture.h"
+#include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
+#include "Containers/Algorithm.h"
+#include "Containers/HashPrimitives.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Profiler/Profile.h"
@@ -25,9 +28,16 @@ namespace Lumina
     namespace
     {
         constexpr EFormat kLayerFormat = EFormat::RGBA8_UNORM;
-        constexpr int32   kMostLayers = 48;
+        constexpr int32   kMostLayers = 128;
         constexpr uint64  kLayerIdleFrames = 240;
-        constexpr uint64  kOtherSizeFrames = 2;
+        // Once another size is needed, what is idle for this long most likely has the wrong one.
+        constexpr uint64  kOtherSizeFrames = 30;
+        constexpr uint64  kKeptIdleFrames = 30;
+        // Kept layers together take up no more room than this many targets.
+        constexpr float   kMostKeptTargets = 2.0f;
+        constexpr uint32  kLayerSizeStep = 64;
+        // A free layer is passed over when it is this many times larger than what is needed.
+        constexpr uint64  kMostLayerWaste = 4;
         constexpr uint32  kBrushSize = 256;
         constexpr uint32  kLargestBrush = 4096;
         constexpr uint32  kNoClip = 0xFFFFFFFFu;
@@ -36,7 +46,7 @@ namespace Lumina
         constexpr float   kBlurDeviations = 3.0f;
         constexpr uint32  kVerticesPerQuad = 6;
 
-        enum class EPass : uint32 { Color, Blur, Shadow };
+        enum class EPass : uint32 { Color, Blur, Shadow, Copy };
 
         enum EPictureFlags : uint32 { StraightAlpha = 1, SRGB = 2 };
 
@@ -58,7 +68,8 @@ namespace Lumina
             FVector2                        PageSize{ 1.0f, 1.0f };
             FVector2                        PagePerPixel{ 1.0f, 1.0f };
             uint32                          FirstQuad = 0;
-            uint32                          Unused[3] = {};
+            uint32                          Unused = 0;
+            FVector2                        PixelOrigin{ 0.0f, 0.0f };
         };
         static_assert(sizeof(FQuadArgs) == 144);
 
@@ -66,15 +77,19 @@ namespace Lumina
         {
             FVector4                   Rows[3] = { FVector4(1.0f, 0.0f, 0.0f, 0.0f), FVector4(0.0f, 1.0f, 0.0f, 0.0f), FVector4(0.0f, 0.0f, 1.0f, 0.0f) };
             FVector4                   Tint{ 0.0f, 0.0f, 0.0f, 0.0f };
-            FVector4                   BlurBounds{ 0.0f, 0.0f, 1.0f, 1.0f };
-            FVector2                   BlurScale{ 1.0f, 1.0f };
+            FVector4                   SourceUV{ 0.0f, 0.0f, 0.0f, 0.0f };
+            FVector4                   BlurredUV{ 0.0f, 0.0f, 0.0f, 0.0f };
+            FVector4                   MaskUV{ 0.0f, 0.0f, 0.0f, 0.0f };
+            FVector4                   SourceBounds{ 0.0f, 0.0f, 1.0f, 1.0f };
+            FVector4                   BlurredBounds{ 0.0f, 0.0f, 1.0f, 1.0f };
+            FVector2                   PixelScale{ 1.0f, 1.0f };
+            FVector2                   PixelOrigin{ 0.0f, 0.0f };
             FVector2                   BlurStep{ 0.0f, 0.0f };
             FVector2                   BlurOffset{ 0.0f, 0.0f };
-            FVector2                   SourceScale{ 1.0f, 1.0f };
             FVector2                   PagePerPixel{ 1.0f, 1.0f };
             float                      Sigma = 1.0f;
             float                      Opacity = 1.0f;
-            EPass                      Kind = EPass::Color;
+            EPass                      Kind = EPass::Copy;
             uint32                     Source = RHI::kInvalidHeapSlot;
             uint32                     Blurred = RHI::kInvalidHeapSlot;
             uint32                     Mask = RHI::kInvalidHeapSlot;
@@ -83,7 +98,38 @@ namespace Lumina
             RHI::TGPUSpan<FUIDrawClip> Clips;
             RHI::TGPUSpan<FUIDrawMask> Masks;
         };
-        static_assert(sizeof(FLayerArgs) == 192);
+        static_assert(sizeof(FLayerArgs) == 256);
+
+        // Light that is added shows no matter how see-through the target is, so its alpha stays out of these.
+        constexpr RHI::FBlendDesc MakeBlend(RHI::EFactor Source, RHI::EFactor Target)
+        {
+            return { .bBlendEnable = true, .SrcColorFactor = Source, .DstColorFactor = Target, .SrcAlphaFactor = RHI::EFactor::Zero, .DstAlphaFactor = RHI::EFactor::One };
+        }
+
+        RHI::FBlendDesc ToBlendDesc(TOptional<EUIBlend> Blend)
+        {
+            if (!Blend.IsSet())
+            {
+                return {};
+            }
+            switch (*Blend)
+            {
+            case EUIBlend::PlusLighter: return MakeBlend(RHI::EFactor::One, RHI::EFactor::One);
+            case EUIBlend::Multiply:    return MakeBlend(RHI::EFactor::DstColor, RHI::EFactor::OneMinusSrcAlpha);
+            case EUIBlend::Screen:      return MakeBlend(RHI::EFactor::One, RHI::EFactor::OneMinusSrcColor);
+            default:                    return RHI::Blends::Premultiplied;
+            }
+        }
+
+        FVector4 Grow(const FVector4& Region, FVector2 By) { return FVector4(Region.x - By.x, Region.y - By.y, Region.z + By.x, Region.w + By.y); }
+
+        FVector4 Join(const FVector4& A, const FVector4& B)
+        {
+            return FVector4(Math::Min(A.x, B.x), Math::Min(A.y, B.y), Math::Max(A.z, B.z), Math::Max(A.w, B.w));
+        }
+
+        // How far a blur can be seen, one more for the two texels it reads at once.
+        float ReachOf(float Sigma) { return Math::Ceil(kBlurDeviations * Sigma) + 1.0f; }
 
         // Matches FUIMaterialArgs in UIMaterialGlobals.slang.
         struct FBrushArgs
@@ -197,6 +243,10 @@ namespace Lumina
 
     struct FUIRenderer::FPass : FLayerArgs
     {
+        // The layer that Source, or for a blur Blurred, is a part of.
+        int32             From = kNoLayer;
+        // Everything it can leave a trace on, in pixels of the target.
+        FVector4          Reached{ 0.0f, 0.0f, 0.0f, 0.0f };
         // Layers only this pass still reads.
         TVector<int32, 4> Owned;
     };
@@ -209,8 +259,14 @@ namespace Lumina
         EFormat        Format = EFormat::UNKNOWN;
         FQuadArgs      Args;
         FVector2       Scale{ 1.0f, 1.0f };
+        // Of everything outside of the page that changes how it looks.
+        uint64         Look = 0;
         bool           bTargetCleared = false;
         TVector<int32> Stack;
+        // What each layer of the stack is kept as, zero for one that is not.
+        TVector<uint64> Keys;
+
+        NODISCARD FVector4 ToPixels(const FVector4& Page) const { return FVector4(Page.x * Scale.x, Page.y * Scale.y, Page.z * Scale.x, Page.w * Scale.y); }
     };
 
     FUIRenderer::FUIRenderer(FUIResources& InResources) : Resources(InResources)
@@ -261,6 +317,7 @@ namespace Lumina
         {
             const FUIntVector2 Extent = Texture->GetTextureResource().ImageDescription.Extent;
             Picture.Texture = Texture;
+            Picture.bLive = Cast<CTextureRenderTarget>(Asset) != nullptr;
             Out.Size = FVector2(float(Extent.x), float(Extent.y));
         }
         else if (CMaterialInterface* Material = Cast<CMaterialInterface>(Asset))
@@ -276,16 +333,17 @@ namespace Lumina
                 return false;
             }
             Picture.Material = Material;
+            Picture.bLive = true;
             Picture.MaterialPath = AssetPath;
             Picture.BrushSize = BrushSize;
             Out.Size = FVector2(float(BrushSize.x), float(BrushSize.y));
-            ++NumBrushes;
         }
         else
         {
             LOG_WARN("[UI] There is no texture or material at '{}'.", AssetPath);
             return false;
         }
+        NumLive += Picture.bLive ? 1 : 0;
         Out.Index = uint32(Pictures.Num());
         Pictures.Add(std::move(Picture));
         return true;
@@ -320,7 +378,15 @@ namespace Lumina
         {
             LastFrameIndex = Index;
             ++Frame;
-            DropUnusedLayers(kLayerIdleFrames, FUIntVector2(0u, 0u));
+            for (FLayer& Layer : Layers)
+            {
+                if (Layer.Key != 0 && Layer.LastFrame + kKeptIdleFrames < Frame)
+                {
+                    Layer.Key = 0;
+                    Layer.bTaken = false;
+                }
+            }
+            DropUnusedLayers(kLayerIdleFrames);
         }
     }
 
@@ -380,12 +446,30 @@ namespace Lumina
         RHI::CmdBarrier(List, RHI::EStageFlags::Transfer, kReaders);
 
         Surface.Brushes.Reset();
-        for (int32 Index = 0; Index < From.Quads.Num() && NumBrushes > 0; ++Index)
+        TVector<uint32> LiveQuads;
+        for (int32 Index = 0; Index < From.Quads.Num() && NumLive > 0; ++Index)
         {
             const uint32 Source = From.Quads[Index].Source;
-            if (EUIQuad(Source & 0xF) == EUIQuad::Image && Pictures[int32(Source >> 4)].Material)
+            if (EUIQuad(Source & 0xF) == EUIQuad::Image && Pictures[int32(Source >> 4)].bLive)
             {
-                Surface.Brushes.AddUnique(Source >> 4);
+                LiveQuads.Add(uint32(Index));
+                if (Pictures[int32(Source >> 4)].Material)
+                {
+                    Surface.Brushes.AddUnique(Source >> 4);
+                }
+            }
+        }
+        for (int32 Index = 0; Index < From.Commands.Num() && !LiveQuads.IsEmpty(); ++Index)
+        {
+            FUICommand& Push = Surface.List.Commands[Index];
+            for (int32 Inside = Index + 1; Push.Kind == EUICommand::PushLayer && Push.Key != 0 && Inside <= int32(Push.First); ++Inside)
+            {
+                const FUICommand& Drawn = From.Commands[Inside];
+                if (Drawn.Kind == EUICommand::Draw || Drawn.Kind == EUICommand::PopLayer)
+                {
+                    const bool bLive = Algo::AnyOf(LiveQuads, [&](uint32 Quad) { return Quad - Drawn.First < Drawn.Count; });
+                    Push.Key = bLive ? 0 : Push.Key;
+                }
             }
         }
         Surface.bUploaded = true;
@@ -434,14 +518,14 @@ namespace Lumina
         return Pipeline;
     }
 
-    RHI::FPipelineH FUIRenderer::FindPipeline(EFormat Format, bool bLayer, bool bBlend)
+    RHI::FPipelineH FUIRenderer::FindPipeline(EFormat Format, bool bLayer, FBlend Blend)
     {
-        const uint64 Key = uint64(Format) << 2 | uint64(bLayer) << 1 | uint64(bBlend);
+        const uint64 Key = uint64(Format) << 8 | uint64(bLayer) << 7 | (Blend.IsSet() ? uint64(*Blend) + 1 : 0);
         if (const RHI::FPipelineH* Known = Pipelines.Find(Key))
         {
             return *Known;
         }
-        const RHI::FColorTarget Color{ .Format = Format, .Blend = bBlend ? RHI::Blends::Premultiplied : RHI::FBlendDesc{} };
+        const RHI::FColorTarget Color{ .Format = Format, .Blend = ToBlendDesc(Blend) };
         const RHI::FRasterDesc Desc{ .ColorTargets = { &Color, 1 } };
         const RHI::FPipelineH Pipeline = bLayer ? RHI::CreateGraphicsPipeline("FullscreenQuad.slang", "UILayer.slang", Desc)
             : RHI::CreateGraphicsPipeline("UIVertex.slang", "UIPixel.slang", Desc);
@@ -450,6 +534,13 @@ namespace Lumina
             Pipelines[Key] = Pipeline;
         }
         return Pipeline;
+    }
+
+    bool FUIRenderer::PreparePipelines(EFormat Format)
+    {
+        return RHI::IsValid(FindPipeline(Format, false, EUIBlend::Normal)) && RHI::IsValid(FindPipeline(Format, true, EUIBlend::Normal))
+            && RHI::IsValid(FindPipeline(kLayerFormat, false, EUIBlend::Normal)) && RHI::IsValid(FindPipeline(kLayerFormat, true, EUIBlend::Normal))
+            && RHI::IsValid(FindPipeline(kLayerFormat, true, {}));
     }
 
     void FUIRenderer::DrawBrushes(RHI::FCmdListH List, const FUISurface& Surface)
@@ -513,7 +604,7 @@ namespace Lumina
         NextFrame();
         FFrame Current{ .List = List, .Surface = Surface, .Target = Target };
         Current.Format = RHI::GetTextureDesc(Target.Texture).Format;
-        if (!RHI::IsValid(FindPipeline(Current.Format, false, true)) || !RHI::IsValid(FindPipeline(kLayerFormat, false, true)))
+        if (!PreparePipelines(Current.Format))
         {
             return;
         }
@@ -567,6 +658,7 @@ namespace Lumina
             Args.PageSize = From.Size;
             Args.PagePerPixel = FVector2(From.Size.x / float(Target.Size.x), From.Size.y / float(Target.Size.y));
             Current.Scale = FVector2(1.0f / Args.PagePerPixel.x, 1.0f / Args.PagePerPixel.y);
+            Current.Look = Containers::CombineHash(Containers::HashBytes(Table.GetData(), uint64(Table.Num()) * sizeof(FPictureGPU)), Containers::HashBytes(&Target.Size, sizeof(Target.Size)));
         }
 
         // An effect that got no layer is left out, and what it applies to goes straight to where it would have ended up.
@@ -579,26 +671,56 @@ namespace Lumina
             }
             return Last;
         };
-        for (const FUICommand& Command : From.Commands)
+        TVector<uint64> Seen;
+        // Nothing inside of a layer that is about to be kept has to be kept as well.
+        int32 KeepsUntil = -1;
+        for (int32 Index = 0; Index < From.Commands.Num(); ++Index)
         {
+            const FUICommand& Command = From.Commands[Index];
             switch (Command.Kind)
             {
-            case EUICommand::Draw: DrawQuads(Current, Into(), Command.First, Command.Count); break;
-            case EUICommand::PushLayer: Current.Stack.Add(TakeLayer(Current)); break;
+            case EUICommand::Draw: DrawQuads(Current, Into(), Command); break;
             case EUICommand::Backdrop: DrawBackdrop(Current, Command); break;
+            case EUICommand::PushLayer:
+            {
+                const FUICommand& Pop = From.Commands[int32(Command.First)];
+                if (Command.Region.x >= Command.Region.z || Command.Region.y >= Command.Region.w || Pop.Region.x >= Pop.Region.z || Pop.Region.y >= Pop.Region.w)
+                {
+                    Index = int32(Command.First);
+                    break;
+                }
+                const uint64 Key = Command.Key != 0 && Index > KeepsUntil ? Containers::CombineHash(Command.Key, Current.Look) : 0;
+                if (Key != 0)
+                {
+                    Seen.Add(Key);
+                    if (const int32 Kept = FindKept(Key); Kept != kNoLayer)
+                    {
+                        DrawKept(Current, Pop, Kept, Into());
+                        Index = int32(Command.First);
+                        break;
+                    }
+                }
+                const bool bKeep = Key != 0 && Surface.Layers.Contains(Key) && CanKeep(Current, Current.ToPixels(Pop.Region));
+                KeepsUntil = bKeep ? int32(Command.First) : KeepsUntil;
+                Current.Stack.Add(TakeLayer(Current, Current.ToPixels(Command.Region)));
+                Current.Keys.Add(bKeep ? Key : 0);
+                break;
+            }
             case EUICommand::PopLayer:
             {
                 const int32 Layer = Current.Stack.Last();
+                const uint64 Key = Current.Keys.Last();
                 Current.Stack.Pop();
+                Current.Keys.Pop();
                 if (Layer != kNoLayer)
                 {
-                    DrawLayer(Current, Command, Layer, Into());
-                    FreeLayer(Layer);
+                    DrawLayer(Current, Command, Layer, Into(), Key);
                 }
                 break;
             }
             }
         }
+        Surface.Layers = std::move(Seen);
         if (Target.Clear)
         {
             EnsureCleared(Current, kNoLayer);
@@ -606,10 +728,10 @@ namespace Lumina
         RHI::CmdEndMarker(List);
     }
 
-    void FUIRenderer::OpenPass(FFrame& Current, int32 Into, FUIntVector2 Size, bool bClear)
+    void FUIRenderer::OpenPass(FFrame& Current, int32 Into, bool bClear)
     {
         RHI::FRenderPassDesc Pass;
-        Pass.RenderArea = Size;
+        Pass.RenderArea = Into == kNoLayer ? Current.Target.Size : Layers[Into].Size;
         Pass.Color[0] = { .Texture = Into == kNoLayer ? Current.Target.Texture : Layers[Into].Texture.Texture, .LoadOp = RHI::ELoadOp::Load };
         if (Into != kNoLayer)
         {
@@ -633,17 +755,31 @@ namespace Lumina
     {
         if (Layer == kNoLayer ? Current.Target.Clear && !Current.bTargetCleared : !Layers[Layer].bCleared)
         {
-            OpenPass(Current, Layer, Current.Target.Size, false);
+            OpenPass(Current, Layer, false);
             RHI::CmdEndRenderPass(Current.List);
         }
     }
 
-    void FUIRenderer::DrawQuads(FFrame& Current, int32 Into, uint32 First, uint32 Count)
+    void FUIRenderer::DrawQuads(FFrame& Current, int32 Into, const FUICommand& Command)
     {
-        OpenPass(Current, Into, Current.Target.Size, false);
-        Current.Args.FirstQuad = First;
-        RHI::CmdSetPipeline(Current.List, FindPipeline(Into == kNoLayer ? Current.Format : kLayerFormat, false, true));
-        RHI::CmdDraw(Current.List, RHI::CopyTransient(Current.Args), Count * kVerticesPerQuad);
+        const bool bMask = Command.Kind == EUICommand::PopLayer;
+        const RHI::FPipelineH Pipeline = FindPipeline(Into == kNoLayer ? Current.Format : kLayerFormat, false, bMask ? EUIBlend::Normal : Command.Blend);
+        if (!RHI::IsValid(Pipeline))
+        {
+            return;
+        }
+        OpenPass(Current, Into, false);
+        FQuadArgs Args = Current.Args;
+        Args.FirstQuad = Command.First;
+        if (Into != kNoLayer)
+        {
+            const FLayer& Layer = Layers[Into];
+            Args.PixelOrigin = FVector2(float(Layer.Origin.x), float(Layer.Origin.y));
+            RHI::CmdSetViewport(Current.List, { -Layer.Origin.x, int32(Current.Target.Size.x) - Layer.Origin.x, -Layer.Origin.y, int32(Current.Target.Size.y) - Layer.Origin.y });
+            RHI::CmdSetScissor(Current.List, { 0, int32(Layer.Size.x), 0, int32(Layer.Size.y) });
+        }
+        RHI::CmdSetPipeline(Current.List, Pipeline);
+        RHI::CmdDraw(Current.List, RHI::CopyTransient(Args), Command.Count * kVerticesPerQuad);
         RHI::CmdEndRenderPass(Current.List);
     }
 
@@ -659,239 +795,313 @@ namespace Lumina
         const bool bBelow = Command.bBelow && !Current.Stack.IsEmpty() && Current.Stack.Last() != kNoLayer;
         From = bBelow ? From : Into;
         EnsureCleared(Current, From);
-        FPass Pass;
-        if (bBelow && From != kNoLayer)
-        {
-            Pass.Source = Layers[From].Texture.SampledSlot;
-        }
-        else
+        int32 Copy = kNoLayer;
+        if (!bBelow || From == kNoLayer)
         {
             // Nothing can read what it draws to, and the target itself cannot be read at all.
-            const int32 Copy = TakeLayer(Current);
+            FVector2 Reach(0.0f, 0.0f);
+            for (uint32 Index = 0; Index < Command.NumFilters; ++Index)
+            {
+                const FUIDrawFilter& Filter = Current.Surface.List.Filters[int32(Command.FirstFilter + Index)];
+                const float Blurred = ReachOf(Filter.Sigma * Current.Scale.y);
+                Reach += FVector2(Blurred + Math::Abs(Filter.Offset.x) * Current.Scale.x, Blurred + Math::Abs(Filter.Offset.y) * Current.Scale.y);
+            }
+            FVector4 Region = Grow(Current.ToPixels(Command.Region), Reach);
+            if (From != kNoLayer)
+            {
+                const FLayer& Source = Layers[From];
+                Region = FVector4(Math::Max(Region.x, float(Source.Origin.x + 1)), Math::Max(Region.y, float(Source.Origin.y + 1)),
+                    Math::Min(Region.z, float(Source.Origin.x + int32(Source.Size.x) - 1)), Math::Min(Region.w, float(Source.Origin.y + int32(Source.Size.y) - 1)));
+            }
+            Copy = Region.x < Region.z && Region.y < Region.w ? TakeLayer(Current, Region) : kNoLayer;
             if (Copy == kNoLayer)
             {
                 return;
             }
-            RHI::FTextureSlice Slice;
-            Slice.Extent = FUIntVector3(Current.Target.Size.x, Current.Target.Size.y, 1);
+            FLayer& Copied = Layers[Copy];
+            const FIntVector2 SourceOrigin = From != kNoLayer ? Layers[From].Origin : FIntVector2(0, 0);
+            RHI::FTextureSlice Read;
+            Read.Offset = FUIntVector3(uint32(Copied.Origin.x - SourceOrigin.x), uint32(Copied.Origin.y - SourceOrigin.y), 0u);
+            Read.Extent = FUIntVector3(Copied.Size.x, Copied.Size.y, 1u);
+            RHI::FTextureSlice Written;
+            Written.Extent = Read.Extent;
             RHI::CmdBarrier(Current.List, RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader, RHI::EStageFlags::Transfer);
-            RHI::CmdBlitTexture(Current.List, From == kNoLayer ? Current.Target.Texture : Layers[From].Texture.Texture, Slice, Layers[Copy].Texture.Texture, Slice, RHI::EFilter::Nearest);
+            RHI::CmdBlitTexture(Current.List, From == kNoLayer ? Current.Target.Texture : Layers[From].Texture.Texture, Read, Copied.Texture.Texture, Written, RHI::EFilter::Nearest);
             RHI::CmdBarrier(Current.List, RHI::EStageFlags::Transfer, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut);
-            Layers[Copy].bCleared = true;
-            Pass.Source = Layers[Copy].Texture.SampledSlot;
-            Pass.Owned.Add(Copy);
+            Copied.bCleared = true;
         }
-        Pass.Opacity = Command.Opacity;
-        Compose(Current, std::move(Pass), Command, Into);
+        FPass Pass = ApplyFilters(Current, Command, Copy != kNoLayer ? Copy : From, Command.Opacity);
+        Pass.Clip = Command.Clip;
+        RunPass(Current, Pass, Into, Current.ToPixels(Command.Region), EUIBlend::Normal);
+        FreeLayers(Pass);
+        FreeLayer(Copy);
     }
 
-    void FUIRenderer::DrawLayer(FFrame& Current, const FUICommand& Command, int32 Layer, int32 Into)
+    void FUIRenderer::DrawLayer(FFrame& Current, const FUICommand& Command, int32 Layer, int32 Into, uint64 Key)
     {
-        if (Command.Region.x >= Command.Region.z || Command.Region.y >= Command.Region.w)
-        {
-            return;
-        }
+        const FVector4 Region = Current.ToPixels(Command.Region);
         EnsureCleared(Current, Layer);
-        FPass Pass;
-        Pass.Source = Layers[Layer].Texture.SampledSlot;
+        FPass Pass = ApplyFilters(Current, Command, Layer, 1.0f);
         if (Command.Count > 0)
         {
-            const int32 Mask = TakeLayer(Current);
+            const int32 Mask = TakeLayer(Current, Region);
             if (Mask != kNoLayer)
             {
-                DrawQuads(Current, Mask, Command.First, Command.Count);
+                DrawQuads(Current, Mask, Command);
                 Pass.Mask = Layers[Mask].Texture.SampledSlot;
+                Pass.MaskUV = UVOf(Layers[Mask]);
                 Pass.Owned.Add(Mask);
             }
         }
-        Compose(Current, std::move(Pass), Command, Into);
+        const int32 Kept = Key != 0 ? TakeLayer(Current, Region) : kNoLayer;
+        if (Kept != kNoLayer)
+        {
+            RunPass(Current, Pass, Kept, Region, {});
+            Layers[Kept].Key = Key;
+            DrawKept(Current, Command, Kept, Into);
+        }
+        else
+        {
+            Pass.Clip = Command.Clip;
+            RunPass(Current, Pass, Into, Region, Command.Blend);
+        }
+        FreeLayers(Pass);
+        FreeLayer(Layer);
     }
 
-    void FUIRenderer::Compose(FFrame& Current, FPass Pass, const FUICommand& Command, int32 Into)
+    void FUIRenderer::DrawKept(FFrame& Current, const FUICommand& Command, int32 Kept, int32 Into)
     {
-        const FVector4 Page = Command.Region;
-        const FVector4 Region(Page.x * Current.Scale.x, Page.y * Current.Scale.y, Page.z * Current.Scale.x, Page.w * Current.Scale.y);
-        FVector4 Around = Region;
+        Layers[Kept].LastFrame = Frame;
+        FPass Pass = ReadLayer(Kept);
+        Pass.Clip = Command.Clip;
+        RunPass(Current, Pass, Into, Current.ToPixels(Command.Region), Command.Blend);
+    }
+
+    FVector4 FUIRenderer::UVOf(const FLayer& Layer)
+    {
+        const FVector2 Texel(1.0f / float(Layer.TextureSize.x), 1.0f / float(Layer.TextureSize.y));
+        return FVector4(Layer.Scale * Texel.x, Layer.Scale * Texel.y, -float(Layer.Origin.x) * Texel.x, -float(Layer.Origin.y) * Texel.y);
+    }
+
+    FVector4 FUIRenderer::BoundsOf(const FLayer& Layer)
+    {
+        const FVector2 Texel(1.0f / float(Layer.TextureSize.x), 1.0f / float(Layer.TextureSize.y));
+        return FVector4(0.5f * Texel.x, 0.5f * Texel.y, (float(Layer.Size.x) - 0.5f) * Texel.x, (float(Layer.Size.y) - 0.5f) * Texel.y);
+    }
+
+    FUIRenderer::FPass FUIRenderer::ReadLayer(int32 Index) const
+    {
+        const FLayer& Layer = Layers[Index];
+        FPass Pass;
+        Pass.From = Index;
+        Pass.Source = Layer.Texture.SampledSlot;
+        Pass.SourceUV = UVOf(Layer);
+        Pass.SourceBounds = BoundsOf(Layer);
+        Pass.Reached = FVector4(float(Layer.Origin.x), float(Layer.Origin.y), float(Layer.Origin.x + int32(Layer.Size.x)), float(Layer.Origin.y + int32(Layer.Size.y))) * (1.0f / Layer.Scale);
+        return Pass;
+    }
+
+    FUIRenderer::FPass FUIRenderer::ApplyFilters(FFrame& Current, const FUICommand& Command, int32 Source, float Opacity)
+    {
+        FPass Pass = ReadLayer(Source);
+        // Every filter that has to read the result of another one first needs that in a layer of its own.
+        const auto Settle = [&]
+        {
+            if (Pass.Kind == EPass::Copy && Pass.Opacity == 1.0f)
+            {
+                return;
+            }
+            const int32 Layer = TakeLayer(Current, Pass.Reached);
+            if (Layer != kNoLayer)
+            {
+                RunPass(Current, Pass, Layer, Pass.Reached, {});
+                FreeLayers(Pass);
+                Pass = ReadLayer(Layer);
+                Pass.Owned.Add(Layer);
+            }
+        };
         const TSpan<const FUIDrawFilter> Filters(Current.Surface.List.Filters.GetData() + Command.FirstFilter, Command.NumFilters);
         for (const FUIDrawFilter& Filter : Filters)
         {
-            const float Reach = kBlurDeviations * Filter.Sigma;
-            Around = Around + FVector4(-Reach - Math::Abs(Filter.Offset.x), -Reach - Math::Abs(Filter.Offset.y), Reach + Math::Abs(Filter.Offset.x), Reach + Math::Abs(Filter.Offset.y));
-        }
-
-        // Every filter that has to read the result of another one first needs that in a layer of its own.
-        const uint32 Mask = Pass.Mask;
-        const float Opacity = Pass.Opacity;
-        Pass.Mask = RHI::kInvalidHeapSlot;
-        Pass.Opacity = 1.0f;
-        TVector<int32, 4> Kept = std::move(Pass.Owned);
-        Pass.Owned.Reset();
-        bool bPlain = true;
-        const auto Settle = [&]
-        {
-            if (bPlain && Pass.Opacity == 1.0f)
-            {
-                return;
-            }
-            const int32 Layer = TakeLayer(Current);
-            if (Layer == kNoLayer)
-            {
-                return;
-            }
-            RunPass(Current, Pass, Layer, Around, 1.0f, false);
-            for (const int32 Read : Pass.Owned)
-            {
-                FreeLayer(Read);
-            }
-            Pass = FPass();
-            Pass.Source = Layers[Layer].Texture.SampledSlot;
-            Pass.Owned.Add(Layer);
-            bPlain = true;
-        };
-        for (const FUIDrawFilter& Filter : Filters)
-        {
+            const float Sigma = Filter.Sigma * Current.Scale.y;
+            const FVector2 Reach(ReachOf(Sigma), ReachOf(Sigma));
             switch (Filter.Kind)
             {
             case EUIFilter::Opacity: Pass.Opacity *= Math::Clamp(Filter.Value, 0.0f, 1.0f); break;
             case EUIFilter::Blur:
                 Settle();
-                PrepareBlur(Current, Pass, Pass.Source, Filter.Sigma * Current.Scale.y, Around);
+                Pass.Reached = Grow(Pass.Reached, Reach);
+                PrepareBlur(Current, Pass, Sigma, Pass.Reached);
                 Pass.Kind = EPass::Blur;
-                bPlain = false;
                 break;
             case EUIFilter::DropShadow:
+            {
                 Settle();
-                PrepareBlur(Current, Pass, Pass.Source, Filter.Sigma * Current.Scale.y, Around);
+                const FVector2 Offset = Filter.Offset * Current.Scale;
+                const FVector4 Shadow = Grow(Pass.Reached, Reach);
+                PrepareBlur(Current, Pass, Sigma, Shadow);
                 Pass.Kind = EPass::Shadow;
                 Pass.Tint = ToPremultiplied(Filter.Color);
-                Pass.BlurOffset = Filter.Offset / Current.Args.PageSize;
-                bPlain = false;
+                Pass.BlurOffset = Offset;
+                Pass.Reached = Join(Pass.Reached, Shadow + FVector4(Offset.x, Offset.y, Offset.x, Offset.y));
                 break;
+            }
             default:
-                if (!bPlain)
+                if (Pass.Kind != EPass::Copy)
                 {
                     Settle();
                 }
                 SetRows(Filter, Pass.Rows);
-                bPlain = false;
+                Pass.Kind = EPass::Color;
                 break;
             }
         }
-        Pass.Mask = Mask;
         Pass.Opacity *= Opacity;
-        Pass.Clip = Command.Clip;
-        RunPass(Current, Pass, Into, Region, 1.0f, true);
-        for (const int32 Read : Pass.Owned)
-        {
-            FreeLayer(Read);
-        }
-        for (const int32 Read : Kept)
-        {
-            FreeLayer(Read);
-        }
+        return Pass;
     }
 
-    void FUIRenderer::PrepareBlur(FFrame& Current, FPass& Pass, uint32 Source, float Sigma, const FVector4& Region)
+    void FUIRenderer::PrepareBlur(FFrame& Current, FPass& Pass, float Sigma, const FVector4& Reached)
     {
-        const FVector2 Full(float(Current.Target.Size.x), float(Current.Target.Size.y));
-        float Scale = 1.0f;
-        FVector2 Held(1.0f, 1.0f);
-        const auto SizeAt = [&](float At) { return FVector2(Math::Ceil(Full.x * At), Math::Ceil(Full.y * At)); };
-        int32 Last = kNoLayer;
-        while (Sigma * Scale > kWidestBlur)
+        int32 Source = Pass.From;
+        while (Sigma * Layers[Source].Scale > kWidestBlur)
         {
-            const int32 Half = TakeLayer(Current);
+            const FPass Shrink = ReadLayer(Source);
+            const int32 Half = TakeLayer(Current, Shrink.Reached, Layers[Source].Scale * 0.5f);
             if (Half == kNoLayer)
             {
                 break;
             }
-            Scale *= 0.5f;
-            FPass Shrink;
-            Shrink.Source = Source;
-            Shrink.SourceScale = Held;
-            RunPass(Current, Shrink, Half, Region, Scale, false);
-            FreeLayer(Last);
-            Last = Half;
-            Source = Layers[Half].Texture.SampledSlot;
-            Held = SizeAt(Scale) / Full;
+            RunPass(Current, Shrink, Half, Shrink.Reached, {});
+            if (Source != Pass.From)
+            {
+                FreeLayer(Source);
+            }
+            Source = Half;
         }
-        const FVector2 Texel(1.0f / Full.x, 1.0f / Full.y);
-        const auto Read = [&](FPass& Reader, uint32 Texture, FVector2 Direction)
+        const auto Read = [&](FPass& Reader, int32 Index, FVector2 Direction)
         {
-            Reader.Blurred = Texture;
-            Reader.BlurScale = Held;
-            Reader.BlurBounds = FVector4(0.5f * Texel.x, 0.5f * Texel.y, Held.x - 0.5f * Texel.x, Held.y - 0.5f * Texel.y);
-            Reader.BlurStep = Texel * Direction;
-            Reader.Sigma = Math::Max(Sigma * Scale, 0.01f);
+            const FLayer& Layer = Layers[Index];
+            Reader.Blurred = Layer.Texture.SampledSlot;
+            Reader.BlurredUV = UVOf(Layer);
+            Reader.BlurredBounds = BoundsOf(Layer);
+            Reader.BlurStep = Direction / FVector2(float(Layer.TextureSize.x), float(Layer.TextureSize.y));
+            Reader.Sigma = Math::Max(Sigma * Layer.Scale, 0.01f);
         };
-        Read(Pass, Source, FVector2(0.0f, 1.0f));
-        const int32 Across = TakeLayer(Current);
+        const FPass Held = ReadLayer(Source);
+        // Only the second direction can reach other rows.
+        const int32 Across = TakeLayer(Current, FVector4(Reached.x, Held.Reached.y, Reached.z, Held.Reached.w), Layers[Source].Scale);
+        Read(Pass, Across != kNoLayer ? Across : Source, FVector2(0.0f, 1.0f));
         if (Across != kNoLayer)
         {
             FPass Blur;
             Blur.Kind = EPass::Blur;
             Read(Blur, Source, FVector2(1.0f, 0.0f));
-            RunPass(Current, Blur, Across, Region, Scale, false);
-            Pass.Blurred = Layers[Across].Texture.SampledSlot;
+            RunPass(Current, Blur, Across, ReadLayer(Across).Reached, {});
             Pass.Owned.Add(Across);
         }
-        FreeLayer(Last);
+        if (Source != Pass.From)
+        {
+            FreeLayer(Source);
+        }
     }
 
-    void FUIRenderer::RunPass(FFrame& Current, const FPass& Pass, int32 Into, const FVector4& Region, float Scale, bool bBlend)
+    void FUIRenderer::RunPass(FFrame& Current, const FPass& Pass, int32 Into, const FVector4& Region, FBlend Blend)
     {
-        const FVector2 Size(Math::Ceil(float(Current.Target.Size.x) * Scale), Math::Ceil(float(Current.Target.Size.y) * Scale));
-        const RHI::FRect Rect
+        FLayerArgs Args = Pass;
+        FUIntVector2 Size = Current.Target.Size;
+        FIntVector2 Origin(0, 0);
+        float Scale = 1.0f;
+        if (Into != kNoLayer)
         {
-            int32(Math::Max(Math::Floor(Region.x * Scale) - (Scale < 1.0f ? 1.0f : 0.0f), 0.0f)), int32(Math::Min(Math::Ceil(Region.z * Scale) + (Scale < 1.0f ? 1.0f : 0.0f), Size.x)),
-            int32(Math::Max(Math::Floor(Region.y * Scale) - (Scale < 1.0f ? 1.0f : 0.0f), 0.0f)), int32(Math::Min(Math::Ceil(Region.w * Scale) + (Scale < 1.0f ? 1.0f : 0.0f), Size.y)),
-        };
-        const RHI::FPipelineH Pipeline = FindPipeline(Into == kNoLayer ? Current.Format : kLayerFormat, true, bBlend);
+            const FLayer& Layer = Layers[Into];
+            Size = Layer.Size;
+            Origin = Layer.Origin;
+            Scale = Layer.Scale;
+            Args.PixelScale = FVector2(1.0f / Scale, 1.0f / Scale);
+            Args.PixelOrigin = FVector2(float(Origin.x), float(Origin.y)) / Scale;
+        }
+        // What replaces everything has no reason to leave the border out.
+        RHI::FRect Rect{ 0, int32(Size.x), 0, int32(Size.y) };
+        if (Blend.IsSet())
+        {
+            Rect.MinX = Math::Max(int32(Math::Floor(Region.x * Scale)) - Origin.x, 0);
+            Rect.MaxX = Math::Min(int32(Math::Ceil(Region.z * Scale)) - Origin.x, int32(Size.x));
+            Rect.MinY = Math::Max(int32(Math::Floor(Region.y * Scale)) - Origin.y, 0);
+            Rect.MaxY = Math::Min(int32(Math::Ceil(Region.w * Scale)) - Origin.y, int32(Size.y));
+        }
+        const RHI::FPipelineH Pipeline = FindPipeline(Into == kNoLayer ? Current.Format : kLayerFormat, true, Blend);
         if (!RHI::IsValid(Pipeline) || Rect.MinX >= Rect.MaxX || Rect.MinY >= Rect.MaxY)
         {
             return;
         }
-        FLayerArgs Args = Pass;
         Args.PagePerPixel = Current.Args.PagePerPixel;
         Args.Clips = Current.Args.Clips;
         Args.Masks = Current.Args.Masks;
-        OpenPass(Current, Into, FUIntVector2(uint32(Size.x), uint32(Size.y)), !bBlend);
+        OpenPass(Current, Into, !Blend.IsSet());
         RHI::CmdSetScissor(Current.List, Rect);
         RHI::CmdSetPipeline(Current.List, Pipeline);
         RHI::CmdDraw(Current.List, RHI::CopyTransient(Args), 3);
         RHI::CmdEndRenderPass(Current.List);
     }
 
-    int32 FUIRenderer::TakeLayer(FFrame& Current)
+    int32 FUIRenderer::TakeLayer(FFrame& Current, const FVector4& Region, float Scale)
     {
-        const FUIntVector2 Size = Current.Target.Size;
-        int32 Index = Layers.IndexOfByPredicate([&](const FLayer& Layer) { return !Layer.bTaken && Layer.Texture.IsValid() && Layer.Size == Size; });
-        if (Index < 0)
+        const FIntVector2 Most(int32(Math::Ceil(float(Current.Target.Size.x) * Scale)), int32(Math::Ceil(float(Current.Target.Size.y) * Scale)));
+        const FIntVector2 Origin(Math::Max(int32(Math::Floor(Region.x * Scale)) - 1, 0), Math::Max(int32(Math::Floor(Region.y * Scale)) - 1, 0));
+        const FIntVector2 End(Math::Min(int32(Math::Ceil(Region.z * Scale)) + 1, Most.x), Math::Min(int32(Math::Ceil(Region.w * Scale)) + 1, Most.y));
+        if (Origin.x >= End.x || Origin.y >= End.y)
         {
-            Index = Layers.IndexOfByPredicate([](const FLayer& Layer) { return !Layer.Texture.IsValid(); });
-            if (Index < 0 && Layers.Num() >= kMostLayers)
+            return kNoLayer;
+        }
+        const FUIntVector2 Size(uint32(End.x - Origin.x), uint32(End.y - Origin.y));
+        const FUIntVector2 Rounded((Size.x + kLayerSizeStep - 1) / kLayerSizeStep * kLayerSizeStep, (Size.y + kLayerSizeStep - 1) / kLayerSizeStep * kLayerSizeStep);
+        const auto PixelsOf = [](FUIntVector2 Of) { return uint64(Of.x) * Of.y; };
+
+        int32 Index = kNoLayer;
+        uint64 Fewest = PixelsOf(Rounded) * kMostLayerWaste + 1;
+        int32 Empty = kNoLayer;
+        for (int32 Candidate = 0; Candidate < Layers.Num(); ++Candidate)
+        {
+            const FLayer& Layer = Layers[Candidate];
+            if (!Layer.Texture.IsValid())
+            {
+                Empty = Candidate;
+            }
+            else if (!Layer.bTaken && Layer.TextureSize.x >= Size.x && Layer.TextureSize.y >= Size.y && PixelsOf(Layer.TextureSize) < Fewest)
+            {
+                Index = Candidate;
+                Fewest = PixelsOf(Layer.TextureSize);
+            }
+        }
+        if (Index == kNoLayer)
+        {
+            DropUnusedLayers(kOtherSizeFrames);
+            if (Empty == kNoLayer && Layers.Num() >= kMostLayers)
             {
                 LOG_WARN_ONCE("[UI] More than {} filters and masks at once, the rest is drawn without.", kMostLayers);
                 return kNoLayer;
             }
-            // Dragging the edge of a window would otherwise leave one behind for every size it passes through.
-            DropUnusedLayers(kOtherSizeFrames, Size);
-            RHI::FManagedTexture Texture = RHI::Textures::Create({ .Width = Size.x, .Height = Size.y, .Format = kLayerFormat, .bRenderTarget = true, .DebugName = "UI.Layer" });
+            RHI::FManagedTexture Texture = RHI::Textures::Create({ .Width = Rounded.x, .Height = Rounded.y, .Format = kLayerFormat, .bRenderTarget = true, .DebugName = "UI.Layer" });
             if (!Texture.IsValid())
             {
                 return kNoLayer;
             }
-            if (Index < 0)
+            Index = Empty != kNoLayer ? Empty : Layers.Num();
+            if (Index == Layers.Num())
             {
-                Index = Layers.Num();
                 Layers.AddDefaultedGetRef();
             }
             Layers[Index].Texture = Texture;
-            Layers[Index].Size = Size;
+            Layers[Index].TextureSize = Rounded;
         }
-        Layers[Index].bTaken = true;
-        Layers[Index].bCleared = false;
-        Layers[Index].LastFrame = Frame;
+        FLayer& Layer = Layers[Index];
+        Layer.Size = Size;
+        Layer.Origin = Origin;
+        Layer.Scale = Scale;
+        Layer.Key = 0;
+        Layer.bTaken = true;
+        Layer.bCleared = false;
+        Layer.LastFrame = Frame;
         return Index;
     }
 
@@ -903,11 +1113,36 @@ namespace Lumina
         }
     }
 
-    void FUIRenderer::DropUnusedLayers(uint64 IdleFrames, FUIntVector2 KeptSize)
+    void FUIRenderer::FreeLayers(FPass& Pass)
+    {
+        for (const int32 Layer : Pass.Owned)
+        {
+            FreeLayer(Layer);
+        }
+        Pass.Owned.Reset();
+    }
+
+    int32 FUIRenderer::FindKept(uint64 Key)
+    {
+        const int32 Index = Layers.IndexOfByPredicate([&](const FLayer& Layer) { return Layer.Key == Key; });
+        return Index >= 0 ? Index : kNoLayer;
+    }
+
+    bool FUIRenderer::CanKeep(const FFrame& Current, const FVector4& Region) const
+    {
+        float Pixels = (Region.z - Region.x) * (Region.w - Region.y);
+        for (const FLayer& Layer : Layers)
+        {
+            Pixels += Layer.Key != 0 ? float(Layer.TextureSize.x) * float(Layer.TextureSize.y) : 0.0f;
+        }
+        return Pixels < kMostKeptTargets * float(Current.Target.Size.x) * float(Current.Target.Size.y);
+    }
+
+    void FUIRenderer::DropUnusedLayers(uint64 IdleFrames)
     {
         for (FLayer& Layer : Layers)
         {
-            if (Layer.Texture.IsValid() && !Layer.bTaken && Layer.Size != KeptSize && Layer.LastFrame + IdleFrames < Frame)
+            if (Layer.Texture.IsValid() && !Layer.bTaken && Layer.LastFrame + IdleFrames < Frame)
             {
                 RHI::Textures::Release(Layer.Texture);
             }

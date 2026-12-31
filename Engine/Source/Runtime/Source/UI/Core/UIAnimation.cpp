@@ -38,7 +38,11 @@ namespace Lumina
         int32 From = 0;
         int32 To = 0;
         const float T = Progress(From, To);
-        if (!UIStyle::Interpolate(Prop, Keys[From].Value, Keys[To].Value, T, Units, Current))
+        if (bDone)
+        {
+            Current = (bReversed ? Keys[0] : Keys.Last()).Value;
+        }
+        else if (!UIStyle::Interpolate(Prop, Keys[From].Value, Keys[To].Value, T, Units, Current))
         {
             Current = Keys[T < 0.5f ? From : To].Value;
         }
@@ -75,9 +79,9 @@ namespace Lumina
         Tracks.RemoveAll([&](const FUITrack& Track) { return Track.bTransition && (!List || !List->Find(Track.Prop)); });
     }
 
-    void FUIAnimationState::Animate(const FUIAnimationList* List, const FUIStyleSet& Styles, const FUIComputedStyle& Style, double Time)
+    void FUIAnimationState::Animate(const FUIAnimationList* List, const FUIStyleSet& Styles, const FUIComputedStyle& Style, const FUIVariables* Variables, double Time)
     {
-        Tracks.RemoveAll([](const FUITrack& Track) { return !Track.bTransition; });
+        Tracks.RemoveAll([](const FUITrack& Track) { return !Track.bTransition && !Track.bKeep; });
         if (!List)
         {
             return;
@@ -104,10 +108,18 @@ namespace Lumina
                 for (const FUIKeyframe& Frame : Keyframes->Frames)
                 {
                     const int32 Found = Frame.Decls.IndexOfByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; });
-                    if (Found >= 0)
+                    FUIPropertyDecl Decl = Found >= 0 ? Frame.Decls[Found] : FUIPropertyDecl();
+                    if (Found < 0 || (Decl.Value.Unit == EUIUnit::Pending && !UIStyle::ReadPending(Frame.Decls[Found], Variables, Decl)))
                     {
-                        Track.Keys.Add({ Frame.At * Desc.Duration, Frame.Decls[Found].Value, Desc.Tween });
+                        continue;
                     }
+                    Decl.Value = Decl.Value.Unit == EUIUnit::CurrentColor ? FUIValue::MakeColor(Style.Ink.Color) : Decl.Value;
+                    Track.Keys.Add({ Frame.At * Desc.Duration, Decl.Value, Desc.Tween });
+                }
+                if (Track.Keys.IsEmpty())
+                {
+                    Tracks.Pop();
+                    continue;
                 }
                 // Without a value at either end the property starts from and returns to what it is anyway.
                 if (Track.Keys[0].Time > 0.0f)
@@ -125,6 +137,21 @@ namespace Lumina
                 }
             }
         }
+    }
+
+    void FUIAnimationState::Move(EUIProp Prop, const FUIValue& From, const FUIValue& To, const FUITransition& Way, int32 Iterations, bool bAlternate, double Time)
+    {
+        Tracks.RemoveAll([&](const FUITrack& Track) { return Track.Prop == Prop; });
+        FUITrack& Track = Tracks.AddDefaultedGetRef();
+        Track.Prop = Prop;
+        Track.Keys.Add({ 0.0f, From, {} });
+        Track.Keys.Add({ Way.Duration, To, Way.Tween });
+        Track.Current = From;
+        Track.LastTime = Time + double(Way.Delay);
+        Track.Duration = Way.Duration;
+        Track.Iterations = Iterations;
+        Track.bAlternate = bAlternate;
+        Track.bKeep = true;
     }
 
     void UIAnimation::Advance(FUIDocument& Document)
@@ -149,6 +176,10 @@ namespace Lumina
                     Event.Id = Track.bTransition ? EUIEvent::TransitionEnd : EUIEvent::AnimationEnd;
                     Event.Text = FString(UIStyle::PropertyName(Track.Prop));
                     Context.Queue(Element, Event);
+                    if (Track.bKeep)
+                    {
+                        Element.SetProperty(Track.Prop, Track.Current);
+                    }
                     Tracks.RemoveAt(Slot);
                 }
                 Element.DirtyCompute();

@@ -17,6 +17,11 @@ namespace Lumina
     class CEntityScript;
     class FUIObjectModel;
 
+    struct FUIData;
+
+    // Works out one value from others, for expressions such as {{ Price | money }}.
+    using FUIFunction = TFunction<FUIData(TSpan<const FUIData> Arguments)>;
+
     // One element event as a native handler sees it, with its elements as handles the UI library takes.
     struct FUIEvent
     {
@@ -30,6 +35,10 @@ namespace Lumina
         bool       bShift = false;
         bool       bAlt = false;
         bool       bMeta = false;
+        // What was typed, the new value of a control or the property that is done changing.
+        FString    Text;
+        FVector2   Wheel = FVector2(0.0f);
+        SUIElement Dragged;
     };
 
     using FUIEventHandler = TFunction<void(const FUIEvent&)>;
@@ -57,6 +66,13 @@ namespace Lumina
         /** True while the cursor is on an interface element, so a click to move can ignore that click. */
         FUNCTION()
         bool IsCursorOverUI();
+
+        /** Turns the media rules written for a theme on or off on every page. */
+        FUNCTION()
+        void SetTheme(const FString& Name, bool bActive);
+
+        FUNCTION()
+        bool IsThemeActive(const FString& Name);
 
         //~ Documents
 
@@ -87,6 +103,16 @@ namespace Lumina
         // OnSet gets an FUIDataSet and OnEvent an FUIDataEvent by address, and the model owns both from here.
         FUNCTION(ScriptInternal)
         SUIDataModel CreateDataModel(const FString& Name, SScriptCallback OnSet, SScriptCallback OnEvent);
+
+        // Pages call it as {{ Name(Value) }} or {{ Value | Name }}. Add it before loading the pages that use it.
+        void AddFunction(const FString& Name, FUIFunction Function);
+
+        // Function gets an FUIFunctionCall by address.
+        FUNCTION(ScriptInternal)
+        void AddScriptFunction(const FString& Name, SScriptCallback Function);
+
+        FUNCTION()
+        void RemoveFunction(const FString& Name);
 
         // Binds Object's PROPERTY(Bind) values and FUNCTION(Bind) commands as a UI script's are, held until UnbindObject; an empty Name uses the class's model name.
         FUNCTION()

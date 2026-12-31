@@ -35,6 +35,8 @@ namespace Lumina
         void SnapArea(const FUIElement& Element, EUIBoxArea Area, FVector2& OutCorner, FVector2& OutSize);
         // Shrinks corners that would run into each other inside of that size, and keeps them on whole pixels.
         void FitRadii(const float (&Wanted)[4], FVector2 Inside, float (&Out)[4]);
+        // The corners an element asks for, before they are made to fit.
+        void WantedRadii(const FUIElement& Element, float (&Out)[4]);
         // What is left of corners inside of edges of that width.
         void ShrinkRadii(float (&Radius)[4], const float (&Edges)[4]);
         // The rounded corners of an area that has that size.

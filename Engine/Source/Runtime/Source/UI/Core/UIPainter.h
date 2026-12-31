@@ -61,6 +61,7 @@ namespace Lumina
         void PaintShadows(const FPlate& Plate, bool bInset);
         void PaintBackground(const FPlate& Plate);
         void PaintDecorators(const FUIDecoratorList& List, EUIBoxArea DefaultArea);
+        void PaintOutline(const FPlate& Plate);
         void PaintDecorator(const FUIDecorator& Decorator, FVector2 Position, FVector2 Size, const float (&Radius)[4]);
         void PaintGradient(const FUIDecorator& Decorator, FVector2 Position, FVector2 Size, const float (&Radius)[4]);
         void PaintNinePatch(const FUIDecorator& Decorator, FVector2 Position, FVector2 Size);

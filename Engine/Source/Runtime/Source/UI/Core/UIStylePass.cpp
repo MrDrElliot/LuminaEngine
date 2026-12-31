@@ -30,7 +30,6 @@ namespace Lumina
             uint8 Visit(FUIElement& Element, bool bRematch, bool bRecompute)
             {
                 bRematch |= Element.bMatchDirty;
-                TSharedPtr<const FUIStyleDefinition> Old;
                 if (bRematch)
                 {
                     Element.bMatchDirty = false;
@@ -46,7 +45,6 @@ namespace Lumina
                     TSharedPtr<const FUIStyleDefinition> Found = Styles.Match(Element);
                     if (Found != Element.Definition || !Element.bStyled)
                     {
-                        Old = std::move(Element.Definition);
                         Element.Definition = std::move(Found);
                         bRecompute = true;
                     }
@@ -55,7 +53,7 @@ namespace Lumina
                 uint8 Impact = StyleUnchanged;
                 if (bRecompute || Element.bComputeDirty)
                 {
-                    Impact |= Compute(Element, Old.Get());
+                    Impact |= Compute(Element);
                 }
 
                 // Whatever is not displayed keeps its marks until it is.
@@ -117,12 +115,35 @@ namespace Lumina
                 return All;
             }
 
+            static bool IsImportant(const FUIStyleDefinition* Definition, EUIProp Prop)
+            {
+                const FUIPropertyDecl* Found = Definition && Definition->bImportant ? Definition->Find(Prop) : nullptr;
+                return Found && Found->bImportant;
+            }
+
+            // Returns whether the element sees any variable with another value than before.
+            static bool UpdateVariables(FUIElement& Element)
+            {
+                const TSharedPtr<const FUIVariables> Inherited = Element.Parent ? Element.Parent->Variables : nullptr;
+                const bool bInline = Element.Inline.ContainsByPredicate([](const FUIPropertyDecl& Decl) { return Decl.IsVariable(); });
+                TSharedPtr<const FUIVariables> Found = bInline
+                    ? FUIVariables::Extend(Inherited.Get(), Element.Definition ? TSpan<const FUIPropertyDecl>(Element.Definition->Variables) : TSpan<const FUIPropertyDecl>(), Element.Inline)
+                    : Element.Definition ? Element.Definition->Extend(Inherited) : Inherited;
+                if (Found == Element.Variables || (Found && Element.Variables && *Found == *Element.Variables))
+                {
+                    return false;
+                }
+                Element.Variables = std::move(Found);
+                return true;
+            }
+
             void Gather(const FUIElement& Element, bool bWithTracks, FUIComputedStyle& Out) const
             {
                 const FUIComputedStyle* Parent = Element.Parent ? &Element.Parent->Style : nullptr;
                 FUIUnits Units = Element.Units();
                 UIStyle::Begin(Out, Parent, Units);
-                const TVector<FUIPropertyDecl>* Sheet = Element.Definition ? &Element.Definition->Decls : nullptr;
+                const FUIStyleDefinition* Applied = Element.Applied.Get();
+                const TVector<FUIPropertyDecl>* Sheet = Applied ? &Applied->Decls : nullptr;
                 int32 At = 0;
                 for (uint32 Order = 0; Order < 3; ++Order)
                 {
@@ -132,9 +153,18 @@ namespace Lumina
                     }
                     for (const FUIPropertyDecl& Decl : Element.Inline)
                     {
-                        if (UIStyle::ApplyOrder(Decl.Prop) == Order)
+                        if (Decl.IsVariable() || UIStyle::ApplyOrder(Decl.Prop) != Order || (!Decl.bImportant && IsImportant(Applied, Decl.Prop)))
+                        {
+                            continue;
+                        }
+                        FUIPropertyDecl Read;
+                        if (Decl.Value.Unit != EUIUnit::Pending)
                         {
                             UIStyle::Apply(Out, Decl, Parent, Units);
+                        }
+                        else if (UIStyle::ReadPending(Decl, Element.Variables.Get(), Read))
+                        {
+                            UIStyle::Apply(Out, Read, Parent, Units);
                         }
                     }
                     if (bWithTracks && Element.Animation)
@@ -154,34 +184,35 @@ namespace Lumina
             void StartTransitions(FUIElement& Element, const FUIStyleDefinition& Old, const FUIComputedStyle& New)
             {
                 const FUITransitionList* List = New.Paint.Transition.Get();
-                if (!List || !Element.Definition)
+                if (!List || !Element.Applied)
                 {
                     return;
                 }
                 const auto Consider = [&](EUIProp Prop, const FUIStyleDefinition& Other, const FUIValue& Value)
                 {
                     const FUITransition* Transition = List->Find(Prop);
-                    const FUIValue* Before = Transition ? Other.Find(Prop) : nullptr;
-                    if (!Transition || (Before && *Before == Value) || Element.Inline.ContainsByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; }))
+                    const FUIPropertyDecl* Before = Transition ? Other.Find(Prop) : nullptr;
+                    if (!Transition || (Before && Before->Value == Value) || Element.Inline.ContainsByPredicate([&](const FUIPropertyDecl& Decl) { return Decl.Prop == Prop; }))
                     {
                         return;
                     }
                     const FUIValue From = UIStyle::Read(Element.Style, Prop);
                     const FUIValue To = UIStyle::Read(New, Prop);
-                    if (!(From == To))
+                    FUIValue Between;
+                    if (!(From == To) && UIStyle::Interpolate(Prop, From, To, 0.5f, Element.Units(), Between))
                     {
                         Track(Element).Transition(*Transition, Prop, From, To, Context.Time);
                     }
                 };
-                for (const FUIPropertyDecl& Decl : Element.Definition->Decls)
+                for (const FUIPropertyDecl& Decl : Element.Applied->Decls)
                 {
                     Consider(Decl.Prop, Old, Decl.Value);
                 }
                 for (const FUIPropertyDecl& Decl : Old.Decls)
                 {
-                    if (!Element.Definition->Find(Decl.Prop))
+                    if (!Element.Applied->Find(Decl.Prop))
                     {
-                        Consider(Decl.Prop, *Element.Definition, Decl.Value);
+                        Consider(Decl.Prop, *Element.Applied, Decl.Value);
                     }
                 }
             }
@@ -197,12 +228,19 @@ namespace Lumina
                 return *Element.Animation;
             }
 
-            uint8 Compute(FUIElement& Element, const FUIStyleDefinition* Old)
+            uint8 Compute(FUIElement& Element)
             {
                 Element.bComputeDirty = false;
+                const bool bVariables = UpdateVariables(Element);
+                const TSharedPtr<const FUIStyleDefinition> Old = Element.Applied;
+                Element.Applied = Element.Definition && Element.Definition->bPending ? Element.Definition->With(Element.Variables) : Element.Definition;
+                if (bVariables)
+                {
+                    Element.bChildrenComputeDirty = true;
+                }
                 FUIComputedStyle New;
                 Gather(Element, false, New);
-                if (Old && Element.bStyled)
+                if (Old && Old != Element.Applied && Element.bStyled)
                 {
                     StartTransitions(Element, *Old, New);
                 }
@@ -212,7 +250,7 @@ namespace Lumina
                 }
                 if (!SameData(New.Paint.Animation, Element.Style.Paint.Animation))
                 {
-                    Track(Element).Animate(New.Paint.Animation.Get(), Styles, New, Context.Time);
+                    Track(Element).Animate(New.Paint.Animation.Get(), Styles, New, Element.Variables.Get(), Context.Time);
                 }
                 if (Element.Animation && !Element.Animation->Tracks.IsEmpty())
                 {
@@ -272,9 +310,10 @@ namespace Lumina
         if (Document.bStylesDirty)
         {
             Document.bStylesDirty = false;
-            if (!Document.Styles || !Document.Styles->Fits(Document.Sheets, Units))
+            const FUIMedia Media{ Units, Document.Context.GetThemes() };
+            if (!Document.Styles || !Document.Styles->Fits(Document.Sheets, Media))
             {
-                Document.Styles = MakeShared<FUIStyleSet>(Document.Sheets, Units);
+                Document.Styles = MakeShared<FUIStyleSet>(Document.Sheets, Media);
                 Root.bMatchDirty = true;
                 Root.bChildrenMatchDirty = true;
             }
