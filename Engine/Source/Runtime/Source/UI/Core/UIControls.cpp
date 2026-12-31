@@ -183,10 +183,41 @@ namespace Lumina
 
             using FUIControl::FUIControl;
 
+            // Shapes written on the page are the picture rather than elements.
+            FUIElement* ParentOf(const FUIMarkupNode& Node) override
+            {
+                if (!Element.Is(Element.Context.Resources.Names.Drawing))
+                {
+                    return &Element;
+                }
+                if (!Node.Tag.IsNone())
+                {
+                    Shapes.Children.Add(Node);
+                }
+                return nullptr;
+            }
+
+            void Finish() override
+            {
+                if (Shapes.Children.IsEmpty())
+                {
+                    return;
+                }
+                Shapes.Tag = Element.Tag;
+                for (const FUIAttribute& Attribute : Element.Attributes)
+                {
+                    Shapes.Attributes.Add(Attribute);
+                }
+                Drawn = Element.Context.Resources.AddDrawing(Shapes, Element.Document->Path, Element.Context.Problems);
+                Shapes = FUIMarkupNode();
+                Element.DirtyLayout();
+                Element.DirtyPaint();
+            }
+
             void OnAttribute(FName Name) override
             {
                 const FUINames& Names = Element.Context.Resources.Names;
-                if (Name == Names.Src || Name == Names.Sprite || Name == Names.Width || Name == Names.Height || Name == Names.Rect)
+                if (Name == Names.Src || Name == Names.Sprite || Name == Names.Width || Name == Names.Height || Name == Names.Rect || Name == Names.Crop)
                 {
                     Element.DirtyLayout();
                     Element.DirtyPaint();
@@ -226,10 +257,14 @@ namespace Lumina
                 const FUINames& Names = Element.Context.Resources.Names;
                 FUIPicture Picture;
                 const FString* Sprite = Element.FindAttribute(Names.Sprite);
-                const FStringView Source = Sprite ? Sprite->View() : Element.Attribute(Names.Src);
+                FString Source(Sprite ? Sprite->View() : Drawn.IsNone() ? Element.Attribute(Names.Src) : FStringView(*Drawn));
                 if (Source.IsEmpty())
                 {
                     return Picture;
+                }
+                if (Element.FindAttribute(Names.Crop) && Element.Is(Names.Drawing))
+                {
+                    Source.Append("#crop");
                 }
                 Picture.Find(Element, Source, Element.Document->Path);
                 float Rect[4] = {};
@@ -246,6 +281,10 @@ namespace Lumina
                 }
                 return Picture;
             }
+
+            FUIMarkupNode Shapes;
+            // The path of what is written inside the element.
+            FName         Drawn;
         };
 
         // A bar whose fill covers as much of it as value is of max.
@@ -466,7 +505,9 @@ namespace Lumina
                     Most = Math::Max(Most, FVector2(0.0f, 0.0f));
                     return;
                 }
-                const FVector2 Delta = Math::Clamp(Mouse - Start, Least, Most);
+                const FStringView Axis = Element.Attribute(Names.Axis);
+                const FVector2 Way(Axis == "y" ? 0.0f : 1.0f, Axis == "x" ? 0.0f : 1.0f);
+                const FVector2 Delta = Math::Clamp((Mouse - Start) * Way, Least, Most);
                 Shift(Moved, Delta);
                 Shift(Sized, Delta);
                 FUIElementEvent Handled;
@@ -652,7 +693,7 @@ namespace Lumina
         {
             return MakeUnique<FScrollbar>(Element, Element.Is(Names.ScrollbarVertical));
         }
-        if (Element.Is(Names.Image))
+        if (Element.Is(Names.Image) || Element.Is(Names.Drawing))
         {
             return MakeUnique<FImage>(Element);
         }

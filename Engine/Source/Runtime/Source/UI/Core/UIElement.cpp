@@ -190,6 +190,20 @@ namespace Lumina
         DirtyCompute();
     }
 
+    FString FUIElement::Describe() const
+    {
+        FString Out(*Tag);
+        if (!Id.IsNone())
+        {
+            Out.Append(Format("#{}", Id));
+        }
+        for (const FName Class : Classes)
+        {
+            Out.Append(Format(".{}", Class));
+        }
+        return Out;
+    }
+
     FString FUIElement::ReadProperty(FStringView Name) const
     {
         if (Name.StartsWith("--"))

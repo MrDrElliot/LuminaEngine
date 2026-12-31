@@ -143,6 +143,22 @@ namespace Lumina
         bool AnimateOn(FUIElement& Element, FStringView Name, FStringView Value, float Seconds, FUITween Tween);
         void StopAnimating(FUIElement& Element);
 
+        // One event that went over a page while events were being kept.
+        struct FSeenEvent
+        {
+            double  Time = 0.0;
+            uint64  Target = 0;
+            // Events of the same kind on the same element in a row.
+            int32   Times = 1;
+            FString What;
+            FString Where;
+        };
+
+        // Keeps the latest events for a tool to show, or stops doing so and drops them.
+        void KeepEvents(bool bOn);
+        // Oldest first.
+        NODISCARD TSpan<const FSeenEvent> GetSeenEvents() const { return Seen ? TSpan<const FSeenEvent>(*Seen) : TSpan<const FSeenEvent>(); }
+
         using FListener = TFunction<void(FUIElementEvent&)>;
 
         uint64 Listen(FUIElement& Element, EUIEvent Event, FListener Handler, bool bCapture = false, FName CustomName = {});
@@ -229,6 +245,7 @@ namespace Lumina
         using FChain = TVector<uint64, 16>;
 
         void UpdateDocuments();
+        void NoteEvent(const FUIElement& Target, const FUIElementEvent& Event);
         void GatherSheets(FUIDocument& Document, TVector<FUIDiagnostic>& Out);
         // Returns the element that takes what the page puts inside of the template.
         FUIElement* BuildTemplate(FUIElement& Parent, FName Name);
@@ -267,6 +284,7 @@ namespace Lumina
         const FUIElementEvent*               Submitting = nullptr;
 
         TVector<TUniquePtr<FUIDocument>>     Documents;
+        TUniquePtr<TVector<FSeenEvent>>      Seen;
         TVector<uint64>                      FocusHistory;
         uint64                               NextListener = 1;
 

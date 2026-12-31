@@ -194,6 +194,7 @@ namespace Lumina
         ScanCssProperty(Src, FStringView("src"), Out);
         ScanCssFunction(Src, FStringView("url("), Out);
         ScanCssFunction(Src, FStringView("image("), Out);
+        ScanCssFunction(Src, FStringView("shader("), Out);
         ScanMaterialUri(Src, Out);
 
         return Out;

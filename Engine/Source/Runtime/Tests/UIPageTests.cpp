@@ -10,6 +10,7 @@
 #include "Platform/Time/PlatformTime.h"
 #include "ScriptTestUtil.h"
 #include "UI/Core/UIExpression.h"
+#include "UI/Core/UIStyleSheet.h"
 #include "UI/UILibrary.h"
 #include "UI/UIManager.h"
 #include "World/Subsystems/UISubsystem.h"
@@ -850,6 +851,7 @@ TEST_F(UIPages, AHandleMovesAndSizesItsWindow)
 {
     const SUIDocument Document = Show("<div id='window'><handle id='bar' move_target='window'></handle><handle id='grip' size_target='window'></handle></div>",
         "body { display: block; width: 1000px; height: 800px; } #window { position: absolute; left: 50px; top: 40px; width: 200px; height: 100px; } handle { position: absolute; width: 20px; height: 20px; } #bar { left: 0px; top: 0px; } #grip { right: 0px; bottom: 0px; }");
+    const SUIElement Bar = UI::GetElementById(Document, "bar");
     const auto Drag = [&](FVector2 From, FVector2 To)
     {
         Touch(ETouchPhase::Began, From.x, From.y);
@@ -865,4 +867,35 @@ TEST_F(UIPages, AHandleMovesAndSizesItsWindow)
     EXPECT_EQ(Sized.x, 80.0f);
     EXPECT_EQ(Sized.z, 230.0f);
     EXPECT_EQ(Sized.w, 90.0f);
+    UI::SetAttribute(Bar, "axis", "x");
+    const FVector4 Slid = Drag(FVector2(90.0f, 70.0f), FVector2(110.0f, 95.0f));
+    EXPECT_EQ(Slid.x, 100.0f);
+    EXPECT_EQ(Slid.y, 60.0f);
+}
+
+TEST_F(UIPages, ADrawingOnThePageIsAsLargeAsItsView)
+{
+    const SUIDocument Document = Show("<svg id='icon' viewBox='0 0 24 12'><path d='M0 0H24V12Z'/></svg><svg id='wide' viewBox='0 0 24 12' width='48'><g><rect width='4' height='4'/></g></svg>"
+        "<svg id='cut' viewBox='0 0 24 12' crop-to-content><rect x='6' y='2' width='8' height='4'/></svg><p id='after'>text</p>", "svg, p { display: block; }");
+    const auto BoxOf = [&](FStringView Id) { return UI::GetElementBox(UI::GetElementById(Document, Id)); };
+    EXPECT_EQ(BoxOf("icon").z, 24.0f);
+    EXPECT_EQ(BoxOf("icon").w, 12.0f);
+    EXPECT_EQ(BoxOf("wide").z, 48.0f);
+    EXPECT_EQ(BoxOf("wide").w, 24.0f);
+    EXPECT_EQ(BoxOf("cut").z, 8.0f);
+    EXPECT_EQ(BoxOf("cut").w, 4.0f);
+    EXPECT_EQ(BoxOf("after").y, 40.0f);
+    // The shapes are the picture and not something to find on the page.
+    EXPECT_EQ(UI::QuerySelectorAll(UI::GetElementById(Document, "wide"), "rect").Num(), 0);
+}
+
+TEST(UIStyles, RulesRememberWhereTheyWereWritten)
+{
+    TVector<FUIDiagnostic> Problems;
+    const TSharedPtr<const FUIStyleSheet> Sheet = FUIStyleSheet::Parse("/* two\n lines */\n.first,\n.second > p { color: red; }\n\n@media (min-width: 1px)\n{\n  .third { color: blue; }\n}\n", "Test.rcss", Problems);
+    ASSERT_EQ(Sheet->Rules.Num(), 3);
+    EXPECT_EQ(Sheet->Rules[0].Line, 3);
+    EXPECT_EQ(Sheet->Rules[0].Written, FString(".first"));
+    EXPECT_EQ(Sheet->Rules[1].Written, FString(".second > p"));
+    EXPECT_EQ(Sheet->Rules[2].Line, 8);
 }

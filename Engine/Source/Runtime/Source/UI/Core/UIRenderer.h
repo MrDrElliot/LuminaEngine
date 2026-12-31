@@ -16,6 +16,7 @@ namespace Lumina
     class CTexture;
     class FUIResources;
     struct FUIImage;
+    struct FUIPixels;
 
     // What a surface shows, and the copy the GPU draws it from for as long as it does not change.
     class FUISurface
@@ -65,6 +66,7 @@ namespace Lumina
 
         // Finds the texture or material a page names.
         bool LoadImage(FName Path, FUIImage& Out);
+        bool ShowPixels(const FUIPixels& Pixels, FUIImage& Out);
         // Returns whether a picture appeared or has another size than it was laid out with.
         bool RefreshImages();
         void Draw(RHI::FCmdListH List, FUISurface& Surface, const FUITarget& Target);
@@ -163,6 +165,8 @@ namespace Lumina
         // Set when assets were renamed, deleted or added.
         TAtomic<bool>                        bAssetsChanged{ false };
         TAtomic<bool>                        bAssetsAdded{ false };
+        // Set when pictures that were made here have not been sent to the GPU.
+        TAtomic<bool>                        bPixelsWaiting{ false };
         FDelegateHandle                      AssetsChanged;
     };
 }

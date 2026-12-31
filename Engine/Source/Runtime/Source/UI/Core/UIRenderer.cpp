@@ -306,6 +306,10 @@ namespace Lumina
     bool FUIRenderer::LoadImage(FName Path, FUIImage& Out)
     {
         LUMINA_PROFILE_SCOPE();
+        if (FUIPixels Made; Resources.MakePixels(Path, Made))
+        {
+            return ShowPixels(Made, Out);
+        }
         FUIntVector2 BrushSize(kBrushSize, kBrushSize);
         const FString Text = Path.ToString();
         const FStringView AssetPath = SplitBrushPath(Text, BrushSize);
@@ -346,6 +350,28 @@ namespace Lumina
         NumLive += Picture.bLive ? 1 : 0;
         Out.Index = uint32(Pictures.Num());
         Pictures.Add(std::move(Picture));
+        return true;
+    }
+
+    bool FUIRenderer::ShowPixels(const FUIPixels& Pixels, FUIImage& Out)
+    {
+        const RHI::FManagedTexture Texture = RHI::Textures::Create({ .Width = Pixels.Size.x, .Height = Pixels.Size.y, .Format = EFormat::RGBA8_UNORM, .DebugName = "UI.Pixels" });
+        if (!Texture.IsValid() || !RHI::Textures::UploadLayer(Texture, 0, 0, Pixels.Colors.GetData(), uint64(Pixels.Colors.Num()), Pixels.Size.x, Pixels.Size.x, Pixels.Size.y, 0u))
+        {
+            return false;
+        }
+        bPixelsWaiting = true;
+        FScopeLock Guard(Lock);
+        // A drawing whose file changed keeps its number, since pages have it in what they painted.
+        if (Out.Index == 0)
+        {
+            Out.Index = uint32(Pictures.Num());
+            Pictures.AddDefaultedGetRef().Image = &Out;
+        }
+        FPicture& Picture = Pictures[int32(Out.Index)];
+        RHI::Textures::Release(Picture.Brush);
+        Picture.Brush = Texture;
+        Out.Size = FVector2(float(Pixels.Size.x), float(Pixels.Size.y));
         return true;
     }
 
@@ -392,7 +418,7 @@ namespace Lumina
 
     void FUIRenderer::UploadGlyphs()
     {
-        bool bUploaded = false;
+        bool bUploaded = bPixelsWaiting.exchange(false);
         Resources.Fonts.Atlas.TakeChanges([&](int32 Index, int32 FirstRow, int32 NumRows, const uint8* Pixels)
         {
             constexpr uint32 kSize = FUIGlyphAtlas::kPageSize;

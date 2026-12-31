@@ -3,6 +3,7 @@
 #include "Containers/Function.h"
 #include "Containers/HashTable.h"
 #include "Containers/Name.h"
+#include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"

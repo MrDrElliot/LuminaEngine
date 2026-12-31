@@ -200,7 +200,7 @@ namespace Lumina
 
                 const int32 Dot = Info.Name.FindLastOf('.');
                 const FStringView Ext = Dot == Constants::kIndexNone ? FStringView() : FStringView(*Info.Name + Dot, Info.Name.Len() - Dot);
-                if (Ext == ".rml")  { return EIconKind::Markup; }
+                if (Ext == ".rml" || Ext == ".svg") { return EIconKind::Markup; }
                 if (Ext == ".rcss") { return EIconKind::Stylesheet; }
                 if (Ext == ".wav")  { return EIconKind::Audio; }
                 if (Ext == ".cs")   { return EIconKind::CSharpScript; }
@@ -316,7 +316,7 @@ namespace Lumina
         {
             static constexpr const char* kSupported[] =
             {
-                ".lasset", ".cs", ".rml", ".rcss",
+                ".lasset", ".cs", ".rml", ".rcss", ".svg",
             };
             for (const char* S : kSupported)
             {
@@ -2486,7 +2486,7 @@ namespace Lumina
                 }
 
                 // A file any path wrote, an import or a creation task included, reaches the listing through here.
-                const bool bListed = TextAsset::IsTextAssetPath(RelView) || VFS::HasExtension(Event.Path, ".cs") || VFS::HasExtension(RelativePath, ".lasset");
+                const bool bListed = TextAsset::IsTextAssetPath(RelView) || VFS::HasExtension(Event.Path, ".cs") || VFS::HasExtension(Event.Path, ".svg") || VFS::HasExtension(RelativePath, ".lasset");
                 if (bListed && Event.Action != EFileAction::Modified)
                 {
                     bDiskListingChanged.store(true, std::memory_order_release);

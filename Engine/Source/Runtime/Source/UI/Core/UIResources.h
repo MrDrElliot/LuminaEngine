@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/FunctionRef.h"
+#include "UI/Core/UIDrawing.h"
 #include "UI/Core/UIMarkup.h"
 #include "UI/Core/UIText.h"
 
@@ -13,6 +14,15 @@ namespace Lumina
         FVector2 Size{ 0.0f, 0.0f };
         // What the renderer looks the picture up by, which stays the same when the file is reloaded.
         uint32   Index = 0;
+        // Made of shapes, so it has no picture of its own and is asked for again at the size it shows at.
+        bool     bDrawing = false;
+    };
+
+    // A picture that was made here instead of coming from an asset, its colors multiplied with the alpha.
+    struct FUIPixels
+    {
+        FUIntVector2   Size{ 0u, 0u };
+        TVector<uint8> Colors;
     };
 
     // Names compared on every change, looked up once.
@@ -29,6 +39,8 @@ namespace Lumina
         FName Width{ "width" };
         FName Height{ "height" };
         FName Image{ "img" };
+        FName Drawing{ "svg" };
+        FName Crop{ "crop-to-content" };
         FName ScrollbarVertical{ "scrollbarvertical" };
         FName ScrollbarHorizontal{ "scrollbarhorizontal" };
         FName ScrollbarCorner{ "scrollbarcorner" };
@@ -87,6 +99,7 @@ namespace Lumina
         FName MoveTarget{ "move_target" };
         FName SizeTarget{ "size_target" };
         FName EdgeMargin{ "edge_margin" };
+        FName Axis{ "axis" };
         FName HandleX{ "handle_x" };
         FName HandleY{ "handle_y" };
         FName LineBreak{ "linebreak" };
@@ -102,6 +115,14 @@ namespace Lumina
 
         NODISCARD TSharedPtr<const FUIMarkup> FindMarkup(FName Path, TVector<FUIDiagnostic>& Out);
         NODISCARD TSharedPtr<const FUIStyleSheet> FindSheet(FName Path, TVector<FUIDiagnostic>& Out);
+        NODISCARD TSharedPtr<const FUIDrawing> FindDrawing(FName Path, TVector<FUIDiagnostic>& Out);
+        // Gives a drawing that is in no file a path to find it by, which is the same for the same shapes.
+        NODISCARD FName AddDrawing(const FUIMarkupNode& Root, FName Page, TVector<FUIDiagnostic>& Out);
+        // The path of a drawing at about the size it shows at.
+        NODISCARD static FName SizedPath(FName Drawing, FVector2 Size);
+        // Fails for every path that names an asset.
+        bool MakePixels(FName Path, FUIPixels& Out);
+
         // Reads a file again the next time it is needed.
         void Forget(FName Path);
         void ForgetFiles();
@@ -112,6 +133,8 @@ namespace Lumina
         void LoadWantedImages();
         // Looks again for pictures that could not be loaded, as long as Exists says they are there now.
         bool RetryImages(TFunctionRef<bool(FName Path)> Exists);
+        // For drawings whose files changed.
+        void RedrawDrawings();
 
         FUINames     Names;
         FUIFonts     Fonts;
@@ -124,6 +147,8 @@ namespace Lumina
         TFunction<void(FStringView)>  WriteClipboard;
 
     private:
+
+        void ReadImage(FUIImage& Image);
 
         template<typename T>
         struct TFile
@@ -138,6 +163,8 @@ namespace Lumina
         FMutex                                 FileLock;
         THashMap<FName, TFile<FUIMarkup>>      Pages;
         THashMap<FName, TFile<FUIStyleSheet>>  Sheets;
+        THashMap<FName, TFile<FUIDrawing>>     Drawings;
+        THashMap<FName, TSharedPtr<const FUIDrawing>> OwnDrawings;
         mutable FSharedMutex                   ImageLock;
         THashMap<FName, TUniquePtr<FUIImage>>  Images;
         TVector<FName>                         Wanted;

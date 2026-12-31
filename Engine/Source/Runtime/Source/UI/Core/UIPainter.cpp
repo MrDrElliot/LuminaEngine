@@ -256,7 +256,17 @@ namespace Lumina
         {
             return;
         }
-        FUIQuad& Quad = Add(EUIQuad::Image, From, To - From, Color.Premultiplied(Opacity).Packed(), Image.Index);
+        const FUIImage* Shown = &Image;
+        if (Image.bDrawing)
+        {
+            const FVector2 Share(Math::Max(Math::Abs(UVSize.x), FLT_EPSILON), Math::Max(Math::Abs(UVSize.y), FLT_EPSILON));
+            Shown = Element.Context.FindImage(Element, FUIResources::SizedPath(Image.Path, (To - From) / Share));
+            if (!Shown || Shown->Size.x <= 0.0f)
+            {
+                return;
+            }
+        }
+        FUIQuad& Quad = Add(EUIQuad::Image, From, To - From, Color.Premultiplied(Opacity).Packed(), Shown->Index);
         Quad.UV = UV;
         Quad.UVSize = UVSize;
     }

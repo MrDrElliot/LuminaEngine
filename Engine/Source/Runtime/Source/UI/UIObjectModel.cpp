@@ -296,6 +296,16 @@ namespace Lumina
         return Property && Path.IsEmpty() && Property->GetType() == EPropertyTypeFlags::Vector ? static_cast<const FArrayProperty*>(Property)->Num(Value) : 0;
     }
 
+    void FUIObjectModel::ListMembers(int32 Variable, TSpan<const FUIPathStep> Path, TVector<FName>& Out) const
+    {
+        void* Value = nullptr;
+        const FProperty* Property = Follow(Entries[Variable], Path, Value);
+        if (Property && Path.IsEmpty() && Property->GetType() == EPropertyTypeFlags::Struct)
+        {
+            static_cast<const FStructProperty*>(Property)->GetStruct()->ForEachProperty<FProperty>([&](const FProperty* Member) { Out.Add(Member->GetPropertyName()); });
+        }
+    }
+
     bool FUIObjectModel::Write(int32 Variable, TSpan<const FUIPathStep> Path, const FUIData& Value)
     {
         void* Place = nullptr;

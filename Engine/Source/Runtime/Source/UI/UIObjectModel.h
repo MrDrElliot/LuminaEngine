@@ -28,6 +28,7 @@ namespace Lumina
 
         void Read(int32 Variable, TSpan<const FUIPathStep> Path, FUIData& Out) const override;
         NODISCARD int32 Num(int32 Variable, TSpan<const FUIPathStep> Path) const override;
+        void ListMembers(int32 Variable, TSpan<const FUIPathStep> Path, TVector<FName>& Out) const override;
         bool Write(int32 Variable, TSpan<const FUIPathStep> Path, const FUIData& Value) override;
         void Run(int32 Command, TSpan<const FUIData> Arguments) override;
 

@@ -303,7 +303,7 @@ namespace Lumina
     void FUIManager::FileChanged(FStringView Path)
     {
         const bool bPage = Path.EndsWith(".rml");
-        if (bPage || Path.EndsWith(".rcss"))
+        if (bPage || Path.EndsWith(".rcss") || Path.EndsWith(".svg"))
         {
             if (bPage)
             {
@@ -322,9 +322,11 @@ namespace Lumina
         }
         LastFileChange = 0;
         Resources->ForgetFiles();
+        Resources->RedrawDrawings();
         for (const auto& [Id, Screen] : Screens)
         {
             Screen->Context.ReloadStyles();
+            Screen->Context.ImagesChanged();
         }
         TVector<FString> Pages;
         {

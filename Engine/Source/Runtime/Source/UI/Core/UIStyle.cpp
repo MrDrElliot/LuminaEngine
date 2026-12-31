@@ -1326,6 +1326,16 @@ namespace Lumina
                 return ParseTile(Arguments, true, Out.Tiles.AddDefaultedGetRef());
             }
 
+            if (Name == "svg")
+            {
+                TVector<FStringView> Words;
+                SplitWords(Arguments, Words);
+                const bool bCrop = Words.Num() == 2 && Words[1] == "crop-to-content";
+                Out.Kind = EUIDecorator::Image;
+                Out.Tiles.AddDefaultedGetRef().Source = Words.IsEmpty() ? FName() : FName(Format("{}{}", Unquote(Words[0]), bCrop ? "#crop" : ""));
+                return Words.Num() == 1 || bCrop;
+            }
+
             if (Name == "shader")
             {
                 Out.Kind = EUIDecorator::Image;

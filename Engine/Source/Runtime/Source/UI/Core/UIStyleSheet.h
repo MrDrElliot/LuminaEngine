@@ -122,6 +122,9 @@ namespace Lumina
         int32       Block = 0;
         int32       Order = 0;
         int16       Media = -1;
+        // Where and how it was written, for tools to show.
+        int32       Line = 0;
+        FString     Written;
     };
 
     struct FUIKeyframe
@@ -237,18 +240,23 @@ namespace Lumina
         NODISCARD bool ReachesOthers(EUIPseudo Pseudo) const { return (ReachingPseudo & uint16(Pseudo)) != 0; }
         NODISCARD bool HasSiblingRules() const { return bSiblingRules; }
 
+        struct FActiveRule
+        {
+            const FUIStyleSheet*            Sheet = nullptr;
+            const FUIStyleRule*             Rule = nullptr;
+            const FUISelector*              Selector = nullptr;
+            const TVector<FUIPropertyDecl>* Decls = nullptr;
+        };
+
+        // Takes one of the numbers in FUIStyleDefinition::Rules.
+        NODISCARD const FActiveRule& GetRule(uint32 Rank) const { return Rules[int32(Rank)]; }
+
     private:
 
         void GatherMedia(const FUIMedia& Media, TVector<bool>& Out) const;
         // What a compound looks at on other elements than the one it tests, which only its inner selectors do.
         void GatherInnerReach(const FUICompound& Subject);
         void GatherReach(const FUICompound& Compound);
-
-        struct FActiveRule
-        {
-            const FUISelector*              Selector = nullptr;
-            const TVector<FUIPropertyDecl>* Decls = nullptr;
-        };
 
         TVector<TSharedPtr<const FUIStyleSheet>> Sheets;
         TVector<bool>                            ActiveMedia;

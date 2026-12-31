@@ -501,8 +501,20 @@ namespace Lumina
 
             void Warn(FStringView Message)
             {
-                const int32 Line = FirstLine + int32(Algo::Count(Text.Left(At), '\n'));
-                Out.Add({ false, Format("{} at {}:{}", Message, Path, Line) });
+                Out.Add({ false, Format("{} at {}:{}", Message, Path, LineAt(At)) });
+            }
+
+            // Counts on from the last answer, since questions mostly come in the order of the text.
+            int32 LineAt(int32 Offset)
+            {
+                if (Offset < CountedTo)
+                {
+                    CountedTo = 0;
+                    CountedLines = 0;
+                }
+                CountedLines += int32(Algo::Count(Text.Mid(CountedTo, Offset - CountedTo), '\n'));
+                CountedTo = Offset;
+                return FirstLine + CountedLines;
             }
 
             // Hands every declaration up to the closing bracket to Take, which returns whether it made sense.
@@ -565,6 +577,8 @@ namespace Lumina
                     Rule.Block = Block;
                     Rule.Order = Block;
                     Rule.Media = Media;
+                    Rule.Line = LineAt(int32(Part.GetData() - Text.GetData()));
+                    Rule.Written = FString(Part);
                     if (ParseSelector(Part, Rule.Selector))
                     {
                         Sheet.Rules.Add(std::move(Rule));
@@ -847,6 +861,8 @@ namespace Lumina
             FName                   Path;
             int32                   At = 0;
             int32                   FirstLine = 1;
+            int32                   CountedTo = 0;
+            int32                   CountedLines = 0;
             FUIStyleSheet&          Sheet;
             TVector<FUIDiagnostic>& Out;
         };
@@ -1031,7 +1047,7 @@ namespace Lumina
         {
             const uint32 Rank = uint32(Rules.Num());
             const FUISelector& Selector = Entry.Rule->Selector;
-            Rules.Add({ &Selector, &Entry.Sheet->Blocks[Entry.Rule->Block] });
+            Rules.Add({ Entry.Sheet, Entry.Rule, &Selector, &Entry.Sheet->Blocks[Entry.Rule->Block] });
 
             const FUICompound& Subject = Selector.Compounds[0];
             TVector<uint32>& Bucket = !Subject.Id.IsNone() ? ById[Subject.Id]

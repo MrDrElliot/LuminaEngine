@@ -284,6 +284,15 @@ namespace Lumina
         return List && Path.IsEmpty() ? List->NumRows : 0;
     }
 
+    void FUIValueModel::ListMembers(int32 Variable, TSpan<const FUIPathStep> Path, TVector<FName>& Out) const
+    {
+        const FList* List = FindList(Variable);
+        if (List && Path.Num() == 1)
+        {
+            Out = List->Members;
+        }
+    }
+
     bool FUIValueModel::Write(int32 Variable, TSpan<const FUIPathStep> Path, const FUIData& Value)
     {
         if (!Path.IsEmpty() || Slots[Variable].List)

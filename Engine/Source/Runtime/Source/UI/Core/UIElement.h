@@ -173,6 +173,8 @@ namespace Lumina
         NODISCARD const FUIValue* FindProperty(EUIProp Prop) const;
         void SetProperty(EUIProp Prop, const FUIValue& Value) { SetProperty(FUIPropertyDecl{ Prop, Value }); }
         void SetProperty(const FUIPropertyDecl& Decl);
+        // The way a selector would name it, such as button#buy.wide.
+        NODISCARD FString Describe() const;
         // Names a property, a shorthand or a variable.
         bool SetProperty(FStringView Name, FStringView Value);
         // What the element ends up with, as a sheet would spell it, and nothing for an unknown name.

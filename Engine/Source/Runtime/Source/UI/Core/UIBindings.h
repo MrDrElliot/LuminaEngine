@@ -23,6 +23,9 @@ namespace Lumina
         NODISCARD int32 FindCommand(FName Command) const;
         NODISCARD FName GetName() const { return Name; }
         NODISCARD FName GetCommandName(int32 Command) const { return Commands[Command]; }
+        NODISCARD int32 NumVariables() const { return Variables.Num(); }
+        NODISCARD FName GetVariableName(int32 Variable) const { return Variables[Variable].Name; }
+        NODISCARD TSpan<const FName> GetCommands() const { return Commands; }
 
         // Shows the variable again wherever a page uses it, or only what reads that row of a list.
         void Touch(int32 Variable);
@@ -34,6 +37,8 @@ namespace Lumina
         // May run on several threads at once.
         virtual void Read(int32 Variable, TSpan<const FUIPathStep> Path, FUIData& Out) const = 0;
         NODISCARD virtual int32 Num(int32 Variable, TSpan<const FUIPathStep> Path) const { return 0; }
+        // What a value at the end of Path is made of, for tools that show whole models.
+        virtual void ListMembers(int32 Variable, TSpan<const FUIPathStep> Path, TVector<FName>& Out) const {}
         // Returns false when nothing was written.
         virtual bool Write(int32 Variable, TSpan<const FUIPathStep> Path, const FUIData& Value) { return false; }
         virtual void Run(int32 Command, TSpan<const FUIData> Arguments) {}
@@ -95,6 +100,7 @@ namespace Lumina
 
         void Read(int32 Variable, TSpan<const FUIPathStep> Path, FUIData& Out) const override;
         NODISCARD int32 Num(int32 Variable, TSpan<const FUIPathStep> Path) const override;
+        void ListMembers(int32 Variable, TSpan<const FUIPathStep> Path, TVector<FName>& Out) const override;
         bool Write(int32 Variable, TSpan<const FUIPathStep> Path, const FUIData& Value) override;
         void Run(int32 Command, TSpan<const FUIData> Arguments) override;
 
@@ -142,6 +148,7 @@ namespace Lumina
         RUNTIME_API bool Add(TSharedPtr<FUIModel> Model);
         RUNTIME_API void Remove(FUIModel& Model);
         NODISCARD RUNTIME_API FUIModel* Find(FName Name) const;
+        NODISCARD TSpan<const TSharedPtr<FUIModel>> GetModels() const { return Models; }
         // Takes the place of an earlier one with the same name, and an empty one takes it away.
         RUNTIME_API void AddFunction(FName Name, FUIFunction Function);
 

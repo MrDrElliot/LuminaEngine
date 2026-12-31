@@ -817,8 +817,45 @@ namespace Lumina
         ListenerOwners.Remove(Listener);
     }
 
+    void FUIContext::KeepEvents(bool bOn)
+    {
+        if (bOn != (Seen != nullptr))
+        {
+            Seen = bOn ? MakeUnique<TVector<FSeenEvent>>() : nullptr;
+        }
+    }
+
+    void FUIContext::NoteEvent(const FUIElement& Target, const FUIElementEvent& Event)
+    {
+        constexpr int32 kMostSeen = 256;
+        FString What(Event.Id == EUIEvent::Custom ? FStringView(*Event.Name) : UIEvents::NameOf(Event.Id));
+        if (Event.Key != EKey{})
+        {
+            What.Append(Format(" {}", uint16(Event.Key)));
+        }
+        if (!Event.Text.IsEmpty())
+        {
+            What.Append(Format(" \"{}\"", Event.Text));
+        }
+        if (FSeenEvent* Last = Seen->IsEmpty() ? nullptr : &Seen->Last(); Last && Last->Target == Target.Handle && Last->What == What)
+        {
+            ++Last->Times;
+            Last->Time = Time;
+            return;
+        }
+        if (Seen->Num() >= kMostSeen)
+        {
+            Seen->RemoveAt(0, kMostSeen / 4);
+        }
+        Seen->Add({ Time, Target.Handle, 1, std::move(What), Target.Describe() });
+    }
+
     bool FUIContext::Dispatch(FUIElement& Target, FUIElementEvent& Event)
     {
+        if (Seen)
+        {
+            NoteEvent(Target, Event);
+        }
         struct FCall
         {
             uint64                Element = 0;

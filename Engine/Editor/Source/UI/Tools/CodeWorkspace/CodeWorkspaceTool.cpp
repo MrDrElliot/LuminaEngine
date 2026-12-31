@@ -44,7 +44,7 @@ namespace Lumina
         constexpr double ProblemsRetrySeconds = 1.0;
         constexpr int32  MaxPreview = 200;
 
-        constexpr FStringView TextExtensions[] = { ".cs", ".slang", ".hlsl", ".rml", ".rcss", ".json", ".md", ".txt", ".ini", ".xml", ".yaml", ".yml", ".lproject", ".cfg", ".py", ".bat", ".sh" };
+        constexpr FStringView TextExtensions[] = { ".cs", ".slang", ".hlsl", ".rml", ".rcss", ".svg", ".json", ".md", ".txt", ".ini", ".xml", ".yaml", ".yml", ".lproject", ".cfg", ".py", ".bat", ".sh" };
         // Markup keeps its own tool with a live preview, so the project routes it there and only the explorer opens it here.
         constexpr FStringView RoutedExtensions[] = { ".cs", ".slang", ".hlsl", ".json", ".md", ".txt", ".ini", ".xml", ".yaml", ".yml", ".lproject", ".cfg", ".py", ".bat", ".sh" };
 
