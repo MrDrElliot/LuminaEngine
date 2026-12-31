@@ -851,7 +851,7 @@ namespace Lumina::Physics
         }
     }
 
-    void FBox3DPhysicsScene::LatchCharacterInput()
+    void FBox3DPhysicsScene::LatchCharacterInput(bool bStepFollows)
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -874,7 +874,10 @@ namespace Lumina::Physics
             SCharacterControllerComponent& Controller = Controllers.GetAtDense(DenseIndex);
             SCharacterMovementComponent& Movement = *FoundMovement;
 
-            if (Math::LengthSquared(Controller.MoveInput) > Math::kSmallNumber || Math::LengthSquared(Controller.WorldMoveInput) > Math::kSmallNumber)
+            const bool bMoves = Math::LengthSquared(Controller.MoveInput) > Math::kSmallNumber || Math::LengthSquared(Controller.WorldMoveInput) > Math::kSmallNumber;
+            const bool bHeld = Movement.bHoldsMoveInput;
+            Movement.bHoldsMoveInput = !bStepFollows && (bMoves || bHeld);
+            if (bMoves)
             {
                 const FVector3 Forward = RenderUtils::GetForwardVector(Controller.LookInput.x, 0.0f);
                 const FVector3 Right = RenderUtils::GetRightVector(Controller.LookInput.x);
@@ -895,16 +898,20 @@ namespace Lumina::Physics
                     Movement.bHasPendingMoveInput = false;
                 }
             }
-            else
+            else if (!bHeld)
             {
                 Movement.PendingMoveDirection = FVector3(0.0f);
                 Movement.bHasPendingMoveInput = false;
             }
+            Controller.MoveInput = {};
+            Controller.WorldMoveInput = {};
+            if (!bStepFollows)
+            {
+                return;
+            }
 
             Movement.PendingLookYaw = Controller.LookInput.x;
             Movement.PendingButtons = Controller.Buttons;
-            Controller.MoveInput = {};
-            Controller.WorldMoveInput = {};
 
             if (Controller.bJumpPressed)
             {

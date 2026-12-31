@@ -299,7 +299,8 @@ namespace Lumina::Physics
         void BuildCharacterContacts();
         // Each side of a pair closes its inverse-mass share of the gap, so two stepped characters can at most meet.
         void GatherCharacterPlanes(const FCharacterWork& Work, float Reach, FCharacterPlanes& Out, uint32 ThreadSlot);
-        void LatchCharacterInput();
+        // Several frames may pass before a step, whose move is the latest of them rather than all of them added up.
+        void LatchCharacterInput(bool bStepFollows);
 
         bool GetCharacterNetState(ECS::FEntity Entity, FCharacterNetState& Out) const override;
         bool SetCharacterNetState(ECS::FEntity Entity, const FCharacterNetState& State) override;

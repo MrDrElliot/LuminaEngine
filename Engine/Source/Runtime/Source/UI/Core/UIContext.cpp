@@ -1135,44 +1135,36 @@ namespace Lumina
         return false;
     }
 
-    void FUIContext::NearestTarget(FUIElement& Inside, const FVector2& Low, const FVector2& High, EUISide Side, FUIElement*& Best, float& BestCost)
+    void FUIContext::GatherTargets(FUIElement& Inside, TVector<FUIElement*>& Out) const
     {
-        constexpr float kAsideCost = 3.0f;
         for (FUIElement* Child = Inside.FirstChild; Child; Child = Child->Next)
         {
             if (IsHidden(*Child))
             {
                 continue;
             }
-            const FVector2 From = Child->Absolute;
-            const FVector2 To = From + Child->Box.BorderSize();
-            const float Ahead = Side == UITop ? Low.y - To.y : Side == UIBottom ? From.y - High.y : Side == UIRight ? From.x - High.x : Low.x - To.x;
-            const bool bVertical = Side == UITop || Side == UIBottom;
-            const float Aside = bVertical ? Math::Max(From.x - High.x, 0.0f) + Math::Max(Low.x - To.x, 0.0f) : Math::Max(From.y - High.y, 0.0f) + Math::Max(Low.y - To.y, 0.0f);
-            const FVector2 Between = (From + To - Low - High) * 0.5f;
-            const float Cost = Math::Max(Ahead, 0.0f) + kAsideCost * Aside + 0.1f * Math::Abs(bVertical ? Between.x : Between.y);
-            // A shared border may round to a little overlap.
-            if (Ahead > -2.0f && Cost < BestCost && To.x > From.x && To.y > From.y && Child->Style.Ink.bPointerEvents && IsTarget(*Child))
+            const FVector2 Extent = Child->Box.BorderSize();
+            if (Extent.x > 0.0f && Extent.y > 0.0f && Child->Style.Ink.bPointerEvents && IsTarget(*Child))
             {
-                Best = Child;
-                BestCost = Cost;
+                Out.Add(Child);
             }
-            NearestTarget(*Child, Low, High, Side, Best, BestCost);
+            GatherTargets(*Child, Out);
         }
     }
 
     TOptional<FVector2> FUIContext::FindTarget(EUISide Side)
     {
-        FVector2 Low = Mouse;
-        FVector2 High = Mouse;
+        constexpr float kAsideCost = 3.0f;
+        FVector2 Middle = Mouse;
+        FVector2 Half(0.0f);
         for (const FUIElement* Element = Hovered; Element; Element = Element->Parent)
         {
             // Something as large as a map is a place to move about in and not a stop to leave.
             const FVector2 Extent = Element->Box.BorderSize();
             if (IsTarget(*Element) && Extent.x < Size.x * 0.4f && Extent.y < Size.y * 0.4f)
             {
-                Low = Element->Absolute;
-                High = Low + Extent;
+                Middle = Element->MiddleOnPage();
+                Half = Extent * 0.5f;
                 break;
             }
         }
@@ -1180,21 +1172,46 @@ namespace Lumina
         TVector<FUIDocument*> Visible;
         GatherVisible(Visible);
         const FUIDocument* Modal = Focused && Focused->Document->bModal ? Focused->Document : nullptr;
-        FUIElement* Best = nullptr;
-        float Cost = TNumericLimits<float>::Max();
+        TVector<TPair<float, FUIElement*>> Ranked;
+        TVector<FUIElement*> Targets;
         for (FUIDocument* Document : Visible)
         {
-            if (Document->Styles && (!Modal || Modal == Document))
+            if (!Document->Styles || (Modal && Modal != Document))
             {
-                NearestTarget(*Document->Root, Low, High, Side, Best, Cost);
+                continue;
+            }
+            Targets.Reset();
+            GatherTargets(*Document->Root, Targets);
+            for (FUIElement* Target : Targets)
+            {
+                const FVector2 Between = Target->MiddleOnPage() - Middle;
+                const FVector2 Apart = Math::Abs(Between) - Half - Target->Box.BorderSize() * 0.5f;
+                const bool bVertical = Side == UITop || Side == UIBottom;
+                const float Way = Side == UITop || Side == UILeft ? -1.0f : 1.0f;
+                const float Along = (bVertical ? Between.y : Between.x) * Way;
+                const float Ahead = bVertical ? Apart.y : Apart.x;
+                const float Aside = bVertical ? Apart.x : Apart.y;
+                // A shared or a tilted edge may overlap a little.
+                if (Along > 0.0f && Ahead > -8.0f)
+                {
+                    Ranked.Add({ Math::Max(Ahead, 0.0f) + kAsideCost * Math::Max(Aside, 0.0f) + 0.1f * Math::Abs(bVertical ? Between.x : Between.y), Target });
+                }
             }
         }
-        if (!Best)
+        Algo::Sort(Ranked, [](const TPair<float, FUIElement*>& A, const TPair<float, FUIElement*>& B) { return A.Key < B.Key; });
+        for (const TPair<float, FUIElement*>& Entry : Ranked)
         {
-            return {};
+            FUIElement* Target = Entry.Value;
+            // Whatever lies over it on another page would take the press, while its own page may only have to scroll.
+            const FUIElement* Top = ElementAt(Target->MiddleOnPage());
+            if (Top && Top->Document != Target->Document && Algo::IndexOf(Visible, Top->Document) > Algo::IndexOf(Visible, Target->Document))
+            {
+                continue;
+            }
+            Target->ScrollIntoView();
+            return Target->MiddleOnPage();
         }
-        Best->ScrollIntoView();
-        return Best->Absolute + Best->Box.BorderSize() * 0.5f;
+        return {};
     }
 
     void FUIContext::UpdateHover(FVector2 OldMouse, uint8 Modifiers)

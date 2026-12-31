@@ -202,7 +202,7 @@ namespace Lumina
         void DocumentAction(FUIDocument& Document, FUIElementEvent& Event);
         NODISCARD FUIElement* NavigateFrom(FUIElement& From, EUISide Side);
         NODISCARD bool IsTarget(const FUIElement& Element) const;
-        void NearestTarget(FUIElement& Inside, const FVector2& Low, const FVector2& High, EUISide Side, FUIElement*& Best, float& BestCost);
+        void GatherTargets(FUIElement& Inside, TVector<FUIElement*>& Out) const;
 
         NODISCARD FUIElementEvent MouseEvent(EUIEvent Id, uint8 Modifiers, int32 Button = -1) const;
         void UpdateHover(FVector2 OldMouse, uint8 Modifiers);

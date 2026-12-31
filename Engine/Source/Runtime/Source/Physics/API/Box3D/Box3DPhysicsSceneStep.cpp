@@ -935,6 +935,11 @@ namespace Lumina::Physics
         ContactDrainScratch.Reset();
         ActivationDrainScratch.Reset();
 
+        if (CollisionSteps == 0)
+        {
+            LatchCharacterInput(false);
+        }
+
         // Move events only come from a step, so a frame without one blends the last step's bodies again at its own alpha.
         if (CollisionSteps > 0)
         {
@@ -974,7 +979,7 @@ namespace Lumina::Physics
                 ApplyDirtyTransforms(FixedTimestep, CollisionSteps - Step, Step == 0);
                 Timings.SyncMs += Phase.ElapsedMilliseconds();
                 Phase.Restart();
-                if (Step == 0) { LatchCharacterInput(); }
+                if (Step == 0) { LatchCharacterInput(true); }
                 Timings.LatchMs += Phase.ElapsedMilliseconds();
                 if (CharacterStepHook) { CharacterStepHook(FixedTimestep, false); }
                 ApplyBodyCommands();

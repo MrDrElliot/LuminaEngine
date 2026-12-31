@@ -81,6 +81,36 @@ namespace
             Tick();
         }
 
+        // Plays a pad over a page as large as the element named Page, starting at its top left corner.
+        void TapPad(const SUIDocument& Document, const char* Page, std::initializer_list<EGamepadButton> Buttons)
+        {
+            FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
+            const bool bWasFocused = Registry.IsGameInputFocused();
+            Registry.SetGameInputFocused(true);
+            Registry.SetHoveredViewport(&Viewport);
+            const FVector4 Area = UI::GetElementBox(UI::GetElementById(Document, Page));
+            Viewport.SetWindowRect(0, 0, int(Area.z), int(Area.w));
+            Viewport.SetRenderTargetSize(uint32(Area.z), uint32(Area.w));
+            Viewport.GetContext().SetMouseMode(EMouseMode::Normal);
+            FMouseMovedEvent Start(300.0f, 2.0f, 1.0f, 1.0f);
+            Registry.OnEvent(Start);
+            Tick();
+            for (const EGamepadButton Button : Buttons)
+            {
+                for (const bool bDown : { true, false })
+                {
+                    Registry.GetGamepads().Pretend(Button, bDown);
+                    Registry.BeginFrame(1.0 / 60.0);
+                    Tick();
+                    Registry.EndFrame();
+                }
+            }
+            Registry.GetGamepads().StopPretending();
+            Registry.BeginFrame(1.0 / 60.0);
+            Registry.EndFrame();
+            Registry.SetGameInputFocused(bWasFocused);
+        }
+
         TestUtil::FEngineStandIn Engine;
         TStrongObjectPtr<CWorld> World;
         CUISubsystem*            Subsystem = nullptr;
@@ -348,6 +378,22 @@ TEST_F(UIPages, ControlsAnswerToTheKeyboard)
     Press(EKey::Down);
     EXPECT_EQ(UI::GetAttribute(Pick, "value"), FString("b"));
     EXPECT_EQ(Changes, 3);
+}
+
+TEST_F(UIPages, APadFindsWhatIsTiltedAndNothingUnderAnotherPage)
+{
+    const char* const Styles = "body { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }"
+        ".row { position: absolute; left: 300px; width: 40px; height: 20px; } #sheet { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }";
+    int32 Under = 0;
+    int32 Over = 0;
+    const SUIDocument Below = Show("<div class='row' id='under' style='top: 60px'>Under</div>", Styles);
+    Subsystem->AddEventHandler(UI::GetElementById(Below, "under"), "click", [&](const FUIEvent&) { ++Under; });
+    const SUIDocument Above = Show("<div id='sheet' style='transform: rotate(-20deg)'><div class='row' id='over' style='top: 200px'>Over</div></div>", Styles);
+    Subsystem->AddEventHandler(UI::GetElementById(Above, "over"), "click", [&](const FUIEvent&) { ++Over; });
+
+    TapPad(Above, "sheet", { EGamepadButton::DPadDown, EGamepadButton::FaceBottom });
+    EXPECT_EQ(Under, 0);
+    EXPECT_EQ(Over, 1);
 }
 
 TEST_F(UIPages, APadPressesWhatAMouseWould)

@@ -345,6 +345,8 @@ namespace Lumina
 
         // Input magnitude clamped to [0,1] that scales MoveSpeed this step.
         float     PendingMoveThrottle  = 0.0f;
+        // The pending move came from a frame without a physics step, and the next step takes it unless something newer arrives.
+        bool      bHoldsMoveInput      = false;
 
         // Staged Launch (jump pad / knockback / dash) consumed in the physics step.
         FVector3  PendingLaunchVelocity     = FVector3(0.0f);

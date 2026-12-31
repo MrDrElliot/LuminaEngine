@@ -594,6 +594,17 @@ namespace Lumina
         return true;
     }
 
+    FVector2 FUIElement::MiddleOnPage() const
+    {
+        const FVector2 Middle = Absolute + Box.BorderSize() * 0.5f;
+        if (!Transform)
+        {
+            return Middle;
+        }
+        const FVector4 Shown = Transform->Matrix * FVector4(Middle.x, Middle.y, 0.0f, 1.0f);
+        return FVector2(Shown.x, Shown.y) / (Shown.w != 0.0f ? Shown.w : 1.0f);
+    }
+
     bool FUIElement::Contains(FVector2 Point) const
     {
         if (!Project(Point))

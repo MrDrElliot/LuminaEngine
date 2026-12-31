@@ -354,6 +354,29 @@ TEST(CharacterTerrain, StepsFromTerrainOntoAStaticBoxAndBack)
     EXPECT_TRUE(R.Get<SCharacterMovementComponent>(Character).bGrounded);
 }
 
+TEST(CharacterTerrain, HalfAPushWalksAtHalfSpeedHoweverManyFramesAStepTakes)
+{
+    const auto Walked = [](float Push, int32 FramesPerStep)
+    {
+        FTerrainWorld W;
+        W.SpawnTerrain(17, 64.0f, 16.0f, FVector3(0.0f), &Flat);
+        const ECS::FEntity Character = W.SpawnCharacter(FVector3(-10.0f, 5.0f, 0.0f));
+        for (int32 i = 0; i < 60; ++i) { W.Frame(kDt); }
+        const float Start = W.Location(Character).x;
+        for (int32 i = 0; i < 60 * FramesPerStep; ++i)
+        {
+            W.Registry().Get<SCharacterControllerComponent>(Character).AddWorldMovementInput(FVector3(Push, 0.0f, 0.0f));
+            W.Frame(kDt / float(FramesPerStep));
+        }
+        return W.Location(Character).x - Start;
+    };
+    const float Whole = Walked(1.0f, 1);
+    EXPECT_GT(Whole, 1.0f);
+    EXPECT_NEAR(Walked(0.5f, 1), Whole * 0.5f, Whole * 0.05f);
+    EXPECT_NEAR(Walked(0.5f, 4), Whole * 0.5f, Whole * 0.08f);
+    EXPECT_NEAR(Walked(1.0f, 4), Whole, Whole * 0.08f);
+}
+
 TEST(CharacterTerrain, WalksOffTheTerrainEdgeAndFalls)
 {
     FTerrainWorld W;
