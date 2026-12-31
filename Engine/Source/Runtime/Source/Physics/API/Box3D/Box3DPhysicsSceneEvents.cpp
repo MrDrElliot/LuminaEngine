@@ -417,6 +417,7 @@ namespace Lumina::Physics
             else { StaticBodyGroups.Remove(Group.GroupID); }
             bHeightFields = bHeightFields || !Group.HeightFieldAreas.IsEmpty();
         }
+        ApplyStaticEnables();
 
         // A streamed height field patch can replace one that sat lower under a character standing on its owner.
         if (bHeightFields)

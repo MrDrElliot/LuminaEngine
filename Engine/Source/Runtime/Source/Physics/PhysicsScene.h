@@ -449,6 +449,8 @@ namespace Lumina::Physics
         // Static bodies for instanced geometry (foliage), merged per material and cell into compound bodies; hits report Owner. 0 = nothing built.
         virtual uint32 CreateStaticBodyGroup(ECS::FEntity Owner, TSpan<const FStaticInstanceDesc> Instances) { return 0; }
         virtual void DestroyStaticBodyGroup(uint32 GroupID) {}
+        // Takes one instance's body out of the world or puts it back, by the SourceIndex it was made with.
+        virtual void SetStaticInstanceEnabled(uint32 GroupID, int32 SourceIndex, bool bEnabled) {}
 
         // Built before returning, so the target can be driven and read at once; unset when nothing was built. Hits on it report no entity.
         virtual SPhysicsBodyTarget CreateBody(const FPhysicsBodyDesc& Desc) { return {}; }

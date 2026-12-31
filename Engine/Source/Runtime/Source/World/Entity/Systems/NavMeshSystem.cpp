@@ -1041,6 +1041,7 @@ namespace Lumina
         uint64 FoliageNavSignature(const SFoliageComponent& Foliage)
         {
             size_t Seed = Foliage.InstancesVersion;
+            Hash::HashCombine(Seed, Foliage.HiddenVersion);
             Hash::HashCombine(Seed, Foliage.Types.Num());
             for (const SFoliageType& Type : Foliage.Types)
             {
@@ -1124,7 +1125,7 @@ namespace Lumina
             for (uint32 Index = 0; Index < NumInstances; ++Index)
             {
                 const SFoliageInstance& Instance = Foliage.Instances[Index];
-                if (!Foliage.IsValidType(Instance.TypeIndex) || !Entry.Templates[Instance.TypeIndex].Children)
+                if (!Foliage.IsValidType(Instance.TypeIndex) || !Entry.Templates[Instance.TypeIndex].Children || Foliage.IsInstanceHidden(Index))
                 {
                     continue;
                 }

@@ -751,7 +751,9 @@ namespace Lumina::Physics
     {
         auto It = StaticBodyGroups.Find(GroupID);
         if (It == nullptr) { return; }
-        auto& Handles = (*It);
+        FStaticBodyGroup& Bodies = *It;
+        Bodies.bEnablesChanged = !Bodies.Disabled.IsEmpty();
+        bStaticEnablesChanged = bStaticEnablesChanged || Bodies.bEnablesChanged;
         for (FRigidBodyBuildResult& Build : Builds)
         {
             if (!HasBodyCapacity(1)) { break; }
@@ -772,7 +774,50 @@ namespace Lumina::Physics
                 }
             }
             AdoptBodyGeometry(Handle, Build);
-            Handles.Add(Handle);
+            Bodies.Handles.Add(Handle);
+            Bodies.Sources.Add(Box3DUtils::UnpackInstanceIndex(Build.ShapeDef.userData));
+        }
+    }
+
+    void FBox3DPhysicsScene::SetStaticInstanceEnabled(uint32 GroupID, int32 SourceIndex, bool bEnabled)
+    {
+        ValidateNotInParallelSystem("SetStaticInstanceEnabled");
+        if (FStaticBodyGroup* Group = StaticBodyGroups.Find(GroupID))
+        {
+            if (bEnabled)
+            {
+                Group->Disabled.Remove(SourceIndex);
+            }
+            else
+            {
+                Group->Disabled.Add(SourceIndex);
+            }
+            Group->bEnablesChanged = true;
+            bStaticEnablesChanged = true;
+        }
+    }
+
+    void FBox3DPhysicsScene::ApplyStaticEnables()
+    {
+        if (!std::exchange(bStaticEnablesChanged, false))
+        {
+            return;
+        }
+        for (auto& [GroupID, Group] : StaticBodyGroups)
+        {
+            if (!std::exchange(Group.bEnablesChanged, false))
+            {
+                continue;
+            }
+            for (int32 Index = 0; Index < Group.Handles.Num(); ++Index)
+            {
+                const b3BodyId Body = ResolveBody(Group.Handles[Index]);
+                const bool bEnabled = !Group.Disabled.Contains(Group.Sources[Index]);
+                if (b3Body_IsValid(Body) && b3Body_IsEnabled(Body) != bEnabled)
+                {
+                    bEnabled ? b3Body_Enable(Body) : b3Body_Disable(Body);
+                }
+            }
         }
     }
 
@@ -785,7 +830,7 @@ namespace Lumina::Physics
             return;
         }
 
-        for (uint32 Handle : *It)
+        for (uint32 Handle : It->Handles)
         {
             PendingBodyDestructions.Add(Handle);
         }
@@ -794,9 +839,9 @@ namespace Lumina::Physics
 
     void FBox3DPhysicsScene::DestroyAllStaticBodyGroups()
     {
-        for (auto& [GroupID, Handles] : StaticBodyGroups)
+        for (auto& [GroupID, Group] : StaticBodyGroups)
         {
-            for (uint32 Handle : Handles)
+            for (uint32 Handle : Group.Handles)
             {
                 DestroyBodyHandle(Handle);
             }

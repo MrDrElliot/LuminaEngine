@@ -155,6 +155,7 @@ namespace Lumina
             Foliage.HiddenInstances.SetNum(Foliage.Instances.Num(), 0);
         }
         Foliage.HiddenInstances[Index] = bHidden ? 1 : 0;
+        ++Foliage.HiddenVersion;
         World.GetEntityRegistry().MarkChangedRaw(ECS::GetComponentTypeID<SFoliageComponent>(), Entity);
     }
 

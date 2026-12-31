@@ -9,6 +9,25 @@
 
 namespace Lumina
 {
+    namespace
+    {
+        // Matches each instance's body to whether the instance is hidden.
+        void HideBodies(Physics::IPhysicsScene& Scene, SFoliageComponent& Foliage)
+        {
+            Foliage.CollisionHidden.SetNum(Foliage.HiddenInstances.Num(), 0);
+            for (int32 Index = 0; Index < Foliage.HiddenInstances.Num(); ++Index)
+            {
+                const uint8 bHidden = Foliage.HiddenInstances[Index];
+                if (Foliage.CollisionHidden[Index] != bHidden)
+                {
+                    Foliage.CollisionHidden[Index] = bHidden;
+                    Scene.SetStaticInstanceEnabled(Foliage.CollisionGroupID, Index, bHidden == 0);
+                }
+            }
+            Foliage.CollisionHiddenVersion = Foliage.HiddenVersion;
+        }
+    }
+
     void CFoliageCollisionSystem::Configure()
     {
         RequireUpdate(EUpdateStage::PrePhysics);
@@ -47,6 +66,16 @@ namespace Lumina
         {
             if (Source.CollisionBakedVersion == Source.InstancesVersion)
             {
+                if (Source.CollisionHiddenVersion != Source.HiddenVersion)
+                {
+                    Context.Defer([Entity](const SExclusiveContext& X)
+                    {
+                        if (Physics::IPhysicsScene* Scene = X.GetPhysicsScene(); Scene != nullptr && X.IsValidEntity(Entity))
+                        {
+                            X.Patch<SFoliageComponent>(Entity, [Scene](SFoliageComponent& Foliage) { HideBodies(*Scene, Foliage); });
+                        }
+                    });
+                }
                 return;
             }
 
@@ -114,6 +143,8 @@ namespace Lumina
                         Foliage.CollisionGroupID = Scene->CreateStaticBodyGroup(Entity, Descs);
                     }
                     Foliage.CollisionBakedVersion = Version;
+                    Foliage.CollisionHidden.Reset();
+                    HideBodies(*Scene, Foliage);
                 });
             });
         });

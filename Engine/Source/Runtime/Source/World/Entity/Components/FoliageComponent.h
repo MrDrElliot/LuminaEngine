@@ -175,6 +175,8 @@ namespace Lumina
 
         // Instances a game has hidden at runtime, such as a felled tree, kept apart from Instances so no rebake is owed.
         TVector<uint8>  HiddenInstances;
+        // Bumped whenever an instance is hidden or shown.
+        uint32          HiddenVersion = 0;
 
         // False keeps instances, collision and nav but leaves the whole set out of the render scene. Change it through SetFoliageRendered.
         bool bRendered = true;
@@ -185,6 +187,9 @@ namespace Lumina
         // Transient physics bake owned by CFoliageCollisionSystem, with a static body group handle of 0 for none.
         uint32 CollisionGroupID     = 0;
         uint32 CollisionBakedVersion = 0;
+        // Which instances the bodies have been told are hidden.
+        TVector<uint8> CollisionHidden;
+        uint32 CollisionHiddenVersion = 0;
 
         bool IsValidType(int32 Index) const { return Index >= 0 && Index < Types.Num(); }
 
@@ -223,7 +228,7 @@ namespace Lumina
     // Call after any edit to Instances or Types, since a version bump alone rebakes what the render scene is never told to draw.
     RUNTIME_API void MarkFoliageChanged(CWorld& World, ECS::FEntity Entity, SFoliageComponent& Foliage);
 
-    // Hides or shows one painted instance at runtime and tells the render scene, which then flips only that instance's slots.
+    // Takes one painted instance out of the world at runtime or puts it back, in the render scene, in collision and in navigation alike.
     RUNTIME_API void SetFoliageInstanceHidden(CWorld& World, ECS::FEntity Entity, SFoliageComponent& Foliage, uint32 Index, bool bHidden);
 
     // Adds or drops the whole set in the render scene without a version bump, so collision and nav never rebuild for it.

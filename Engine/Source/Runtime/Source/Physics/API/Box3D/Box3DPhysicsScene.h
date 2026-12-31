@@ -404,6 +404,7 @@ namespace Lumina::Physics
 
         uint32 CreateStaticBodyGroup(ECS::FEntity Owner, TSpan<const FStaticInstanceDesc> Instances) override;
         void DestroyStaticBodyGroup(uint32 GroupID) override;
+        void SetStaticInstanceEnabled(uint32 GroupID, int32 SourceIndex, bool bEnabled) override;
 
         SPhysicsBodyTarget CreateBody(const FPhysicsBodyDesc& Desc) override;
         void DestroyBody(const SPhysicsBodyTarget& Body) override;
@@ -469,6 +470,7 @@ namespace Lumina::Physics
         bool ReadBodyState(b3BodyId Body, FPhysicsBodyState& Out) const;
         void SynchronizeBodies();
         void SynchronizeBodyGroups();
+        void ApplyStaticEnables();
         void CommitStaticBodyGroup(uint32 GroupID, ECS::FEntity Owner, TSpan<FRigidBodyBuildResult> Builds);
         void AdoptBodyGeometry(uint32 Handle, FRigidBodyBuildResult& Build);
 
@@ -477,6 +479,15 @@ namespace Lumina::Physics
 
         // Expects the mass Box3D derived from the shapes, which it does again on every type change.
         static void ApplyAuthoredMass(b3BodyId BodyId, const FRigidBodyBuildResult& Build);
+
+        struct FStaticBodyGroup
+        {
+            TVector<uint32> Handles;
+            // The SourceIndex behind each handle.
+            TVector<int32> Sources;
+            THashSet<int32> Disabled;
+            bool bEnablesChanged = false;
+        };
 
         struct FPendingStaticGroup
         {
@@ -787,7 +798,8 @@ namespace Lumina::Physics
 
         uint32                                  NextRagdollGroupID = 1;
 
-        THashMap<uint32, TVector<uint32>>       StaticBodyGroups;
+        THashMap<uint32, FStaticBodyGroup>      StaticBodyGroups;
+        bool                                    bStaticEnablesChanged = false;
         uint32                                  NextStaticBodyGroupID = 1;
 
         // Handles of bodies from CreateBody, the only ones DestroyBody and SetBodyTransform will touch.

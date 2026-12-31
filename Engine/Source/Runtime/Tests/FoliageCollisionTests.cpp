@@ -34,6 +34,7 @@ namespace LuminaFoliageCollisionTests
             World->EnsurePhysicsScene();
             System = NewObject<CFoliageCollisionSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World.Get());
+            System->ConfigureSystem();
             System->OnStartup(Context());
 
             SCollisionPrimitive& Hull = Collision.Primitives.AddDefaultedGetRef();
@@ -109,5 +110,48 @@ namespace LuminaFoliageCollisionTests
 
         EXPECT_EQ(W.Scene().OverlapSphere(FVector3(4.2f, 0.2f, 0.2f), 0.1f, {}, Found), 1);
         EXPECT_EQ(Found[0].InstanceIndex, 1);
+    }
+
+    TEST(FoliageCollision, HidingAnInstanceTakesItsBodyOutUntilItIsShown)
+    {
+        FFoliageCollisionWorld W;
+        const ECS::FEntity Entity = W.SpawnBakedFoliage(3);
+        SFoliageComponent& Foliage = W.Registry().Get<SFoliageComponent>(Entity);
+        Foliage.Instances.SetNum(3);
+        Foliage.CollisionBakedVersion = Foliage.InstancesVersion;
+
+        const auto Touches = [&](int32 Instance)
+        {
+            const SSystemContext Context = FWorldTestAccess::SystemContext(*W.World);
+            W.System->OnUpdate(Context);
+            W.World->FlushCommands();
+            W.Scene().Update(1.0 / 60.0);
+            SOverlapResult Found[4];
+            return W.Scene().OverlapSphere(FVector3(Instance * 4.0f + 0.2f, 0.2f, 0.2f), 0.1f, {}, Found) > 0;
+        };
+        EXPECT_TRUE(Touches(1));
+        SetFoliageInstanceHidden(*W.World, Entity, Foliage, 1, true);
+        EXPECT_FALSE(Touches(1));
+        EXPECT_TRUE(Touches(0));
+        EXPECT_TRUE(Touches(2));
+        SetFoliageInstanceHidden(*W.World, Entity, Foliage, 1, false);
+        EXPECT_TRUE(Touches(1));
+    }
+
+    TEST(FoliageCollision, AnInstanceHiddenBeforeItsBodyIsMadeStaysOut)
+    {
+        FFoliageCollisionWorld W;
+        const ECS::FEntity Entity = W.Registry().Create();
+        Physics::FStaticInstanceDesc Desc;
+        Desc.Collision = &W.Collision;
+        Desc.SourceIndex = 5;
+        const uint32 Group = W.Scene().CreateStaticBodyGroup(Entity, TSpan<const Physics::FStaticInstanceDesc>(&Desc, 1));
+        W.Scene().SetStaticInstanceEnabled(Group, 5, false);
+        W.Scene().Update(1.0 / 60.0);
+        SOverlapResult Found[4];
+        EXPECT_EQ(W.Scene().OverlapSphere(FVector3(0.2f), 0.1f, {}, Found), 0);
+        W.Scene().SetStaticInstanceEnabled(Group, 5, true);
+        W.Scene().Update(1.0 / 60.0);
+        EXPECT_EQ(W.Scene().OverlapSphere(FVector3(0.2f), 0.1f, {}, Found), 1);
     }
 }
