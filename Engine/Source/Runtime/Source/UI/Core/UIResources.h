@@ -52,6 +52,8 @@ namespace Lumina
         FName Span{ "span" };
         FName DataModel{ "data-model" };
         FName DataFor{ "data-for" };
+        FName DataVirtual{ "data-virtual" };
+        FName Spacer{ "spacer" };
         FName SliderProgress{ "sliderprogress" };
         FName Input{ "input" };
         FName TextArea{ "textarea" };

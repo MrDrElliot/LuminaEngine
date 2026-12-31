@@ -68,7 +68,7 @@ namespace Lumina
             {
                 OutLayer = EStackLayer::Cell;
             }
-            else if (Style.Display == EUIDisplay::Block || Style.Display == EUIDisplay::FlowRoot || Style.Display == EUIDisplay::Table || Style.Display == EUIDisplay::Flex)
+            else if (Style.Display == EUIDisplay::Block || Style.Display == EUIDisplay::FlowRoot || Style.Display == EUIDisplay::Table || Style.Display == EUIDisplay::Flex || Style.Display == EUIDisplay::Grid)
             {
                 OutLayer = EStackLayer::Block;
                 bOutTogether = Style.Display == EUIDisplay::Table || bFlexItem;
@@ -81,7 +81,7 @@ namespace Lumina
 
         void GatherStacked(FUIElement& Element, TVector<FStacked>& Out)
         {
-            const bool bFlex = Element.Style.Box.Display == EUIDisplay::Flex;
+            const bool bFlex = Element.Style.Box.Display == EUIDisplay::Flex || Element.Style.Box.IsGrid();
             for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
             {
                 if (!Child->bText && (Child->Style.Box.Display == EUIDisplay::None || !Child->Style.Paint.bVisible))

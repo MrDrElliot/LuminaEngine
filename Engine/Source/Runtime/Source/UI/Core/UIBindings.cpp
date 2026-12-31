@@ -11,6 +11,9 @@ namespace Lumina
     {
         // Values can feed each other through a control, which has to come to an end.
         constexpr int32  kMostRounds = 10;
+        // How many rows of a long list are made to find out how large they are.
+        constexpr int32  kFirstRows = 16;
+        constexpr int32  kFewestSpareLines = 3;
         constexpr uint32 kFewestViewsToSplit = 256;
         constexpr int32  kHiddenKeyword = 1;
         constexpr FStringView kBindingPrefix = "data-";
@@ -829,6 +832,21 @@ namespace Lumina
         View->Rows->Item = FName(Item.IsEmpty() ? FStringView("it") : Item);
         View->Rows->Index = FName(Index.IsEmpty() ? FStringView("it_index") : Index);
         View->Rows->List = Move(Bound[0]);
+        if (Node.FindAttribute(Context.Resources.Names.DataVirtual))
+        {
+            for (uint64* Handle : { &View->Rows->Above, &View->Rows->Below })
+            {
+                FUIElement* Spacer = Context.Create(Context.Resources.Names.Spacer);
+                Element.Parent->InsertChild(Spacer, &Element);
+                *Handle = Spacer->Handle;
+                Spacer->StandsFor = 0;
+                Spacer->SetProperty(EUIProp::Display, FUIValue::MakeKeyword(int32(EUIDisplay::None)));
+                Spacer->SetProperty("flex", "none");
+                Spacer->SetProperty("width", "100%");
+                Spacer->SetProperty("grid-column", "1 / -1");
+            }
+            Windows.Add({ Nodes[&Element].Views.Last(), View->Serial });
+        }
         Watch(Nodes[&Element].Views.Last(), View->Rows->List, true);
         return true;
     }
@@ -837,22 +855,184 @@ namespace Lumina
     {
         FRows& Rows = *View.Rows;
         const int32 Wanted = View.Model->Num(Rows.List.Variable, Rows.List.Steps);
-        while (Rows.Elements.Num() > Wanted)
+        if (!Rows.Below)
         {
-            if (FUIElement* Last = Context.Resolve(Rows.Elements.Last()))
-            {
-                Context.Destroy(*Last);
-            }
-            Rows.Elements.Pop();
+            ShowRows(View, 0, Wanted);
+            return;
         }
-        while (Rows.Elements.Num() < Wanted)
+        // Enough of them to measure, and the rest follows once it is known where they are.
+        const int32 Num = Math::Min(Math::Max(Rows.Elements.Num(), kFirstRows), Wanted);
+        const int32 First = Math::Min(Rows.First, Wanted - Num);
+        ShowRows(View, First, First + Num);
+    }
+
+    void FUIModels::ShowRows(FView& View, int32 First, int32 End)
+    {
+        FRows& Rows = *View.Rows;
+        const auto Drop = [&](int32 Index)
+        {
+            if (FUIElement* Row = Context.Resolve(Rows.Elements[Index]))
+            {
+                Context.Destroy(*Row);
+            }
+            Rows.Elements.RemoveAt(Index);
+        };
+        while (!Rows.Elements.IsEmpty() && Rows.End() > End)
+        {
+            Drop(Rows.Elements.Num() - 1);
+        }
+        while (!Rows.Elements.IsEmpty() && Rows.First < First)
+        {
+            Drop(0);
+            ++Rows.First;
+        }
+        Rows.First = Rows.Elements.IsEmpty() ? First : Rows.First;
+
+        FUIElement* Behind = Rows.Below ? Context.Resolve(Rows.Below) : View.Element;
+        const auto Make = [&](int32 Index, FUIElement* Before)
         {
             BuildingRows = &Rows;
-            BuildingRow = Rows.Elements.Num();
-            const FUIElement* Row = Context.Build(*View.Element->Parent, *Rows.Node, Rows.Owner, View.Element);
+            BuildingRow = Index;
+            FUIElement* Row = Context.Build(*View.Element->Parent, *Rows.Node, Rows.Owner, Before ? Before : View.Element);
             BuildingRows = nullptr;
+            return Row;
+        };
+        for (FUIElement* Before = Rows.Elements.IsEmpty() ? nullptr : Context.Resolve(Rows.Elements[0]); Before && Rows.First > First;)
+        {
+            Before = Make(Rows.First - 1, Before);
+            Rows.Elements.Insert(Before ? Before->Handle : 0, 0);
+            --Rows.First;
+        }
+        while (Rows.End() < End)
+        {
+            const FUIElement* Row = Make(Rows.End(), Behind);
             Rows.Elements.Add(Row ? Row->Handle : 0);
         }
+    }
+
+    bool FUIModels::MeasureRows(const FView& View, int32& OutAcross, float& OutPitch, float& OutTop) const
+    {
+        const FRows& Rows = *View.Rows;
+        const FUIElement* Top = Rows.Elements.IsEmpty() ? nullptr : Context.Resolve(Rows.Elements[0]);
+        const FUIElement* Last = Top ? Context.Resolve(Rows.Elements.Last()) : nullptr;
+        if (!Last)
+        {
+            return false;
+        }
+        const auto IsLevel = [Top](const FUIElement* Row) { return Row && Math::Abs(Row->Absolute.y - Top->Absolute.y) < 0.5f; };
+        OutAcross = 1;
+        while (OutAcross < Rows.Elements.Num() && IsLevel(Context.Resolve(Rows.Elements[OutAcross])))
+        {
+            ++OutAcross;
+        }
+        const int32 Lines = (Rows.Elements.Num() + OutAcross - 1) / OutAcross;
+        OutPitch = Lines > 1 ? (Last->Absolute.y - Top->Absolute.y) / float(Lines - 1) : Top->Box.MarginSize().y;
+        OutTop = Top->Absolute.y - Top->Box.Margin[UITop] - float(Rows.First / OutAcross) * OutPitch;
+        return OutPitch >= 1.0f;
+    }
+
+    bool FUIModels::MoveWindow(FView& View)
+    {
+        FRows& Rows = *View.Rows;
+        FUIElement* Above = Context.Resolve(Rows.Above);
+        FUIElement* Below = Context.Resolve(Rows.Below);
+        const int32 Total = View.Model->Num(Rows.List.Variable, Rows.List.Steps);
+        int32 Across;
+        float Pitch;
+        float Top;
+        if (!Above || !Below || !View.Element->Document->bVisible || Rows.End() > Total || !MeasureRows(View, Across, Pitch, Top))
+        {
+            return false;
+        }
+
+        const FUIElement* Outer = View.Element->Parent;
+        while (Outer && !Outer->Style.Box.ClipsY())
+        {
+            Outer = Outer->Parent;
+        }
+        const float ShownTop = Outer ? Outer->Absolute.y + Outer->Box.Border[UITop] : 0.0f;
+        const float ShownHeight = Outer ? Outer->ClientSize().y : Context.Size.y;
+        const int32 Lines = (Total + Across - 1) / Across;
+        const auto LineAt = [&](float Y) { return Math::Clamp(int32(Math::Floor((Y - Top) / Pitch)), 0, Lines - 1); };
+        const int32 FirstSeen = LineAt(ShownTop);
+        const int32 EndSeen = LineAt(ShownTop + ShownHeight) + 1;
+        const int32 Spare = Math::Max(kFewestSpareLines, (EndSeen - FirstSeen) / 2);
+
+        int32 First = Rows.First;
+        int32 End = Rows.End();
+        const bool bHoldsSeen = First <= Math::Max(FirstSeen - 1, 0) * Across && End >= Math::Min((EndSeen + 1) * Across, Total);
+        if (!bHoldsSeen || First % Across != 0 || End - First > (EndSeen - FirstSeen + 4 * Spare) * Across)
+        {
+            First = Math::Max(FirstSeen - Spare, 0) * Across;
+            End = Math::Min((EndSeen + Spare) * Across, Total);
+        }
+
+        const FUIElement& Parent = *View.Element->Parent;
+        const float Gap = Parent.Style.Box.ArrangesItems() ? Parent.Style.Box.RowGap.Resolve(Parent.ClientSize().y) : 0.0f;
+        bool bChanged = First != Rows.First || End != Rows.End();
+        const auto Fill = [&](FUIElement& Spacer, int32 NumLines, int32 NumRows)
+        {
+            const float Height = NumLines > 0 ? Math::Max(float(NumLines) * Pitch - Gap, 0.0f) : 0.0f;
+            const bool bShown = Spacer.Style.Box.Display != EUIDisplay::None;
+            if (Spacer.StandsFor == NumRows && bShown == (NumLines > 0) && Math::Abs(Spacer.Box.Content.y * float(bShown) - Height) < 0.5f)
+            {
+                return;
+            }
+            bChanged = true;
+            Spacer.StandsFor = NumRows;
+            Spacer.SetProperty(EUIProp::Display, FUIValue::MakeKeyword(int32(NumLines > 0 ? EUIDisplay::Block : EUIDisplay::None)));
+            Spacer.SetProperty(EUIProp::Height, FUIValue::MakeNumber(Height, EUIUnit::Px));
+        };
+        Fill(*Above, First / Across, First);
+        Fill(*Below, Lines - (End + Across - 1) / Across, Total - End);
+        ShowRows(View, First, End);
+        return bChanged;
+    }
+
+    bool FUIModels::MoveWindows()
+    {
+        bool bMoved = false;
+        for (int32 Index = 0; Index < Windows.Num();)
+        {
+            FView& View = *Views[Windows[Index].Key];
+            if (View.Serial != Windows[Index].Value || !View.Element)
+            {
+                Windows.RemoveAtSwap(Index);
+                continue;
+            }
+            bMoved |= MoveWindow(View);
+            ++Index;
+        }
+        return bMoved;
+    }
+
+    FUIElement* FUIModels::FindRow(FUIElement& List, int32 Row)
+    {
+        const auto IsWanted = [&](const TUniquePtr<FView>& View) { return View->Element && View->Kind == EView::For && View->Element->Parent == &List; };
+        const auto Found = Algo::FindIf(Views, IsWanted);
+        if (Found == Views.end() || Row < 0)
+        {
+            return nullptr;
+        }
+        FView& View = **Found;
+        const FRows& Rows = *View.Rows;
+        if (Row >= Rows.First && Row < Rows.End())
+        {
+            return Context.Resolve(Rows.Elements[Row - Rows.First]);
+        }
+        int32 Across;
+        float Pitch;
+        float Top;
+        FUIElement* Outer = &List;
+        while (Outer && Outer->Style.Box.OverflowY < EUIOverflow::Auto)
+        {
+            Outer = Outer->Parent;
+        }
+        if (Outer && Row < View.Model->Num(Rows.List.Variable, Rows.List.Steps) && MeasureRows(View, Across, Pitch, Top))
+        {
+            Outer->ScrollTo(FVector2(Outer->ScrollOffset.x, Outer->ScrollOffset.y + Top + float(Row / Across) * Pitch - Outer->Absolute.y - Outer->Box.Border[UITop]));
+        }
+        return nullptr;
     }
 
     bool FUIModels::Attach(FUIElement& Element, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner)

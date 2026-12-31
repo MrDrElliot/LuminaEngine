@@ -154,6 +154,10 @@ namespace Lumina
 
         NODISCARD bool IsDirty() const;
         void Update();
+        // Brings long lists up to date with what can be seen of them, and returns whether that changed the page.
+        bool MoveWindows();
+        // Null for a row that does not exist, after scrolling to where it is going to be.
+        FUIElement* FindRow(FUIElement& List, int32 Row);
         // Returns false when the element is only a pattern for rows, so its insides must not be built.
         bool Attach(FUIElement& Element, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner);
         void AttachText(FUIElement& Element);
@@ -188,6 +192,13 @@ namespace Lumina
             FName                       Index;
             FBound                      List;
             TVector<uint64>             Elements;
+            // The row the first element shows.
+            int32                       First = 0;
+            // Only rows around what can be seen exist when these are there, which take up the room of all others.
+            uint64                      Above = 0;
+            uint64                      Below = 0;
+
+            NODISCARD int32 End() const { return First + Elements.Num(); }
         };
 
         struct FView
@@ -237,6 +248,9 @@ namespace Lumina
         void QueueTouched();
         void Queue(int32 View);
         void UpdateRows(FView& View);
+        void ShowRows(FView& View, int32 First, int32 End);
+        bool MoveWindow(FView& View);
+        NODISCARD bool MeasureRows(const FView& View, int32& OutAcross, float& OutPitch, float& OutTop) const;
         void Apply(FView& View, FUIData Value);
         void FreeView(int32 View);
         void Warn(const FUIElement& Element, FString Message) const;
@@ -247,6 +261,8 @@ namespace Lumina
         TVector<TUniquePtr<FView>>           Views;
         TVector<int32>                       FreeViews;
         TVector<TPair<int32, uint32>>        Queued;
+        // Lists of which only a part exists.
+        TVector<TPair<int32, uint32>>        Windows;
         THashMap<FString, TSharedPtr<const FUIExpression>> Expressions[3];
         THashMap<FName, TSharedPtr<const FUIFunction>>     Functions;
         // The row being built, which takes the names its pattern gives to rows.

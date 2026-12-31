@@ -63,6 +63,13 @@ namespace Lumina
             { "eyedropper", EMouseCursor::EyeDropper },
         };
 
+        EMouseCursor CursorOf(const FUIScreen* Screen, EMouseCursor Otherwise)
+        {
+            const FName Wanted = Screen ? Screen->Context.GetCursor() : FName();
+            const auto* Known = Algo::FindIf(kCursors, [&](const TPair<FStringView, EMouseCursor>& Entry) { return EqualsIgnoreCase(Entry.Key, *Wanted); });
+            return !Wanted.IsNone() && Known != std::end(kCursors) ? Known->Value : Otherwise;
+        }
+
         // A font can be an asset as well as a plain file.
         bool ReadFont(FStringView Path, TVector<uint8>& Out)
         {
@@ -648,14 +655,13 @@ namespace Lumina
     EMouseCursor FUIManager::GetCursor(const CWorld& World, EMouseCursor Otherwise)
     {
         FRecursiveScopeLock Guard(PageLock);
-        const FUIScreen* Screen = FindScreen(&World);
-        const FName Wanted = Screen ? Screen->Context.GetCursor() : FName();
-        if (Wanted.IsNone())
-        {
-            return Otherwise;
-        }
-        const auto* Known = Algo::FindIf(kCursors, [&](const TPair<FStringView, EMouseCursor>& Entry) { return EqualsIgnoreCase(Entry.Key, *Wanted); });
-        return Known != std::end(kCursors) ? Known->Value : Otherwise;
+        return CursorOf(FindScreen(&World), Otherwise);
+    }
+
+    EMouseCursor FUIManager::GetCursor(const FUIPreview& Preview)
+    {
+        FRecursiveScopeLock Guard(PageLock);
+        return CursorOf(FindScreen(Preview.Screen), EMouseCursor::Default);
     }
 
     TOptional<FVector4> FUIManager::FindCaret(const CWorld& World)

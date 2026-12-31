@@ -489,6 +489,21 @@ namespace Lumina
         return !Target || Event.Id == EUIEvent::None || Target->Context.Dispatch(*Target, Event);
     }
 
+    bool UI::SelectText(SUIElement Element, int32 Begin, int32 End)
+    {
+        const FUIPageLock Pages;
+        const FUIElement* Target = FindSettled(Pages, Element);
+        return Target && Target->Control && Target->Control->SelectText(Begin, End);
+    }
+
+    FIntVector2 UI::GetTextSelection(SUIElement Element)
+    {
+        const FUIPageLock Pages;
+        const FUIElement* Target = FindSettled(Pages, Element);
+        FIntVector2 Selected(-1, -1);
+        return Target && Target->Control && Target->Control->FindSelection(Selected.x, Selected.y) ? Selected : FIntVector2(-1, -1);
+    }
+
     FVector2 UI::GetScrollOffset(SUIElement Element)
     {
         const FUIPageLock Pages;
@@ -523,6 +538,27 @@ namespace Lumina
         if (FUIElement* Target = FindSettled(Pages, Element))
         {
             Target->ScrollIntoView(Vertical, Horizontal, bSmooth);
+        }
+    }
+
+    void UI::ScrollToRow(SUIElement List, int32 Row, EUIScrollTo Place, bool bSmooth)
+    {
+        const FUIPageLock Pages;
+        FUIElement* Target = FindSettled(Pages, List);
+        if (!Target)
+        {
+            return;
+        }
+        FUIModels& Models = *Target->Context.Models;
+        FUIElement* Found = Models.FindRow(*Target, Row);
+        if (!Found)
+        {
+            Target->Context.UpdateDocument(*Target->Document);
+            Found = Models.FindRow(*Target, Row);
+        }
+        if (Found)
+        {
+            Found->ScrollIntoView(Place, EUIScrollTo::Nearest, bSmooth);
         }
     }
 

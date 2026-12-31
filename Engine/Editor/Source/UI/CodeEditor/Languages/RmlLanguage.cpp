@@ -1430,6 +1430,10 @@ namespace Lumina
                 AddUnit("vw", 0);
                 AddUnit("vh", 0);
             }
+            if (Values & EValue::Tracks)
+            {
+                AddUnit("fr", 10);
+            }
             if (bAny || (Values & EValue::Percent))
             {
                 AddUnit("%", 4);
@@ -1810,7 +1814,7 @@ namespace Lumina
                     case ECodeToken::Value:
                     {
                         const bool bKeywordOnly = CurrentProperty != nullptr && CurrentProperty->Values == 0 && *CurrentProperty->Keywords != '\0';
-                        if (bKeywordOnly && !ContainsWord(CurrentProperty->Keywords, Word) && !IEquals(Word, "inherit") && !IEquals(Word, "initial"))
+                        if (bKeywordOnly && !ContainsWord(CurrentProperty->Keywords, Word) && !ContainsWord("inherit initial unset revert", Word))
                         {
                             Out.Add({ Range, Format("'{}' is not a value of {}, which takes {}", *FString(Word), CurrentProperty->Name, CurrentProperty->Keywords), ECodeSeverity::Warning });
                         }

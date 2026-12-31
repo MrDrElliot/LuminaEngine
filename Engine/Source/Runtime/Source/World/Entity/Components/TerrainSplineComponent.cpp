@@ -20,7 +20,7 @@ namespace Lumina
         };
 
         // Indexed by ETerrainSplinePreset past Custom.
-        constexpr FTerrainSplinePresetValues kPresets[] =
+        constexpr FTerrainSplinePresetValues kSplinePresets[] =
         {
             { ETerrainSplineHeight::Level,  8.0f,   6.0f, ETerrainSplineFalloff::Smooth,  0.0f, -0.15f, false, 0.0f, 12.0f },
             { ETerrainSplineHeight::Level,  2.0f,   2.5f, ETerrainSplineFalloff::Smooth,  0.0f,  0.1f,  false, 0.6f,  6.0f },
@@ -38,7 +38,7 @@ namespace Lumina
         {
             return;
         }
-        const FTerrainSplinePresetValues& Values = kPresets[(int32)Preset - 1];
+        const FTerrainSplinePresetValues& Values = kSplinePresets[(int32)Preset - 1];
         HeightMode     = Values.HeightMode;
         Width          = Values.Width;
         Falloff        = Values.Falloff;

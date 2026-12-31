@@ -891,6 +891,7 @@ namespace Lumina::RmlBinding
             { "data-if",           "Keeps the element only while the expression is true" },
             { "data-visible",      "Shows the element only while the expression is true, keeping its layout" },
             { "data-for",          "Repeats the element per item, as item : Collection" },
+            { "data-virtual",      "Only builds the rows of data-for that are in view, for long lists of rows of one height" },
             { "data-text",         "Replaces the element's text with the expression" },
             { "data-rml",          "Replaces the element's markup with the expression" },
             { "data-value",        "Two-way binds an input's value" },

@@ -11,6 +11,7 @@
 #include "FileSystem/FileSystem.h"
 #include "Settings/EditorSettings.h"
 #include "UI/CodeEditor/CodeEditor.h"
+#include "UI/Core/UIStyle.h"
 #include "UI/CodeEditor/CodeEditorThemes.h"
 #include "UI/CodeEditor/Languages/CSharpLanguage.h"
 #include "UI/CodeEditor/Languages/CSharpScriptLanguage.h"
@@ -293,6 +294,43 @@ TEST(RmlLanguage, ReportsStructureAndStyleProblems)
     EXPECT_TRUE(HasMessage(Diagnostics, "did you mean 'color'"));
     EXPECT_TRUE(HasMessage(Diagnostics, "'#ggg' is not a color"));
     EXPECT_TRUE(HasMessage(Diagnostics, "'flexx' is not a value of display"));
+}
+
+TEST(RmlLanguage, KnowsEveryPropertyTheEngineReads)
+{
+    struct FKnown
+    {
+        const char* Name;
+        const char* Keywords;
+    };
+    constexpr FKnown kProperties[] =
+    {
+#define LUMINA_UI_PROPERTY_TEXT(Enum, Name, Syntax, Keywords, ...) { Name, Keywords },
+        LUMINA_UI_PROPERTIES(LUMINA_UI_PROPERTY_TEXT)
+#undef LUMINA_UI_PROPERTY_TEXT
+    };
+    FString Text(".a {\n");
+    for (const FKnown& Property : kProperties)
+    {
+        FString Words(Property.Keywords);
+        for (const char Between = ','; char& Letter : Words)
+        {
+            Letter = Letter == Between ? ' ' : Letter;
+        }
+        Text += Format("{}: {};\n", Property.Name, Words.IsEmpty() ? FString("1") : Words);
+    }
+    Text += "}\n";
+
+    FRmlLanguage Language(true);
+    FCodeDocument Document;
+    Document.SetText(Text.View());
+    Document.Highlight(Language, Document.GetLineCount() - 1);
+    TVector<FCodeDiagnostic> Diagnostics;
+    Language.GetDiagnostics(Document, Diagnostics);
+    for (const FCodeDiagnostic& Diagnostic : Diagnostics)
+    {
+        ADD_FAILURE() << *Diagnostic.Message;
+    }
 }
 
 TEST(RmlLanguage, FindsColorsAndDescribesProperties)

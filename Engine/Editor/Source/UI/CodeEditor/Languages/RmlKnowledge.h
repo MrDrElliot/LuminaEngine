@@ -43,6 +43,7 @@ namespace Lumina::RmlKnowledge
         constexpr uint32 Tween      = 1 << 11;
         constexpr uint32 Property   = 1 << 12;
         constexpr uint32 Angle      = 1 << 13;
+        constexpr uint32 Tracks     = 1 << 14;
     }
 
     struct FRmlProperty

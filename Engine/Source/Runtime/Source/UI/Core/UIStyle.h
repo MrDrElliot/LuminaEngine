@@ -137,7 +137,7 @@ namespace Lumina
     X(FlexGrow,             "flex-grow",                Number, "", "0", Layout) \
     X(FlexShrink,           "flex-shrink",              Number, "", "1", Layout) \
     X(FlexWrap,             "flex-wrap",                Keyword, "nowrap,wrap,wrap-reverse", "nowrap", Layout) \
-    X(JustifyContent,       "justify-content",          Keyword, "flex-start,flex-end,center,space-between,space-around,space-evenly,stretch", "flex-start", Layout) \
+    X(JustifyContent,       "justify-content",          Keyword, "flex-start,flex-end,center,space-between,space-around,space-evenly,stretch,normal", "normal", Layout) \
     X(JustifyItems,         "justify-items",            Keyword, "flex-start,flex-end,center,baseline,stretch", "stretch", Layout) \
     X(JustifySelf,          "justify-self",             Keyword, "auto,flex-start,flex-end,center,baseline,stretch", "auto", Layout) \
     X(Order,                "order",                    Number, "", "0", Layout) \
@@ -184,7 +184,7 @@ namespace Lumina
     enum class EUIDrag : uint8 { None, Drag, DragDrop, Block, Clone };
     enum class EUINavigation : uint8 { None, Auto, Horizontal, Vertical, TreeOrder, Target };
     enum class EUIAlign : uint8 { FlexStart, FlexEnd, Center, Baseline, Stretch };
-    enum class EUIDistribute : uint8 { FlexStart, FlexEnd, Center, SpaceBetween, SpaceAround, SpaceEvenly, Stretch };
+    enum class EUIDistribute : uint8 { FlexStart, FlexEnd, Center, SpaceBetween, SpaceAround, SpaceEvenly, Stretch, Normal };
     enum class EUIFlexDirection : uint8 { Row, RowReverse, Column, ColumnReverse };
     enum class EUIFlexWrap : uint8 { Nowrap, Wrap, WrapReverse };
     enum class EUIBlend : uint8 { Normal, PlusLighter, Multiply, Screen };
@@ -558,7 +558,7 @@ namespace Lumina
     // One track of a grid between a least and a most size, where a share of the free space has the unit X.
     struct FUIGridTrack
     {
-        enum class EFit : uint8 { Size, Auto, MinContent, MaxContent, Share };
+        enum class EFit : uint8 { Size, Auto, MinContent, MaxContent, Share, FitContent };
 
         FUINumeric Least, Most;
         EFit       LeastFit = EFit::Auto;
@@ -625,7 +625,7 @@ namespace Lumina
         EUIOverflow      OverflowX = EUIOverflow::Visible;
         EUIOverflow      OverflowY = EUIOverflow::Visible;
         EUIDistribute    AlignContent = EUIDistribute::Stretch;
-        EUIDistribute    JustifyContent = EUIDistribute::FlexStart;
+        EUIDistribute    JustifyContent = EUIDistribute::Normal;
         EUIAlign         AlignItems = EUIAlign::Stretch;
         EUIAlign         AlignSelf = EUIAlign::Stretch;
         EUIAlign         JustifyItems = EUIAlign::Stretch;
@@ -653,6 +653,8 @@ namespace Lumina
         bool ClipsX() const { return OverflowX != EUIOverflow::Visible; }
         bool ClipsY() const { return OverflowY != EUIOverflow::Visible; }
         bool IsScrollContainer() const { return ClipsX() || ClipsY(); }
+        bool IsGrid() const { return Display == EUIDisplay::Grid || Display == EUIDisplay::InlineGrid; }
+        bool ArrangesItems() const { return Display == EUIDisplay::Flex || Display == EUIDisplay::InlineFlex || IsGrid(); }
     };
 
     // The inherited half that text is measured with.

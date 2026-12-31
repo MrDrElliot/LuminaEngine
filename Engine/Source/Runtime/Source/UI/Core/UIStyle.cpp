@@ -1496,6 +1496,16 @@ namespace Lumina
                     Track.Least = Track.Most;
                     continue;
                 }
+                if (Parts.Num() == 1 && EqualsIgnoreCase(Name, "fit-content"))
+                {
+                    FUIGridTrack& Track = Out.Tracks.AddDefaultedGetRef();
+                    if (!ParseGridSize(Parts[0], Track.Most, Track.MostFit) || Track.MostFit != FUIGridTrack::EFit::Size)
+                    {
+                        return false;
+                    }
+                    Track.MostFit = FUIGridTrack::EFit::FitContent;
+                    continue;
+                }
                 if (Parts.Num() != 2)
                 {
                     return false;

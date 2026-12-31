@@ -63,6 +63,21 @@ namespace
             return Document;
         }
 
+        // A model with one list of rows that have a Name.
+        SUIDataModel MakeList(const char* Name, int32 NumRows, int32& OutItems)
+        {
+            const SUIDataModel Model = Subsystem->CreateDataModel(Name, {}, {});
+            OutItems = UI::BindList(Model, "Items");
+            std::ignore = UI::BindListMember(Model, OutItems, "Name");
+            UI::ResizeList(Model, OutItems, NumRows);
+            for (int32 Row = 0; Row < NumRows; ++Row)
+            {
+                UI::SetListCell(Model, OutItems, Row, 0, Format("Item {}", Row));
+            }
+            UI::MarkListDirty(Model, OutItems);
+            return Model;
+        }
+
         void Tick() { Engine.GetUserInterface()->TickWorld(*World); }
 
         // Pages move by the clock on the wall.
@@ -898,4 +913,123 @@ TEST(UIStyles, RulesRememberWhereTheyWereWritten)
     EXPECT_EQ(Sheet->Rules[0].Written, FString(".first"));
     EXPECT_EQ(Sheet->Rules[1].Written, FString(".second > p"));
     EXPECT_EQ(Sheet->Rules[2].Line, 8);
+}
+
+TEST_F(UIPages, GridTracksShareTheRoom)
+{
+    const SUIDocument Document = Show(R"(<div id="grid"><p id="a"/><p id="b"/><p id="c"/><p id="wide"/><p id="late"/></div>)",
+        "p { display: block; height: 20px; } #grid { display: grid; width: 330px; gap: 10px; grid-template-columns: 100px 1fr 2fr; } #wide { grid-column: 1 / -1; } #late { order: -1; height: auto; }");
+    const auto BoxOf = [&](const char* Id) { return UI::GetElementBox(UI::GetElementById(Document, Id)); };
+    const FVector4 Grid = BoxOf("grid");
+    // The one that is ordered first takes the first cell and is as tall as its row.
+    EXPECT_EQ(BoxOf("late"), FVector4(Grid.x, Grid.y, 100.0f, 20.0f));
+    EXPECT_EQ(BoxOf("a"), FVector4(Grid.x + 110.0f, Grid.y, 70.0f, 20.0f));
+    EXPECT_EQ(BoxOf("b"), FVector4(Grid.x + 190.0f, Grid.y, 140.0f, 20.0f));
+    EXPECT_EQ(BoxOf("c"), FVector4(Grid.x, Grid.y + 30.0f, 100.0f, 20.0f));
+    EXPECT_EQ(BoxOf("wide"), FVector4(Grid.x, Grid.y + 60.0f, 330.0f, 20.0f));
+    EXPECT_EQ(Grid.w, 80.0f);
+}
+
+TEST_F(UIPages, GridAreasAreNamedInTheStyle)
+{
+    const SUIDocument Document = Show(R"(<div id="page"><p id="body"/><p id="side"/><p id="head"/></div>)",
+        "p { display: block; } #page { display: grid; width: 400px; height: 300px; grid-template: 50px 1fr / 80px 1fr; grid-template-areas: 'head head' 'side body'; } #head { grid-area: head; } #side { grid-area: side; } #body { grid-area: body; justify-self: end; align-self: center; width: 100px; height: 40px; }");
+    const auto BoxOf = [&](const char* Id) { return UI::GetElementBox(UI::GetElementById(Document, Id)); };
+    const FVector4 Page = BoxOf("page");
+    EXPECT_EQ(BoxOf("head"), FVector4(Page.x, Page.y, 400.0f, 50.0f));
+    EXPECT_EQ(BoxOf("side"), FVector4(Page.x, Page.y + 50.0f, 80.0f, 250.0f));
+    EXPECT_EQ(BoxOf("body"), FVector4(Page.x + 300.0f, Page.y + 155.0f, 100.0f, 40.0f));
+}
+
+TEST_F(UIPages, GridsRepeatAsManyColumnsAsFit)
+{
+    const SUIDocument Document = Show(R"(<div id="grid"><p/><p/><p id="third"/><p id="fourth"/></div>)",
+        "p { display: block; aspect-ratio: 2; } #grid { display: grid; width: 320px; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }");
+    const auto BoxOf = [&](const char* Id) { return UI::GetElementBox(UI::GetElementById(Document, Id)); };
+    const FVector4 Grid = BoxOf("grid");
+    EXPECT_EQ(BoxOf("third"), FVector4(Grid.x + 220.0f, Grid.y, 100.0f, 50.0f));
+    EXPECT_EQ(BoxOf("fourth"), FVector4(Grid.x, Grid.y + 60.0f, 100.0f, 50.0f));
+    UI::SetAttribute(UI::GetElementById(Document, "grid"), "style", "width: 210px;");
+    Tick();
+    EXPECT_EQ(BoxOf("third"), FVector4(Grid.x, Grid.y + 60.0f, 100.0f, 50.0f));
+}
+
+TEST_F(UIPages, BoxesKeepTheirAspectRatio)
+{
+    const SUIDocument Document = Show(R"(<div id="wide"/><div id="tall"/><div id="full"><p/></div><div id="row"><p id="item"/></div>)",
+        "div { display: block; width: 160px; } p { display: block; height: 100px; } #wide { aspect-ratio: 16 / 9; } #tall { width: auto; height: 50px; aspect-ratio: 0.5; position: absolute; } #full { aspect-ratio: 4; } #row { display: flex; height: 60px; } #item { height: auto; aspect-ratio: 1; }");
+    const auto SizeOf = [&](const char* Id) { const FVector4 Box = UI::GetElementBox(UI::GetElementById(Document, Id)); return FVector2(Box.z, Box.w); };
+    EXPECT_EQ(SizeOf("wide"), FVector2(160.0f, 90.0f));
+    EXPECT_EQ(SizeOf("tall"), FVector2(25.0f, 50.0f));
+    // What is inside is taller than the ratio allows for.
+    EXPECT_EQ(SizeOf("full"), FVector2(160.0f, 100.0f));
+    EXPECT_EQ(SizeOf("item"), FVector2(60.0f, 60.0f));
+}
+
+TEST_F(UIPages, ScriptsSelectText)
+{
+    const SUIDocument Document = Show(R"(<input id="name" type="text" value="Привет, you"/><div id="other"/>)", "input { display: block; width: 200px; height: 20px; }");
+    const SUIElement Name = UI::GetElementById(Document, "name");
+    EXPECT_TRUE(UI::SelectText(Name, 0, 6));
+    EXPECT_EQ(UI::GetTextSelection(Name), FIntVector2(0, 6));
+    UI::FocusElement(Name);
+    Type("Hi");
+    EXPECT_EQ(UI::GetAttribute(Name, "value"), FString("Hi, you"));
+    EXPECT_TRUE(UI::SelectText(Name));
+    EXPECT_EQ(UI::GetTextSelection(Name), FIntVector2(0, 7));
+    EXPECT_FALSE(UI::SelectText(UI::GetElementById(Document, "other")));
+    EXPECT_EQ(UI::GetTextSelection(UI::GetElementById(Document, "other")), FIntVector2(-1, -1));
+}
+
+TEST_F(UIPages, LongListsOnlyBuildWhatCanBeSeen)
+{
+    constexpr int32 kNumRows = 5000;
+    int32 Items = -1;
+    const SUIDataModel Model = MakeList("bag", kNumRows, Items);
+    const SUIDocument Document = Show("<div id='list' data-model='bag'><p data-for='Item, i : Items' data-virtual data-attr-id='i'>{{ Item.Name }}</p></div>",
+        "p { display: block; height: 18px; margin-bottom: 2px; } p:nth-child(even) { width: 50px; } #list { display: block; width: 200px; height: 200px; overflow: auto; } scrollbarvertical { width: 10px; }");
+    const SUIElement List = UI::GetElementById(Document, "list");
+    const auto NumBuilt = [&] { return UI::QuerySelectorAll(List, "p").Num(); };
+    const auto BoxOf = [&](int32 Row) { return UI::GetElementBox(UI::GetElementById(Document, Format("{}", Row))); };
+    EXPECT_LT(NumBuilt(), 40);
+    EXPECT_EQ(UI::GetScrollRange(List).y, float(kNumRows * 20 - 200));
+    EXPECT_EQ(BoxOf(3).y, 60.0f);
+
+    // Far away from everything that exists, and a row is where it would be with all of them.
+    UI::ScrollElementTo(List, FVector2(0.0f, 40000.0f));
+    Tick();
+    EXPECT_LT(NumBuilt(), 40);
+    EXPECT_EQ(BoxOf(2000).y, 0.0f);
+    EXPECT_EQ(BoxOf(2009).y, 180.0f);
+    EXPECT_EQ(BoxOf(2001).z, 50.0f);
+    EXPECT_NE(BoxOf(2000).z, 50.0f);
+    EXPECT_EQ(UI::GetScrollRange(List).y, float(kNumRows * 20 - 200));
+
+    UI::ScrollToRow(List, kNumRows - 1);
+    Tick();
+    EXPECT_TRUE(UI::GetInnerRml(List).Contains(Format("Item {}", kNumRows - 1)));
+    EXPECT_EQ(BoxOf(kNumRows - 1).y, 180.0f);
+
+    UI::ResizeList(Model, Items, 4);
+    UI::MarkListDirty(Model, Items);
+    Tick();
+    EXPECT_EQ(NumBuilt(), 5) << "four rows and their pattern";
+    EXPECT_EQ(UI::GetScrollRange(List).y, 0.0f);
+}
+
+TEST_F(UIPages, LongGridsOnlyBuildWhatCanBeSeen)
+{
+    int32 Items = -1;
+    std::ignore = MakeList("bag", 1000, Items);
+    const SUIDocument Document = Show("<div id='list' data-model='bag'><p data-for='Item, i : Items' data-virtual data-attr-id='i'/></div>",
+        "p { display: block; height: 40px; } #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 10px; width: 210px; height: 300px; overflow: auto; } scrollbarvertical { width: 10px; }");
+    const SUIElement List = UI::GetElementById(Document, "list");
+    const auto BoxOf = [&](int32 Row) { return UI::GetElementBox(UI::GetElementById(Document, Format("{}", Row))); };
+    EXPECT_LT(UI::QuerySelectorAll(List, "p").Num(), 80);
+    // 1000 cells in rows of three and a gap between every two rows.
+    EXPECT_EQ(UI::GetScrollRange(List).y, 334.0f * 50.0f - 10.0f - 300.0f);
+    UI::ScrollToRow(List, 601, EUIScrollTo::Start);
+    Tick();
+    EXPECT_EQ(BoxOf(601), FVector4(70.0f, 0.0f, 60.0f, 40.0f));
+    EXPECT_EQ(BoxOf(605), FVector4(140.0f, 50.0f, 60.0f, 40.0f));
 }

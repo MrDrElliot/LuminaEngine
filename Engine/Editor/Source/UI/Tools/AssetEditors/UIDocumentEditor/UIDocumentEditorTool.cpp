@@ -5,11 +5,13 @@
 #include <vector>
 #include "Config/Config.h"
 #include "Core/Delegates/CoreDelegates.h"
+#include "Core/Engine/Engine.h"
 #include "Core/Object/ObjectCore.h"
 #include "Settings/EditorSettings.h"
 #include "UI/CodeEditor/CodeDrop.h"
 #include "UI/Tools/EditorToolContext.h"
 #include "FileSystem/FileSystem.h"
+#include "Input/InputMode.h"
 #include "Log/Log.h"
 #include "Renderer/RenderManager.h"
 #include "Renderer/RHITexture.h"
@@ -19,6 +21,7 @@
 #include "Tools/UI/ImGui/ImGuiXNumeric.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "UI/Core/UIStyleSheet.h"
+#include "UI/UIManager.h"
 #include "UI/UIPreview.h"
 #include "UI/CodeEditor/CodeEditorPreferences.h"
 #include "UI/CodeEditor/Languages/RmlKnowledge.h"
@@ -38,6 +41,25 @@ namespace Lumina
 {
     namespace UIDocumentEditorInternal
     {
+        static ImGuiMouseCursor ToImGuiCursor(EMouseCursor Cursor)
+        {
+            switch (Cursor)
+            {
+            case EMouseCursor::None:            return ImGuiMouseCursor_None;
+            case EMouseCursor::TextEditBeam:    return ImGuiMouseCursor_TextInput;
+            case EMouseCursor::ResizeLeftRight: return ImGuiMouseCursor_ResizeEW;
+            case EMouseCursor::ResizeUpDown:    return ImGuiMouseCursor_ResizeNS;
+            case EMouseCursor::ResizeSouthEast: return ImGuiMouseCursor_ResizeNWSE;
+            case EMouseCursor::ResizeSouthWest: return ImGuiMouseCursor_ResizeNESW;
+            case EMouseCursor::CardinalCross:   return ImGuiMouseCursor_ResizeAll;
+            case EMouseCursor::Hand:
+            case EMouseCursor::GrabHand:
+            case EMouseCursor::GrabHandClosed:  return ImGuiMouseCursor_Hand;
+            case EMouseCursor::SlashedCircle:   return ImGuiMouseCursor_NotAllowed;
+            default:                            return ImGuiMouseCursor_Arrow;
+            }
+        }
+
         const char* RmlEditorWindowName    = "RmlEditor";
         const char* RmlPreviewWindowName   = "RmlPreview";
         const char* RmlHierarchyWindowName = "RmlHierarchy";
@@ -1577,6 +1599,7 @@ namespace Lumina
                 const bool bRight = ImGui::IsMouseDown(ImGuiMouseButton_Right);
 
                 PagePreview->MoveMouse(Local, InputIo.MouseWheel, bLeft, bRight);
+                ImGui::SetMouseCursor(UIDocumentEditorInternal::ToImGuiCursor(Global::GEngine->GetUserInterface()->GetCursor(*PagePreview)));
                 bPreviewHovered = true;
 
                 // Consumed here, or the pane scrolls behind the document.

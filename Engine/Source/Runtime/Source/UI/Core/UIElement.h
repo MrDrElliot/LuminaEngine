@@ -131,6 +131,9 @@ namespace Lumina
         // What is drawn after this element and with it, back to front, when it orders its own insides.
         TVector<FUIElement*>          Stacking;
 
+        // How many siblings that do not exist it takes the place of, less than zero for an ordinary element.
+        int32                         StandsFor = -1;
+
         // Everything only few elements have
         TUniquePtr<FUIControl>        Control;
         TUniquePtr<FUIAnimationState> Animation;

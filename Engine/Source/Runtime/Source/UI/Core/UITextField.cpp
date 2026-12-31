@@ -197,7 +197,7 @@ namespace Lumina
                 case EUIEvent::Focus:
                     Event.bFocusVisible = true;
                     bFocused = true;
-                    MoveTo(Cursor, false);
+                    MoveTo(Cursor, true);
                     break;
                 case EUIEvent::Blur:
                     KeepComposed();
@@ -286,10 +286,8 @@ namespace Lumina
                 }
                 const FUIFontStyle& Style = Element.Style.Font;
                 const FUIColor Ink = Element.Style.Ink.Color;
-                const FUIValue* Styled = Selection->FindProperty(EUIProp::Color);
-                const FUIColor SelectedInk = Styled ? Styled->Color : FUIColor{ uint8(255 - Ink.R), uint8(255 - Ink.G), uint8(255 - Ink.B), Ink.A };
-                Styled = Selection->FindProperty(EUIProp::BackgroundColor);
-                const FUIColor Behind = Styled ? Styled->Color : FUIColor{ uint8(255 - SelectedInk.R), uint8(255 - SelectedInk.G), uint8(255 - SelectedInk.B), SelectedInk.A };
+                const FUIColor SelectedInk = Selection->FindProperty(EUIProp::Color) ? Selection->Style.Ink.Color : FUIColor{ uint8(255 - Ink.R), uint8(255 - Ink.G), uint8(255 - Ink.B), Ink.A };
+                const FUIColor Behind = Selection->FindProperty(EUIProp::BackgroundColor) ? Selection->Style.Paint.Background : FUIColor{ uint8(255 - SelectedInk.R), uint8(255 - SelectedInk.G), uint8(255 - SelectedInk.B), SelectedInk.A };
 
                 const float Height = LineHeight();
                 const float Baseline = Font->Ascent + 0.5f * (Height - (Font->Ascent + Font->Descent));
@@ -329,8 +327,7 @@ namespace Lumina
                 }
                 if (bCaretOn && First == Last && !IsDisabled())
                 {
-                    Styled = Caret->FindProperty(EUIProp::BackgroundColor);
-                    const FUIColor Color = Styled ? Styled->Color : Element.Style.Ink.bCaretAuto ? Ink : Element.Style.Ink.CaretColor;
+                    const FUIColor Color = Caret->FindProperty(EUIProp::BackgroundColor) ? Caret->Style.Paint.Background : Element.Style.Ink.bCaretAuto ? Ink : Element.Style.Ink.CaretColor;
                     Painter.Fill(CaretPlace(), FVector2(CaretWidth(), Height), Color);
                 }
             }

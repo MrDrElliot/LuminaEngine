@@ -192,6 +192,20 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API void ScrollIntoView(SUIElement Element, EUIScrollTo Vertical = EUIScrollTo::Nearest, EUIScrollTo Horizontal = EUIScrollTo::Nearest, bool bSmooth = false);
 
+        /** Shows a row of a list made with data-for, even one that does not exist yet. List is the element around the rows. */
+        FUNCTION()
+        RUNTIME_API void ScrollToRow(SUIElement List, int32 Row, EUIScrollTo Place = EUIScrollTo::Nearest, bool bSmooth = false);
+
+        //~ Text fields
+
+        /** Selects characters of a text field and puts the cursor behind them. A negative end stands for the end of the text. */
+        FUNCTION()
+        RUNTIME_API bool SelectText(SUIElement Element, int32 Begin = 0, int32 End = -1);
+
+        /** The first selected character and the one behind the last, the same twice when there is only a cursor. Negative for anything but a text field. */
+        FUNCTION()
+        RUNTIME_API FIntVector2 GetTextSelection(SUIElement Element);
+
         /** The value of a named field while a submit event is being handled, empty for one that was not filled in. */
         FUNCTION()
         RUNTIME_API FString GetSubmittedValue(SUIElement Form, const FString& Field);

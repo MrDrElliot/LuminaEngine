@@ -298,6 +298,30 @@ public readonly unsafe struct UIElement
         }
     }
 
+    // Shows a row of a list made with data-for, where this is the element around the rows.
+    public void ScrollToRow(int Row, Lumina.EUIScrollTo Place = Lumina.EUIScrollTo.Nearest, bool Smooth = false)
+    {
+        if (IsValid)
+        {
+            Lumina.UI.ScrollToRow(Handle, Row, Place, Smooth);
+        }
+    }
+
+    // ---- text fields ----
+
+    // Selects characters of a text field and puts the cursor behind them, up to the end of the text without an End.
+    public bool SelectText(int Begin = 0, int End = -1) => IsValid && Lumina.UI.SelectText(Handle, Begin, End);
+
+    // The first selected character and the one behind the last, the same twice when there is only a cursor. Null for anything but a text field.
+    public (int Begin, int End)? SelectedText
+    {
+        get
+        {
+            Lumina.FIntVector2 Selected = IsValid ? Lumina.UI.GetTextSelection(Handle) : new Lumina.FIntVector2(-1, -1);
+            return Selected.X >= 0 ? (Selected.X, Selected.Y) : null;
+        }
+    }
+
     // ---- events ----
 
     // Sends an event of any name, which bubbles up like the built in ones. False when a listener stopped it.

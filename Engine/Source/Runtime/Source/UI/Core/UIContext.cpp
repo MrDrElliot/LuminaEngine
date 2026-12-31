@@ -14,6 +14,8 @@ namespace Lumina
     namespace
     {
         constexpr double kDoubleClickTime = 0.5;
+        // Rows are measured, then filled in, then there is nothing left to do unless they changed size.
+        constexpr int32  kWindowPasses = 3;
         constexpr float  kDoubleClickDistance = 3.0f;
         constexpr float  kWheelStep = 80.0f;
         // How far the mouse has to be from where scrolling by itself began.
@@ -669,6 +671,11 @@ namespace Lumina
         // Whatever the listeners changed shows in this same frame.
         Models->Update();
         UpdateDocuments();
+        for (int32 Pass = 0; Pass < kWindowPasses && Models->MoveWindows(); ++Pass)
+        {
+            Models->Update();
+            UpdateDocuments();
+        }
     }
 
     void FUIContext::UpdateDocuments()
@@ -718,6 +725,11 @@ namespace Lumina
         if (!AwaitingImages.IsEmpty())
         {
             DeliverImages();
+            PrepareDocument(Document);
+        }
+        for (int32 Pass = 0; Pass < kWindowPasses && Models->MoveWindows(); ++Pass)
+        {
+            Models->Update();
             PrepareDocument(Document);
         }
     }

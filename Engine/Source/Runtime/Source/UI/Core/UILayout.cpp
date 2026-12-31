@@ -18,7 +18,7 @@ namespace Lumina
         // A page first tries without scrollbars, then with one, then with both.
         constexpr int32 kScrollbarAttempts = 3;
 
-        enum class EFormat : uint8 { None, Block, Flex, Table, Replaced };
+        enum class EFormat : uint8 { None, Block, Items, Table, Replaced };
         enum class EBoxRole : uint8 { Block, Unaligned, Inline };
 
         FVector2 LargerOf(FVector2 A, FVector2 B) { return FVector2(Math::Max(A.x, B.x), Math::Max(A.y, B.y)); }
@@ -257,6 +257,7 @@ namespace Lumina
             FVector2 At{ 0.0f, 0.0f };
             float    LeastHeight = 0.0f;
             float    MostHeight = kUnlimited;
+            bool     bMayGrow = false;
             float    Cursor = 0.0f;
             FVector2 InnerSize{ 0.0f, 0.0f };
             FVector2 InnerMarginSize{ 0.0f, 0.0f };
@@ -383,6 +384,7 @@ namespace Lumina
                     return;
                 }
                 [[fallthrough]];
+            case EUIDistribute::Normal:
             case EUIDistribute::FlexStart:
                 Items[Count - 1].SpaceB = Free;
                 return;
@@ -451,7 +453,7 @@ namespace Lumina
                 switch (Kind)
                 {
                 case EFormat::Block:    FormatBlock(Parent, Element, Given, Input.Containing, bMeasuring, bFitWidth, Cache, Out); break;
-                case EFormat::Flex:     FormatFlex(Parent, Element, Given, Input.Containing, bMeasuring, bFitWidth, Cache, Out); break;
+                case EFormat::Items:    FormatItems(Parent, Element, Given, Input.Containing, bMeasuring, bFitWidth, Cache, Out); break;
                 case EFormat::Table:    FormatTable(Parent, Element, Given, Input.Containing, bMeasuring, Cache, Out); break;
                 case EFormat::Replaced: FormatReplaced(Element, Given, Input.Containing, bMeasuring, Out); break;
                 case EFormat::None:     break;
@@ -484,15 +486,20 @@ namespace Lumina
                     {
                         Size = FVector2(WithoutFrame(Size.x, Box.FrameX()), WithoutFrame(Size.y, Box.FrameY()));
                     }
-                    Most = LargerOf(Least, Most);
                     Size.x = Size.x >= 0.0f ? KeepWithin(Size.x, Least.x, Most.x) : Size.x;
                     Size.y = Size.y >= 0.0f ? KeepWithin(Size.y, Least.y, Most.y) : Size.y;
                     if (bReplaced)
                     {
+                        if (Style.AspectRatio > 0.0f)
+                        {
+                            Ratio = Style.AspectRatio;
+                            Own.y = Own.x >= 0.0f ? Own.x / Ratio : Own.y;
+                        }
                         Size = ReplacedSize(Size, Least, Most, Own, Ratio);
                     }
                 }
                 Box.Content = Size;
+                FillByRatio(Style, Box, Least, Most);
                 if (Role != EBoxRole::Block)
                 {
                     for (int32 Side = 0; Side < 4; ++Side)
@@ -502,6 +509,7 @@ namespace Lumina
                     return Box;
                 }
                 BlockWidth(Element, Box, Least.x, Most.x, Containing, bReplaced);
+                FillByRatio(Style, Box, Least, Most);
                 BlockHeight(Style, Box, Least.y, Most.y, Containing.y);
                 return Box;
             }
@@ -518,9 +526,9 @@ namespace Lumina
                     return 0.0f;
                 }
                 const float Available = Containing.x >= 0.0f ? Math::Max(0.0f, Containing.x - Box.FrameX() - Box.MarginX()) : kUnlimited;
-                if (Element.Style.Box.Display == EUIDisplay::Flex || Element.Style.Box.Display == EUIDisplay::InlineFlex)
+                if (Element.Style.Box.ArrangesItems())
                 {
-                    return Math::Min(FlexContentSize(Element, CacheOf(Element)).x, Available);
+                    return Math::Min(ItemsContentSize(Element, CacheOf(Element)).x, Available);
                 }
                 Box.Content.x = Containing.x + kPlentyOfRoom;
                 FContainer Surrounding;
@@ -620,7 +628,9 @@ namespace Lumina
                 {
                 case EUIDisplay::Flex:
                 case EUIDisplay::InlineFlex:
-                    return EFormat::Flex;
+                case EUIDisplay::Grid:
+                case EUIDisplay::InlineGrid:
+                    return EFormat::Items;
                 case EUIDisplay::Table:
                 case EUIDisplay::InlineTable:
                     return EFormat::Table;
@@ -631,7 +641,7 @@ namespace Lumina
                 default:
                     break;
                 }
-                const bool bOwn = Style.Float != EUIFloat::None || Style.IsOutOfFlow() || Style.IsScrollContainer() || !Element.Parent || Element.Parent->Style.Box.Display == EUIDisplay::Flex;
+                const bool bOwn = Style.Float != EUIFloat::None || Style.IsOutOfFlow() || Style.IsScrollContainer() || !Element.Parent || Element.Parent->Style.Box.ArrangesItems();
                 return bOwn || bAlways ? EFormat::Block : EFormat::None;
             }
 
@@ -646,6 +656,39 @@ namespace Lumina
                     Least = WithoutFrame(Least, Frame);
                     Most = WithoutFrame(Most, Frame);
                 }
+                Most = Math::Max(Least, Most);
+            }
+
+            // Works out the side that is still open from the other one.
+            static void FillByRatio(const FUIBoxStyle& Style, FUIBox& Box, FVector2 Least, FVector2 Most)
+            {
+                if (Style.AspectRatio <= 0.0f || (Box.Content.x < 0.0f) == (Box.Content.y < 0.0f))
+                {
+                    return;
+                }
+                const bool bBorderBox = Style.BoxSizing == EUIBoxSizing::BorderBox;
+                const FVector2 Frame(bBorderBox ? Box.FrameX() : 0.0f, bBorderBox ? Box.FrameY() : 0.0f);
+                if (Box.Content.y < 0.0f)
+                {
+                    Box.Content.y = KeepWithin((Box.Content.x + Frame.x) / Style.AspectRatio - Frame.y, Least.y, Most.y);
+                }
+                else
+                {
+                    Box.Content.x = KeepWithin((Box.Content.y + Frame.y) * Style.AspectRatio - Frame.x, Least.x, Most.x);
+                }
+            }
+
+            // A height that only follows from the width gives way to what is inside.
+            static bool HasRatioHeight(const FUIBoxStyle& Style, const FUIBox& Box)
+            {
+                if (Style.AspectRatio <= 0.0f || !Style.Height.IsAuto() || Style.IsScrollContainer())
+                {
+                    return false;
+                }
+                FUIBox ByRatio = Box;
+                ByRatio.Content.y = -1.0f;
+                FillByRatio(Style, ByRatio, FVector2(0.0f, 0.0f), FVector2(kUnlimited, kUnlimited));
+                return Math::Abs(ByRatio.Content.y - Box.Content.y) < 0.01f;
             }
 
             static FContaining ContainingBlock(FContainer& Parent, EUIPosition Position)
@@ -719,7 +762,7 @@ namespace Lumina
                 {
                     const bool bOpenInset = Style.Inset[UILeft].IsAuto() || Style.Inset[UIRight].IsAuto();
                     const bool bFit = !bReplaced && (Style.Float != EUIFloat::None || (Style.IsOutOfFlow() && bOpenInset)
-                        || Style.Display == EUIDisplay::InlineBlock || Style.Display == EUIDisplay::InlineFlex);
+                        || Style.Display == EUIDisplay::InlineBlock || Style.Display == EUIDisplay::InlineFlex || Style.Display == EUIDisplay::InlineGrid);
                     Box.Content.x = bFit ? FitWidth(Element, Containing) : Math::Max(0.0f, Containing.x - Insets - Box.FrameX() - Box.MarginX());
                     const float Kept = KeepWithin(Box.Content.x, Least, Most);
                     bDefinite = Kept != Box.Content.x;
@@ -1028,7 +1071,8 @@ namespace Lumina
 
             static void HeightLimits(FBlock& Block, float Containing)
             {
-                if (Block.Box.Content.y >= 0.0f)
+                Block.bMayGrow = Block.Box.Content.y < 0.0f || HasRatioHeight(Block.Element->Style.Box, Block.Box);
+                if (!Block.bMayGrow)
                 {
                     Block.LeastHeight = Block.MostHeight = Block.Box.Content.y;
                     return;
@@ -1071,7 +1115,7 @@ namespace Lumina
                 {
                     return true;
                 }
-                const bool bInlineLevel = Style.Display == EUIDisplay::Inline || Style.Display == EUIDisplay::InlineBlock || Style.Display == EUIDisplay::InlineFlex || Style.Display == EUIDisplay::InlineTable;
+                const bool bInlineLevel = Style.Display == EUIDisplay::Inline || Style.Display == EUIDisplay::InlineBlock || Style.Display == EUIDisplay::InlineFlex || Style.Display == EUIDisplay::InlineGrid || Style.Display == EUIDisplay::InlineTable;
                 if (Style.IsOutOfFlow())
                 {
                     if (!Block.bMeasuring)
@@ -1080,7 +1124,7 @@ namespace Lumina
                     }
                     return true;
                 }
-                if (Style.Display >= EUIDisplay::TableRow)
+                if (Style.Display >= EUIDisplay::TableRow && !Style.IsGrid())
                 {
                     // Parts of a table without the table have no place of their own.
                     return true;
@@ -1190,9 +1234,9 @@ namespace Lumina
                     return false;
                 }
                 const FVector2 Corner = Block.At + Block.Box.ContentOffset();
-                if (Block.Box.Content.y < 0.0f)
+                if (Block.bMayGrow)
                 {
-                    float Height = Block.Cursor;
+                    float Height = Math::Max(Block.Cursor, Block.Box.Content.y);
                     if (!Block.Outer)
                     {
                         Height = Math::Max(Height, Block.Flow->Floats.MarginEnd.y - Corner.y) + Block.Scrollbar.y;
@@ -1892,7 +1936,7 @@ namespace Lumina
 
             // Flex
 
-            void FormatFlex(FContainer& Parent, FUIElement& Element, const FUIBox* Given, FVector2 Containing, bool bMeasuring, bool bFitWidth, FUIFormattingCache& Cache, FUILayoutOutput& Out)
+            void FormatItems(FContainer& Parent, FUIElement& Element, const FUIBox* Given, FVector2 Containing, bool bMeasuring, bool bFitWidth, FUIFormattingCache& Cache, FUILayoutOutput& Out)
             {
                 FContainer Flex;
                 Begin(Flex, Parent, Element, bMeasuring, false, &Cache);
@@ -1903,7 +1947,7 @@ namespace Lumina
                 Limits(Element.Style.Box, Flex.Box, Containing, true, Least.x, Most.x);
                 Limits(Element.Style.Box, Flex.Box, Containing, false, Least.y, Most.y);
                 const FVector2 Content = Flex.Box.Content;
-                const bool bAutoHeight = Content.y < 0.0f;
+                bool bAutoHeight = Content.y < 0.0f;
                 for (int32 Attempt = 0; Attempt < kScrollbarAttempts; ++Attempt)
                 {
                     FVector2 Room = LargerOf(Content - Flex.Scrollbar, FVector2(0.0f, 0.0f));
@@ -1913,8 +1957,14 @@ namespace Lumina
                         Room.y = -1.0f;
                         ForItems.y = Containing.y;
                     }
-                    FFlexResult Result;
-                    ArrangeFlex(Flex, Room, ForItems, Least, Most, Result);
+                    FItemsResult Result;
+                    ArrangeItems(Flex, Room, ForItems, Least, Most, Result);
+                    if (!bAutoHeight && Result.Scrollable.y > Room.y + 0.01f && HasRatioHeight(Element.Style.Box, Flex.Box))
+                    {
+                        bAutoHeight = true;
+                        Least.y = Math::Max(Least.y, Content.y);
+                        continue;
+                    }
                     const float ScrollbarBefore = Flex.Scrollbar.y;
                     if (bAutoHeight && !CatchOverflow(Flex, Result.Visible, Result.Scrollable, Flex.Box, Most.y))
                     {
@@ -1939,7 +1989,7 @@ namespace Lumina
                 ClosePositioned(Flex);
                 if (bFitWidth)
                 {
-                    Out.FitSize.x = Element.Style.Box.Width.IsPx() ? Flex.Box.Content.x : FlexContentSize(Element, Cache).x;
+                    Out.FitSize.x = Element.Style.Box.Width.IsPx() ? Flex.Box.Content.x : ItemsContentSize(Element, Cache).x;
                 }
                 if (!bMeasuring)
                 {
@@ -1951,7 +2001,7 @@ namespace Lumina
                 }
             }
 
-            FVector2 FlexContentSize(FUIElement& Element, FUIFormattingCache& Cache)
+            FVector2 ItemsContentSize(FUIElement& Element, FUIFormattingCache& Cache)
             {
                 FUILayoutInput Input;
                 Input.Kind = FUILayoutInput::EKind::ContentSize;
@@ -1965,21 +2015,31 @@ namespace Lumina
                 FContainer Flex;
                 Begin(Flex, Surrounding, Element, true, false, nullptr);
                 Flex.Box = FUIBox();
-                FFlexResult Result;
-                ArrangeFlex(Flex, FVector2(-1.0f, -1.0f), Surrounding.Box.Content, FVector2(0.0f, 0.0f), FVector2(kUnlimited, kUnlimited), Result);
+                FItemsResult Result;
+                ArrangeItems(Flex, FVector2(-1.0f, -1.0f), Surrounding.Box.Content, FVector2(0.0f, 0.0f), FVector2(kUnlimited, kUnlimited), Result);
                 FUILayoutOutput Out;
                 Out.FitSize = Result.Size;
                 Remember(Cache, Input, Out, true);
                 return Result.Size;
             }
 
-            struct FFlexResult
+            struct FItemsResult
             {
                 FVector2 Size{ 0.0f, 0.0f };
                 FVector2 Visible{ 0.0f, 0.0f };
                 FVector2 Scrollable{ 0.0f, 0.0f };
                 float    Baseline = 0.0f;
             };
+
+            void ArrangeItems(FContainer& Container, FVector2 Room, FVector2 ForItems, FVector2 Least, FVector2 Most, FItemsResult& Out)
+            {
+                if (Container.Element->Style.Box.IsGrid())
+                {
+                    ArrangeGrid(Container, Room, Least, Most, Out);
+                    return;
+                }
+                ArrangeFlex(Container, Room, ForItems, Least, Most, Out);
+            }
 
             static FFlexSide SideOf(const FUIBoxStyle& Style, bool bHorizontal, float Base, bool bReverse)
             {
@@ -2009,6 +2069,39 @@ namespace Lumina
                 return Side;
             }
 
+            // Takes care of children that are not laid out in the row, and returns whether this one is.
+            static bool IsItem(FContainer& Container, FUIElement& Child)
+            {
+                const FUIBoxStyle& Style = Child.Style.Box;
+                if (Child.bInternal || (!Child.bText && Style.Display == EUIDisplay::None))
+                {
+                    return false;
+                }
+                if (Style.IsOutOfFlow())
+                {
+                    if (!Container.bMeasuring)
+                    {
+                        Register(Container, { &Child, FVector2(0.0f, 0.0f), Container.Element });
+                    }
+                    return false;
+                }
+                if (Style.Position == EUIPosition::Relative && !Container.bMeasuring)
+                {
+                    Container.Relative.AddUnique(&Child);
+                }
+                return true;
+            }
+
+            template<typename TItems>
+            static void SortByOrder(TItems& Items)
+            {
+                const auto OrderOf = [](const auto& Item) { return Item.Element->Style.Box.Order; };
+                if (Algo::AnyOf(Items, [&](const auto& Item) { return OrderOf(Item) != 0; }))
+                {
+                    Algo::StableSort(Items, [&](const auto& A, const auto& B) { return OrderOf(A) < OrderOf(B); });
+                }
+            }
+
             void GatherFlexItems(FContainer& Flex, FVector2 Room, FVector2 ForItems, bool bRow, bool bReverse, bool bWrapReverse, TVector<FFlexItem, 8>& Items)
             {
                 FUIElement& Element = *Flex.Element;
@@ -2017,21 +2110,9 @@ namespace Lumina
                 for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
                 {
                     const FUIBoxStyle& Style = Child->Style.Box;
-                    if (Child->bInternal || (!Child->bText && Style.Display == EUIDisplay::None))
+                    if (!IsItem(Flex, *Child))
                     {
                         continue;
-                    }
-                    if (Style.IsOutOfFlow())
-                    {
-                        if (!Flex.bMeasuring)
-                        {
-                            Register(Flex, { Child, FVector2(0.0f, 0.0f), &Element });
-                        }
-                        continue;
-                    }
-                    if (Style.Position == EUIPosition::Relative && !Flex.bMeasuring)
-                    {
-                        Flex.Relative.AddUnique(Child);
                     }
                     FFlexItem& Item = Items.AddDefaultedGetRef();
                     Item.Element = Child;
@@ -2043,7 +2124,16 @@ namespace Lumina
                     Item.Align = Style.bAlignSelfAuto ? Element.Style.Box.AlignItems : Style.AlignSelf;
 
                     const float Frame = Item.Main.Edges - (Item.Main.MarginA + Item.Main.MarginB);
-                    const float Own = bRow ? Item.Box.Content.x : Item.Box.Content.y;
+                    float Own = bRow ? Item.Box.Content.x : Item.Box.Content.y;
+                    const bool bFillsAcross = StretchesAcross(Item) && Element.Style.Box.FlexWrap == EUIFlexWrap::Nowrap && (bRow ? Room.y : Room.x) >= 0.0f;
+                    if (Own < 0.0f && Style.AspectRatio > 0.0f && (bFillsAcross || !bRow))
+                    {
+                        FUIBox Box = Item.Box;
+                        const float Across = bFillsAcross ? Math::Max(CrossRoom - Item.Cross.Edges, 0.0f) : FitWidth(*Child, ForItems);
+                        (bRow ? Box.Content.y : Box.Content.x) = KeepWithin(Across, Item.Cross.Least, Item.Cross.Most);
+                        FillByRatio(Style, Box, FVector2(Item.Main.Least), FVector2(Item.Main.Most));
+                        Own = bRow ? Box.Content.x : Box.Content.y;
+                    }
                     const FUILength& Wanted = !Style.FlexBasis.IsAuto() ? Style.FlexBasis : bRow ? Style.Width : Style.Height;
                     if (!Wanted.IsAuto())
                     {
@@ -2075,7 +2165,10 @@ namespace Lumina
                     Item.Wanted = KeepWithin(Item.InnerBase, Item.Main.Least, Item.Main.Most) + Item.Main.Edges;
                     Item.Base = Item.InnerBase + Item.Main.Edges;
                 }
+                SortByOrder(Items);
             }
+
+            static bool StretchesAcross(const FFlexItem& Item) { return Item.Align == EUIAlign::Stretch && Item.Cross.bAutoSize && !Item.Cross.bAutoMarginA && !Item.Cross.bAutoMarginB; }
 
             static void ResolveFlexible(FFlexLine& Line, float MainSize)
             {
@@ -2201,7 +2294,7 @@ namespace Lumina
                 }
             }
 
-            void ArrangeFlex(FContainer& Flex, FVector2 Room, FVector2 ForItems, FVector2 Least, FVector2 Most, FFlexResult& Out)
+            void ArrangeFlex(FContainer& Flex, FVector2 Room, FVector2 ForItems, FVector2 Least, FVector2 Most, FItemsResult& Out)
             {
                 const FUIBoxStyle& Style = Flex.Element->Style.Box;
                 const bool bRow = Style.FlexDirection == EUIFlexDirection::Row || Style.FlexDirection == EUIFlexDirection::RowReverse;
@@ -2283,15 +2376,20 @@ namespace Lumina
                     }
                 }
                 const bool bKnownCross = CrossRoom >= 0.0f && bOneLine;
-                const auto Stretches = [](const FFlexItem& Item) { return Item.Align == EUIAlign::Stretch && Item.Cross.bAutoSize && !Item.Cross.bAutoMarginA && !Item.Cross.bAutoMarginB; };
+                const auto ToVector = [&](float Main, float Cross) { return bRow ? FVector2(Main, Cross) : FVector2(Cross, Main); };
                 for (FFlexItem& Item : Items)
                 {
-                    if (bKnownCross && Stretches(Item))
+                    if (bKnownCross && StretchesAcross(Item))
                     {
                         continue;
                     }
+                    if (Item.Element->Style.Box.AspectRatio > 0.0f && Item.Cross.bAutoSize)
+                    {
+                        Item.Box.Content = ToVector(Item.InnerMain(), -1.0f);
+                        FillByRatio(Item.Element->Style.Box, Item.Box, FVector2(Item.Cross.Least), FVector2(Item.Cross.Most));
+                    }
                     const float Own = bRow ? Item.Box.Content.y : Item.Box.Content.x;
-                    if (Own >= 0.0f)
+                    if (Own >= 0.0f && !(bRow && HasRatioHeight(Item.Element->Style.Box, Item.Box)))
                     {
                         Item.WantedCross = Own + Item.Cross.Edges;
                     }
@@ -2336,7 +2434,7 @@ namespace Lumina
                 {
                     for (FFlexItem& Item : Line.Items)
                     {
-                        Item.CrossSize = Stretches(Item) ? KeepWithin(Line.Cross - Item.Cross.Edges, Item.Cross.Least, Item.Cross.Most) + Item.Cross.Edges : Item.WantedCross;
+                        Item.CrossSize = StretchesAcross(Item) ? KeepWithin(Line.Cross - Item.Cross.Edges, Item.Cross.Least, Item.Cross.Most) + Item.Cross.Edges : Item.WantedCross;
                     }
                     PlaceAcross(Line, bWrapReverse);
                 }
@@ -2350,7 +2448,6 @@ namespace Lumina
                 float Cursor = 0.0f;
                 bool bBaseline = false;
                 const FVector2 Corner = Flex.Box.ContentOffset();
-                const auto ToVector = [&](float Main, float Cross) { return bRow ? FVector2(Main, Cross) : FVector2(Cross, Main); };
                 for (FFlexLine& Line : Lines)
                 {
                     Line.At = bWrapReverse ? CrossSize - (Cursor + Line.SpaceA + Line.Cross) : Cursor + Line.SpaceA;
@@ -2375,6 +2472,669 @@ namespace Lumina
                     }
                 }
                 Out.Size = ToVector(MainSize, CrossSize);
+            }
+
+            // Grids
+
+            static constexpr int32 kColumns = 0;
+            static constexpr int32 kRows = 1;
+
+            // A column or a row.
+            struct FGridTrack
+            {
+                FUIGridTrack::EFit LeastFit = FUIGridTrack::EFit::Auto;
+                FUIGridTrack::EFit MostFit = FUIGridTrack::EFit::Auto;
+                float              Size = 0.0f;
+                float              Limit = 0.0f;
+                float              Cap = kUnlimited;
+                // How many shares of the free space it takes.
+                float              Share = 0.0f;
+                // In front of it.
+                float              Gap = 0.0f;
+                float              SpaceA = 0.0f;
+                float              SpaceB = 0.0f;
+                float              At = 0.0f;
+                // Scratch values for what the items need.
+                float              Planned = 0.0f;
+                float              Added = 0.0f;
+                // Gone when nothing is in it.
+                bool               bVanishes = false;
+
+                NODISCARD float InnerEnd() const { return At + Size; }
+            };
+
+            using FGridTracks = TVector<FGridTrack, 16>;
+
+            struct FGridItem
+            {
+                FUIElement* Element = nullptr;
+                // Columns, then rows. Less than zero while it does not matter where.
+                int32       First[2] = { -1, -1 };
+                int32       Num[2] = { 1, 1 };
+                // By EGridWant, less than zero until measured.
+                float       Wanted[2] = { -1.0f, -1.0f };
+
+                NODISCARD int32 End(int32 Way) const { return First[Way] + Num[Way]; }
+            };
+
+            static float GridGap(const FUIBoxStyle& Style, int32 Way, float Room) { return (Way == kColumns ? Style.ColumnGap : Style.RowGap).Resolve(Math::Max(Room, 0.0f)); }
+
+            // Everything the style names, followed by as many automatic tracks as it takes to reach Num.
+            static void BuildTracks(const FUIElement& Element, int32 Way, float Room, int32 Num, FGridTracks& Out)
+            {
+                using EFit = FUIGridTrack::EFit;
+                constexpr int32 kMostRepeats = 1000;
+                const FUIBoxStyle& Style = Element.Style.Box;
+                const FUIUnits Units = Element.Units();
+                const auto IsKnown = [&](const FUINumeric& Size, EFit Fit) { return (Fit == EFit::Size || Fit == EFit::FitContent) && (Size.Unit != EUIUnit::Percent || Room >= 0.0f); };
+                const auto Add = [&](const FUIGridTrack& Wanted) -> FGridTrack&
+                {
+                    FGridTrack& Track = Out.AddDefaultedGetRef();
+                    Track.LeastFit = Wanted.LeastFit != EFit::Size || IsKnown(Wanted.Least, EFit::Size) ? Wanted.LeastFit : EFit::Auto;
+                    Track.MostFit = (Wanted.MostFit != EFit::Size && Wanted.MostFit != EFit::FitContent) || IsKnown(Wanted.Most, Wanted.MostFit) ? Wanted.MostFit : EFit::Auto;
+                    Track.Size = Track.LeastFit == EFit::Size ? Units.Resolve(Wanted.Least, Room) : 0.0f;
+                    Track.Limit = Track.MostFit == EFit::Size ? Units.Resolve(Wanted.Most, Room) : 0.0f;
+                    Track.Cap = Track.MostFit == EFit::FitContent ? Units.Resolve(Wanted.Most, Room) : kUnlimited;
+                    Track.Share = Track.MostFit == EFit::Share ? Wanted.Most.Number : 0.0f;
+                    return Track;
+                };
+
+                if (const FUIGridTrackList* Named = (Way == kColumns ? Style.GridColumns : Style.GridRows).Get())
+                {
+                    const auto Repeats = [&](int32 Index) { return Index >= Named->RepeatFirst && Index < Named->RepeatFirst + Named->RepeatNum; };
+                    int32 Times = 1;
+                    if (Named->RepeatNum > 0 && Room >= 0.0f)
+                    {
+                        const float Gap = GridGap(Style, Way, Room);
+                        float Taken[2] = {};
+                        for (int32 Index = 0; Index < Named->Tracks.Num(); ++Index)
+                        {
+                            const FUIGridTrack& Track = Named->Tracks[Index];
+                            Taken[Repeats(Index)] += Gap + (Track.MostFit == EFit::Size ? Units.Resolve(Track.Most, Room) : Track.LeastFit == EFit::Size ? Units.Resolve(Track.Least, Room) : 0.0f);
+                        }
+                        Times = Taken[1] > 0.0f ? Math::Clamp(int32((Room + Gap - Taken[0]) / Taken[1] + 0.001f), 1, kMostRepeats) : 1;
+                    }
+                    for (int32 Index = 0; Index < Named->Tracks.Num(); ++Index)
+                    {
+                        if (!Repeats(Index))
+                        {
+                            Add(Named->Tracks[Index]);
+                            continue;
+                        }
+                        for (int32 Turn = 0; Turn < Times * Named->RepeatNum; ++Turn)
+                        {
+                            Add(Named->Tracks[Index + Turn % Named->RepeatNum]).bVanishes = Named->bRepeatFits;
+                        }
+                        Index += Named->RepeatNum - 1;
+                    }
+                }
+                if (const FUIGridAreas* Areas = Style.GridAreas.Get())
+                {
+                    Num = Math::Max(Num, Way == kColumns ? Areas->NumColumns : Areas->Cells.Num() / Math::Max(Areas->NumColumns, 1));
+                }
+                const FUIGridTrackList* Automatic = (Way == kColumns ? Style.GridAutoColumns : Style.GridAutoRows).Get();
+                for (int32 Index = 0; Out.Num() < Num; ++Index)
+                {
+                    Add(Automatic ? Automatic->Tracks[Index % Automatic->Tracks.Num()] : FUIGridTrack());
+                }
+            }
+
+            // Reads which tracks an item asks for along one direction.
+            static void ReadLines(const FUIBoxStyle& Style, const FUIGridAreas* Areas, int32 Way, int32 NumNamed, FGridItem& Item)
+            {
+                const auto LineOf = [&](const FUIGridLine& Line, bool bEnd)
+                {
+                    if (Line.Area.IsNone())
+                    {
+                        return Line.Line > 0 ? Line.Line - 1 : Line.Line < 0 ? Math::Max(NumNamed + 1 + Line.Line, 0) : -1;
+                    }
+                    int32 Found = -1;
+                    for (int32 Cell = 0; Areas && Cell < Areas->Cells.Num(); ++Cell)
+                    {
+                        if (Areas->Cells[Cell] == Line.Area)
+                        {
+                            const int32 Track = Way == kColumns ? Cell % Areas->NumColumns : Cell / Areas->NumColumns;
+                            Found = bEnd ? Math::Max(Found, Track + 1) : Found < 0 ? Track : Math::Min(Found, Track);
+                        }
+                    }
+                    return Found;
+                };
+                const FUIGridLine& Start = Style.GridLines[Way == kColumns ? 1 : 0];
+                const FUIGridLine& End = Style.GridLines[Way == kColumns ? 3 : 2];
+                int32 From = LineOf(Start, false);
+                int32 To = LineOf(End, true);
+                if (From >= 0 && To >= 0 && From > To)
+                {
+                    std::swap(From, To);
+                }
+                Item.Num[Way] = From >= 0 && To > From ? To - From : Math::Max(1, Math::Max(int32(Start.Span), int32(End.Span)));
+                Item.First[Way] = From >= 0 ? From : To >= 0 ? Math::Max(To - Item.Num[Way], 0) : -1;
+            }
+
+            // Finds room for every item that does not say where it goes, row after row or column after column.
+            static void PlaceItems(TVector<FGridItem, 16>& Items, const FUIBoxStyle& Style, const int32 (&NumNamed)[2])
+            {
+                // Items run along the first direction and start over in the next track of the second.
+                const int32 Along = Style.bGridByColumn ? kRows : kColumns;
+                const int32 Next = 1 - Along;
+                int32 Width = Math::Max(NumNamed[Along], 1);
+                int32 Stride = 0;
+                for (const FGridItem& Item : Items)
+                {
+                    Width = Math::Max(Width, Math::Max(Item.First[Along], 0) + Item.Num[Along]);
+                    // Items that only ask for a row push each other further along it.
+                    Stride += Item.First[Along] < 0 && Item.First[Next] >= 0 ? Item.Num[Along] : 0;
+                }
+                Stride += Width;
+                TVector<bool, 64> Taken;
+                const auto IsFree = [&](const FGridItem& Item, int32 At, int32 Track)
+                {
+                    for (int32 Down = Track; Down < Track + Item.Num[Next] && (Down + 1) * Stride <= Taken.Num(); ++Down)
+                    {
+                        for (int32 Across = At; Across < At + Item.Num[Along]; ++Across)
+                        {
+                            if (Taken[Down * Stride + Across])
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                    return true;
+                };
+                const auto Take = [&](FGridItem& Item, int32 At, int32 Track)
+                {
+                    Item.First[Along] = At;
+                    Item.First[Next] = Track;
+                    while (Taken.Num() < Item.End(Next) * Stride)
+                    {
+                        Taken.Add(false);
+                    }
+                    for (int32 Down = Track; Down < Item.End(Next); ++Down)
+                    {
+                        for (int32 Across = At; Across < Item.End(Along); ++Across)
+                        {
+                            Taken[Down * Stride + Across] = true;
+                        }
+                    }
+                    Width = Math::Max(Width, Item.End(Along));
+                };
+                for (FGridItem& Item : Items)
+                {
+                    if (Item.First[Along] >= 0 && Item.First[Next] >= 0)
+                    {
+                        Take(Item, Item.First[Along], Item.First[Next]);
+                    }
+                }
+                for (FGridItem& Item : Items)
+                {
+                    if (Item.First[Along] < 0 && Item.First[Next] >= 0)
+                    {
+                        int32 At = 0;
+                        while (!IsFree(Item, At, Item.First[Next]))
+                        {
+                            ++At;
+                        }
+                        Take(Item, At, Item.First[Next]);
+                    }
+                }
+                int32 At = 0;
+                int32 Track = 0;
+                for (FGridItem& Item : Items)
+                {
+                    if (Item.First[Next] >= 0)
+                    {
+                        continue;
+                    }
+                    if (Style.bGridDense)
+                    {
+                        At = Track = 0;
+                    }
+                    if (const int32 Fixed = Item.First[Along]; Fixed >= 0)
+                    {
+                        Track += Fixed < At ? 1 : 0;
+                        for (At = Fixed; !IsFree(Item, At, Track);)
+                        {
+                            ++Track;
+                        }
+                    }
+                    else
+                    {
+                        while (At + Item.Num[Along] > Width || !IsFree(Item, At, Track))
+                        {
+                            const bool bNext = ++At + Item.Num[Along] > Width;
+                            At = bNext ? 0 : At;
+                            Track += bNext ? 1 : 0;
+                        }
+                    }
+                    Take(Item, At, Track);
+                    At = Item.End(Along);
+                }
+            }
+
+            // How much room an item asks its tracks for, with its margins.
+            enum class EGridWant : uint8 { Least, Most };
+
+            // How large one share is once every track that needs more than its shares is settled.
+            static float FindShare(TSpan<const FGridTrack> Tracks, float Room)
+            {
+                float PerShare = kUnlimited;
+                for (bool bAgain = true; bAgain;)
+                {
+                    float Shares = 0.0f;
+                    float Settled = 0.0f;
+                    for (const FGridTrack& Track : Tracks)
+                    {
+                        const bool bShares = Track.Share > 0.0f && Track.Size <= PerShare * Track.Share;
+                        Shares += bShares ? Track.Share : 0.0f;
+                        Settled += bShares ? 0.0f : Track.Size;
+                    }
+                    const float Found = Math::Max(Room - Settled, 0.0f) / Math::Max(Shares, 1.0f);
+                    bAgain = Shares > 0.0f && Found < PerShare;
+                    PerShare = Math::Min(PerShare, Found);
+                }
+                return PerShare;
+            }
+
+            // Wants(Item, EGridWant) measures an item, and Asks(Item) is the least size its style names, or less than zero.
+            template<typename FWants, typename FAsks>
+            static void SizeTracks(FGridTracks& Tracks, TVector<FGridItem, 16>& Items, int32 Way, float Room, float Gap, bool bStretch, FWants&& Wants, FAsks&& Asks)
+            {
+                using EFit = FUIGridTrack::EFit;
+                for (int32 Index = 0, NumBefore = 0; Index < Tracks.Num(); ++Index)
+                {
+                    FGridTrack& Track = Tracks[Index];
+                    if (Track.bVanishes && Algo::NoneOf(Items, [&](const FGridItem& Item) { return Item.First[Way] <= Index && Index < Item.End(Way); }))
+                    {
+                        Track = FGridTrack{ .LeastFit = EFit::Size, .MostFit = EFit::Size };
+                        continue;
+                    }
+                    Track.Limit = Track.MostFit == EFit::Size ? Math::Max(Track.Limit, Track.Size) : kUnlimited;
+                    Track.Gap = NumBefore++ > 0 ? Gap : 0.0f;
+                }
+                const TSpan<FGridTrack> All(Tracks.GetData(), Tracks.Num());
+                const auto Covered = [&](const FGridItem& Item) { return TSpan<FGridTrack>(Tracks.GetData() + Item.First[Way], Item.Num[Way]); };
+                const auto GapsOf = [](TSpan<FGridTrack> Part) { return SumOf(Part, [](const FGridTrack& Track) { return Track.Gap; }) - Part[0].Gap; };
+                const auto SharesOf = [](TSpan<FGridTrack> Part) { return SumOf(Part, [](const FGridTrack& Track) { return Track.Share; }); };
+                const auto SizeOf = [](const FGridTrack& Track) { return Track.Size; };
+                const auto LimitOf = [](const FGridTrack& Track) { return Track.Limit == kUnlimited ? Track.Size : Track.Limit; };
+
+                const auto LeastOf = [&](FGridItem& Item)
+                {
+                    const TSpan<FGridTrack> Part = Covered(Item);
+                    const float Named = Asks(Item);
+                    if (Room >= 0.0f && (Named >= 0.0f || (Part.Num() > 1 && SharesOf(Part) > 0.0f)))
+                    {
+                        return Math::Max(Named, 0.0f);
+                    }
+                    const bool bLimited = Algo::AllOf(Part, [](const FGridTrack& Track) { return Track.MostFit == EFit::Size; });
+                    const float Within = bLimited ? SumOf(Part, LimitOf) + GapsOf(Part) : kUnlimited;
+                    return Math::Max(Math::Min(Wants(Item, EGridWant::Least), Within), Named);
+                };
+
+                // Splits what each item is missing between the tracks that may grow, where the neediest item decides for every track.
+                const auto Raise = [&](auto&& IsIncluded, auto&& MayGrow, auto&& Need, bool bLimits)
+                {
+                    for (FGridTrack& Track : Tracks)
+                    {
+                        Track.Planned = -1.0f;
+                    }
+                    for (FGridItem& Item : Items)
+                    {
+                        const TSpan<FGridTrack> Part = Covered(Item);
+                        if (!IsIncluded(Item) || Algo::NoneOf(Part, MayGrow))
+                        {
+                            continue;
+                        }
+                        if (const float Shares = SharesOf(Part); Item.Num[Way] > 1 && Shares > 0.0f)
+                        {
+                            const float PerShare = (Need(Item) - GapsOf(Part) - SumOf(Part, [](const FGridTrack& Track) { return Track.Share > 0.0f ? 0.0f : Track.Size; })) / Shares;
+                            for (FGridTrack& Track : Part)
+                            {
+                                Track.Planned = MayGrow(Track) ? Math::Max(Track.Planned, PerShare * Track.Share - Track.Size) : Track.Planned;
+                            }
+                            continue;
+                        }
+                        const auto CeilingOf = [&](const FGridTrack& Track) { return (bLimits ? Track.Cap - LimitOf(Track) : Track.Limit == kUnlimited ? kUnlimited : Track.Limit - Track.Size); };
+                        float Missing = Math::Max(Need(Item) - GapsOf(Part) - (bLimits ? SumOf(Part, LimitOf) : SumOf(Part, SizeOf)), 0.0f);
+                        for (FGridTrack& Track : Part)
+                        {
+                            Track.Added = 0.0f;
+                        }
+                        const auto Hand = [&](auto&& Takes, bool bStop)
+                        {
+                            while (Missing > 0.001f)
+                            {
+                                const auto Open = [&](const FGridTrack& Track) { return MayGrow(Track) && Takes(Track) && (!bStop || Track.Added < CeilingOf(Track)) ? 1.0f : 0.0f; };
+                                const float Count = SumOf(Part, Open);
+                                if (Count == 0.0f)
+                                {
+                                    return;
+                                }
+                                const float Each = Missing / Count;
+                                for (FGridTrack& Track : Part)
+                                {
+                                    const float Share = Open(Track) * Each;
+                                    const float Taken = bStop ? Math::Min(Share, CeilingOf(Track) - Track.Added) : Share;
+                                    Track.Added += Taken;
+                                    Missing -= Taken;
+                                }
+                            }
+                        };
+                        const auto IsOpenEnded = [&](const FGridTrack& Track) { return MayGrow(Track) && Track.MostFit != EFit::Size; };
+                        const bool bAnyOpenEnded = Algo::AnyOf(Part, IsOpenEnded);
+                        Hand([](const FGridTrack&) { return true; }, true);
+                        if (!bLimits)
+                        {
+                            Hand([&](const FGridTrack& Track) { return !bAnyOpenEnded || IsOpenEnded(Track); }, false);
+                        }
+                        for (FGridTrack& Track : Part)
+                        {
+                            Track.Planned = MayGrow(Track) ? Math::Max(Track.Planned, Track.Added) : Track.Planned;
+                        }
+                    }
+                    for (FGridTrack& Track : Tracks)
+                    {
+                        if (Track.Planned < 0.0f)
+                        {
+                            continue;
+                        }
+                        if (bLimits)
+                        {
+                            Track.Limit = LimitOf(Track) + Track.Planned;
+                            continue;
+                        }
+                        Track.Size += Track.Planned;
+                        Track.Limit = Math::Max(Track.Limit, Track.Size);
+                    }
+                };
+                const auto Fit = [&](auto&& IsIncluded, bool bShared)
+                {
+                    const auto Holds = [bShared](const FGridTrack& Track) { return !bShared || Track.Share > 0.0f; };
+                    const auto Least = [&](FGridItem& Item) { return Wants(Item, EGridWant::Least); };
+                    const auto Most = [&](FGridItem& Item) { return Wants(Item, EGridWant::Most); };
+                    Raise(IsIncluded, [&](const FGridTrack& Track) { return Holds(Track) && Track.LeastFit == EFit::Auto; }, LeastOf, false);
+                    Raise(IsIncluded, [&](const FGridTrack& Track) { return Holds(Track) && (Track.LeastFit == EFit::MinContent || Track.LeastFit == EFit::MaxContent); }, Least, false);
+                    Raise(IsIncluded, [&](const FGridTrack& Track) { return Holds(Track) && Track.LeastFit == EFit::MaxContent; }, Most, false);
+                    if (!bShared)
+                    {
+                        const auto IsFitted = [](const FGridTrack& Track) { return Track.MostFit == EFit::Auto || Track.MostFit == EFit::MaxContent || Track.MostFit == EFit::FitContent; };
+                        Raise(IsIncluded, [&](const FGridTrack& Track) { return Track.MostFit == EFit::MinContent || IsFitted(Track); }, Least, true);
+                        Raise(IsIncluded, IsFitted, Most, true);
+                    }
+                };
+                int32 Widest = 1;
+                for (const FGridItem& Item : Items)
+                {
+                    Widest = Math::Max(Widest, Item.Num[Way]);
+                }
+                const auto Crosses = [&](const FGridItem& Item) { return Item.Num[Way] > 1 && SharesOf(Covered(Item)) > 0.0f; };
+                for (int32 Reach = 1; Reach <= Widest; ++Reach)
+                {
+                    Fit([&](const FGridItem& Item) { return Item.Num[Way] == Reach && !Crosses(Item); }, false);
+                }
+                if (Widest > 1)
+                {
+                    Fit(Crosses, true);
+                }
+                for (FGridTrack& Track : Tracks)
+                {
+                    Track.Limit = Math::Max(Track.Size, Math::Min(LimitOf(Track), Track.Cap));
+                }
+
+                const float Gaps = SumOf(All, [](const FGridTrack& Track) { return Track.Gap; });
+                const auto Free = [&] { return Room - Gaps - SumOf(All, SizeOf); };
+                for (bool bAgain = true; bAgain;)
+                {
+                    const auto Grows = [](const FGridTrack& Track) { return Track.Share == 0.0f && Track.Size < Track.Limit; };
+                    const float Count = SumOf(All, [&](const FGridTrack& Track) { return Grows(Track) ? 1.0f : 0.0f; });
+                    const float Each = Room < 0.0f ? kUnlimited : Count > 0.0f ? Free() / Count : 0.0f;
+                    bAgain = Count > 0.0f && Each > 0.001f;
+                    for (FGridTrack& Track : Tracks)
+                    {
+                        Track.Size = bAgain && Grows(Track) ? Math::Min(Track.Size + Each, Track.Limit) : Track.Size;
+                    }
+                }
+
+                if (SharesOf(All) > 0.0f)
+                {
+                    float PerShare = Room >= 0.0f ? FindShare(All, Room - Gaps) : 0.0f;
+                    if (Room < 0.0f)
+                    {
+                        for (const FGridTrack& Track : Tracks)
+                        {
+                            PerShare = Track.Share > 0.0f ? Math::Max(PerShare, Track.Size / Math::Max(Track.Share, 1.0f)) : PerShare;
+                        }
+                        for (FGridItem& Item : Items)
+                        {
+                            const TSpan<FGridTrack> Part = Covered(Item);
+                            PerShare = SharesOf(Part) > 0.0f ? Math::Max(PerShare, FindShare(Part, Wants(Item, EGridWant::Most) - GapsOf(Part))) : PerShare;
+                        }
+                    }
+                    for (FGridTrack& Track : Tracks)
+                    {
+                        Track.Size = Math::Max(Track.Size, PerShare * Track.Share);
+                    }
+                }
+                if (const float Left = Free(); bStretch && Room >= 0.0f && Left > 0.0f)
+                {
+                    const float Count = SumOf(All, [](const FGridTrack& Track) { return Track.MostFit == EFit::Auto ? 1.0f : 0.0f; });
+                    for (FGridTrack& Track : Tracks)
+                    {
+                        Track.Size += Track.MostFit == EFit::Auto ? Left / Count : 0.0f;
+                    }
+                }
+            }
+
+            static float SizeOfTracks(const FGridTracks& Tracks) { return SumOf(Tracks, [](const FGridTrack& Track) { return Track.Size + Track.Gap; }); }
+
+            static void PositionTracks(FGridTracks& Tracks, float Room, EUIDistribute How)
+            {
+                // Too much of it sticks out on both sides when centered, while spreading out needs room to spare.
+                const bool bSticksOut = How == EUIDistribute::Center || How == EUIDistribute::FlexEnd;
+                if (const float Left = Room - SizeOfTracks(Tracks); (Left > 0.0f || bSticksOut) && !Tracks.IsEmpty())
+                {
+                    Distribute(Tracks, How, Left);
+                }
+                float Cursor = 0.0f;
+                for (FGridTrack& Track : Tracks)
+                {
+                    Track.At = Cursor + Track.Gap + Track.SpaceA;
+                    Cursor = Track.InnerEnd() + Track.SpaceB;
+                }
+            }
+
+            // The widest part that cannot wrap.
+            float LeastWidth(FUIElement& Element, FUIBox Box)
+            {
+                if (Element.Style.Box.IsScrollContainer())
+                {
+                    return 0.0f;
+                }
+                // Without a frame everything that sticks out is content.
+                Box = FUIBox{ .Content = FVector2(0.0f, Box.Content.y) };
+                FContainer Surrounding;
+                Surrounding.Box.Content = FVector2(0.0f, 0.0f);
+                Surrounding.bMeasuring = true;
+                FUILayoutOutput Out;
+                Format(Surrounding, Element, &Box, true, true, false, Out);
+                return Out.Overflow.x;
+            }
+
+            // A percentage of a track that is still open says nothing about how large it has to be.
+            static constexpr FVector2 kOpenCell{ -1.0f, -1.0f };
+
+            float GridItemWidth(FUIElement& Element, EGridWant Want)
+            {
+                const FUIBox Box = BuildBox(Element, kOpenCell, EBoxRole::Unaligned);
+                float Least;
+                float Most;
+                Limits(Element.Style.Box, Box, kOpenCell, true, Least, Most);
+                const float Width = Box.Content.x >= 0.0f ? Box.Content.x : Want == EGridWant::Least ? LeastWidth(Element, Box) : FitWidth(Element, kOpenCell);
+                return KeepWithin(Width, Least, Most) + Box.FrameX() + Box.MarginX();
+            }
+
+            // The size or the least size the style gives an item, with its margins, or less than zero when what is inside decides.
+            float GridItemAsks(FUIElement& Element, int32 Way)
+            {
+                const FUIBox Box = BuildBox(Element, kOpenCell, EBoxRole::Unaligned);
+                float Least;
+                float Most;
+                Limits(Element.Style.Box, Box, kOpenCell, Way == kColumns, Least, Most);
+                const float Size = Way == kColumns ? Box.Content.x : Box.Content.y;
+                const float Frame = Way == kColumns ? Box.FrameX() + Box.MarginX() : Box.FrameY() + Box.MarginY();
+                return Size >= 0.0f ? KeepWithin(Size, Least, Most) + Frame : Least > 0.0f ? Least + Frame : -1.0f;
+            }
+
+            // The height stays open when it depends on what is inside.
+            FUIBox GridItemBox(const FUIBoxStyle& Grid, FUIElement& Element, FVector2 Cell)
+            {
+                const FUIBoxStyle& Style = Element.Style.Box;
+                FUIBox Box = BuildBox(Element, Cell, EBoxRole::Unaligned);
+                FVector2 Least;
+                FVector2 Most;
+                Limits(Style, Box, Cell, true, Least.x, Most.x);
+                Limits(Style, Box, Cell, false, Least.y, Most.y);
+                const bool bFillDown = Box.Content.y < 0.0f && Cell.y >= 0.0f && DownOf(Grid, Style) == EUIAlign::Stretch && !Style.Margin[UITop].IsAuto() && !Style.Margin[UIBottom].IsAuto();
+                const auto FillDown = [&] { Box.Content.y = KeepWithin(Math::Max(Cell.y - Box.FrameY() - Box.MarginY(), 0.0f), Least.y, Most.y); };
+                if (Box.Content.x < 0.0f && bFillDown && Style.AspectRatio > 0.0f && AcrossOf(Grid, Style) != EUIAlign::Stretch)
+                {
+                    FillDown();
+                    FillByRatio(Style, Box, Least, Most);
+                }
+                if (Box.Content.x < 0.0f)
+                {
+                    const bool bFill = AcrossOf(Grid, Style) == EUIAlign::Stretch && !Style.Margin[UILeft].IsAuto() && !Style.Margin[UIRight].IsAuto();
+                    Box.Content.x = KeepWithin(bFill ? Math::Max(Cell.x - Box.FrameX() - Box.MarginX(), 0.0f) : Math::Max(FitWidth(Element, Cell), LeastWidth(Element, Box)), Least.x, Most.x);
+                    FillByRatio(Style, Box, Least, Most);
+                }
+                if (Box.Content.y < 0.0f && bFillDown)
+                {
+                    FillDown();
+                }
+                return Box;
+            }
+
+            static EUIAlign AcrossOf(const FUIBoxStyle& Grid, const FUIBoxStyle& Item) { return Item.bJustifySelfAuto ? Grid.JustifyItems : Item.JustifySelf; }
+            static EUIAlign DownOf(const FUIBoxStyle& Grid, const FUIBoxStyle& Item) { return Item.bAlignSelfAuto ? Grid.AlignItems : Item.AlignSelf; }
+
+            // How far an item moves inside a cell that has some room left.
+            static float AlignInCell(float Left, EUIAlign Align, bool bAutoA, bool bAutoB)
+            {
+                if (bAutoA || bAutoB)
+                {
+                    return bAutoA ? Math::Max(Left, 0.0f) / (bAutoB ? 2.0f : 1.0f) : 0.0f;
+                }
+                return Align == EUIAlign::FlexEnd ? Left : Align == EUIAlign::Center ? Left * 0.5f : 0.0f;
+            }
+
+            void ArrangeGrid(FContainer& Grid, FVector2 Room, FVector2 Least, FVector2 Most, FItemsResult& Out)
+            {
+                FUIElement& Element = *Grid.Element;
+                const FUIBoxStyle& Style = Element.Style.Box;
+                TVector<FGridItem, 16> Items;
+                for (FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
+                {
+                    if (IsItem(Grid, *Child))
+                    {
+                        Items.AddDefaultedGetRef().Element = Child;
+                    }
+                }
+                SortByOrder(Items);
+
+                FGridTracks Columns;
+                FGridTracks Rows;
+                BuildTracks(Element, kColumns, Room.x, 0, Columns);
+                BuildTracks(Element, kRows, Room.y, 0, Rows);
+                const int32 NumNamed[2] = { Columns.Num(), Rows.Num() };
+                for (FGridItem& Item : Items)
+                {
+                    ReadLines(Item.Element->Style.Box, Style.GridAreas.Get(), kColumns, NumNamed[kColumns], Item);
+                    ReadLines(Item.Element->Style.Box, Style.GridAreas.Get(), kRows, NumNamed[kRows], Item);
+                }
+                PlaceItems(Items, Style, NumNamed);
+                int32 Needed[2] = { NumNamed[kColumns], NumNamed[kRows] };
+                for (const FGridItem& Item : Items)
+                {
+                    Needed[kColumns] = Math::Max(Needed[kColumns], Item.End(kColumns));
+                    Needed[kRows] = Math::Max(Needed[kRows], Item.End(kRows));
+                }
+
+                // Room that is only known once everything is measured is tried again, so that shares and stretching get to see it.
+                const auto Settle = [&](FGridTracks& Tracks, int32 Way, float Given, float Fewest, float Largest, EUIDistribute How, auto&& Measure)
+                {
+                    for (FGridItem& Item : Items)
+                    {
+                        Item.Wanted[0] = Item.Wanted[1] = -1.0f;
+                    }
+                    const auto Wants = [&](FGridItem& Item, EGridWant Want)
+                    {
+                        float& Wanted = Item.Wanted[int32(Want)];
+                        return Wanted >= 0.0f ? Wanted : Wanted = Math::Max(Measure(Item, Want), 0.0f);
+                    };
+                    const bool bStretch = How == EUIDistribute::Stretch || (How == EUIDistribute::Normal && Way == kColumns);
+                    const FUIGridTrackList* Named = (Way == kColumns ? Style.GridColumns : Style.GridRows).Get();
+                    const bool bPercent = Named && Algo::AnyOf(Named->Tracks, [](const FUIGridTrack& Track) { return Track.Least.Unit == EUIUnit::Percent || Track.Most.Unit == EUIUnit::Percent; });
+                    for (float Kept = Given;;)
+                    {
+                        Tracks.Reset();
+                        BuildTracks(Element, Way, Kept, Needed[Way], Tracks);
+                        SizeTracks(Tracks, Items, Way, Kept, GridGap(Style, Way, Kept), bStretch, Wants, [&](const FGridItem& Item) { return GridItemAsks(*Item.Element, Way); });
+                        const float Size = SizeOfTracks(Tracks);
+                        const float Final = Kept >= 0.0f ? Kept : KeepWithin(Size, Fewest, Largest);
+                        if (Kept >= 0.0f || (Final == Size && !bPercent))
+                        {
+                            PositionTracks(Tracks, Final, How);
+                            return Final;
+                        }
+                        Kept = Final;
+                    }
+                };
+                const auto CellOf = [&](const FGridItem& Item)
+                {
+                    const FGridTrack& Left = Columns[Item.First[kColumns]];
+                    const FGridTrack& Top = Rows[Item.First[kRows]];
+                    return FVector4(Left.At, Top.At, Columns[Item.End(kColumns) - 1].InnerEnd() - Left.At, Rows[Item.End(kRows) - 1].InnerEnd() - Top.At);
+                };
+                Out.Size.x = Settle(Columns, kColumns, Room.x, Least.x, Most.x, Style.JustifyContent, [&](FGridItem& Item, EGridWant Want) { return GridItemWidth(*Item.Element, Want); });
+                Rows.SetNum(Needed[kRows]);
+                Out.Size.y = Settle(Rows, kRows, Room.y, Least.y, Most.y, Style.AlignContent, [&](FGridItem& Item, EGridWant)
+                {
+                    const FGridTrack& Left = Columns[Item.First[kColumns]];
+                    FUIBox Box = GridItemBox(Style, *Item.Element, FVector2(Columns[Item.End(kColumns) - 1].InnerEnd() - Left.At, -1.0f));
+                    if (Box.Content.y < 0.0f || HasRatioHeight(Item.Element->Style.Box, Box))
+                    {
+                        FUILayoutOutput Measured;
+                        Format(Grid, *Item.Element, &Box, true, true, false, Measured);
+                        Box.Content.y = Measured.Box.Content.y;
+                    }
+                    return Box.MarginSize().y;
+                });
+
+                const FVector2 Corner = Grid.Box.ContentOffset();
+                bool bBaseline = false;
+                for (const FGridItem& Item : Items)
+                {
+                    const FVector4 Cell = CellOf(Item);
+                    const FUIBoxStyle& ItemStyle = Item.Element->Style.Box;
+                    const FUIBox Box = GridItemBox(Style, *Item.Element, FVector2(Cell.z, Cell.w));
+                    FUILayoutOutput Placed;
+                    Format(Grid, *Item.Element, &Box, false, true, false, Placed);
+                    const FVector2 Left = FVector2(Cell.z, Cell.w) - Placed.Box.MarginSize();
+                    const FVector2 At = FVector2(Cell.x + Box.Margin[UILeft], Cell.y + Box.Margin[UITop])
+                        + FVector2(AlignInCell(Left.x, AcrossOf(Style, ItemStyle), ItemStyle.Margin[UILeft].IsAuto(), ItemStyle.Margin[UIRight].IsAuto()),
+                            AlignInCell(Left.y, DownOf(Style, ItemStyle), ItemStyle.Margin[UITop].IsAuto(), ItemStyle.Margin[UIBottom].IsAuto()));
+                    if (!Grid.bMeasuring)
+                    {
+                        PlaceOffset(*Item.Element, Corner + At, &Element);
+                    }
+                    if (!bBaseline && Placed.bLastLine)
+                    {
+                        bBaseline = true;
+                        Out.Baseline = Placed.LastLine + Corner.y + At.y;
+                    }
+                    Out.Visible = LargerOf(Out.Visible, At + Placed.Overflow);
+                    Out.Scrollable = LargerOf(Out.Scrollable, At + Placed.Box.BorderSize() + FVector2(Box.Margin[UIRight], Box.Margin[UIBottom]));
+                }
             }
 
             // Tables

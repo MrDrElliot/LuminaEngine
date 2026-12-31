@@ -319,7 +319,7 @@ namespace Lumina
             int32 Count = 0;
             for (const FUIElement* Sibling = bAfter ? Element.NextElement() : Element.PreviousElement(); Sibling; Sibling = bAfter ? Sibling->NextElement() : Sibling->PreviousElement())
             {
-                Count += !bSameTag || Sibling->Tag == Element.Tag ? 1 : 0;
+                Count += Sibling->StandsFor >= 0 ? Sibling->StandsFor : !bSameTag || Sibling->Tag == Element.Tag ? 1 : 0;
             }
             return Count;
         }
