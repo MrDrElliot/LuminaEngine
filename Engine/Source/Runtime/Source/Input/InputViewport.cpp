@@ -117,6 +117,11 @@ namespace Lumina
 
     bool FInputViewport::RouteEvent(FEvent& Event)
     {
+        if (FWorldUI* UI = World && Event.IsA<FKeyPressedEvent>() ? World->GetUIState() : nullptr)
+        {
+            UI->Keyboard.KeyPressed(*World);
+        }
+
         // What is typed into the world never reaches the game, or it would walk the player away from the page.
         if (SendTextToWidget(Event))
         {
@@ -520,7 +525,10 @@ namespace Lumina
         const bool bActiveReceives = IsActiveViewportReceivingGamepad();
         const bool bPoints = bActiveReceives && Settings->bGamepadMovesPointer && !IsRebinding() && Gamepads.GetCombined().bConnected
             && GetActiveEffectiveMouseMode() == EMouseMode::Normal;
-        const FGamepadState Rest = Pointer.Update(*this, bPoints ? ActiveViewport : nullptr, Gamepads.GetCombined(), DeltaSeconds);
+        FGamepadState Pad = Gamepads.GetCombined();
+        CWorld* const Receiver = bActiveReceives && !IsRebinding() ? ActiveViewport->GetWorld() : nullptr;
+        const bool bTypes = Receiver && Receiver->GetUIState() && Receiver->GetUIState()->Keyboard.TakePad(*Receiver, Pad, DeltaSeconds);
+        const FGamepadState Rest = Pointer.Update(*this, bPoints && !bTypes ? ActiveViewport : nullptr, Pad, DeltaSeconds);
         for (FInputViewport* V : Viewports)
         {
             V->GetContext().SetGamepadState((bActiveReceives && V == ActiveViewport) ? Rest : Disconnected);

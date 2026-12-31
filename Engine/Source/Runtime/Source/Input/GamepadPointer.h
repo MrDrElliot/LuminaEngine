@@ -30,7 +30,6 @@ namespace Lumina
         // In pixels of the window, with the part of one a slow stick still has to make up.
         FVector2 At{ 0.0f, 0.0f };
         TArray<bool, (uint32)EGamepadButton::Num> Pressed = {};
-        // Taken by the pointer until the player lets go, so the press that closed a page does nothing in the game under it.
-        TArray<bool, (uint32)EGamepadButton::Num> Taken = {};
+        FTakenButtons Taken;
     };
 }

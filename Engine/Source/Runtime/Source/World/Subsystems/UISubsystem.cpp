@@ -83,6 +83,28 @@ namespace Lumina
         return Projection;
     }
 
+    void CUISubsystem::OpenKeyboard()
+    {
+        if (FWorldUI* UI = GetWorld()->GetUIState())
+        {
+            UI->Keyboard.Open(*GetWorld());
+        }
+    }
+
+    void CUISubsystem::CloseKeyboard()
+    {
+        if (FWorldUI* UI = GetWorld()->GetUIState())
+        {
+            UI->Keyboard.Close(*GetWorld());
+        }
+    }
+
+    bool CUISubsystem::IsKeyboardOpen()
+    {
+        const FWorldUI* UI = GetWorld()->GetUIState();
+        return UI && UI->Keyboard.IsOpen();
+    }
+
     bool CUISubsystem::IsCursorOverUI()
     {
         const FUIPageLock Pages;
@@ -109,6 +131,10 @@ namespace Lumina
     bool CUISubsystem::PressWidget(bool bDown)
     {
         FWorldUI* UI = GetWorld()->GetUIState();
+        if (UI && bDown)
+        {
+            UI->Keyboard.FieldPressed();
+        }
         return UI && UI->WidgetPointer.Button(0, bDown, 0);
     }
 

@@ -9,6 +9,8 @@
 #include "Input/InputViewport.h"
 #include "UI/Core/UIContext.h"
 #include "UI/UIScreen.h"
+#include "UI/WorldUI.h"
+#include "World/World.h"
 
 namespace Lumina
 {
@@ -65,6 +67,12 @@ namespace Lumina
             return true;
         }
         const EMouseKey Mouse = Button == EGamepadButton::FaceLeft ? EMouseKey::ButtonRight : EMouseKey::ButtonLeft;
+        const FInputViewport* Active = Registry.GetActiveViewport();
+        const CWorld* World = Active ? Active->GetWorld() : nullptr;
+        if (World && World->GetUIState() && bDown)
+        {
+            World->GetUIState()->Keyboard.FieldPressed();
+        }
         FMouseButtonPressedEvent Down(Mouse, At.x, At.y);
         FMouseButtonReleasedEvent Up(Mouse, At.x, At.y);
         Registry.OnEvent(bDown ? static_cast<FEvent&>(Down) : Up);
@@ -155,17 +163,7 @@ namespace Lumina
         }
 
         FGamepadState Rest = Pad;
-        for (uint32 Index = 0; Index < (uint32)EGamepadButton::Num; ++Index)
-        {
-            const EGamepadButton Button = EGamepadButton(Index);
-            const bool bDown = Pad.IsButtonDown(Button);
-            Taken[Index] = bDown && (Taken[Index] || (Viewport != nullptr && IsPointers(Button)));
-            if (Taken[Index])
-            {
-                Rest.Buttons[Index] = Input::EButtonState::Up;
-                bUsed = true;
-            }
-        }
+        bUsed |= Taken.TakeFrom(Rest, [&](EGamepadButton Button) { return Viewport != nullptr && IsPointers(Button); });
         if (Viewport != nullptr)
         {
             for (const EGamepadAxis Axis : { EGamepadAxis::LeftX, EGamepadAxis::LeftY, EGamepadAxis::RightX, EGamepadAxis::RightY })
@@ -185,6 +183,6 @@ namespace Lumina
     void FGamepadPointer::Reset()
     {
         Pressed = {};
-        Taken = {};
+        Taken = FTakenButtons();
     }
 }

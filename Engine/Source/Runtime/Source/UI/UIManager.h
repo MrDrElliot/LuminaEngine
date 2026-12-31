@@ -18,6 +18,7 @@ namespace Lumina
     class FUIPreview;
     class FUIRenderer;
     class FUIResources;
+    struct FUIDevice;
     struct FUIDiagnostic;
     struct FUIDocument;
     struct FUIScreen;
@@ -86,7 +87,7 @@ namespace Lumina
         FUIScreen& OpenWidgetScreen(FWidgetRuntime& Widget);
         // Makes the texture anew once the page looks much larger or smaller than it. Returns whether it did.
         bool FitWidgetTarget(const FWorldUI& UI, SWidgetComponent& Widget, float Scale);
-        void TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio);
+        void TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio, const FUIDevice& Device);
         void UpdateScreen(FUIScreen& Screen);
         // Starts over with the letters that are on screen once those that were have piled up.
         void TrimGlyphs();

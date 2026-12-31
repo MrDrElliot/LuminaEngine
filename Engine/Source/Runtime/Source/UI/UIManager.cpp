@@ -13,6 +13,8 @@
 #include "Core/Profiler/Profile.h"
 #include "Core/Windows/Window.h"
 #include "FileSystem/FileSystem.h"
+#include "Input/InputActionMap.h"
+#include "Input/InputQuery.h"
 #include "Log/Log.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Renderer/RHITexture.h"
@@ -156,6 +158,27 @@ namespace Lumina
         #endif
     }
 
+    namespace
+    {
+        FUIDevice FindDevice(const CWorld& World)
+        {
+            return FUIDevice{ Input::GetLastUsedDevice(&World) == EInputDevice::Gamepad, Input::GetGamepadFamily(), FInputActionMap::Get().GetSerial() };
+        }
+
+        FName FindButtonPicture(FStringView Button)
+        {
+            const FStringView Own = GetDefault<CUISettings>()->ButtonPictures;
+            for (const FStringView Folder : { Own, FStringView("/Engine/Resources/UI/Buttons") })
+            {
+                if (const FString Path = Format("{}/{}.svg", Folder, Button); !Folder.IsEmpty() && VFS::Exists(Path))
+                {
+                    return FName(Path);
+                }
+            }
+            return FName();
+        }
+    }
+
     FUIManager* FUIManager::TryGet()
     {
         return Global::GEngine ? Global::GEngine->GetUserInterface() : nullptr;
@@ -165,6 +188,7 @@ namespace Lumina
     {
         Resources->BaseSheet = "/Engine/Resources/UI/Default.rcss";
         Resources->Fonts.Reader = &ReadFont;
+        Resources->FindButton = &FindButtonPicture;
         // Without a window there is no desktop to share a clipboard with.
         Resources->ReadClipboard = [this] { return Windowing::TryGetPrimaryWindowHandle() ? Windowing::GetClipboardText() : OwnClipboard; };
         Resources->WriteClipboard = [this](FStringView Text)
@@ -329,6 +353,7 @@ namespace Lumina
             DestroyScreen(UI->Screen);
             UI->Screen = 0;
             UI->InlinePage = 0;
+            UI->Keyboard = FUIKeyboard();
         }
     }
 
@@ -405,19 +430,21 @@ namespace Lumina
 
         UIScripts::Tick(&World);
         DotNetUI::PollModels(&World);
+        UI->Keyboard.Follow(World);
         if (FUIScreen* Screen = FindScreen(UI->Screen))
         {
             Screen->PollObjects();
             const FWorldPicture Picture = FindWorldPicture(World);
             const FUIntVector2 Size = RHI::IsValid(Picture.Texture) ? LayoutSizeOf(*UI, Picture.Size) : FUIntVector2(uint32(Screen->Context.Size.x), uint32(Screen->Context.Size.y));
-            TickScreen(*Screen, Size, Math::Max(1.0f, float(Size.y) / kNominalHeight));
+            TickScreen(*Screen, Size, Math::Max(1.0f, float(Size.y) / kNominalHeight), FindDevice(World));
         }
         UI->WidgetPointer.Follow(World);
         TickWidgets(World, *UI);
     }
 
-    void FUIManager::TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio)
+    void FUIManager::TickScreen(FUIScreen& Screen, FUIntVector2 Size, float DpRatio, const FUIDevice& Device)
     {
+        Screen.Context.SetDevice(Device);
         Screen.Context.Resize(FVector2(float(Size.x), float(Size.y)), DpRatio);
         UpdateScreen(Screen);
     }
@@ -601,7 +628,7 @@ namespace Lumina
         constexpr float kLeastRatio = 0.1f;
         const FUIntVector2 Size(uint32(Math::Max(1, Widget.DrawWidth)), uint32(Math::Max(1, Widget.DrawHeight)));
         Screen.PollObjects();
-        TickScreen(Screen, Size, Math::Max(kLeastRatio, float(Size.y) / kNominalHeight));
+        TickScreen(Screen, Size, Math::Max(kLeastRatio, float(Size.y) / kNominalHeight), FindDevice(World));
         if (Runtime.Target.IsValid() && (Screen.bNeedsDraw || Screen.Surface.HasBrushes()))
         {
             UI.WidgetJobs.Emplace(Runtime.Screen, Runtime.Target.Texture, Runtime.BuiltSize, bReplaced);
@@ -660,7 +687,7 @@ namespace Lumina
             if (FUIScreen* Screen = FindScreen(Preview->Screen); Screen && RHI::IsValid(Preview->Target))
             {
                 Screen->PollObjects();
-                TickScreen(*Screen, Preview->Size, Preview->Scale);
+                TickScreen(*Screen, Preview->Size, Preview->Scale, FUIDevice());
             }
         }
     }

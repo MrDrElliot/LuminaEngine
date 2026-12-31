@@ -45,6 +45,8 @@ namespace Lumina
         virtual bool Compose(FStringView Text, int32 Cursor) { return false; }
         // On the page before the element's transform.
         NODISCARD virtual bool FindCaret(FVector2& OutAt, FVector2& OutExtent) const { return false; }
+        // What a field that takes text shows on either side of its caret.
+        NODISCARD virtual bool FindTyped(FStringView& OutBefore, FStringView& OutAfter) const { return false; }
         // Both count characters, and an End below zero stands for the end of the text.
         virtual bool SelectText(int32 Begin, int32 End) { return false; }
         NODISCARD virtual bool FindSelection(int32& OutBegin, int32& OutEnd) const { return false; }

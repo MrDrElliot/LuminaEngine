@@ -93,6 +93,33 @@ namespace Lumina
         bool IsButtonReleased(EGamepadButton Button) const { return GetButton(Button) == Input::EButtonState::Released; }
     };
 
+    // Buttons somebody else uses, kept back until the player lets go of them, so the press that closed a page does nothing in the game under it.
+    class FTakenButtons
+    {
+    public:
+
+        // Lets go of what is taken in Pad and returns whether there was anything.
+        template<typename TPredicate>
+        bool TakeFrom(FGamepadState& Pad, TPredicate&& Takes)
+        {
+            bool bAny = false;
+            for (uint32 Index = 0; Index < (uint32)EGamepadButton::Num; ++Index)
+            {
+                Taken[Index] = Pad.IsButtonDown(EGamepadButton(Index)) && (Taken[Index] || Takes(EGamepadButton(Index)));
+                if (Taken[Index])
+                {
+                    Pad.Buttons[Index] = Input::EButtonState::Up;
+                    bAny = true;
+                }
+            }
+            return bAny;
+        }
+
+    private:
+
+        TArray<bool, (uint32)EGamepadButton::Num> Taken = {};
+    };
+
     // Thresholds the device layer shapes raw readings with, taken from CInputSettings each frame.
     struct FGamepadTuning
     {

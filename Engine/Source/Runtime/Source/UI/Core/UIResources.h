@@ -99,6 +99,21 @@ namespace Lumina
         FName HandleY{ "handle_y" };
         FName LineBreak{ "linebreak" };
         FName ReadOnly{ "readonly" };
+        FName Prompt{ "prompt" };
+        FName Action{ "action" };
+        FName Show{ "show" };
+        FName Key{ "key" };
+        FName Pad{ "pad" };
+        FName Cap{ "cap" };
+        FName InputMode{ "inputmode" };
+        FName Layout{ "layout" };
+        FName Row{ "row" };
+        FName Keys{ "keys" };
+        FName Shift{ "shift" };
+        FName Press{ "press" };
+        FName Numeric{ "numeric" };
+        FName Locked{ "locked" };
+        FName On{ "on" };
     };
 
     // Files, fonts and pictures shared by every page of every surface.
@@ -138,6 +153,8 @@ namespace Lumina
         // Applies beneath the sheets of every page.
         FName        BaseSheet;
         FImageLoader ImageLoader;
+        // Finds the picture of a button, such as Gamepad/FaceBottom, and nothing when there is none.
+        TFunction<FName(FStringView Button)> FindButton;
         // How often anything was painted on any page.
         TAtomic<uint64> NumPainted{ 0 };
         TFunction<FString()>          ReadClipboard;

@@ -65,6 +65,22 @@ namespace Lumina
         PROPERTY(Editable, Category = "Hardware Cursors")
         TVector<SHardwareCursor> HardwareCursors;
 
+        // Opens keys to type on once a gamepad puts somebody into a text field.
+        PROPERTY(Editable, Category = "On-Screen Keyboard")
+        bool bKeyboardForGamepads = true;
+
+        // The page with the keys, which a project copies to give them its own look.
+        PROPERTY(Editable, Category = "On-Screen Keyboard")
+        FString KeyboardPage = "/Engine/Resources/UI/Keyboard.rml";
+
+        // Names of the layouts players can switch between, or every one on the page while this is empty.
+        PROPERTY(Editable, Category = "On-Screen Keyboard")
+        TVector<FString> KeyboardLayouts;
+
+        // A folder with pictures of buttons to use before the engine's, named like those in /Engine/Resources/UI/Buttons.
+        PROPERTY(Editable, Category = "Prompts")
+        FString ButtonPictures;
+
         RUNTIME_API const SHardwareCursor* FindHardwareCursor(EMouseCursor Cursor) const;
 
         void PostInitSettings() override;

@@ -198,15 +198,12 @@ namespace Lumina
                     return;
                 }
                 ShownMarkup = Markup;
-                Shown->RemoveChildren();
                 if (!Match)
                 {
-                    FUIElement* Text = Element.Context.Create(FName());
-                    Text->bText = true;
-                    Text->Text = Value;
-                    Shown->InsertChild(Text);
+                    Shown->SetInnerText(Value);
                     return;
                 }
+                Shown->RemoveChildren();
                 for (const FUIElement* Child = Match->FirstChild; Child; Child = Child->Next)
                 {
                     Element.Context.Clone(*Child, *Shown);

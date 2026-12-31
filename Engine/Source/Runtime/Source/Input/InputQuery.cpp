@@ -207,6 +207,61 @@ namespace Lumina::Input
         return FInputViewportRegistry::Get().GetGamepads().GetCombined().Family;
     }
 
+    FString GetBindingCaps(const SInputActionBinding& Binding)
+    {
+        const auto PadCap = [](EGamepadButton Button)
+        {
+            const FString Name = StaticEnum<EGamepadButton>()->GetNameAtValue(uint64(Button)).ToString();
+            return FString("pad:") + FString(Name.View().RightChop(Name.View().FindLast(':') + 1));
+        };
+        switch (Binding.Source)
+        {
+        case EInputAxisSource::Key:                 break;
+        case EInputAxisSource::MouseWheel:          return "mouse:Wheel";
+        case EInputAxisSource::GamepadLeftX:
+        case EInputAxisSource::GamepadLeftY:        return "pad:LeftStick";
+        case EInputAxisSource::GamepadRightX:
+        case EInputAxisSource::GamepadRightY:       return "pad:RightStick";
+        case EInputAxisSource::GamepadLeftTrigger:  return PadCap(EGamepadButton::LeftTrigger);
+        case EInputAxisSource::GamepadRightTrigger: return PadCap(EGamepadButton::RightTrigger);
+        default:                                    return Binding.GetDisplayName();
+        }
+        if (Binding.Key.IsGamepad())
+        {
+            return (Binding.With != EGamepadButton::Num ? PadCap(Binding.With) + "+" : FString()) + PadCap(Binding.Key.GamepadButton);
+        }
+        if (Binding.Key.Device == EKeyDevice::Mouse)
+        {
+            switch (Binding.Key.MouseButton)
+            {
+            case EMouseKey::ButtonLeft:   return "mouse:Left";
+            case EMouseKey::ButtonRight:  return "mouse:Right";
+            case EMouseKey::ButtonMiddle: return "mouse:Middle";
+            default:                      break;
+            }
+        }
+        return Binding.Key.IsValid() ? Binding.Key.GetDisplayName() : FString();
+    }
+
+    FString GetActionCaps(const SInputActionHandle& Action, bool bGamepad)
+    {
+        const FInputActionMap& Map = FInputActionMap::Get();
+        const int32 Index = Map.ResolveIndex(Action);
+        if (Index == Constants::kIndexNone)
+        {
+            return FString();
+        }
+        for (const SInputActionBinding& Binding : Map.GetAllActions()[Index].Bindings)
+        {
+            const bool bKey = Binding.Source == EInputAxisSource::Key;
+            if ((bKey ? Binding.Key.IsValid() && Binding.Key.IsGamepad() : IsGamepadSource(Binding.Source)) == bGamepad && (!bKey || Binding.Key.IsValid()))
+            {
+                return GetBindingCaps(Binding);
+            }
+        }
+        return FString();
+    }
+
     FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action, bool bShort)
     {
         const FInputActionMap& Map = FInputActionMap::Get();

@@ -188,6 +188,8 @@ namespace Lumina
 
         void SetText(FStringView NewText);
         void SetInnerMarkup(FStringView Markup);
+        // Shows a text in place of everything inside.
+        void SetInnerText(FStringView NewText);
         NODISCARD FString InnerMarkup() const;
         // Adds to the insides instead of replacing them, and returns the first new element.
         FUIElement* InsertMarkup(FStringView Markup, FUIElement* Before = nullptr);

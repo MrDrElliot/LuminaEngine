@@ -1,0 +1,61 @@
+<rml>
+<head>
+	<title>Keyboard</title>
+	<style>
+		body { width: 100%; height: 100%; z-index: 10000; focus: none; pointer-events: none; font-family: "JetBrains Mono"; font-weight: bold; font-size: 17dp; color: #ececec; }
+		panel { display: block; position: absolute; left: 50%; bottom: 28dp; width: 688dp; margin-left: -344dp; padding: 14dp; box-sizing: border-box; pointer-events: auto; background-color: #17181bf2; border: 1dp #ffffff24; border-radius: 10dp; }
+		typed { display: block; height: 34dp; line-height: 34dp; margin: 0dp 3dp 10dp 3dp; padding: 0dp 12dp; overflow: hidden; white-space: pre; background-color: #00000066; border-radius: 6dp; }
+		caret { display: inline-block; width: 2dp; height: 20dp; vertical-align: middle; background-color: #ffc857; }
+		layout { display: none; }
+		layout.on { display: block; }
+		row { display: flex; }
+		key { display: block; flex: 1 1 0; height: 40dp; line-height: 40dp; margin: 3dp; text-align: center; white-space: nowrap; background-color: #ffffff14; border-radius: 6dp; }
+		key.on { background-color: #ffc857; color: #17181b; }
+		row.tools { margin-top: 6dp; }
+		row.tools key { font-size: 13dp; background-color: #ffffff0a; }
+		row.tools key.on { background-color: #ffc857; }
+		row.tools key.wide { flex: 1.7 1 0; }
+		row.tools prompt { margin-right: 6dp; }
+		body.shift #shift { color: #ffc857; }
+		body.locked #shift { background-color: #ffc85740; }
+		body.shift #shift.on { color: #17181b; background-color: #ffc857; }
+	</style>
+</head>
+<body>
+	<panel>
+		<typed><before></before><caret></caret><after></after></typed>
+		<layout name="Latin">
+			<row keys="1 2 3 4 5 6 7 8 9 0 - =" shift="! @ # $ % ^ &amp; * ( ) _ +"/>
+			<row keys="q w e r t y u i o p [ ]" shift="Q W E R T Y U I O P { }"/>
+			<row keys="a s d f g h j k l ; ' \" shift="A S D F G H J K L : &quot; |"/>
+			<row keys="z x c v b n m , . / ` ~" shift="Z X C V B N M &lt; &gt; ? ´ ¨"/>
+		</layout>
+		<layout name="Accents">
+			<row keys="à á â ä ã å æ ç è é ê ë"/>
+			<row keys="ì í î ï ñ ò ó ô ö õ ø œ"/>
+			<row keys="ù ú û ü ý ß š ž č ć đ ł"/>
+			<row keys="ą ę ń ś ź ż ő ű ğ ı ş ř"/>
+		</layout>
+		<layout name="Cyrillic">
+			<row keys="1 2 3 4 5 6 7 8 9 0 - ё" shift="! &quot; № ; % : ? * ( ) _ Ё"/>
+			<row keys="й ц у к е н г ш щ з х ъ"/>
+			<row keys="ф ы в а п р о л д ж э і"/>
+			<row keys="я ч с м и т ь б ю . , ї" shift="Я Ч С М И Т Ь Б Ю ! ? Ї"/>
+		</layout>
+		<layout name="Numbers" numeric="">
+			<row keys="7 8 9 + ( )"/>
+			<row keys="4 5 6 - [ ]"/>
+			<row keys="1 2 3 * &lt; &gt;"/>
+			<row keys="0 . , / = :"/>
+		</layout>
+		<row class="tools">
+			<key press="Shift" id="shift"><prompt pad="LeftTrigger"/>Shift</key>
+			<key press="Layout"><prompt pad="RightTrigger"/>Letters</key>
+			<key press="Space" class="wide"><prompt pad="FaceTop"/>Space</key>
+			<key press="Backspace"><prompt pad="FaceLeft"/>Delete</key>
+			<key press="Close"><prompt pad="FaceRight"/>Close</key>
+			<key press="Enter"><prompt pad="Start"/>Done</key>
+		</row>
+	</panel>
+</body>
+</rml>

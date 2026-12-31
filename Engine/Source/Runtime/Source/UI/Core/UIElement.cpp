@@ -289,6 +289,21 @@ namespace Lumina
         }
     }
 
+    void FUIElement::SetInnerText(FStringView NewText)
+    {
+        if (FirstChild && FirstChild == LastChild && FirstChild->bText)
+        {
+            FirstChild->SetText(NewText);
+            return;
+        }
+        RemoveChildren();
+        FUIElement* Inside = Context.Create(FName());
+        Inside->bText = true;
+        Inside->bMatchDirty = Inside->bComputeDirty = Inside->bBelowStyleDirty = false;
+        Inside->Text = FString(NewText);
+        InsertChild(Inside);
+    }
+
     FUIElement* FUIElement::InsertMarkup(FStringView Markup, FUIElement* Before)
     {
         const TSharedPtr<const FUIMarkup> Parsed = FUIMarkup::ParseFragment(Markup, Document ? Document->Path : FName(), Context.Problems);

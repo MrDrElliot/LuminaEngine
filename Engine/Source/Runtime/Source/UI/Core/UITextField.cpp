@@ -270,6 +270,15 @@ namespace Lumina
                 return true;
             }
 
+            bool FindTyped(FStringView& OutBefore, FStringView& OutAfter) const override
+            {
+                // A placeholder is not typed.
+                const FStringView Typed = Value().IsEmpty() ? FStringView() : Shown.View();
+                OutBefore = Typed.Left(Cursor);
+                OutAfter = Typed.RightChop(Cursor);
+                return true;
+            }
+
             bool FindSelection(int32& OutBegin, int32& OutEnd) const override
             {
                 OutBegin = CountCharacters(Shown.View().Left(Math::Min(Cursor, Anchor)));

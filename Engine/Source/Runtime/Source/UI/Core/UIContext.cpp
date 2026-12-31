@@ -405,6 +405,11 @@ namespace Lumina
         FUIElement* Child = Create(Tag);
         Child->bInternal = bInternal;
         Parent.InsertChild(Child);
+        AddControl(*Child);
+        if (Child->Control)
+        {
+            Child->Control->Finish();
+        }
         return Child;
     }
 
@@ -1275,9 +1280,29 @@ namespace Lumina
         }
     }
 
-    TOptional<FVector2> FUIContext::FindTarget(EUISide Side)
+    void FUIContext::RankBeside(FVector2 Middle, FVector2 Half, EUISide Side, TSpan<FUIElement* const> Among, FRanked& Out)
     {
         constexpr float kAsideCost = 3.0f;
+        const bool bVertical = Side == UITop || Side == UIBottom;
+        const float Way = Side == UITop || Side == UILeft ? -1.0f : 1.0f;
+        for (FUIElement* Target : Among)
+        {
+            const FVector2 Between = Target->MiddleOnPage() - Middle;
+            const FVector2 Apart = Math::Abs(Between) - Half - Target->Box.BorderSize() * 0.5f;
+            const float Along = (bVertical ? Between.y : Between.x) * Way;
+            const float Ahead = bVertical ? Apart.y : Apart.x;
+            const float Aside = bVertical ? Apart.x : Apart.y;
+            // A shared or a tilted edge may overlap a little.
+            if (Along > 0.0f && Ahead > -8.0f)
+            {
+                Out.Add({ Math::Max(Ahead, 0.0f) + kAsideCost * Math::Max(Aside, 0.0f) + 0.1f * Math::Abs(bVertical ? Between.x : Between.y), Target });
+            }
+        }
+        Algo::Sort(Out, [](const TPair<float, FUIElement*>& A, const TPair<float, FUIElement*>& B) { return A.Key < B.Key; });
+    }
+
+    TOptional<FVector2> FUIContext::FindTarget(EUISide Side)
+    {
         FVector2 Middle = Mouse;
         FVector2 Half(0.0f);
         for (const FUIElement* Element = Hovered; Element; Element = Element->Parent)
@@ -1295,7 +1320,7 @@ namespace Lumina
         TVector<FUIDocument*> Visible;
         GatherVisible(Visible);
         const FUIDocument* Modal = Focused && Focused->Document->bModal ? Focused->Document : nullptr;
-        TVector<TPair<float, FUIElement*>> Ranked;
+        FRanked Ranked;
         TVector<FUIElement*> Targets;
         for (FUIDocument* Document : Visible)
         {
@@ -1303,25 +1328,9 @@ namespace Lumina
             {
                 continue;
             }
-            Targets.Reset();
             GatherTargets(*Document->Root, Targets);
-            for (FUIElement* Target : Targets)
-            {
-                const FVector2 Between = Target->MiddleOnPage() - Middle;
-                const FVector2 Apart = Math::Abs(Between) - Half - Target->Box.BorderSize() * 0.5f;
-                const bool bVertical = Side == UITop || Side == UIBottom;
-                const float Way = Side == UITop || Side == UILeft ? -1.0f : 1.0f;
-                const float Along = (bVertical ? Between.y : Between.x) * Way;
-                const float Ahead = bVertical ? Apart.y : Apart.x;
-                const float Aside = bVertical ? Apart.x : Apart.y;
-                // A shared or a tilted edge may overlap a little.
-                if (Along > 0.0f && Ahead > -8.0f)
-                {
-                    Ranked.Add({ Math::Max(Ahead, 0.0f) + kAsideCost * Math::Max(Aside, 0.0f) + 0.1f * Math::Abs(bVertical ? Between.x : Between.y), Target });
-                }
-            }
         }
-        Algo::Sort(Ranked, [](const TPair<float, FUIElement*>& A, const TPair<float, FUIElement*>& B) { return A.Key < B.Key; });
+        RankBeside(Middle, Half, Side, Targets, Ranked);
         for (const TPair<float, FUIElement*>& Entry : Ranked)
         {
             FUIElement* Target = Entry.Value;
@@ -1665,6 +1674,15 @@ namespace Lumina
             return FName("all-scroll");
         }
         return FName(Away.y >= Away.x ? (Pull.y < 0.0f ? "n-resize" : "s-resize") : (Pull.x < 0.0f ? "w-resize" : "e-resize"));
+    }
+
+    void FUIContext::SetDevice(const FUIDevice& InDevice)
+    {
+        if (!(Device == InDevice))
+        {
+            Device = InDevice;
+            RequestUpdate();
+        }
     }
 
     // Touch

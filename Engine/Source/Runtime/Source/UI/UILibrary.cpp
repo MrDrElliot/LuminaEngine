@@ -206,13 +206,7 @@ namespace Lumina
             return {};
         }
         ForgetMarkup(Around);
-        FUIElement* Added = Around->Context.CreateChild(*Around, FName(Tag));
-        Around->Context.AddControl(*Added);
-        if (Added->Control)
-        {
-            Added->Control->Finish();
-        }
-        return HandleOf(Added);
+        return HandleOf(Around->Context.CreateChild(*Around, FName(Tag)));
     }
 
     SUIElement UI::InsertRml(SUIElement Parent, const FString& Rml, SUIElement Before)

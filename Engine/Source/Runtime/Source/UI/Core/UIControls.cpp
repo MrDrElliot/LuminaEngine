@@ -168,10 +168,6 @@ namespace Lumina
                 Bar = Element.Context.CreateChild(Element, Tag, true);
                 Bar->SetProperty(EUIProp::Clip, FUIValue::MakeNumber(1.0f));
                 Bar->SetProperty(EUIProp::Drag, FUIValue::MakeKeyword(int32(EUIDrag::Block)));
-                if (!Bar->Control)
-                {
-                    Element.Context.AddControl(*Bar);
-                }
                 UIStylePass::RunFor(*Bar);
             }
             return *Bar;
@@ -729,6 +725,10 @@ namespace Lumina
         if (Element.Is(Names.Label))
         {
             return MakeUnique<FLabel>(Element);
+        }
+        if (Element.Is(Names.Prompt))
+        {
+            return UIFormControls::MakePrompt(Element);
         }
         return nullptr;
     }

@@ -68,6 +68,10 @@ namespace Lumina::Input
     // Such as "E" or "Cross", from the action's first binding on the last used device, and empty when it has none there. Short fits a key cap, such as "LB+X".
     RUNTIME_API FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action, bool bShort = false);
 
+    // The same for the prompt element of a page, which draws gamepad and mouse buttons as pictures and shows the rest as text.
+    RUNTIME_API FString GetActionCaps(const SInputActionHandle& Action, bool bGamepad);
+    RUNTIME_API FString GetBindingCaps(const SInputActionBinding& Binding);
+
     //~ Defining actions from code, for a game that ships its own controls instead of authoring them on the Input settings page.
 
     // Adds the action, or replaces the project's or an earlier one of that name. It outlives a settings reload, a saved rebind of that name applies to it, and one without a name is refused.

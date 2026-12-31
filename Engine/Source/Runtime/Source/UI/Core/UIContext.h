@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Function.h"
+#include "Input/Gamepad.h"
 #include "UI/Core/UIElement.h"
 #include "UI/Core/UIEvents.h"
 #include "UI/Core/UIMarkup.h"
@@ -54,6 +55,17 @@ namespace Lumina
     };
 
     // All pages shown on one surface, together with the pointer and the keyboard focus on it.
+    // What the player holds, for the pictures of its buttons.
+    struct FUIDevice
+    {
+        bool           bGamepad = false;
+        EGamepadFamily Family = EGamepadFamily::Generic;
+        // Changes with every key the player puts on something else.
+        uint32         Bindings = 0;
+
+        bool operator==(const FUIDevice&) const = default;
+    };
+
     class FUIContext
     {
     public:
@@ -95,10 +107,11 @@ namespace Lumina
         FUIElement* Build(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner, FUIElement* Before = nullptr);
         void BuildChildren(FUIElement& Parent, const FUIMarkupNode& Node, const TSharedPtr<const FUIMarkup>& Owner);
         FUIElement* Clone(const FUIElement& Element, FUIElement& Parent, bool bInternal = false, FUIElement* Before = nullptr);
-        // Gives an element the behavior its tag stands for.
-        void AddControl(FUIElement& Element);
 
         void Resize(FVector2 InSize, float InDpRatio);
+        // Has every prompt show the buttons of what the player holds now.
+        void SetDevice(const FUIDevice& InDevice);
+        NODISCARD const FUIDevice& GetDevice() const { return Device; }
         // Turns the media rules written for a theme on or off on every page.
         void SetTheme(FName Name, bool bOn);
         NODISCARD TSpan<const FName> GetThemes() const { return Themes; }
@@ -129,6 +142,9 @@ namespace Lumina
         NODISCARD FUIElement* GetFocused() const { return Focused; }
         // Whether the mouse is over something it can press or drag.
         NODISCARD bool IsOverTarget() const;
+        using FRanked = TVector<TPair<float, FUIElement*>>;
+        // Whichever of the elements lie on one side of a box, the nearest first.
+        static void RankBeside(FVector2 Middle, FVector2 Half, EUISide Side, TSpan<FUIElement* const> Among, FRanked& Out);
         // The middle of the nearest thing to press on one side of the mouse, scrolled into view.
         NODISCARD TOptional<FVector2> FindTarget(EUISide Side);
         NODISCARD bool IsUsingMouse() const { return Hovered || Pressed || Scroll.Mode == EScrollMode::Auto; }
@@ -194,6 +210,8 @@ namespace Lumina
 
     private:
 
+        // Gives an element the behavior its tag stands for.
+        void AddControl(FUIElement& Element);
         enum class EScrollMode : uint8 { None, Smooth, Auto, Glide };
 
         struct FScroll
@@ -279,6 +297,7 @@ namespace Lumina
         void AdvanceScroll();
         void ScrollTargetBy(FVector2 Distance);
 
+        FUIDevice                            Device;
         uint32                               Slot = 0;
         TVector<FSlot>                       Slots;
         TVector<uint32>                      FreeSlots;

@@ -67,5 +67,6 @@ namespace Lumina
         NODISCARD TUniquePtr<FUIControl> MakeButton(FUIElement& Element);
         NODISCARD TUniquePtr<FUIControl> MakeTextField(FUIElement& Element);
         NODISCARD TUniquePtr<FUIControl> MakeSelect(FUIElement& Element);
+        NODISCARD TUniquePtr<FUIControl> MakePrompt(FUIElement& Element);
     }
 }

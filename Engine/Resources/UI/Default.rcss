@@ -20,6 +20,11 @@ th { font-weight: bold; }
 
 option { display: block; clip: auto; }
 
+/* The button or key that does something. Its pictures take the color of the text around them. */
+prompt { display: inline-block; vertical-align: middle; white-space: nowrap; }
+prompt img { display: inline-block; height: 1.5em; vertical-align: middle; image-color: currentcolor; }
+prompt cap { display: inline-block; min-width: 0.8em; padding: 0em 0.35em; line-height: 1.35em; border: 1dp currentcolor; border-radius: 3dp; text-align: center; }
+
 textarea, input[type="text"], input[type="password"] { cursor: text; }
 
 /* A page that lets something scroll without a word on scrollbars still gets narrow ones. */

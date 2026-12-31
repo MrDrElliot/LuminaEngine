@@ -5,6 +5,7 @@
 #include "Core/Math/Math.h"
 #include "Memory/SmartPtr.h"
 #include "Renderer/RHI.h"
+#include "UI/UIKeyboard.h"
 #include "UI/UIWidgetPointer.h"
 
 namespace Lumina
@@ -57,6 +58,7 @@ namespace Lumina
         // The widget this world's budget starts at, which moves on so that the first ones are not always favored.
         uint32                      WidgetRenderCursor = 0;
         FUIWidgetPointer            WidgetPointer;
+        FUIKeyboard                 Keyboard;
 
         uint32 NextWidgetRenderStart(uint32 JobCount)
         {

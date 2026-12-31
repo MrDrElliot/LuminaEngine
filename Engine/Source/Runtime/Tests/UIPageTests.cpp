@@ -1,13 +1,17 @@
 #include <gtest/gtest.h>
 
+#include "Config/UISettings.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "EngineStandInTestUtil.h"
 #include "Events/Event.h"
 #include "FileSystem/FileSystem.h"
 #include "GUID/GUID.h"
+#include "Containers/Unicode.h"
 #include "Input/InputContext.h"
+#include "Input/InputQuery.h"
 #include "Input/InputViewport.h"
+#include "Paths/Paths.h"
 #include "Platform/Time/PlatformTime.h"
 #include "ScriptTestUtil.h"
 #include "UI/Core/UIExpression.h"
@@ -1163,4 +1167,97 @@ TEST_F(UIWidgets, TypingInTheWorldStaysOutOfTheGame)
     Type("9");
     EXPECT_EQ(UI::GetAttribute(Code, "value"), FString("4711"));
     EXPECT_TRUE(Hold(EKey::W));
+}
+
+TEST_F(UIPages, APromptShowsWhatThePlayerHolds)
+{
+    SInputActionDefinition Action;
+    Action.Name = FName("UITestJump");
+    Action.Bindings.Add(SInputActionBinding(SKey(EKey::Space)));
+    SInputActionBinding Pad{ SKey(EGamepadButton::FaceLeft) };
+    Pad.With = EGamepadButton::LeftShoulder;
+    Action.Bindings.Add(Pad);
+    Input::DefineAction(Action);
+    const SUIDocument Page = Show(R"(<prompt id="jump" action="UITestJump"/><prompt id="back" pad="FaceRight" key="Esc"/><prompt id="plain" show="mouse:Left"/>)");
+    const auto Inside = [&](const char* Id) { return UI::GetInnerRml(UI::GetElementById(Page, Id)); };
+    EXPECT_STREQ(*Inside("jump"), "<cap>Space</cap>");
+    EXPECT_STREQ(*Inside("back"), "<cap>Esc</cap>");
+
+    Viewport.GetContext().SetLastUsedDevice(EInputDevice::Gamepad);
+    Tick();
+    EXPECT_NE(Inside("jump").View().Find("LeftShoulder"), Constants::kIndexNone) << *Inside("jump");
+    EXPECT_NE(Inside("jump").View().Find("FaceLeft"), Constants::kIndexNone) << *Inside("jump");
+    EXPECT_NE(Inside("back").View().Find("FaceRight"), Constants::kIndexNone) << *Inside("back");
+    EXPECT_NE(Inside("plain").View().Find("Left"), Constants::kIndexNone) << *Inside("plain");
+    Input::RemoveAction(FName("UITestJump"));
+}
+
+namespace
+{
+    // The page with the keys that ships with the engine.
+    class UIKeyboard : public UIPages
+    {
+    protected:
+
+        void SetUp() override
+        {
+            UIPages::SetUp();
+            Paths::InitializePaths();
+            VFS::Mount<VFS::FNativeFileSystem>(kAlias, FStringView(Paths::GetEngineResourceDirectory()));
+            GetMutableDefault<CUISettings>()->KeyboardPage = "/KeyboardTests/UI/Keyboard.rml";
+            GetMutableDefault<CUISettings>()->ButtonPictures = "/KeyboardTests/UI/Buttons";
+        }
+
+        void TearDown() override
+        {
+            GetMutableDefault<CUISettings>()->KeyboardPage = "/Engine/Resources/UI/Keyboard.rml";
+            GetMutableDefault<CUISettings>()->ButtonPictures.Empty();
+            VFS::Unmount(kAlias);
+            UIPages::TearDown();
+        }
+
+        static constexpr const char* kAlias = "/KeyboardTests";
+    };
+}
+
+TEST_F(UIKeyboard, AButtonPictureTakesTheRoomItNeeds)
+{
+    const SUIDocument Page = Show(R"(<div id="line" style="text-align: right"><prompt id="hint" show="pad:FaceLeft+pad:FaceRight"/>Put down</div>)",
+        "div { display: block; } prompt { display: inline-block; vertical-align: middle; white-space: nowrap; } prompt img { height: 20px; image-color: currentcolor; }");
+    const SUIElement Hint = UI::GetElementById(Page, "hint");
+    EXPECT_NE(UI::GetInnerRml(Hint).View().Find("FaceRight.svg"), Constants::kIndexNone) << *UI::GetInnerRml(Hint);
+    EXPECT_NEAR(UI::GetElementBox(Hint).z, 40.0f, 1.0f);
+}
+
+TEST_F(UIKeyboard, APadTypesOnTheKeyboardOnScreen)
+{
+    const SUIDocument Name = Show(R"(<div id="sheet"><input type="text" id="name" value="ab"/></div>)", "body, #sheet { position: absolute; left: 0; top: 0; width: 100%; height: 100%; } #name { position: absolute; left: 280px; top: 60px; width: 200px; height: 30px; }");
+    const SUIElement Field = UI::GetElementById(Name, "name");
+    TapPad(Name, "sheet", { EGamepadButton::DPadDown, EGamepadButton::FaceBottom });
+    ASSERT_TRUE(Subsystem->IsKeyboardOpen());
+
+    TapPad(Name, "sheet", { EGamepadButton::RightShoulder, EGamepadButton::RightShoulder, EGamepadButton::FaceTop, EGamepadButton::FaceLeft, EGamepadButton::FaceLeft });
+    EXPECT_STREQ(*UI::GetAttribute(Field, "value"), "a");
+    TapPad(Name, "sheet", { EGamepadButton::DPadUp, EGamepadButton::LeftTrigger, EGamepadButton::FaceBottom, EGamepadButton::FaceBottom });
+    const FString Typed = UI::GetAttribute(Field, "value");
+    ASSERT_EQ(Typed.Len(), 3) << *Typed;
+    EXPECT_TRUE(Typed[1] == Unicode::ToUpper(uint32(Typed[2]))) << *Typed;
+    EXPECT_TRUE(Subsystem->IsKeyboardOpen());
+
+    TapPad(Name, "sheet", { EGamepadButton::Start });
+    EXPECT_FALSE(Subsystem->IsKeyboardOpen());
+    Tick();
+    EXPECT_FALSE(Subsystem->IsKeyboardOpen()) << "it opened again on the field it was closed on";
+}
+
+TEST_F(UIKeyboard, TheKeyboardOnScreenLeavesOnceSomebodyTypes)
+{
+    const SUIDocument Name = Show(R"(<input type="text" id="name"/>)");
+    UI::FocusElement(UI::GetElementById(Name, "name"));
+    Tick();
+    EXPECT_FALSE(Subsystem->IsKeyboardOpen()) << "nobody holds a pad";
+    Subsystem->OpenKeyboard();
+    EXPECT_TRUE(Subsystem->IsKeyboardOpen());
+    Press(EKey::A);
+    EXPECT_FALSE(Subsystem->IsKeyboardOpen());
 }

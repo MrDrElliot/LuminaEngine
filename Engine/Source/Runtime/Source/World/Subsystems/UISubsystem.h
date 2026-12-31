@@ -67,6 +67,16 @@ namespace Lumina
         FUNCTION()
         bool IsCursorOverUI();
 
+        /** Shows keys to type on for the text field in use, as happens by itself when a gamepad put somebody there. */
+        FUNCTION()
+        void OpenKeyboard();
+
+        FUNCTION()
+        void CloseKeyboard();
+
+        FUNCTION()
+        bool IsKeyboardOpen();
+
         /** Turns the media rules written for a theme on or off on every page. */
         FUNCTION()
         void SetTheme(const FString& Name, bool bActive);
