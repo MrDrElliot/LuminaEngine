@@ -1360,7 +1360,7 @@ namespace Lumina
             const int32 Index = Models.IndexOfByPredicate([&](const TSharedPtr<FUIModel>& Model) { return Model->GetName() == Name; });
             if (Index < 0)
             {
-                Context.Problems.Add({ true, Format("There is no data model '{}' for {}", Name, Element.Document->Path) });
+                Element.Report(true, Format("There is no data model '{}' for {}", Name, Element.Document->Path));
             }
             else
             {
@@ -1592,12 +1592,12 @@ namespace Lumina
         }
         else if (!Element.SetProperty(*View.Target, View.Value.AsText()))
         {
-            Warn(Element, Format("'{}' is not a value for '{}'", View.Value.AsText(), View.Target));
+            Warn(Element, Format("'{}' is not a value for '{}'", View.Value.AsText(), View.Target), true);
         }
     }
 
-    void FUIModels::Warn(const FUIElement& Element, FString Message) const
+    void FUIModels::Warn(const FUIElement& Element, FString Message, bool bAboutData) const
     {
-        Context.Problems.Add({ false, Format("{} (in {} of {})", Message, Element.bText ? FStringView("text") : FStringView(*Element.Tag), Element.Document->Path) });
+        Element.Report(false, Format("{} (in {} of {})", Message, Element.bText ? FString("text") : UIMarkup::LowerName(Element.Tag), Element.Document->Path), bAboutData);
     }
 }

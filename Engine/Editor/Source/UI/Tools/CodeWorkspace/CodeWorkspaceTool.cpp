@@ -397,6 +397,12 @@ namespace Lumina
         return ActiveIndex >= 0 && ActiveIndex < Documents.Num() ? Documents[ActiveIndex].get() : nullptr;
     }
 
+    FCodeEditor* FCodeWorkspaceTool::GetEditedText()
+    {
+        FDocument* Document = ActiveDocument();
+        return Document ? &Document->Editor : nullptr;
+    }
+
     FCodeWorkspaceTool::FDocument* FCodeWorkspaceTool::CreateDocument(FStringView VirtualPath)
     {
         if (!VFS::Exists(VirtualPath))

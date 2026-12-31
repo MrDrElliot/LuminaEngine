@@ -117,6 +117,7 @@ namespace Lumina
             Find(Context);
         }
 
+        bByPlace = Focus.Keep != nullptr;
         uint64 Now = 0;
         for (const TUniquePtr<FUIDocument>& Page : Context.GetDocuments())
         {
@@ -209,32 +210,38 @@ namespace Lumina
         Selected = 0;
         for (const TUniquePtr<FUIDocument>& Page : Context.GetDocuments())
         {
-            const uint64 Handle = Page->Root->Handle;
-            const FTreeNodeID Row = List.CreateNode(InvalidTreeNode, {}, Handle);
-            List.EmplaceUserData<uint64>(Row, Handle);
-            Rows[Handle] = Row;
-            if (Known.TryAdd(Handle))
+            const uint64 Key = bByPlace ? GetTypeHash(Page->Path) : Page->Root->Handle;
+            const FTreeNodeID Row = AddRow(InvalidTreeNode, *Page->Root, Key);
+            if (Known.TryAdd(Key))
             {
                 List.Get<FTreeNodeState>(Row).bExpanded = Page->bVisible;
             }
-            AddRows(Row, *Page->Root);
+            AddRows(Row, *Page->Root, Key);
         }
     }
 
-    void FUIInspectorTree::AddRows(FTreeNodeID Above, const FUIElement& Element)
+    FTreeNodeID FUIInspectorTree::AddRow(FTreeNodeID Above, const FUIElement& Element, uint64 Key)
+    {
+        const FTreeNodeID Row = List.CreateNode(Above, {}, Key);
+        List.EmplaceUserData<uint64>(Row, Element.Handle);
+        Rows[Element.Handle] = Row;
+        return Row;
+    }
+
+    void FUIInspectorTree::AddRows(FTreeNodeID Above, const FUIElement& Element, uint64 AboveKey)
     {
         if (OnlyText(Element))
         {
             return;
         }
+        uint64 Place = 0;
         for (const FUIElement* Child = Element.FirstChild; Child; Child = Child->Next)
         {
             if (!IsBlank(*Child))
             {
-                const FTreeNodeID Row = List.CreateNode(Above, {}, Child->Handle);
-                List.EmplaceUserData<uint64>(Row, Child->Handle);
-                Rows[Child->Handle] = Row;
-                AddRows(Row, *Child);
+                ++Place;
+                const uint64 Key = bByPlace ? Hash::GetHash64(&Place, sizeof(Place), AboveKey) : Child->Handle;
+                AddRows(AddRow(Above, *Child, Key), *Child, Key);
             }
         }
     }
@@ -342,6 +349,11 @@ namespace Lumina
             }
             ImGui::Separator();
         }
+        if (Focus.DrawMenu && Focus.Keeps(Element))
+        {
+            Focus.DrawMenu(Element);
+            ImGui::Separator();
+        }
         if (ImGui::MenuItem("Copy selector"))
         {
             ImGui::SetClipboardText(*SelectorOf(Element));
@@ -366,7 +378,7 @@ namespace Lumina
             Element.Context.Click(Element);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Take it away", nullptr, false, Element.Parent != nullptr))
+        if (ImGui::MenuItem("Take it away for now", nullptr, false, Element.Parent != nullptr))
         {
             Doomed = Element.Handle;
         }

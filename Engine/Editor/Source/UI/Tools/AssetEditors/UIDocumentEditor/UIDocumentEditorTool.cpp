@@ -2,7 +2,6 @@
 
 #include <string>
 #include <string_view>
-#include <vector>
 #include "Config/Config.h"
 #include "Core/Delegates/CoreDelegates.h"
 #include "Core/Engine/Engine.h"
@@ -23,6 +22,7 @@
 #include "UI/Core/UIStyleSheet.h"
 #include "UI/UIManager.h"
 #include "UI/UIPreview.h"
+#include "UI/Core/UIElement.h"
 #include "UI/CodeEditor/CodeEditorPreferences.h"
 #include "UI/CodeEditor/Languages/RmlKnowledge.h"
 
@@ -30,9 +30,6 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <cctype>
-#include <cfloat>
-#include <climits>
 #include <cmath>
 #include "Containers/StringFormat.h"
 #include "Tools/UI/ImGui/EditorColors.h"
@@ -60,19 +57,12 @@ namespace Lumina
             }
         }
 
-        const char* RmlEditorWindowName    = "RmlEditor";
-        const char* RmlPreviewWindowName   = "RmlPreview";
-        const char* RmlHierarchyWindowName = "RmlHierarchy";
-        const char* RmlInspectorWindowName = "RmlInspector";
-        const char* RmlDataWindowName      = "RmlData";
-
-        // Section headings were an ImVec4 literal repeated at every call site.
-        constexpr ImVec4 kSectionHeader{0.60f, 0.85f, 1.00f, 1.00f};
-
-        void SectionHeader(const char* Icon, const char* Label)
-        {
-            ImGui::TextColored(kSectionHeader, "%s %s", Icon, Label);
-        }
+        constexpr const char* kCodeWindow     = "Code";
+        constexpr const char* kPreviewWindow  = "Page Preview";
+        constexpr const char* kElementsWindow = "Elements";
+        constexpr const char* kDetailsWindow  = "Details";
+        constexpr const char* kDataWindow     = "Data";
+        constexpr const char* kProblemsWindow = "Problems";
 
         FString DisplayNameFromPath(FStringView Path)
         {
@@ -146,478 +136,6 @@ namespace Lumina
                 "</body></rml>\n";
             return Doc;
         }
-
-        // A template root is reusable chrome, and LoadDocumentFromMemory trips the injection handler.
-        bool IsTemplateDocument(const std::string& Body)
-        {
-            size_t i = 0;
-            while (i < Body.size() && static_cast<unsigned char>(Body[i]) <= ' ')
-            {
-                ++i;
-            }
-            static const char* Tag = "<template";
-            const size_t N = std::strlen(Tag);
-            return (Body.size() - i >= N) && (Memory::Memcmp(Body.data() + i, Tag, N) == 0);
-        }
-
-        // Swaps the template wrapper for rml so the framed body previews with an empty content slot.
-        std::string BuildTemplatePreview(const std::string& Body)
-        {
-            std::string Doc = Body;
-            const size_t Open = Doc.find("<template");
-            if (Open != std::string::npos)
-            {
-                const size_t Close = Doc.find('>', Open);
-                if (Close != std::string::npos)
-                {
-                    Doc.replace(Open, Close - Open + 1, "<rml>");
-                }
-            }
-            const size_t End = Doc.find("</template>");
-            if (End != std::string::npos)
-            {
-                Doc.replace(End, std::strlen("</template>"), "</rml>");
-            }
-            return Doc;
-        }
-
-        // Composition designer buffer parsing and edit helpers, operating on the raw .rml text.
-
-        // Quote-aware, so an attribute value containing a closing angle bracket does not fool it.
-        struct FSlotTagLoc
-        {
-            bool        bFound = false;
-            size_t      TagStart = 0;        // index of '<'
-            size_t      TagEnd = 0;          // index of the open tag's closing '>'
-            bool        bSelfClosing = false;
-            std::string TagName;
-        };
-
-        FSlotTagLoc LocateSlotTag(const std::string& Text, const std::string& Id)
-        {
-            FSlotTagLoc Loc;
-            if (Id.empty())
-            {
-                return Loc;
-            }
-
-            const std::string Needles[2] = { "id=\"" + Id + "\"", "id='" + Id + "'" };
-            size_t IdPos = std::string::npos;
-            for (const std::string& N : Needles)
-            {
-                const size_t P = Text.find(N);
-                if (P != std::string::npos && (IdPos == std::string::npos || P < IdPos))
-                {
-                    IdPos = P;
-                }
-            }
-            if (IdPos == std::string::npos)
-            {
-                return Loc;
-            }
-
-            const size_t Lt = Text.rfind('<', IdPos);
-            if (Lt == std::string::npos)
-            {
-                return Loc;
-            }
-
-            bool InSingle = false, InDouble = false;
-            size_t Gt = std::string::npos;
-            for (size_t i = Lt + 1; i < Text.size(); ++i)
-            {
-                const char C = Text[i];
-                if (InSingle) { if (C == '\'') InSingle = false; continue; }
-                if (InDouble) { if (C == '"')  InDouble = false; continue; }
-                if (C == '\'') { InSingle = true; continue; }
-                if (C == '"')  { InDouble = true; continue; }
-                if (C == '>')  { Gt = i; break; }
-            }
-            if (Gt == std::string::npos)
-            {
-                return Loc;
-            }
-
-            Loc.bFound = true;
-            Loc.TagStart = Lt;
-            Loc.TagEnd = Gt;
-            Loc.bSelfClosing = (Gt > Lt + 1) && (Text[Gt - 1] == '/');
-
-            size_t N = Lt + 1;
-            while (N < Gt && !std::isspace((unsigned char)Text[N]) && Text[N] != '/' && Text[N] != '>')
-            {
-                ++N;
-            }
-            Loc.TagName = Text.substr(Lt + 1, N - (Lt + 1));
-            return Loc;
-        }
-
-        // Reads a slotted template's src back out of the buffer, since the directive leaves no DOM element.
-        std::string ParseSlotAssignment(const std::string& Text, const std::string& Id)
-        {
-            const FSlotTagLoc Loc = LocateSlotTag(Text, Id);
-            if (!Loc.bFound || Loc.bSelfClosing)
-            {
-                return {};
-            }
-            size_t i = Loc.TagEnd + 1;
-            while (i < Text.size() && (unsigned char)Text[i] <= ' ')
-            {
-                ++i;
-            }
-            static const char* Tpl = "<template";
-            const size_t TplLen = std::strlen(Tpl);
-            if (i + TplLen > Text.size() || Text.compare(i, TplLen, Tpl) != 0)
-            {
-                return {};
-            }
-            const size_t End = Text.find('>', i);
-            if (End == std::string::npos)
-            {
-                return {};
-            }
-            const std::string Tag = Text.substr(i, End - i);
-            const size_t Sp = Tag.find("src=");
-            if (Sp == std::string::npos || Sp + 4 >= Tag.size())
-            {
-                return {};
-            }
-            const char Quote = Tag[Sp + 4];
-            if (Quote != '"' && Quote != '\'')
-            {
-                return {};
-            }
-            const size_t ValStart = Sp + 5;
-            const size_t ValEnd = Tag.find(Quote, ValStart);
-            if (ValEnd == std::string::npos)
-            {
-                return {};
-            }
-            return Tag.substr(ValStart, ValEnd - ValStart);
-        }
-
-        bool ContainsCI(const FString& Haystack, const char* Needle)
-        {
-            if (Needle == nullptr || *Needle == '\0')
-            {
-                return true;
-            }
-            std::string H(*Haystack, Haystack.Len());
-            std::string N(Needle);
-            Algo::Transform(H, H.begin(), [](unsigned char C){ return (char)std::tolower(C); });
-            Algo::Transform(N, N.begin(), [](unsigned char C){ return (char)std::tolower(C); });
-            return H.find(N) != std::string::npos;
-        }
-
-        std::string TrimStr(const std::string& S)
-        {
-            size_t A = 0, B = S.size();
-            while (A < B && (unsigned char)S[A] <= ' ') ++A;
-            while (B > A && (unsigned char)S[B - 1] <= ' ') --B;
-            return S.substr(A, B - A);
-        }
-
-        // Splits an inline style value into ordered key and value pairs.
-        std::vector<std::pair<std::string, std::string>> ParseStyle(const std::string& Style)
-        {
-            std::vector<std::pair<std::string, std::string>> Out;
-            size_t i = 0;
-            while (i < Style.size())
-            {
-                const size_t Semi = Style.find(';', i);
-                const std::string Decl = Style.substr(i, (Semi == std::string::npos ? Style.size() : Semi) - i);
-                const size_t Colon = Decl.find(':');
-                if (Colon != std::string::npos)
-                {
-                    const std::string Key = TrimStr(Decl.substr(0, Colon));
-                    const std::string Val = TrimStr(Decl.substr(Colon + 1));
-                    if (!Key.empty())
-                    {
-                        Out.push_back({ Key, Val });
-                    }
-                }
-                if (Semi == std::string::npos) break;
-                i = Semi + 1;
-            }
-            return Out;
-        }
-
-        // Value of one inline style property on a slot element ("" if absent).
-        std::string GetInlineStyleProp(const std::string& Text, const std::string& Id, const char* Prop)
-        {
-            const FSlotTagLoc Loc = LocateSlotTag(Text, Id);
-            if (!Loc.bFound)
-            {
-                return {};
-            }
-            for (const char* Key : { "style=\"", "style='" })
-            {
-                const size_t P = Text.find(Key, Loc.TagStart);
-                if (P != std::string::npos && P < Loc.TagEnd)
-                {
-                    const char Quote = Key[6];
-                    const size_t VS = P + 7;
-                    const size_t VE = Text.find(Quote, VS);
-                    if (VE != std::string::npos && VE <= Loc.TagEnd)
-                    {
-                        for (const auto& KV : ParseStyle(Text.substr(VS, VE - VS)))
-                        {
-                            if (KV.first == Prop) return KV.second;
-                        }
-                    }
-                    return {};
-                }
-            }
-            return {};
-        }
-
-        // sscanf reads each component's leading number and ignores the unit, and we only author dp.
-        ImVec2 ParseTranslateDp(const std::string& Transform)
-        {
-            const size_t Open = Transform.find('(');
-            if (Open == std::string::npos)
-            {
-                return ImVec2(0.0f, 0.0f);
-            }
-            const size_t Close = Transform.find(')', Open);
-            if (Close == std::string::npos)
-            {
-                return ImVec2(0.0f, 0.0f);
-            }
-            const std::string Inner = Transform.substr(Open + 1, Close - Open - 1);
-            float X = 0.0f, Y = 0.0f;
-            std::sscanf(Inner.c_str(), "%f", &X);
-            const size_t Comma = Inner.find(',');
-            if (Comma != std::string::npos)
-            {
-                std::sscanf(Inner.c_str() + Comma + 1, "%f", &Y);
-            }
-            return ImVec2(X, Y);
-        }
-
-        // Depth-aware over the same tag name, so a nested same-tag open raises depth.
-        struct FCloseTagLoc { size_t Start = std::string::npos; size_t End = std::string::npos; };
-        FCloseTagLoc FindMatchingClose(const std::string& Text, const FSlotTagLoc& Open)
-        {
-            FCloseTagLoc Out;
-            if (Open.bSelfClosing)
-            {
-                return Out;
-            }
-            const std::string& Tag = Open.TagName;
-            int Depth = 1;
-            size_t Pos = Open.TagEnd + 1;
-            auto Boundary = [&](size_t After) { return After >= Text.size() || Text[After] == '>' || Text[After] == '/' || std::isspace((unsigned char)Text[After]); };
-
-            while (Pos < Text.size())
-            {
-                const size_t Lt = Text.find('<', Pos);
-                if (Lt == std::string::npos) break;
-
-                if (Lt + 1 < Text.size() && Text[Lt + 1] == '/')
-                {
-                    const size_t N = Lt + 2;
-                    if (Text.compare(N, Tag.size(), Tag) == 0 && (N + Tag.size() >= Text.size() || Text[N + Tag.size()] == '>'))
-                    {
-                        if (--Depth == 0)
-                        {
-                            const size_t Gt = Text.find('>', Lt);
-                            Out.Start = Lt;
-                            Out.End = (Gt == std::string::npos) ? Text.size() : Gt + 1;
-                            return Out;
-                        }
-                    }
-                    Pos = Lt + 2;
-                    continue;
-                }
-
-                const size_t N = Lt + 1;
-                if (Text.compare(N, Tag.size(), Tag) == 0 && Boundary(N + Tag.size()))
-                {
-                    bool InS = false, InD = false;
-                    size_t Gt = std::string::npos;
-                    for (size_t i = N + Tag.size(); i < Text.size(); ++i)
-                    {
-                        const char C = Text[i];
-                        if (InS) { if (C == '\'') InS = false; continue; }
-                        if (InD) { if (C == '"')  InD = false; continue; }
-                        if (C == '\'') { InS = true; continue; }
-                        if (C == '"')  { InD = true; continue; }
-                        if (C == '>')  { Gt = i; break; }
-                    }
-                    if (Gt != std::string::npos)
-                    {
-                        if (!((Gt > N) && Text[Gt - 1] == '/')) ++Depth;  // not self-closing -> nests
-                        Pos = Gt + 1;
-                        continue;
-                    }
-                }
-                Pos = Lt + 1;
-            }
-            return Out;
-        }
-
-        
-        // Position-keyed rather than id-keyed, for walking siblings that may carry no id.
-        FSlotTagLoc ParseElementAt(const std::string& Text, size_t Lt)
-        {
-            FSlotTagLoc Loc;
-            if (Lt >= Text.size() || Text[Lt] != '<')
-            {
-                return Loc;
-            }
-            bool InS = false, InD = false;
-            size_t Gt = std::string::npos;
-            for (size_t i = Lt + 1; i < Text.size(); ++i)
-            {
-                const char C = Text[i];
-                if (InS) { if (C == '\'') InS = false; continue; }
-                if (InD) { if (C == '"')  InD = false; continue; }
-                if (C == '\'') { InS = true; continue; }
-                if (C == '"')  { InD = true; continue; }
-                if (C == '>')  { Gt = i; break; }
-            }
-            if (Gt == std::string::npos)
-            {
-                return Loc;
-            }
-            Loc.bFound = true;
-            Loc.TagStart = Lt;
-            Loc.TagEnd = Gt;
-            Loc.bSelfClosing = (Gt > Lt + 1) && Text[Gt - 1] == '/';
-            size_t N = Lt + 1;
-            while (N < Gt && !std::isspace((unsigned char)Text[N]) && Text[N] != '/' && Text[N] != '>')
-            {
-                ++N;
-            }
-            Loc.TagName = Text.substr(Lt + 1, N - (Lt + 1));
-            return Loc;
-        }
-
-        // Not self-closing, no child elements, and either a text-ish tag or already holding text.
-        bool GetEditableInnerText(const std::string& Text, const std::string& Id, std::string& OutInner)
-        {
-            const FSlotTagLoc Open = LocateSlotTag(Text, Id);
-            if (!Open.bFound || Open.bSelfClosing)
-            {
-                return false;
-            }
-            const FCloseTagLoc Close = FindMatchingClose(Text, Open);
-            if (Close.Start == std::string::npos)
-            {
-                return false;
-            }
-            const std::string Inner = Text.substr(Open.TagEnd + 1, Close.Start - (Open.TagEnd + 1));
-            if (Inner.find('<') != std::string::npos)
-            {
-                return false; // has child elements
-            }
-            static const char* const TextTags[] = { "span","p","button","label","a","h1","h2","h3","h4","h5","h6","li","td","th","strong","em","b","i" };
-            bool bTextTag = false;
-            for (const char* T : TextTags) { if (Open.TagName == T) { bTextTag = true; break; } }
-            if (!bTextTag && TrimStr(Inner).empty())
-            {
-                return false; // a plain empty container -> don't clutter the inspector with a text field
-            }
-            OutInner = TrimStr(Inner);
-            return true;
-        }
-
-        // The id attribute on an element's open tag, or "" if none.
-        std::string ParseIdAttr(const std::string& Text, const FSlotTagLoc& Tag)
-        {
-            for (const char* Key : { "id=\"", "id='" })
-            {
-                const size_t P = Text.find(Key, Tag.TagStart);
-                if (P != std::string::npos && P < Tag.TagEnd)
-                {
-                    const char Q = Key[3];
-                    const size_t VS = P + 4;
-                    const size_t VE = Text.find(Q, VS);
-                    if (VE != std::string::npos && VE <= Tag.TagEnd)
-                    {
-                        return Text.substr(VS, VE - VS);
-                    }
-                }
-            }
-            return {};
-        }
-
-        // Parsed from the SOURCE, so it shows exactly what the user can edit and hides widget internals.
-        struct FRmlHierarchyItem
-        {
-            std::string Tag;
-            std::string Id;      // empty when the element has no id, which keeps it out of the live DOM
-            size_t      OpenLt = 0;
-            bool        bIsBody = false;
-        };
-
-
-        struct FSourceNode
-        {
-            std::string Tag;
-            std::string Id;        // "" if the element has no id yet
-            size_t      OpenLt;    // byte offset of '<' in the source
-            int         Depth;     // nesting depth under <body>
-        };
-
-        // Depth is an open and close counter, which assumes the well-formed nesting the preview validates.
-        void ParseSourceElements(const std::string& Text, std::vector<FSourceNode>& Out)
-        {
-            Out.clear();
-            const size_t BodyOpen = Text.find("<body");
-            if (BodyOpen == std::string::npos) return;
-            size_t Pos = Text.find('>', BodyOpen);
-            if (Pos == std::string::npos) return;
-            ++Pos;
-
-            int Depth = 0;
-            while (Pos < Text.size())
-            {
-                const size_t Lt = Text.find('<', Pos);
-                if (Lt == std::string::npos) break;
-
-                if (Text.compare(Lt, 4, "<!--") == 0)
-                {
-                    const size_t E = Text.find("-->", Lt);
-                    Pos = (E == std::string::npos) ? Text.size() : E + 3;
-                    continue;
-                }
-                if (Lt + 1 < Text.size() && (Text[Lt + 1] == '!' || Text[Lt + 1] == '?'))
-                {
-                    const size_t E = Text.find('>', Lt);
-                    Pos = (E == std::string::npos) ? Text.size() : E + 1;
-                    continue;
-                }
-                if (Lt + 1 < Text.size() && Text[Lt + 1] == '/')
-                {
-                    const size_t Gt = Text.find('>', Lt);
-                    if (Gt == std::string::npos) break;
-                    size_t N = Lt + 2, E = N;
-                    while (E < Gt && !std::isspace((unsigned char)Text[E]) && Text[E] != '>') ++E;
-                    if (Text.compare(N, E - N, "body") == 0) break;
-                    if (Depth > 0) --Depth;
-                    Pos = Gt + 1;
-                    continue;
-                }
-
-                const FSlotTagLoc T = ParseElementAt(Text, Lt);
-                if (!T.bFound)
-                {
-                    Pos = Lt + 1;
-                    continue;
-                }
-                FSourceNode Node;
-                Node.Tag = T.TagName;
-                Node.Id = ParseIdAttr(Text, T);
-                Node.OpenLt = Lt;
-                Node.Depth = Depth;
-                Out.push_back(Move(Node));
-                if (!T.bSelfClosing) ++Depth;
-                Pos = T.TagEnd + 1;
-            }
-        }
-
     }
 
     FUIDocumentEditorTool::FUIDocumentEditorTool(IEditorToolContext* Context, FStringView InVirtualPath)
@@ -682,6 +200,33 @@ namespace Lumina
         PagePreview = MakeUnique<FUIPreview>();
         PagePreview->SetScale(PreviewDpiScale);
 
+        Inspector.Focus.OpenSource = [this](FStringView Path, int32 Line)
+        {
+            if (Path == VirtualPath.View())
+            {
+                JumpToLine(Line);
+                return;
+            }
+            ToolContext->OpenFileEditor(Path);
+            if (FEditorTool* Editor = ToolContext->FindFileEditor(Path))
+            {
+                Editor->JumpToLine(Line);
+            }
+        };
+        Inspector.Focus.Keep = [this](const FUIElement& Element, const FUIInspectorEdit& Edit)
+        {
+            const size_t Tag = size_t(Element.Written.From);
+            FUnwrittenEdit* Same = Algo::FindIf(UnwrittenEdits, [&](const FUnwrittenEdit& Each) { return Each.Tag == Tag && Each.Edit.Kind == Edit.Kind && Each.Edit.Name == Edit.Name; });
+            (Same != UnwrittenEdits.end() ? *Same : UnwrittenEdits.AddDefaultedGetRef()) = { Tag, Edit };
+        };
+        Inspector.Focus.DrawMenu = [this](const FUIElement& Element) { DrawElementMenu(Element); };
+
+        if (bIsStylesheet)
+        {
+            FindPagesUsingSheet();
+            ShownPage = PagesUsingSheet.IsEmpty() ? FString() : PagesUsingSheet[0];
+        }
+        LoadDesignValues();
         ReloadDocument();
         StartWatching();
 
@@ -700,7 +245,7 @@ namespace Lumina
             }
         }, 0.9f);
 
-        CreateToolWindow(UIDocumentEditorInternal::RmlEditorWindowName, [this](bool bFocused)
+        CreateToolWindow(UIDocumentEditorInternal::kCodeWindow, [this](bool bFocused)
         {
             DrawEditorToolbar();
             ImGui::Separator();
@@ -719,71 +264,17 @@ namespace Lumina
             DrawEditorStatusBar();
         });
 
-        CreateToolWindow(UIDocumentEditorInternal::RmlPreviewWindowName, [this](bool bFocused)
+        CreateToolWindow(UIDocumentEditorInternal::kPreviewWindow, [this](bool bFocused)
         {
             DrawPreviewToolbar();
             ImGui::Separator();
             DrawPreviewCanvas();
         });
 
-        HierarchyContext.IndentPerDepth = 14.0f;
-
-        HierarchyContext.RebuildTreeFunction = [this](FTreeListView& Tree)
-        {
-            RebuildHierarchyTree(Tree);
-        };
-
-        // The assigned-widget name is a chip rather than part of the label, so it does not widen the search.
-        HierarchyContext.FilterFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            if (HierarchySearch[0] == '\0')
-            {
-                return true;
-            }
-
-            const UIDocumentEditorInternal::FRmlHierarchyItem& Data = Tree.Get<UIDocumentEditorInternal::FRmlHierarchyItem>(Item);
-            return UIDocumentEditorInternal::ContainsCI(FString(Data.Tag.c_str(), IntCastChecked<int32>(Data.Tag.size())), HierarchySearch)
-                || (!Data.Id.empty() && UIDocumentEditorInternal::ContainsCI(FString(Data.Id.c_str(), IntCastChecked<int32>(Data.Id.size())), HierarchySearch));
-        };
-
-        HierarchyContext.ItemSelectedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, bool)
-        {
-            if (!Item.IsValid())
-            {
-                return;
-            }
-
-            const UIDocumentEditorInternal::FRmlHierarchyItem& Data = Tree.Get<UIDocumentEditorInternal::FRmlHierarchyItem>(Item);
-
-            // The open-tag offset addresses an element the live DOM cannot, since only ids reach a slot.
-            SelectedSlotId = Data.bIsBody ? FString() : FString(Data.Id.c_str(), IntCastChecked<int32>(Data.Id.size()));
-            SelectedTag    = Data.bIsBody ? FString("body") : FString(Data.Tag.c_str(), IntCastChecked<int32>(Data.Tag.size()));
-            SelectedOpenLt = Data.bIsBody ? ~size_t(0) : Data.OpenLt;
-        };
-
-        HierarchyContext.HoveredFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            const UIDocumentEditorInternal::FRmlHierarchyItem& Data = Tree.Get<UIDocumentEditorInternal::FRmlHierarchyItem>(Item);
-            if (!Data.bIsBody && !Data.Id.empty())
-            {
-                PendingHoveredSlotId = FString(Data.Id.c_str(), IntCastChecked<int32>(Data.Id.size()));
-            }
-        };
-
-        CreateToolWindow(UIDocumentEditorInternal::RmlHierarchyWindowName, [this](bool bFocused)
-        {
-            DrawHierarchyPanel();
-        });
-
-        CreateToolWindow(UIDocumentEditorInternal::RmlInspectorWindowName, [this](bool bFocused)
-        {
-            DrawInspectorPanel();
-        });
-
-        CreateToolWindow(UIDocumentEditorInternal::RmlDataWindowName, [this](bool bFocused)
-        {
-            DrawDataPanel();
-        });
+        CreateToolWindow(UIDocumentEditorInternal::kElementsWindow, [this](bool) { Inspector.DrawPanel(EUIInspectorPanel::Elements); });
+        CreateToolWindow(UIDocumentEditorInternal::kDetailsWindow, [this](bool) { Inspector.DrawPanel(EUIInspectorPanel::Details); });
+        CreateToolWindow(UIDocumentEditorInternal::kDataWindow, [this](bool) { DrawDataPanel(); });
+        CreateToolWindow(UIDocumentEditorInternal::kProblemsWindow, [this](bool) { DrawProblemsPanel(); });
     }
 
     void FUIDocumentEditorTool::OnScriptsReloaded(const Scripting::FScriptReload& Reload)
@@ -800,16 +291,14 @@ namespace Lumina
         FCoreDelegates::OnSettingsSaved.Remove(SettingsSavedHandle);
         FCoreDelegates::OnScriptsWillReload.Remove(ScriptsWillReloadHandle);
         FileWatcher.Stop();
+        SaveDesignValues();
+        Inspector.End();
         TearDownPreview();
     }
 
     void FUIDocumentEditorTool::Update(const FUpdateContext& UpdateContext)
     {
         FAssetEditorTool::Update(UpdateContext);
-
-        // Promoted here because the hierarchy publishes its hover a frame before the overlay reads it.
-        HoveredSlotId = PendingHoveredSlotId;
-        PendingHoveredSlotId.Reset();
 
         if (bExternalChangePending.exchange(false, Atomic::MemoryOrderAcquire))
         {
@@ -827,7 +316,19 @@ namespace Lumina
             }
         }
 
-        RefreshCompositionSlots();
+        if (bNeighborChanged.exchange(false, Atomic::MemoryOrderAcquire))
+        {
+            ReloadDocument();
+        }
+
+        Inspector.Focus.KeptFile = bIsStylesheet || CodeEditor.GetSettings().bReadOnly ? FName() : FName(*VirtualPath);
+        Inspector.Begin(*PagePreview);
+        FollowSelection();
+        WriteEdits();
+        if (!ImGui::IsAnyItemActive())
+        {
+            SaveDesignValues();
+        }
         PollDesignActivity();
     }
 
@@ -836,9 +337,13 @@ namespace Lumina
         DrawHelpTextRow("Pages",
             "User interface is written in markup much like HTML and CSS. Documents live as plain .rml files "
             "alongside their .rcss stylesheets, no asset packaging.");
-        DrawHelpTextRow("Live Preview",
-            "Saving (Ctrl+S) reloads the document on the right pane. Auto Reload watches the file on disk "
-            "and refreshes when external editors save.");
+        DrawHelpTextRow("Live preview",
+            "The preview follows what you type, before it is saved. A stylesheet is shown on a page that uses it.");
+        DrawHelpTextRow("Elements and details",
+            "Click something in the preview to find it in the code, or move through the code to find it in the preview. "
+            "Classes, styles and attributes changed in Details are written into the code, and undone there with Ctrl+Z.");
+        DrawHelpTextRow("Data",
+            "Stands in for the game. Fill in shows every part of a page at once, and values typed here are kept with the project.");
         DrawHelpTextRow("Decorators",
             "Backgrounds can be images, sprites, nine-slices, materials and gradients (linear, radial and conic), "
             "several at a time.");
@@ -910,108 +415,63 @@ namespace Lumina
     {
         ImGui::DockBuilderRemoveNodeChildNodes(InDockspaceID);
 
-        ImGuiID LeftDockID = 0, RightDockID = 0;
-        ImGui::DockBuilderSplitNode(InDockspaceID, ImGuiDir_Right, 0.6f, &RightDockID, &LeftDockID);
+        ImGuiID Code = 0;
+        ImGuiID Rest = 0;
+        ImGui::DockBuilderSplitNode(InDockspaceID, ImGuiDir_Left, 0.38f, &Code, &Rest);
+        ImGuiID Side = 0;
+        ImGuiID Preview = 0;
+        ImGui::DockBuilderSplitNode(Rest, ImGuiDir_Right, 0.36f, &Side, &Preview);
+        ImGuiID Lower = 0;
+        ImGuiID Upper = 0;
+        ImGui::DockBuilderSplitNode(Side, ImGuiDir_Down, 0.55f, &Lower, &Upper);
 
-        // Carve the designer column off the far right of the preview half.
-        ImGuiID DesignerDockID = 0, PreviewDockID = 0;
-        ImGui::DockBuilderSplitNode(RightDockID, ImGuiDir_Right, 0.34f, &DesignerDockID, &PreviewDockID);
-
-        ImGuiID HierarchyDockID = 0, LowerDockID = 0;
-        ImGui::DockBuilderSplitNode(DesignerDockID, ImGuiDir_Down, 0.66f, &LowerDockID, &HierarchyDockID);
-
-        ImGuiID DataDockID = 0, InspectorDockID = 0;
-        ImGui::DockBuilderSplitNode(LowerDockID, ImGuiDir_Down, 0.45f, &InspectorDockID, &DataDockID);
-
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlEditorWindowName), LeftDockID);
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlPreviewWindowName), PreviewDockID);
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlHierarchyWindowName), HierarchyDockID);
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlInspectorWindowName), InspectorDockID);
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(UIDocumentEditorInternal::RmlDataWindowName), DataDockID);
+        const auto Place = [this](FName Window, ImGuiID Node) { ImGui::DockBuilderDockWindow(*GetToolWindowName(*Window), Node); };
+        Place(UIDocumentEditorInternal::kCodeWindow, Code);
+        Place(UIDocumentEditorInternal::kPreviewWindow, Preview);
+        Place(UIDocumentEditorInternal::kElementsWindow, Upper);
+        Place(UIDocumentEditorInternal::kDetailsWindow, Lower);
+        Place(UIDocumentEditorInternal::kDataWindow, Lower);
+        Place(UIDocumentEditorInternal::kProblemsWindow, Lower);
     }
 
     void FUIDocumentEditorTool::DrawEditorToolbar()
     {
         const CCodeEditorShortcuts& Keys = *GetDefault<CCodeEditorShortcuts>();
-        ImGuiX::Font::PushFont(ImGuiX::Font::EFont::Large);
-        ImGui::TextColored(ImVec4(0.6f, 0.85f, 1.0f, 1.0f), "%s", *VirtualPath);
-        ImGuiX::Font::PopFont();
-
-        if (bBufferDirty)
+        const auto Tool = [](const char* Icon, const char* Meaning)
         {
+            const bool bPressed = ImGui::Button(Icon);
+            ImGui::SetItemTooltip("%s", Meaning);
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "  *unsaved");
-        }
-
-        ImGui::Spacing();
-
-        if (ImGui::Button(LE_ICON_CONTENT_SAVE " Save"))
+            return bPressed;
+        };
+        const auto Gap = []
         {
-            OnSave();
-        }
-        ImGuiX::TextTooltip("Write the buffer to disk (Ctrl+S).");
-
-        ImGui::SameLine();
-        if (ImGui::Button(LE_ICON_REFRESH " Reload"))
+            ImGui::TextDisabled("|");
+            ImGui::SameLine();
+        };
+        if (Tool(LE_ICON_FILE_UNDO, "Throw away what is not saved and read the file again"))
         {
             LoadFromDisk();
             ReloadDocument(/*bAlwaysReport*/ true);
         }
-        ImGuiX::TextTooltip("Discard buffer changes and reload from disk.");
-
-        ImGui::SameLine();
-        ImGui::TextDisabled("|");
-        ImGui::SameLine();
-
-        ImGui::BeginDisabled(!CodeEditor.CanUndo());
-        if (ImGui::Button(LE_ICON_UNDO_VARIANT " Undo")) CodeEditor.Undo();
-        ImGuiX::TextTooltip("Undo last change (Ctrl+Z).");
-        ImGui::EndDisabled();
-
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!CodeEditor.CanRedo());
-        if (ImGui::Button(LE_ICON_REDO_VARIANT " Redo")) CodeEditor.Redo();
-        ImGuiX::TextTooltip("Redo last undone change (Ctrl+Y).");
-        ImGui::EndDisabled();
-
-        ImGui::SameLine();
-        ImGui::TextDisabled("|");
-        ImGui::SameLine();
-
-        if (ImGui::Button(LE_ICON_PLAY " Re-render"))
-        {
-            ReloadDocument(/*bAlwaysReport*/ true);
-        }
-        ImGuiX::TextTooltip("Re-parse the current buffer into the preview.");
-
-        ImGui::SameLine();
-        ImGui::Checkbox("Auto", &bAutoReload);
-        ImGuiX::TextTooltip("Re-parse the buffer ~250ms after each edit.");
-
-        ImGui::SameLine();
-        if (ImGui::Button(LE_ICON_MAGNIFY " Find"))
+        Gap();
+        if (Tool(LE_ICON_MAGNIFY, *Format("Find ({}), or find and replace ({})", Keys.Find.GetLabel(), Keys.Replace.GetLabel())))
         {
             CodeEditor.OpenFind(false);
         }
-        ImGui::SetItemTooltip("Open the find bar (%s), or find and replace (%s).", *Keys.Find.GetLabel(), *Keys.Replace.GetLabel());
-
-        ImGui::SameLine();
-        if (ImGui::Button(LE_ICON_FORMAT_LINE_SPACING " Goto"))
+        if (Tool(LE_ICON_FORMAT_LINE_SPACING, *Format("Go to a line ({})", Keys.GoToLine.GetLabel())))
         {
             bRequestOpenGoto = true;
         }
-        ImGui::SetItemTooltip("Jump to a specific line number (%s).", *Keys.GoToLine.GetLabel());
-
-        ImGui::SameLine();
-        if (ImGui::Button(LE_ICON_CODE_BRACES " Snippets"))
+        if (ImGui::Button(LE_ICON_CODE_BRACES " Insert"))
         {
             ImGui::OpenPopup("##rml_snippets");
         }
-        ImGuiX::TextTooltip("Insert a tag or RCSS rule at the cursor.");
+        ImGuiX::TextTooltip("Put a tag or a rule in at the cursor.");
         DrawSnippetsPopup();
 
         ImGui::SameLine();
-        if (ImGui::Button(LE_ICON_AUTO_FIX " Format"))
+        if (ImGui::Button(LE_ICON_AUTO_FIX))
         {
             ImGui::OpenPopup("##rml_format");
         }
@@ -1019,10 +479,8 @@ namespace Lumina
         DrawFormatPopup();
 
         ImGui::SameLine();
-        ImGui::TextDisabled("|");
-        ImGui::SameLine();
-
-        if (ImGui::Button(LE_ICON_HELP_CIRCLE " Help"))
+        Gap();
+        if (ImGui::Button(LE_ICON_HELP_CIRCLE))
         {
             ImGui::OpenPopup("##rml_help");
         }
@@ -1030,10 +488,11 @@ namespace Lumina
         DrawHelpPopup();
 
         ImGui::SameLine();
-        if (ImGui::Button(LE_ICON_COG " Settings"))
+        if (ImGui::Button(LE_ICON_COG))
         {
             ImGui::OpenPopup("##rml_editor_settings");
         }
+        ImGui::SetItemTooltip("Settings of the code editor");
 
         if (ImGui::BeginPopup("##rml_editor_settings"))
         {
@@ -1272,6 +731,20 @@ namespace Lumina
             const int LineCount = CodeEditor.GetLineCount();
             const size_t Bytes = CodeEditor.GetDocument().GetByteSize();
 
+            const int32 Errors = int32(Algo::CountIf(Problems, [](const FUIDiagnostic& Problem) { return Problem.bError; }));
+            const int32 Warnings = Problems.Num() - Errors;
+            if (!Problems.IsEmpty())
+            {
+                const ImVec4 Color = Errors > 0 ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(0.95f, 0.8f, 0.4f, 1.0f);
+                ImGui::TextColored(Color, "%s %d  %s %d", LE_ICON_CLOSE_CIRCLE_OUTLINE, Errors, LE_ICON_ALERT_OUTLINE, Warnings);
+                ImGui::SetItemTooltip("Errors and warnings. Click to see them.");
+                if (ImGui::IsItemClicked())
+                {
+                    ImGui::SetWindowFocus(*GetToolWindowName(*FName(UIDocumentEditorInternal::kProblemsWindow)));
+                }
+                ImGui::SameLine(0, 20);
+            }
+
             ImGui::Text("Ln %d, Col %d", Pos.Line + 1, Column + 1);
 
             if (CodeEditor.HasSelection())
@@ -1309,8 +782,10 @@ namespace Lumina
             if (bBufferDirty)
             {
                 ImGui::SameLine(0, 20);
-                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "modified");
+                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "not saved");
             }
+            ImGui::SameLine(0, 20);
+            ImGui::TextDisabled("%s", *VirtualPath);
         }
         ImGui::EndChild();
         ImGui::PopStyleColor();
@@ -1319,11 +794,55 @@ namespace Lumina
 
     void FUIDocumentEditorTool::DrawPreviewToolbar()
     {
-        // Resolution preset.
-        ImGui::TextUnformatted("Canvas:");
+        const float LetterWidth = ImGui::GetFontSize() * 0.55f;
+        const auto Next = [](float Width)
+        {
+            ImGui::SameLine();
+            if (ImGui::GetContentRegionAvail().x < Width)
+            {
+                ImGui::NewLine();
+            }
+        };
+        if (ImGui::RadioButton("Select", bSelecting))
+        {
+            bSelecting = true;
+        }
+        ImGui::SetItemTooltip("A click finds the element in the code, a double click goes there. Clicking the same place again takes what is behind it.");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(140.0f);
+        if (ImGui::RadioButton("Use", !bSelecting))
+        {
+            bSelecting = false;
+        }
+        ImGui::SetItemTooltip("Clicks press the buttons of the page, the way they would in the game.");
 
+        if (bIsStylesheet)
+        {
+            Next(LetterWidth * 22.0f);
+            ImGui::SetNextItemWidth(LetterWidth * 22.0f);
+            if (ImGui::BeginCombo("##ShownOn", ShownPage.IsEmpty() ? "Sample" : VFS::FileName(ShownPage).GetData()))
+            {
+                const auto Choice = [this](const char* Label, const FString& Page)
+                {
+                    if (ImGui::Selectable(Label, Page == ShownPage))
+                    {
+                        SaveDesignValues();
+                        ShownPage = Page;
+                        LoadDesignValues();
+                        ReloadDocument();
+                    }
+                };
+                for (const FString& Page : PagesUsingSheet)
+                {
+                    Choice(VFS::FileName(Page).GetData(), Page);
+                }
+                Choice("Sample", FString());
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("What the sheet is shown on. Pages next to it that link it are listed.");
+        }
+
+        Next(LetterWidth * 18.0f);
+        ImGui::SetNextItemWidth(LetterWidth * 18.0f);
         const char* Items[IM_ARRAYSIZE(UIDocumentEditorInternal::ResolutionPresets)];
         for (int i = 0; i < IM_ARRAYSIZE(UIDocumentEditorInternal::ResolutionPresets); ++i) Items[i] = UIDocumentEditorInternal::ResolutionPresets[i].Label;
 
@@ -1360,87 +879,79 @@ namespace Lumina
             ImGuiX::TextTooltip("Swap width and height (portrait/landscape).");
         }
 
-        ImGui::SameLine();
-        ImGui::TextUnformatted("|  DPI:");
-        ImGui::SameLine();
-        ImGui::Checkbox("Auto##rml_dpi_auto", &bAutoDpi);
-        ImGuiX::TextTooltip("Match the engine dp convention (canvas height / 1080) so dp-sized UI previews at in-game scale.");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(110.0f);
-        ImGui::BeginDisabled(bAutoDpi);
-        if (ImGuiX::SliderFloat("##rml_dpi", &PreviewDpiScale, 0.25f, 4.0f, "%.2fx"))
-        {
-            PagePreview->SetScale(PreviewDpiScale);
-        }
-        ImGui::EndDisabled();
-        ImGuiX::TextTooltip("Density-independent pixel ratio. Turn off Auto to set it manually.");
-
-        ImGui::SameLine();
-        ImGui::TextUnformatted("|  View:");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(110.0f);
+        Next(LetterWidth * 14.0f);
+        ImGui::SetNextItemWidth(LetterWidth * 12.0f);
         ImGuiX::SliderFloat("##rml_view", &ViewZoom, 0.1f, 4.0f, "%.2fx");
-        ImGuiX::TextTooltip("Pan with middle-drag, zoom with Ctrl+wheel, double-click to reset.");
-
+        ImGuiX::TextTooltip("Zoom. Ctrl+wheel does the same, and dragging with the middle button moves the view.");
         ImGui::SameLine();
-        if (ImGui::SmallButton("Reset View"))
+        if (ImGui::Button(LE_ICON_FIT_TO_PAGE_OUTLINE))
         {
             ViewZoom = 1.0f;
             ViewPan = ImVec2(0, 0);
         }
+        ImGui::SetItemTooltip("Fit the page into the pane");
 
-        // Second row.
-        ImGui::Spacing();
-
-        if (ImGui::Button(LE_ICON_PALETTE " Background"))
+        Next(LetterWidth * 22.0f);
+        if (ImGui::Button(LE_ICON_REFRESH))
         {
-            ImGui::OpenPopup("##rml_bg_popup");
+            ReloadDocument(/*bAlwaysReport*/ true);
         }
-        if (ImGui::BeginPopup("##rml_bg_popup"))
-        {
-            int Mode = (int)BgMode;
-            const char* Modes[] = { "Checker", "Solid", "Transparent" };
-            if (ImGui::Combo("Mode", &Mode, Modes, IM_ARRAYSIZE(Modes))) BgMode = (EBgMode)Mode;
-            if (BgMode == EBgMode::Solid)
-            {
-                ImGui::ColorEdit4("Color", &BgColor.x, ImGuiColorEditFlags_NoInputs);
-            }
-            ImGui::EndPopup();
-        }
-
+        ImGui::SetItemTooltip("Load the page again");
         ImGui::SameLine();
+        ImGui::Checkbox("Auto", &bAutoReload);
+        ImGui::SetItemTooltip("Loads the page again shortly after you stop typing.");
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_EYE_SETTINGS))
+        {
+            ImGui::OpenPopup("##rml_view_popup");
+        }
+        ImGui::SetItemTooltip("What is drawn around and over the page");
+        DrawPreviewViewPopup();
+    }
+
+    void FUIDocumentEditorTool::DrawPreviewViewPopup()
+    {
+        if (!ImGui::BeginPopup("##rml_view_popup"))
+        {
+            return;
+        }
+        Inspector.DrawMarkSwitches();
+        ImGui::Separator();
+        int Mode = (int)BgMode;
+        const char* Modes[] = { "Checker", "Solid", "Transparent" };
+        if (ImGui::Combo("Background", &Mode, Modes, IM_ARRAYSIZE(Modes)))
+        {
+            BgMode = (EBgMode)Mode;
+        }
+        if (BgMode == EBgMode::Solid)
+        {
+            ImGui::ColorEdit4("Color", &BgColor.x, ImGuiColorEditFlags_NoInputs);
+        }
         ImGui::Checkbox("Grid", &bShowGrid);
         if (bShowGrid)
         {
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(70.0f);
-            ImGuiX::DragFloat("##rml_grid_size", &GridSize, 1.0f, 4.0f, 512.0f, "%.0fpx");
-            ImGui::SameLine();
-            ImGui::ColorEdit4("##rml_grid_color", &GridColor.x, ImGuiColorEditFlags_NoInputs);
-            ImGuiX::TextTooltip("Canvas-space grid for layout alignment.");
+            ImGuiX::DragFloat("Grid size", &GridSize, 1.0f, 4.0f, 512.0f, "%.0fpx");
+            ImGui::ColorEdit4("Grid color", &GridColor.x, ImGuiColorEditFlags_NoInputs);
         }
-
-        ImGui::SameLine();
-        ImGui::TextUnformatted("|");
-        ImGui::SameLine();
         ImGui::Checkbox("Safe zones", &bShowSafeZones);
+        ImGui::SetItemTooltip("The inner one is for text, the outer one for anything to press. Televisions may cut off the rest.");
         if (bShowSafeZones)
         {
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(80.0f);
-            ImGuiX::SliderFloat("##rml_safe_action", &SafeZoneAction, 0.50f, 1.0f, "Act %.2f");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(80.0f);
-            ImGuiX::SliderFloat("##rml_safe_title", &SafeZoneTitle, 0.50f, 1.0f, "Tit %.2f");
-            ImGui::SameLine();
-            ImGui::ColorEdit4("##rml_safe_color", &SafeZoneColor.x, ImGuiColorEditFlags_NoInputs);
-            ImGuiX::TextTooltip("Inner rectangle: title-safe (text/HUD). Outer: action-safe (interactive elements).");
+            ImGuiX::SliderFloat("Outer", &SafeZoneAction, 0.50f, 1.0f, "%.2f");
+            ImGuiX::SliderFloat("Inner", &SafeZoneTitle, 0.50f, 1.0f, "%.2f");
+            ImGui::ColorEdit4("Zone color", &SafeZoneColor.x, ImGuiColorEditFlags_NoInputs);
         }
-
-        ImGui::SameLine();
-        ImGui::TextUnformatted("|");
-        ImGui::SameLine();
         ImGui::Checkbox("Rulers", &bShowRulers);
+        ImGui::Separator();
+        ImGui::Checkbox("Scale like the game", &bAutoDpi);
+        ImGui::SetItemTooltip("Makes a dp as large as it is in the game, the height of the page through 1080.");
+        ImGui::BeginDisabled(bAutoDpi);
+        if (ImGuiX::SliderFloat("Pixels per dp", &PreviewDpiScale, 0.25f, 4.0f, "%.2f"))
+        {
+            PagePreview->SetScale(PreviewDpiScale);
+        }
+        ImGui::EndDisabled();
+        ImGui::EndPopup();
     }
 
     void FUIDocumentEditorTool::DrawPreviewCanvas()
@@ -1478,11 +989,6 @@ namespace Lumina
                 const ImVec2 D = Io.MouseDelta;
                 ViewPan.x += D.x;
                 ViewPan.y += D.y;
-            }
-            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-            {
-                ViewZoom = 1.0f;
-                ViewPan = ImVec2(0, 0);
             }
         }
 
@@ -1595,8 +1101,8 @@ namespace Lumina
                     (InputIo.MousePos.x - CanvasMin.x) * CanvasScale,
                     (InputIo.MousePos.y - CanvasMin.y) * CanvasScale);
 
-                const bool bLeft  = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-                const bool bRight = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+                const bool bLeft  = !bSelecting && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+                const bool bRight = !bSelecting && ImGui::IsMouseDown(ImGuiMouseButton_Right);
 
                 PagePreview->MoveMouse(Local, InputIo.MouseWheel, bLeft, bRight);
                 ImGui::SetMouseCursor(UIDocumentEditorInternal::ToImGuiCursor(Global::GEngine->GetUserInterface()->GetCursor(*PagePreview)));
@@ -1663,16 +1169,17 @@ namespace Lumina
             DL->PopClipRect();
         }
 
-        // Slot composition overlays sit on top of everything else (and own their hit-testing).
-        DrawSlotOverlays(CanvasMin, ScalePx);
+        const bool bPointing = bSelecting && !ImGui::GetIO().KeyCtrl && ImGui::IsWindowHovered();
+        Inspector.SetPicking(bPointing);
+        Inspector.DrawMarks(*DL, nullptr, FVector2(CanvasMin.x, CanvasMin.y), FVector2(CanvasSize.x, CanvasSize.y), bPointing && ImGui::IsMouseHoveringRect(CanvasMin, CanvasMax));
+        if (bPointing && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        {
+            CodeEditor.Focus();
+        }
 
-        // HUD line (bottom-left).
-        const float HudY = PaneMin.y + PaneSize.y - ImGui::GetTextLineHeightWithSpacing();
-        DL->AddText(ImVec2(PaneMin.x + 8.0f, HudY),
-                    IM_COL32(170, 170, 190, 220),
-                    // Both sizes, since the layout resolution and the rasterized pixel count now differ.
-                    *Format("{}x{}  raster {}x{}  view {:.2f}x  dpi {:.2f}x",
-                            EffW, EffH, PreviewWidth, PreviewHeight, ViewZoom, PreviewDpiScale));
+        // On the right, since the name of a marked element goes to the lower left.
+        const FString Sizes = Format("{} x {}, drawn at {} x {}, 1dp is {:.2f}px", EffW, EffH, PreviewWidth, PreviewHeight, PreviewDpiScale);
+        DL->AddText(ImVec2(PaneMin.x + PaneSize.x - ImGui::CalcTextSize(*Sizes).x - 8.0f, PaneMin.y + PaneSize.y - ImGui::GetTextLineHeightWithSpacing()), IM_COL32(170, 170, 190, 220), *Sizes);
 
         ImGui::EndChild();
         ImGui::PopStyleColor();
@@ -1707,136 +1214,104 @@ namespace Lumina
     void FUIDocumentEditorTool::ReloadDocument(bool bAlwaysReport)
     {
         const FString Text = CodeEditor.GetText();
-        const std::string Body(*Text, Text.Len());
-        LastSyncedText = Body;
+        LastSyncedText.assign(*Text, Text.Len());
+        ShownVersion = CodeEditor.GetVersion();
+        Problems.Reset();
 
-        if (Body.empty())
+        if (LastSyncedText.empty())
         {
             PagePreview->ClearPage();
+            MarkProblems();
             return;
         }
 
-        // A .rcss is wrapped in a specimen and a template file is shown as its own chrome.
-        std::string Doc;
-        if (bIsStylesheet)
+        // A sheet has nothing to show by itself.
+        FString Page;
+        if (!ShownPage.IsEmpty() && !VFS::ReadFile(Page, ShownPage))
         {
-            Doc = UIDocumentEditorInternal::BuildStylesheetSpecimen(Body);
+            ShownPage.Reset();
         }
-        else if (UIDocumentEditorInternal::IsTemplateDocument(Body))
-        {
-            Doc = UIDocumentEditorInternal::BuildTemplatePreview(Body);
-        }
-        else
-        {
-            Doc = Body;
-        }
+        std::string Body = !bIsStylesheet ? LastSyncedText : ShownPage.IsEmpty() ? UIDocumentEditorInternal::BuildStylesheetSpecimen(LastSyncedText) : std::string(*Page, Page.Len());
 
         // The stand-in models have to exist before the page, which looks for them while it loads.
-        if (!bIsStylesheet)
+        RefreshDesignModels(Body);
+
+        TVector<FUIDiagnostic> Found;
+        const FUIUnsavedSheet Sheet{ VirtualPath, Text };
+        const bool bOnPage = !ShownPage.IsEmpty();
+        const bool bLoaded = PagePreview->ShowPage(FStringView(Body.data(), IntCastChecked<int32>(Body.size())), GetShownPath(), Found, TSpan<const FUIUnsavedSheet>(&Sheet, bOnPage ? 1 : 0));
+        for (FUIDiagnostic& Problem : Found)
         {
-            RefreshDesignModels(Body);
+            NoteProblem(Move(Problem));
         }
-
-        const FStringView View(Doc.data(), IntCastChecked<int32>(Doc.size()));
-        const FStringView SourceUrl(*VirtualPath, VirtualPath.Len());
-
-        TVector<FUIDiagnostic> Diagnostics;
-        const bool bLoaded = PagePreview->ShowPage(View, SourceUrl, Diagnostics);
-
-        if (!bLoaded)
+        MarkProblems();
+        RestoreSelection(std::exchange(ShownText, Move(Body)));
+        if (bAlwaysReport || !bLoaded)
         {
-            LOG_WARN("[UIDocumentEditor] Failed to parse buffer for '{}'.", *VirtualPath);
+            ReportReload(bLoaded);
         }
-
-        ReportReloadDiagnostics(bLoaded, Diagnostics, bAlwaysReport);
     }
 
-    void FUIDocumentEditorTool::ReportReloadDiagnostics(bool bLoaded, const TVector<FUIDiagnostic>& Diagnostics,
-        bool bAlwaysReport)
+    void FUIDocumentEditorTool::NoteProblem(FUIDiagnostic Problem)
     {
-        int32 ErrorCount = 0;
-        const FString* FirstError = nullptr;
-
-        for (const FUIDiagnostic& Diagnostic : Diagnostics)
+        // The sample around a sheet starts a line above it.
+        if (bIsStylesheet && ShownPage.IsEmpty() && Problem.Line > 0)
         {
-            if (!Diagnostic.bError)
+            constexpr int32 kLinesBefore = 2;
+            Problem.Line = Math::Max(1, Problem.Line - kLinesBefore);
+        }
+        // The list says where it is already.
+        for (const char* Between : { " on ", " at " })
+        {
+            const FString Place = Format("{}{}:", Between, Problem.Path);
+            if (const int32 At = Problem.Message.Find(Place.View()); At > 0)
             {
-                continue;
-            }
-            ++ErrorCount;
-            if (FirstError == nullptr)
-            {
-                FirstError = &Diagnostic.Message;
+                Problem.Message = Problem.Message.Left(At);
             }
         }
-
-        const int32 WarningCount = Diagnostics.Num() - ErrorCount;
-
-        FString Headline;
-        if (FirstError != nullptr)
+        const bool bKnown = Algo::AnyOf(Problems, [&](const FUIDiagnostic& Each) { return Each.Line == Problem.Line && Each.Path == Problem.Path && Each.Message == Problem.Message; });
+        if (!bKnown)
         {
-            Headline = *FirstError;
+            Problems.Add(Move(Problem));
         }
-        else if (!Diagnostics.IsEmpty())
-        {
-            Headline = Diagnostics[0].Message;
-        }
+    }
 
-        // The toast has no room for a full virtual path, and the tool's tab already says which file.
-        const int32 Slash = VirtualPath.FindLastOf('/');
-        const FString Name = Slash == Constants::kIndexNone ? VirtualPath : VirtualPath.Mid(Slash + 1);
-
-        // Keyed on the outcome, so a problem is reported once and again only when it changes or clears.
-        FString Signature;
-        Signature = Format("{}|{}|{}|{}", bLoaded ? 1 : 0, ErrorCount, WarningCount, *Headline);
-
-        const bool bUnchanged = (Signature == LastReloadDiagnosticSignature);
-        if (bUnchanged && !bAlwaysReport)
-        {
-            return;
-        }
-
-        const bool bWasClean = LastReloadDiagnosticSignature.IsEmpty() || bLastReloadWasClean;
-        LastReloadDiagnosticSignature = Signature;
-        bLastReloadWasClean = bLoaded && Diagnostics.IsEmpty();
-
+    void FUIDocumentEditorTool::ReportReload(bool bLoaded) const
+    {
+        const FStringView Name = VFS::FileName(VirtualPath);
+        const int32 Errors = int32(Algo::CountIf(Problems, [](const FUIDiagnostic& Problem) { return Problem.bError; }));
         if (!bLoaded)
         {
-            if (Headline.IsEmpty())
-            {
-                ImGuiX::Notifications::NotifyError("{} failed to parse.", *Name);
-            }
-            else
-            {
-                ImGuiX::Notifications::NotifyError("{} failed to parse: {}", *Name, *Headline);
-            }
-            return;
+            ImGuiX::Notifications::NotifyError("{} cannot be shown. {}", Name, Problems.IsEmpty() ? FStringView() : Problems[0].Message.View());
         }
-
-        if (Diagnostics.IsEmpty())
+        else if (Errors > 0)
         {
-            // Only worth saying when it is news, since a clean reload is the normal case.
-            if (!bWasClean)
-            {
-                ImGuiX::Notifications::NotifySuccess("{} reloaded cleanly.", *Name);
-            }
-            return;
+            ImGuiX::Notifications::NotifyError("{} has {} {}, listed under Problems.", Name, Errors, Errors == 1 ? "error" : "errors");
         }
-
-        FString Suffix;
-        if (Diagnostics.Num() > 1)
+        else if (!Problems.IsEmpty())
         {
-            Suffix = Format(" (+{} more)", Diagnostics.Num() - 1);
-        }
-
-        if (ErrorCount > 0)
-        {
-            ImGuiX::Notifications::NotifyError("{}: {}{}", *Name, *Headline, *Suffix);
+            ImGuiX::Notifications::NotifyWarning("{} has {} {}, listed under Problems.", Name, Problems.Num(), Problems.Num() == 1 ? "warning" : "warnings");
         }
         else
         {
-            ImGuiX::Notifications::NotifyWarning("{}: {}{}", *Name, *Headline, *Suffix);
+            ImGuiX::Notifications::NotifySuccess("{} has no problems.", Name);
         }
+    }
+
+    void FUIDocumentEditorTool::FindPagesUsingSheet()
+    {
+        PagesUsingSheet.Reset();
+        const FStringView Name = VFS::FileName(VirtualPath);
+        VFS::RecursiveDirectoryIterator(ParentDir, [&](const VFS::FFileInfo& Info)
+        {
+            const FStringView Path(*Info.VirtualPath, Info.VirtualPath.Len());
+            FString Text;
+            if (Path.EndsWith(".rml") && VFS::ReadFile(Text, Path) && Text.Contains(Name))
+            {
+                PagesUsingSheet.Add(FString(Path));
+            }
+        });
+        Algo::Sort(PagesUsingSheet);
     }
 
     void FUIDocumentEditorTool::EnsurePreviewTarget(uint32 Width, uint32 Height)
@@ -1948,430 +1423,15 @@ namespace Lumina
                 return;
             }
 
-            FStringView EventPath(*Event.Path, Event.Path.Len());
-            if (EventPath.Len() < FileName.Len())
+            const FStringView EventPath(*Event.Path, Event.Path.Len());
+            if (EventPath.EndsWith(FileName.View()))
             {
-                return;
+                bExternalChangePending.store(true, Atomic::MemoryOrderRelease);
             }
-            const FStringView Tail = EventPath.Mid(EventPath.Len() - FileName.Len());
-            if (Tail != FStringView(*FileName, FileName.Len()))
+            else if (EventPath.EndsWith(".rml"))
             {
-                return;
+                bNeighborChanged.store(true, Atomic::MemoryOrderRelease);
             }
-
-            bExternalChangePending.store(true, Atomic::MemoryOrderRelease);
         }, false);
     }
-
-    // Composition designer.
-
-    void FUIDocumentEditorTool::RefreshCompositionSlots()
-    {
-        CompSlots.Reset();
-        TVector<FUISlot> Slots;
-        PagePreview->GatherSlots(Slots);
-
-        const uint64 Version = CodeEditor.GetVersion();
-        if (Version != CompAssignVersion || bCompAssignDirty)
-        {
-            const FString Text = CodeEditor.GetText();
-            CompAssignText.assign(*Text, Text.Len());
-            CompAssignVersion = Version;
-            bCompAssignDirty = false;
-
-            // Rebuilt here rather than per frame, so the widget keeps expansion state across non-markup edits.
-            bHierarchyDirty = true;
-        }
-
-        CompSlots.Reserve(Slots.Num());
-        for (const FUISlot& Src : Slots)
-        {
-            FCompSlot Slot;
-            Slot.Id         = Src.Id;
-            Slot.Tag        = Src.Tag;
-            Slot.OffsetPx   = ImVec2(Src.Offset.x, Src.Offset.y);
-            Slot.SizePx     = ImVec2(Src.Size.x, Src.Size.y);
-            Slot.Depth      = Src.Depth;
-            Slot.ChildCount = Src.NumChildren;
-
-            const std::string Id(*Src.Id, Src.Id.Len());
-            const std::string Assigned = UIDocumentEditorInternal::ParseSlotAssignment(CompAssignText, Id);
-            Slot.AssignedSrc = FString(Assigned.c_str(), IntCastChecked<int32>(Assigned.size()));
-
-            // The offset leaves out the element's transform, so it is added back for the overlay to sit right.
-            const std::string Tf = UIDocumentEditorInternal::GetInlineStyleProp(CompAssignText, Id, "transform");
-            if (!Tf.empty())
-            {
-                const ImVec2 TDp = UIDocumentEditorInternal::ParseTranslateDp(Tf);
-                const float Dpi = Math::Max(0.01f, PreviewDpiScale);
-                Slot.OffsetPx.x += TDp.x * Dpi;
-                Slot.OffsetPx.y += TDp.y * Dpi;
-            }
-            CompSlots.Add(Move(Slot));
-        }
-    }
-
-    const FUIDocumentEditorTool::FCompSlot* FUIDocumentEditorTool::FindSlot(const FString& Id) const
-    {
-        for (const FCompSlot& Slot : CompSlots)
-        {
-            if (Slot.Id == Id)
-            {
-                return &Slot;
-            }
-        }
-        return nullptr;
-    }
-
-    void FUIDocumentEditorTool::RebuildHierarchyTree(FTreeListView& Tree)
-    {
-        Tree.ClearTree();
-
-        // The body is a real node, so the document folds as one and nothing-selected is expressible.
-        const FTreeNodeID Body = Tree.CreateNode(InvalidTreeNode, LE_ICON_FOLDER "  body (root)");
-        {
-            FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Body);
-            Display.TooltipText = "The document body. New elements land here when nothing else is selected.";
-
-            UIDocumentEditorInternal::FRmlHierarchyItem& Item = Tree.EmplaceUserData<UIDocumentEditorInternal::FRmlHierarchyItem>(Body);
-            Item.bIsBody = true;
-
-            Tree.Get<FTreeNodeState>(Body).bExpanded = true;
-        }
-
-        std::vector<UIDocumentEditorInternal::FSourceNode> Nodes;
-        UIDocumentEditorInternal::ParseSourceElements(CompAssignText, Nodes);
-
-        // One stack indexed by depth turns the parser's flat list back into a tree.
-        TVector<FTreeNodeID> ParentAtDepth;
-        ParentAtDepth.Add(Body);
-
-        for (const UIDocumentEditorInternal::FSourceNode& Node : Nodes)
-        {
-            if (Node.Tag == "template")
-            {
-                continue;   // an assignment directive, shown as its parent's badge rather than its own row
-            }
-
-            const int32 Depth = Math::Max(0, Node.Depth);
-            if (ParentAtDepth.Num() <= Depth)
-            {
-                ParentAtDepth.SetNum(Depth + 1, Body);
-            }
-
-            const FTreeNodeID Parent = ParentAtDepth[Depth];
-            const bool bHasId = !Node.Id.empty();
-
-            const std::string Assigned = bHasId ? UIDocumentEditorInternal::ParseSlotAssignment(CompAssignText, Node.Id) : std::string();
-            const bool bAssigned = !Assigned.empty();
-
-            const char* Icon = bAssigned ? LE_ICON_PUZZLE
-                             : (bHasId   ? LE_ICON_CHECKBOX_BLANK_OUTLINE
-                                         : LE_ICON_SHAPE_OUTLINE);
-
-            char Label[200];
-            if (bHasId) std::snprintf(Label, sizeof(Label), "%s  #%s", Icon, Node.Id.c_str());
-            else        std::snprintf(Label, sizeof(Label), "%s  <%s>", Icon, Node.Tag.c_str());
-
-            const FTreeNodeID Handle = Tree.CreateNode(Parent, Label);
-
-            FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Handle);
-
-            // Tinting the whole row is readable now that the icon is part of the text and has no own color.
-            if (bAssigned)
-            {
-                Display.DisplayColor = ImVec4(0.45f, 0.75f, 1.0f, 1.0f);
-            }
-
-            if (bAssigned)
-            {
-                // A chip keeps it out of the label, so filtering still matches on tag and id alone.
-                Display.TooltipChipHeader = "Widget";
-                Display.TooltipChips.Emplace(Assigned.c_str(), IntCastChecked<int32>(Assigned.size()));
-            }
-
-            UIDocumentEditorInternal::FRmlHierarchyItem& Item = Tree.EmplaceUserData<UIDocumentEditorInternal::FRmlHierarchyItem>(Handle);
-            Item.Tag    = Node.Tag;
-            Item.Id     = Node.Id;
-            Item.OpenLt = Node.OpenLt;
-
-            Tree.Get<FTreeNodeState>(Handle).bExpanded = true;
-
-            // Anything deeper than this node parents to it, until a sibling at this depth replaces it.
-            if (ParentAtDepth.Num() <= Depth + 1)
-            {
-                ParentAtDepth.SetNum(Depth + 2, Body);
-            }
-            ParentAtDepth[Depth + 1] = Handle;
-        }
-
-        bHierarchyDirty = false;
-    }
-
-    void FUIDocumentEditorTool::DrawHierarchyPanel()
-    {
-        if (!HasElementTree())
-        {
-            ImGui::TextWrapped(LE_ICON_INFORMATION_OUTLINE
-                " Stylesheets have no document tree. Open the .rml that links this sheet to author elements.");
-            return;
-        }
-
-        ImGui::Checkbox("Overlays", &bShowSlotOverlays);
-        ImGuiX::TextTooltip("Outline the document's id'd elements over the preview canvas.");
-
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!bShowSlotOverlays);
-        ImGui::SetNextItemWidth(110.0f);
-        const char* kDetailLabels[] = { "All", "Assigned", "Selection" };
-        int DetailIdx = (int)OverlayDetail;
-        if (ImGui::Combo("##overlay_detail", &DetailIdx, kDetailLabels, IM_ARRAYSIZE(kDetailLabels)))
-        {
-            OverlayDetail = (EOverlayDetail)DetailIdx;
-        }
-        ImGuiX::TextTooltip("How much of the document to outline. Selection-only keeps a busy layout readable.");
-        ImGui::EndDisabled();
-
-        ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputTextWithHint("##hierarchy_search", LE_ICON_MAGNIFY " Filter elements", HierarchySearch, sizeof(HierarchySearch));
-        ImGui::Separator();
-
-        // Selection and expansion live in the widget; this only re-supplies nodes when the source moved.
-        if (bHierarchyDirty)
-        {
-            HierarchyTree.MarkTreeDirty();
-        }
-
-        HierarchyTree.Draw(HierarchyContext);
-    }
-
-    void FUIDocumentEditorTool::RevealSelectionInCode()
-    {
-        if (SelectedOpenLt == ~size_t(0) || SelectedOpenLt >= CompAssignText.size())
-        {
-            return;
-        }
-
-        CodeEditor.SetCursor(CodeEditor.GetDocument().OffsetToPosition(SelectedOpenLt));
-    }
-
-    void FUIDocumentEditorTool::DrawInspectorPanel()
-    {
-        if (!HasElementTree())
-        {
-            ImGui::TextWrapped(LE_ICON_INFORMATION_OUTLINE " Stylesheets have no elements to inspect.");
-            return;
-        }
-
-        if (SelectedOpenLt == ~size_t(0))
-        {
-            ImGui::TextDisabled("Select an element in the Hierarchy.");
-            return;
-        }
-
-        UIDocumentEditorInternal::SectionHeader(LE_ICON_COG, "Inspector");
-
-        if (SelectedSlotId.IsEmpty())
-        {
-            ImGui::Text("<%s>", *SelectedTag);
-        }
-        else
-        {
-            ImGui::Text("#%s  <%s>", *SelectedSlotId, *SelectedTag);
-        }
-
-        const int32 Line = SelectedOpenLt < CompAssignText.size() ? CodeEditor.GetDocument().OffsetToPosition(SelectedOpenLt).Line + 1 : 1;
-        ImGui::TextDisabled("Line %d", Line);
-        ImGui::SameLine();
-        if (ImGui::SmallButton(LE_ICON_TARGET " Reveal in code"))
-        {
-            RevealSelectionInCode();
-        }
-        ImGuiX::TextTooltip("Jump the code editor to this element's open tag.");
-
-        ImGui::Separator();
-
-        const std::string Sel(*SelectedSlotId, SelectedSlotId.Len());
-
-        std::string Inner;
-        if (!Sel.empty() && UIDocumentEditorInternal::GetEditableInnerText(CompAssignText, Sel, Inner) && !Inner.empty())
-        {
-            ImGui::TextDisabled(LE_ICON_FORMAT_TEXT " Text");
-            ImGui::TextWrapped("%s", Inner.c_str());
-            ImGui::Spacing();
-        }
-
-        const FCompSlot* Slot = FindSlot(SelectedSlotId);
-        if (Slot != nullptr)
-        {
-            const float Dpi = Math::Max(0.01f, PreviewDpiScale);
-
-            ImGui::TextDisabled(LE_ICON_RULER " Layout");
-            ImGui::Text("Position   %.0f, %.0f dp", std::round(Slot->OffsetPx.x / Dpi), std::round(Slot->OffsetPx.y / Dpi));
-            ImGui::Text("Size       %.0f x %.0f dp", std::round(Slot->SizePx.x / Dpi), std::round(Slot->SizePx.y / Dpi));
-            ImGui::Text("Depth      %d", Slot->Depth);
-            ImGui::Text("Children   %d", Slot->ChildCount);
-
-            if (!Slot->AssignedSrc.IsEmpty())
-            {
-                ImGui::Spacing();
-                ImGui::TextDisabled(LE_ICON_PUZZLE " Widget");
-                ImGui::TextWrapped("%s", *Slot->AssignedSrc);
-            }
-        }
-        else if (Sel.empty())
-        {
-            ImGui::TextDisabled("No id, so the live preview cannot report its layout.");
-        }
-        else
-        {
-            ImGui::TextDisabled("Not in the live preview yet. It appears once the document reloads.");
-        }
-
-        DrawElementBindings();
-
-        ImGui::Spacing();
-        ImGui::TextDisabled("Read only. Edit the document in the code editor.");
-    }
-
-    void FUIDocumentEditorTool::DrawSlotOverlays(const ImVec2& CanvasMin, float ScalePx)
-    {
-        if (!bShowSlotOverlays || CompSlots.IsEmpty() || ScalePx <= 0.0f)
-        {
-            return;
-        }
-
-        ImDrawList* DL = ImGui::GetWindowDrawList();
-        const ImGuiIO& Io = ImGui::GetIO();
-        const bool bWindowHovered = ImGui::IsWindowHovered();
-        const ImVec2 CanvasMax(CanvasMin.x + PreviewWidth * ScalePx, CanvasMin.y + PreviewHeight * ScalePx);
-
-        // The hit rect expands to a clickable minimum without distorting the visual one.
-        auto Rects = [&](const FCompSlot& Slot, ImVec2& TrueMin, ImVec2& TrueMax, ImVec2& HitMin, ImVec2& HitMax)
-        {
-            TrueMin = ImVec2(CanvasMin.x + Slot.OffsetPx.x * ScalePx, CanvasMin.y + Slot.OffsetPx.y * ScalePx);
-            TrueMax = ImVec2(TrueMin.x + Slot.SizePx.x * ScalePx, TrueMin.y + Slot.SizePx.y * ScalePx);
-            const float MinHit = 16.0f;
-            HitMin = TrueMin;
-            HitMax = ImVec2(Math::Max(TrueMax.x, TrueMin.x + MinHit), Math::Max(TrueMax.y, TrueMin.y + MinHit));
-        };
-
-        // Hovered slot = smallest-area hit rect under the cursor, so the innermost wins.
-        if (bWindowHovered)
-        {
-            FString NewHover;
-            float Best = FLT_MAX;
-            for (const FCompSlot& Slot : CompSlots)
-            {
-                ImVec2 TMin, TMax, HMin, HMax;
-                Rects(Slot, TMin, TMax, HMin, HMax);
-                if (Io.MousePos.x >= HMin.x && Io.MousePos.x <= HMax.x &&
-                    Io.MousePos.y >= HMin.y && Io.MousePos.y <= HMax.y)
-                {
-                    const float Area = (HMax.x - HMin.x) * (HMax.y - HMin.y);
-                    if (Area < Best) { Best = Area; NewHover = Slot.Id; }
-                }
-            }
-            // Both, so the canvas keeps its same-frame response while still expiring at end of frame.
-            HoveredSlotId = NewHover;
-            PendingHoveredSlotId = NewHover;
-        }
-
-        // Visuals, clipped to the canvas so nothing spills onto the rest of the pane.
-        DL->PushClipRect(CanvasMin, CanvasMax, true);
-        for (const FCompSlot& Slot : CompSlots)
-        {
-            ImVec2 TMin, TMax, HMin, HMax;
-            Rects(Slot, TMin, TMax, HMin, HMax);
-
-            const bool bAssigned = !Slot.AssignedSrc.IsEmpty();
-            const bool bSel = (Slot.Id == SelectedSlotId);
-            const bool bHov = (Slot.Id == HoveredSlotId);
-            const bool bTiny = (TMax.x - TMin.x) < 6.0f || (TMax.y - TMin.y) < 6.0f;
-
-            // Context slots degrade to a thin unlabeled outline so a real document stays readable.
-            const bool bFocus = bSel || bHov;
-            if (!bFocus)
-            {
-                if (OverlayDetail == EOverlayDetail::SelectionOnly)
-                {
-                    continue;
-                }
-                if (OverlayDetail == EOverlayDetail::Assigned && !bAssigned)
-                {
-                    DL->AddRect(TMin, TMax, IM_COL32(150, 160, 175, 55), 3.0f, 1.0f, 0);
-                    continue;
-                }
-            }
-
-            ImU32 Line = bAssigned ? IM_COL32(55, 138, 221, 255) : IM_COL32(93, 202, 165, 255);
-            const ImU32 Fill = bAssigned ? IM_COL32(55, 138, 221, 38) : IM_COL32(29, 158, 117, 26);
-            if (bSel) Line = IM_COL32(250, 210, 90, 255);
-            const float Thick = bSel ? 2.5f : (bHov ? 2.0f : 1.0f);
-
-            char Label[160];
-            if (bAssigned) std::snprintf(Label, sizeof(Label), "#%s : %s", *Slot.Id, *Slot.AssignedSrc);
-            else           std::snprintf(Label, sizeof(Label), "#%s", *Slot.Id);
-            const ImVec2 Ts = ImGui::CalcTextSize(Label);
-
-            if (bTiny)
-            {
-                // Anchored exactly at the top-left so it reads as a placeable marker, not a misaligned box.
-                const ImVec2 P = TMin;
-                DL->AddRectFilled(P, ImVec2(P.x + Ts.x + 8.0f, P.y + Ts.y + 4.0f), IM_COL32(18, 18, 26, 230), 3.0f);
-                DL->AddRect(P, ImVec2(P.x + Ts.x + 8.0f, P.y + Ts.y + 4.0f), Line, 3.0f, Thick, 0);
-                DL->AddText(ImVec2(P.x + 4.0f, P.y + 2.0f), Line, Label);
-            }
-            else
-            {
-                DL->AddRectFilled(TMin, TMax, Fill, 3.0f);
-                DL->AddRect(TMin, TMax, Line, 3.0f, Thick, 0);
-
-                ImVec2 TagPos(TMin.x, TMin.y - Ts.y - 3.0f);
-                if (TagPos.y < CanvasMin.y) TagPos = ImVec2(TMin.x + 3.0f, TMin.y + 3.0f);
-                DL->AddRectFilled(TagPos, ImVec2(TagPos.x + Ts.x + 6.0f, TagPos.y + Ts.y + 3.0f), IM_COL32(18, 18, 26, 220), 2.0f);
-                DL->AddText(ImVec2(TagPos.x + 3.0f, TagPos.y + 1.0f), Line, Label);
-            }
-        }
-        DL->PopClipRect();
-
-        // Submitted first so slot hit rects win, since otherwise a canvas selection could not be undone.
-        const ImVec2 CursorRestore = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos(CanvasMin);
-        ImGui::InvisibleButton("##canvas_backdrop", ImVec2(CanvasMax.x - CanvasMin.x, CanvasMax.y - CanvasMin.y));
-        const bool bBackdropClicked = ImGui::IsItemClicked();
-        ImGui::SetCursorScreenPos(CursorRestore);
-
-        // Submitted innermost-first so an overlapping parent cannot steal the hit.
-        for (int i = CompSlots.Num() - 1; i >= 0; --i)
-        {
-            const FCompSlot& Slot = CompSlots[i];
-            ImVec2 TMin, TMax, HMin, HMax;
-            Rects(Slot, TMin, TMax, HMin, HMax);
-
-            ImGui::SetCursorScreenPos(HMin);
-            ImGui::PushID(i); // index, not the id string, since duplicate DOM ids from a reused widget would collide
-            ImGui::InvisibleButton("##slot_hit", ImVec2(HMax.x - HMin.x, HMax.y - HMin.y));
-
-            if (ImGui::IsItemClicked())
-            {
-                SelectedSlotId = Slot.Id;
-                SelectedTag    = Slot.Tag;
-                SelectedOpenLt = UIDocumentEditorInternal::LocateSlotTag(CompAssignText, std::string(*Slot.Id, Slot.Id.Len())).TagStart;
-            }
-            ImGui::PopID();
-        }
-
-        ImGui::SetCursorScreenPos(CursorRestore);
-
-        // Applied after the slot pass, so a backdrop click cannot race a slot that also took it.
-        if (bBackdropClicked
-            || (bWindowHovered && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-        {
-            SelectedSlotId.Reset();
-            SelectedTag.Reset();
-            SelectedOpenLt = ~size_t(0);
-        }
-    }
-
 }

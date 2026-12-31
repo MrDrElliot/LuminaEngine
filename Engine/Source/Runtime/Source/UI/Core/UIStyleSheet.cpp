@@ -501,7 +501,7 @@ namespace Lumina
 
             void Warn(FStringView Message)
             {
-                Out.Add({ false, Format("{} at {}:{}", Message, Path, LineAt(At)) });
+                Out.Add({ .Message = Format("{} at {}:{}", Message, Path, LineAt(At)), .Path = Path, .Line = LineAt(At) });
             }
 
             // Counts on from the last answer, since questions mostly come in the order of the text.
@@ -921,10 +921,10 @@ namespace Lumina
         return Sheet;
     }
 
-    void FUIStyleSheet::ParseInline(FStringView Text, FName Path, TVector<FUIPropertyDecl>& OutDecls, TVector<FUIDiagnostic>& Out)
+    void FUIStyleSheet::ParseInline(FStringView Text, FName Path, int32 Line, TVector<FUIPropertyDecl>& OutDecls, TVector<FUIDiagnostic>& Out)
     {
         FUIStyleSheet Unused;
-        FSheetReader(Text, Path, 1, Unused, Out).ReadDeclarations(OutDecls);
+        FSheetReader(Text, Path, Line, Unused, Out).ReadDeclarations(OutDecls);
     }
 
     EUIPseudo FUIStyleSheet::FindPseudo(FStringView Name)

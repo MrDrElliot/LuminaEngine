@@ -192,6 +192,7 @@ namespace Lumina
         Document.Title = Markup->Title;
         Document.ModelFrom = Options.ModelFrom;
         Document.ModelTo = Options.ModelTo;
+        Document.Unsaved = Options.Unsaved;
         for (const FName TemplatePath : Markup->Templates)
         {
             if (const TSharedPtr<const FUIMarkup> Template = Resources.FindMarkup(TemplatePath, Out))
@@ -206,6 +207,7 @@ namespace Lumina
         Document.Root = Create(Resources.Names.Body);
         Document.Root->Document = &Document;
         Document.Root->bOwnStack = true;
+        Document.Root->Written = { Markup->Path, Markup->Body.From, Markup->Body.To, Markup->Body.Line };
         for (const FUIAttribute& Entry : Markup->Body.Attributes)
         {
             Document.Root->SetAttribute(Entry.Name, Entry.Value);
@@ -246,7 +248,8 @@ namespace Lumina
         }
         for (const FUIStyleSource& Source : Document.Sources)
         {
-            if (TSharedPtr<const FUIStyleSheet> Sheet = Source.Sheet ? Source.Sheet : Resources.FindSheet(Source.Path, Out))
+            const TSharedPtr<const FUIStyleSheet>* Unsaved = Algo::FindIf(Document.Unsaved, [&](const TSharedPtr<const FUIStyleSheet>& Entry) { return Entry->Path == Source.Path; });
+            if (TSharedPtr<const FUIStyleSheet> Sheet = Source.Sheet ? Source.Sheet : Unsaved != Document.Unsaved.end() ? *Unsaved : Resources.FindSheet(Source.Path, Out))
             {
                 Document.Sheets.Add(std::move(Sheet));
             }
@@ -562,6 +565,10 @@ namespace Lumina
             return Element;
         }
         Element->Document = Inside->Document;
+        if (!Owner->bFragment)
+        {
+            Element->Written = { Owner->Path, Node.From, Node.To, Node.Line };
+        }
         for (const FUIAttribute& Entry : Node.Attributes)
         {
             Element->SetAttribute(Entry.Name, Entry.Value);
@@ -612,7 +619,7 @@ namespace Lumina
                 return Content ? Content : &Parent;
             }
         }
-        Problems.Add({ true, Format("Template '{}' is not linked by {}", Name, Parent.Document->Path) });
+        Parent.Report(true, Format("Template '{}' is not linked by {}", Name, Parent.Document->Path));
         return &Parent;
     }
 
@@ -623,6 +630,7 @@ namespace Lumina
         Copy->bInternal = bInternal;
         Copy->Text = Element.Text;
         Copy->Document = Parent.Document;
+        Copy->Written = Element.Written;
         for (const FUIAttribute& Entry : Element.Attributes)
         {
             Copy->SetAttribute(Entry.Name, Entry.Value);
@@ -1251,7 +1259,7 @@ namespace Lumina
         return Event;
     }
 
-    FUIElement* FUIContext::ElementAt(FVector2 Point, const FUIElement* Ignore)
+    FUIElement* FUIContext::ElementAt(FVector2 Point, TSpan<const FUIElement* const> Ignore)
     {
         TVector<FUIDocument*> Visible;
         GatherVisible(Visible);

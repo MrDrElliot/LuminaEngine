@@ -292,7 +292,7 @@ namespace Lumina
         NODISCARD bool MeasureRows(const FView& View, int32& OutAcross, float& OutPitch, float& OutTop) const;
         void Apply(FView& View, FUIData Value);
         void FreeView(int32 View);
-        void Warn(const FUIElement& Element, FString Message) const;
+        void Warn(const FUIElement& Element, FString Message, bool bAboutData = false) const;
 
         FUIContext&                          Context;
         TVector<TSharedPtr<FUIModel>>        Models;

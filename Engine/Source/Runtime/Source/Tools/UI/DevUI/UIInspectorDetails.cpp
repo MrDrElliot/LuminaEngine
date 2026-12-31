@@ -160,7 +160,7 @@ namespace Lumina
         FUIElement* Element = Context.Resolve(Focus.Chosen);
         if (!Element)
         {
-            ImGui::TextDisabled("Choose an element from the tree, or press Pick and click one on the picture.");
+            ImGui::TextDisabled("Choose an element in the tree or on the picture.");
             return;
         }
         if (Shown != Focus.Chosen)
@@ -217,15 +217,21 @@ namespace Lumina
         const FUITrace::FCost& Spent = Cost ? *Cost : None;
         InspectorUI::ColoredText(InspectorUI::Dim, Format("styled {}, laid out {}, painted {} times, {:.3f} ms in all", Spent.Times[int32(EUIWork::Style)], Spent.Times[int32(EUIWork::Layout)],
             Spent.Times[int32(EUIWork::Paint)], Spent.Sum()));
+        if (const FUISource& Source = Element.FindWritten().Written; Source.Line > 0)
+        {
+            InspectorUI::ColoredText(InspectorUI::Dim, "written in");
+            ImGui::SameLine();
+            InspectorUI::SourceLink(Focus, *Source.Path, Source.Line);
+        }
     }
 
     void FUIInspectorDetails::DrawStyles(FUIElement& Element, const FUIInspectorFocus& Focus)
     {
-        DrawClasses(Element);
+        DrawClasses(Element, Focus);
         DrawStates(Element);
         if (InspectorUI::Section("Set on this element"))
         {
-            DrawOwnProperties(Element);
+            DrawOwnProperties(Element, Focus);
         }
         if (InspectorUI::Section("Rules, strongest first"))
         {
@@ -233,10 +239,14 @@ namespace Lumina
         }
         if (InspectorUI::Section("Attributes"))
         {
-            DrawAttributes(Element);
+            DrawAttributes(Element, Focus);
         }
         ImGui::Spacing();
-        ImGui::TextDisabled("Changes made here last until the page is loaded again.");
+        const bool bKeeps = Focus.Keeps(Element);
+        const char* Fate = bKeeps ? "Changes made here are written into the code." : Focus.Keep ? "This is not written in this file, so changes made here are only tried out." : "Changes made here last until the page is loaded again.";
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", Fate);
+        ImGui::PopStyleColor();
     }
 
     void FUIInspectorDetails::DrawStates(FUIElement& Element)
@@ -275,7 +285,7 @@ namespace Lumina
         }
     }
 
-    void FUIInspectorDetails::DrawClasses(FUIElement& Element)
+    void FUIInspectorDetails::DrawClasses(FUIElement& Element, const FUIInspectorFocus& Focus)
     {
         TVector<FName> Known(Element.Classes.GetData(), Element.Classes.GetData() + Element.Classes.Num());
         for (const FName Name : ClassesOff)
@@ -285,11 +295,11 @@ namespace Lumina
         for (const FName Name : Known)
         {
             const bool bOn = Element.HasClass(Name);
-            FString Label = Format(".{}", Name);
-            Label.ToLower();
+            const FString Label = Format(".{}", UIMarkup::LowerName(Name));
             if (InspectorUI::Chip(Label, bOn))
             {
                 Element.SetClass(Name, !bOn);
+                Focus.Changed(Element, FUIInspectorEdit::EKind::Class, Label.View().RightChop(1), bOn ? TOptional<FStringView>() : FStringView());
                 ClassesOff.AddUnique(Name);
             }
             ImGui::SetItemTooltip("Press it to take the class off or put it back.");
@@ -299,11 +309,12 @@ namespace Lumina
         if (ImGui::InputTextWithHint("##NewClass", "Add a class", NewClass, sizeof(NewClass), ImGuiInputTextFlags_EnterReturnsTrue) && NewClass[0] != 0)
         {
             Element.SetClass(FName(NewClass), true);
+            Focus.Changed(Element, FUIInspectorEdit::EKind::Class, NewClass, FStringView());
             NewClass[0] = 0;
         }
     }
 
-    void FUIInspectorDetails::DrawAttributes(FUIElement& Element)
+    void FUIInspectorDetails::DrawAttributes(FUIElement& Element, const FUIInspectorFocus& Focus)
     {
         FName Gone;
         TOptional<FUIAttribute> Changed;
@@ -336,10 +347,12 @@ namespace Lumina
         }
         if (!Gone.IsNone())
         {
+            Focus.Changed(Element, FUIInspectorEdit::EKind::Attribute, UIMarkup::LowerName(Gone), {});
             Element.RemoveAttribute(Gone);
         }
         if (Changed)
         {
+            Focus.Changed(Element, FUIInspectorEdit::EKind::Attribute, UIMarkup::LowerName(Changed->Name), Changed->Value.View());
             Element.SetAttribute(Changed->Name, Changed->Value);
         }
         ImGui::SetNextItemWidth(-1.0f);
@@ -350,13 +363,15 @@ namespace Lumina
             const FStringView Name = (Equals < 0 ? Written : Written.Left(Equals)).TrimStartAndEnd();
             if (!Name.IsEmpty())
             {
-                Element.SetAttribute(FName(Name), Equals < 0 ? FStringView() : Written.Mid(Equals + 1).TrimStartAndEnd());
+                const FStringView Value = Equals < 0 ? FStringView() : Written.Mid(Equals + 1).TrimStartAndEnd();
+                Focus.Changed(Element, FUIInspectorEdit::EKind::Attribute, Name, Value);
+                Element.SetAttribute(FName(Name), Value);
                 NewAttribute[0] = 0;
             }
         }
     }
 
-    void FUIInspectorDetails::DrawOwnProperties(FUIElement& Element)
+    void FUIInspectorDetails::DrawOwnProperties(FUIElement& Element, const FUIInspectorFocus& Focus)
     {
         TOptional<FUIPropertyDecl> Gone;
         TVector<FUIPropertyDecl> Changed;
@@ -373,7 +388,11 @@ namespace Lumina
                 {
                     Gone = Decl;
                 }
-                else if (Change == EFieldChange::Typed && !UIStyle::ParseDeclaration(Decl.GetName(), Value, Changed, File))
+                else if (Change == EFieldChange::Typed && UIStyle::ParseDeclaration(Decl.GetName(), Value, Changed, File))
+                {
+                    Focus.Changed(Element, FUIInspectorEdit::EKind::Property, Decl.GetName(), Value.View());
+                }
+                else if (Change == EFieldChange::Typed)
                 {
                     Changed.Reset();
                 }
@@ -383,6 +402,7 @@ namespace Lumina
         }
         if (Gone)
         {
+            Focus.Changed(Element, FUIInspectorEdit::EKind::Property, Gone->GetName(), {});
             Element.RemoveProperty(*Gone);
         }
         for (const FUIPropertyDecl& Decl : Changed)
@@ -406,6 +426,7 @@ namespace Lumina
             {
                 Element.SetProperty(Decl);
             }
+            Focus.Changed(Element, FUIInspectorEdit::EKind::Property, Written.Left(Colon).TrimStartAndEnd(), Written.Mid(Colon + 1).TrimStartAndEnd());
             NewProperty[0] = 0;
         }
         if (!Element.Inline.IsEmpty() && ImGui::SmallButton("Copy as a rule"))
@@ -500,6 +521,7 @@ namespace Lumina
         if (Taken)
         {
             Element.SetProperty(*Taken);
+            Focus.Changed(Element, FUIInspectorEdit::EKind::Property, Taken->GetName(), ValueText(*Taken).View());
         }
     }
 

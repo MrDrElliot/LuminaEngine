@@ -22,11 +22,13 @@ namespace
     constexpr const char* kPage = R"(<rml><head><style>
         body { display: block; color: white; }
         div { display: block; }
+        #under { position: absolute; left: 900px; top: 500px; width: 600px; height: 400px; }
         #box { position: absolute; left: 960px; top: 540px; width: 480px; height: 270px; background-color: red; transition: width 0.2s; }
         #box:hover, #box.wide { width: 600px; border: 2px blue; }
         @keyframes drift { from { opacity: 0; } to { opacity: 1; } }
         .moving { animation: 1s infinite drift; }
         </style></head><body data-model="Bag">
+        <div id="under"></div>
         <div id="box" class="moving" data-class-wide="Count &gt; 3">{{Count}} things</div>
         <div id="list"><p data-for="Row : Items">{{Row.Name}}</p></div>
         <input type="text" value="words"/>
@@ -206,4 +208,50 @@ TEST_F(UIInspecting, NothingAnybodyClicksOrTypesBreaksThePage)
     Show();
     Frame();
     EXPECT_EQ(UI::GetProperty(UI::GetElementById(Document, "box"), "height"), "270px");
+}
+
+TEST_F(UIInspecting, OnlyElementsOfTheOpenFileKeepTheirChanges)
+{
+    TVector<FUIInspectorEdit> Kept;
+    Inspector.Focus.KeptFile = FName("test://page.rml");
+    Inspector.Focus.Keep = [&](const FUIElement&, const FUIInspectorEdit& Edit) { Kept.Add(Edit); };
+    Frame();
+
+    const FUIPageLock Pages;
+    const FUIElement* Box = Pages.FindScreen(World.Get())->Context.Resolve(BoxHandle());
+    ASSERT_NE(Box, nullptr);
+    Inspector.Focus.Changed(*Box, FUIInspectorEdit::EKind::Property, "width", FStringView("5px"));
+    Inspector.Focus.Changed(*Box, FUIInspectorEdit::EKind::Class, "wide", {});
+    ASSERT_EQ(Kept.Num(), 2);
+    EXPECT_EQ(*Kept[0].Value, "5px");
+    EXPECT_FALSE(Kept[1].Value.IsSet());
+
+    Inspector.Focus.KeptFile = FName("test://other.rml");
+    Inspector.Focus.Changed(*Box, FUIInspectorEdit::EKind::Property, "width", FStringView("6px"));
+    EXPECT_EQ(Kept.Num(), 2);
+}
+
+TEST_F(UIInspecting, ClickingTheSamePlaceGoesOnToWhatIsBehind)
+{
+    // Clicks this fast would otherwise be double clicks, which stay on what they hit.
+    const float DoubleClickTime = std::exchange(ImGui::GetIO().MouseDoubleClickTime, 0.0f);
+    const ImVec2 OnBox(800.0f, 450.0f);
+    Frame();
+    Inspector.SetPicking(true);
+    Click(OnBox);
+    EXPECT_EQ(Inspector.Focus.Chosen, BoxHandle());
+
+    Inspector.SetPicking(true);
+    Click(OnBox);
+    EXPECT_EQ(Inspector.Focus.Chosen, UI::GetElementById(Document, "under").Handle);
+
+    // With nothing further back it starts over.
+    Inspector.SetPicking(true);
+    Click(OnBox);
+    EXPECT_EQ(Inspector.Focus.Chosen, BoxHandle());
+
+    Inspector.SetPicking(true);
+    Click(ImVec2(OnBox.x + 20.0f, OnBox.y));
+    EXPECT_EQ(Inspector.Focus.Chosen, BoxHandle());
+    ImGui::GetIO().MouseDoubleClickTime = DoubleClickTime;
 }

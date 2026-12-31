@@ -36,6 +36,7 @@
 #include "Transactions/EntityRelationshipCommand.h"
 #include "Transactions/EntityTransformCommand.h"
 #include "Transactions/ObjectSnapshotCommand.h"
+#include "UI/CodeEditor/CodeEditor.h"
 #include "UI/InfoTable.h"
 #include "UI/Tools/EditorAssetDropHandlers.h"
 #include "UI/Tools/ViewModeMenu.h"
@@ -1643,8 +1644,36 @@ namespace Lumina
         return AllowsUndoRedo() && !TransactionManager.IsRecording();
     }
 
+    bool FEditorTool::CanUndo()
+    {
+        const FCodeEditor* Text = GetEditedText();
+        return Text ? Text->CanUndo() : TransactionManager.CanUndo();
+    }
+
+    bool FEditorTool::CanRedo()
+    {
+        const FCodeEditor* Text = GetEditedText();
+        return Text ? Text->CanRedo() : TransactionManager.CanRedo();
+    }
+
+    FName FEditorTool::PeekUndoLabel()
+    {
+        return !GetEditedText() ? TransactionManager.PeekUndoName() : CanUndo() ? FName("the last edit") : NAME_None;
+    }
+
+    FName FEditorTool::PeekRedoLabel()
+    {
+        return !GetEditedText() ? TransactionManager.PeekRedoName() : CanRedo() ? FName("the last edit") : NAME_None;
+    }
+
     bool FEditorTool::Undo()
     {
+        if (FCodeEditor* Text = GetEditedText())
+        {
+            const bool bUndid = Text->CanUndo();
+            Text->Undo();
+            return bUndid;
+        }
         if (!CanApplyHistory() || !TransactionManager.CanUndo())
         {
             return false;
@@ -1661,6 +1690,12 @@ namespace Lumina
 
     bool FEditorTool::Redo()
     {
+        if (FCodeEditor* Text = GetEditedText())
+        {
+            const bool bRedid = Text->CanRedo();
+            Text->Redo();
+            return bRedid;
+        }
         if (!CanApplyHistory() || !TransactionManager.CanRedo())
         {
             return false;

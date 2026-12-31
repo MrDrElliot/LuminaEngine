@@ -19,6 +19,11 @@ namespace Lumina
     {
         bool    bError = false;
         FString Message;
+        FName   Path;
+        // Counted from one, or zero when nobody knows.
+        int32   Line = 0;
+        // Data did not suit the page, which says little while it is made up.
+        bool    bAboutData = false;
     };
 
     enum class EUIPseudo : uint16
@@ -179,7 +184,7 @@ namespace Lumina
 
         NODISCARD RUNTIME_API static TSharedPtr<const FUIStyleSheet> Parse(FStringView Text, FName Path, TVector<FUIDiagnostic>& Out, int32 FirstLine = 1);
         // The body of a style attribute.
-        static void ParseInline(FStringView Text, FName Path, TVector<FUIPropertyDecl>& OutDecls, TVector<FUIDiagnostic>& Out);
+        static void ParseInline(FStringView Text, FName Path, int32 Line, TVector<FUIPropertyDecl>& OutDecls, TVector<FUIDiagnostic>& Out);
         NODISCARD static bool ParseSelectors(FStringView Text, TVector<FUISelector>& Out);
         // None for a name that is not a state.
         NODISCARD static EUIPseudo FindPseudo(FStringView Name);

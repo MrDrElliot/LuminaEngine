@@ -605,6 +605,27 @@ namespace Lumina
         SShortcut ReloadScripts = SShortcut(SKey(EKey::B, true, true));
     };
 
+    // A value somebody typed to see what a page does with it.
+    REFLECT()
+    struct SPagePreviewValue
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        FString Page;
+
+        // The model and its member, with a dot between them.
+        PROPERTY()
+        FString Name;
+
+        PROPERTY()
+        FString Value;
+
+        // Value is how many rows a list has.
+        PROPERTY()
+        bool bRows = false;
+    };
+
     // Tool tabs this project had open, written through on every open and close so a crash loses nothing.
     REFLECT(MinimalAPI, ConfigFile = "/Config/EditorSession.json", DisplayName = "Session", Category = "Editor")
     class CEditorSessionSettings : public CDeveloperSettings
@@ -630,6 +651,10 @@ namespace Lumina
         // Starred files and folders of the content browser, in the order they were starred.
         PROPERTY(Hidden)
         TVector<FString> FavoritePaths;
+
+        // What the page editor fills pages with in place of the game.
+        PROPERTY(Hidden)
+        TVector<SPagePreviewValue> PagePreviewValues;
     };
 
     // What the level editor adds to content placed into a world, decided per project.

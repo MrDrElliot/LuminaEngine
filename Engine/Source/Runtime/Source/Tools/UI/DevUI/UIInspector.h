@@ -29,6 +29,17 @@ namespace Lumina
     struct FUIPathStep;
     struct FUIPropertyDecl;
 
+    // Something about one element that was changed by hand.
+    struct FUIInspectorEdit
+    {
+        enum class EKind : uint8 { Property, Class, Attribute };
+
+        EKind   Kind = EKind::Property;
+        FString Name;
+        // Nothing takes it off.
+        TOptional<FString> Value;
+    };
+
     // What every panel of the inspector looks at.
     struct FUIInspectorFocus
     {
@@ -39,6 +50,15 @@ namespace Lumina
         bool   bReveal = false;
         // Shows a page or a sheet at one of its lines, where the program for such files opens without it.
         TFunction<void(FStringView Path, int32 Line)> OpenSource;
+
+        // For whoever has the text of a file open. Its elements keep what is changed about them, others only try it out.
+        FName                                                                 KeptFile;
+        TFunction<void(const FUIElement& Element, const FUIInspectorEdit& Edit)> Keep;
+        // More for the menu of an element that keeps its changes.
+        TFunction<void(const FUIElement& Element)>                              DrawMenu;
+
+        NODISCARD bool Keeps(const FUIElement& Element) const;
+        RUNTIME_API void Changed(const FUIElement& Element, FUIInspectorEdit::EKind Kind, FStringView Name, TOptional<FStringView> Value) const;
 
         void Choose(uint64 Element)
         {
@@ -72,7 +92,8 @@ namespace Lumina
 
         NODISCARD FTreeListViewContext MakeRows(FUIContext& Context, FUIInspectorFocus& Focus);
         void Rebuild(FUIContext& Context);
-        void AddRows(FTreeNodeID Above, const FUIElement& Element);
+        FTreeNodeID AddRow(FTreeNodeID Above, const FUIElement& Element, uint64 Key);
+        void AddRows(FTreeNodeID Above, const FUIElement& Element, uint64 AboveKey);
         void PrepareRow(FUIContext& Context, FTreeNodeID Row);
         void Reveal(const FUIContext& Context, const FUIInspectorFocus& Focus);
         void Find(FUIContext& Context);
@@ -90,6 +111,8 @@ namespace Lumina
         uint64                        Selected = 0;
         uint64                        FoundVersion = 1;
         double                        SearchedAt = 0.0;
+        // Rows stay open by where they are in the page, for one that is loaded again with every change.
+        bool                          bByPlace = false;
         // Taken away once the tree is done with it.
         uint64                        Doomed = 0;
         char                          Search[kSearchCapacity] = {};
@@ -116,9 +139,9 @@ namespace Lumina
         void DrawHeader(FUIElement& Element, FUIInspectorFocus& Focus);
         void DrawStyles(FUIElement& Element, const FUIInspectorFocus& Focus);
         void DrawStates(FUIElement& Element);
-        void DrawClasses(FUIElement& Element);
-        void DrawAttributes(FUIElement& Element);
-        void DrawOwnProperties(FUIElement& Element);
+        void DrawClasses(FUIElement& Element, const FUIInspectorFocus& Focus);
+        void DrawAttributes(FUIElement& Element, const FUIInspectorFocus& Focus);
+        void DrawOwnProperties(FUIElement& Element, const FUIInspectorFocus& Focus);
         void DrawRules(FUIElement& Element, const FUIInspectorFocus& Focus);
         void DrawBox(const FUIElement& Element);
         void DrawValues(const FUIElement& Element, FUIInspectorFocus& Focus);
@@ -208,12 +231,16 @@ namespace Lumina
 
         // Which pages to look at, picking, and what is marked on the picture.
         void DrawToolbar();
+        // The part of the toolbar about what is marked on the picture.
+        void DrawMarkSwitches();
         void DrawPanel(EUIInspectorPanel Panel);
         NODISCARD static const char* NameOf(EUIInspectorPanel Panel);
 
         // Over the picture that fills this rectangle, of a world or, with none, of the preview.
         void DrawMarks(ImDrawList& List, CWorld* World, const FVector2& Min, const FVector2& Size, bool bHovered);
         NODISCARD bool IsPicking() const { return bPicking; }
+        // The next click on the picture chooses what is under it.
+        void SetPicking(bool bOn) { bPicking = bOn; }
         // Chooses the first element a selector finds, once there is a page with one.
         void Seek(FStringView Selector) { Sought = Selector; }
 
@@ -238,6 +265,7 @@ namespace Lumina
         void Watch(const FUIPageLock& Pages);
         void Leave(const FUIPageLock& Pages);
         void DrawProblems(FUIManager& Manager) const;
+        const FUIElement* FindBehind(FUIContext& Context, const FVector2& At);
         void Outline(ImDrawList& List, const FUIElement& Element, const FUIPageView& View, bool bTinted) const;
         void MarkChanges(ImDrawList& List, const FUIContext& Context, const FUIPageView& View) const;
 
@@ -252,6 +280,9 @@ namespace Lumina
         FString             Sought;
         // What the panels pointed at in the last frame, since the picture may be drawn before them.
         uint64              Marked = 0;
+        // What clicks in one and the same place have gone through so far.
+        TVector<uint64>     PickedThrough;
+        FVector2            PickedAt{ -1.0f, -1.0f };
         bool                bChosen = false;
         bool                bPicking = false;
         bool                bMarkChanges = false;

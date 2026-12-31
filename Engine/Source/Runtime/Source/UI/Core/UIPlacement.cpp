@@ -353,12 +353,12 @@ namespace Lumina
         }
     }
 
-    FUIElement* UIPlacement::ElementAt(FUIElement& Root, FVector2 Point, const FUIElement* Ignore)
+    FUIElement* UIPlacement::ElementAt(FUIElement& Root, FVector2 Point, TSpan<const FUIElement* const> Ignore)
     {
         for (int32 Index = Root.Stacking.Num() - 1; Index >= 0; --Index)
         {
             FUIElement& Element = *Root.Stacking[Index];
-            if (Ignore && Element.IsInside(Ignore))
+            if (Algo::AnyOf(Ignore, [&](const FUIElement* Each) { return Element.IsInside(Each); }))
             {
                 continue;
             }
@@ -377,7 +377,7 @@ namespace Lumina
             }
         }
         FVector2 Projected = Point;
-        const bool bHit = &Root != Ignore && Root.Style.Ink.bPointerEvents && Root.Contains(Point) && Root.Project(Projected) && IsInsideRect(Root.Document->Clips[Root.Clip].HitRect, Projected);
+        const bool bHit = !Algo::Contains(Ignore, &Root) && Root.Style.Ink.bPointerEvents && Root.Contains(Point) && Root.Project(Projected) && IsInsideRect(Root.Document->Clips[Root.Clip].HitRect, Projected);
         return bHit ? &Root : nullptr;
     }
 

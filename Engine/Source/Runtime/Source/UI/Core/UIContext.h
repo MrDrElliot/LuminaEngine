@@ -24,6 +24,7 @@ namespace Lumina
         TVector<TSharedPtr<const FUIMarkup>>     Templates;
         TVector<FUIStyleSource>                  Sources;
         TVector<TSharedPtr<const FUIStyleSheet>> Sheets;
+        TVector<TSharedPtr<const FUIStyleSheet>> Unsaved;
         TSharedPtr<const FUIStyleSet>            Styles;
         TVector<FUIClipArea>                     Clips;
         TVector<FUIClipMask>                     ClipMasks;
@@ -55,6 +56,8 @@ namespace Lumina
         TVector<FUIDiagnostic>* Problems = nullptr;
         FName                   ModelFrom;
         FName                   ModelTo;
+        // Used in place of the files of the same path, for sheets that are still being written.
+        TVector<TSharedPtr<const FUIStyleSheet>> Unsaved = {};
     };
 
     // What the player holds, for the pictures of its buttons.
@@ -140,7 +143,8 @@ namespace Lumina
         bool TouchEnd(uint32 Finger, FVector2 At, uint8 Modifiers = 0);
         bool TouchCancel(uint32 Finger);
 
-        NODISCARD FUIElement* ElementAt(FVector2 Point, const FUIElement* Ignore = nullptr);
+        NODISCARD FUIElement* ElementAt(FVector2 Point, TSpan<const FUIElement* const> Ignore);
+        NODISCARD FUIElement* ElementAt(FVector2 Point, const FUIElement* Ignore = nullptr) { return ElementAt(Point, TSpan<const FUIElement* const>(&Ignore, Ignore ? 1 : 0)); }
         NODISCARD FUIElement* GetHovered() const { return Hovered; }
         NODISCARD FUIElement* GetFocused() const { return Focused; }
         NODISCARD FVector2 GetMouse() const { return Mouse; }

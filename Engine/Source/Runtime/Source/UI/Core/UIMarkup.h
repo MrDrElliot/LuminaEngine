@@ -12,6 +12,10 @@ namespace Lumina
         FString                Text;
         TVector<FUIAttribute>  Attributes;
         TVector<FUIMarkupNode> Children;
+        // The bytes of the file it takes up, its insides and closing tag included.
+        int32                  From = -1;
+        int32                  To = -1;
+        int32                  Line = 0;
         // Whether an attribute or the text reads from a data model.
         bool                   bBound = false;
 
@@ -33,6 +37,8 @@ namespace Lumina
         TVector<FUIStyleSource> Styles;
         TVector<FName>          Templates;
         FUIMarkupNode           Body;
+        // Written by a script or a model instead of in the file, so its places mean nothing there.
+        bool                    bFragment = false;
 
         // The name other pages call this template by, and the id of the element their content goes into.
         FName                   TemplateName;

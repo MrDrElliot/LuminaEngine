@@ -29,8 +29,8 @@ namespace Lumina
     {
         // Works out where everything on a page is after its boxes were laid out or something scrolled.
         void Run(FUIDocument& Document);
-        // The frontmost element at a point of the page, where Ignore and everything inside it is looked through.
-        NODISCARD FUIElement* ElementAt(FUIElement& Root, FVector2 Point, const FUIElement* Ignore);
+        // The frontmost element at a point of the page, where whatever is in Ignore and everything inside it is looked through.
+        NODISCARD FUIElement* ElementAt(FUIElement& Root, FVector2 Point, TSpan<const FUIElement* const> Ignore);
         // The corner and the size of an area once both are aligned with whole pixels.
         void SnapArea(const FUIElement& Element, EUIBoxArea Area, FVector2& OutCorner, FVector2& OutSize);
         // Shrinks corners that would run into each other inside of that size, and keeps them on whole pixels.

@@ -18,6 +18,7 @@
 #include "UI/Core/UIStyleSheet.h"
 #include "UI/UILibrary.h"
 #include "UI/UIManager.h"
+#include "UI/UIPreview.h"
 #include "UI/UIScreen.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WidgetComponent.h"
@@ -1676,4 +1677,56 @@ TEST_F(UIWatching, DataBehindAnElementIsSpelledOut)
         Context.Models->ForEachReader(*Bag, Bag->FindVariable("Weight"), [&](FUIElement&) { ++Readers; });
         EXPECT_EQ(Readers, 2) << "the class and the text";
     });
+}
+
+TEST_F(UIPages, ElementsKnowWhereTheyWereWritten)
+{
+    const FString Page = "<rml><head></head><body data-model=\"Bag\">\n<p data-for=\"Row : Items\">\n<b>{{Row.Name}}</b></p>\n<i class=\"last\"/></body></rml>";
+    int32 Items = 0;
+    std::ignore = MakeList("Bag", 3, Items);
+    const SUIDocument Document = Subsystem->LoadDocumentFromMemory(Page, "test://places.rml");
+    UI::ShowDocument(Document, false, false);
+    Tick();
+
+    const FUIPageLock Pages;
+    const FUIScreen* Screen = Pages.FindScreen(World.Get());
+    ASSERT_NE(Screen, nullptr);
+    int32 Rows = 0;
+    Screen->Context.GetDocuments().Last()->Root->ForEachBelow([&](const FUIElement& Element)
+    {
+        if (Element.Tag == FName("b"))
+        {
+            ++Rows;
+            EXPECT_EQ(Element.Written.From, Page.Find("<b>"));
+            EXPECT_EQ(Page.Mid(Element.Written.From, Element.Written.To - Element.Written.From), "<b>{{Row.Name}}</b>");
+            EXPECT_EQ(Element.Written.Line, 3);
+        }
+        if (Element.Tag == FName("i"))
+        {
+            EXPECT_EQ(Page.Mid(Element.Written.From, Element.Written.To - Element.Written.From), "<i class=\"last\"/>");
+            EXPECT_EQ(Element.Written.Line, 4);
+        }
+    });
+    EXPECT_GE(Rows, 3);
+}
+
+TEST_F(UIPages, SheetsBeingWrittenStandInForTheirFiles)
+{
+    TVector<FUIDiagnostic> Problems;
+    const FString Page = "<rml><head><link type=\"text/rcss\" href=\"unsaved.rcss\"/></head><body><p id=\"it\">words</p></body></rml>";
+    {
+        FUIPreview Preview;
+        const FUIUnsavedSheet Sheet{ "/Game/unsaved.rcss", "p { display: block;\nwidht: 5px; width: 123px; }" };
+        ASSERT_TRUE(Preview.ShowPage(Page, "/Game/page.rml", Problems, TSpan<const FUIUnsavedSheet>(&Sheet, 1)));
+        Tick();
+        const FUIPageLock Pages;
+        FUIScreen* Screen = Pages.FindScreen(Preview.GetScreen());
+        ASSERT_NE(Screen, nullptr);
+        EXPECT_FALSE(Screen->Context.GetDocuments().IsEmpty());
+    }
+    // The test has no default sheet, which is a problem of its own.
+    Problems.RemoveAll([](const FUIDiagnostic& Problem) { return Problem.Path != FName("/Game/unsaved.rcss"); });
+    ASSERT_EQ(Problems.Num(), 1);
+    EXPECT_EQ(Problems[0].Line, 2);
+    EXPECT_TRUE(Problems[0].Message.Contains("widht"));
 }

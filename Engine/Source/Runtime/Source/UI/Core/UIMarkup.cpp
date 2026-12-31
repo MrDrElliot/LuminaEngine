@@ -55,12 +55,15 @@ namespace Lumina
                         {
                             Error(Format("Closing tag '{}' mismatched, was expecting '{}'", Name, Open.Last()->Tag));
                         }
+                        Open.Last()->To = At;
                         Open.Pop();
                     }
                     else
                     {
                         ++At;
                         FUIMarkupNode& Node = Siblings().AddDefaultedGetRef();
+                        Node.From = At - 1;
+                        Node.Line = Line();
                         const bool bClosed = ReadTag(Node);
                         if (!bClosed && (Node.Tag == FName("style") || Node.Tag == FName("script")))
                         {
@@ -70,7 +73,12 @@ namespace Lumina
                         {
                             Open.Add(&Node);
                         }
+                        Node.To = At;
                     }
+                }
+                for (FUIMarkupNode* Unclosed : Open)
+                {
+                    Unclosed->To = Text.Len();
                 }
                 if (!Open.IsEmpty())
                 {
@@ -80,8 +88,14 @@ namespace Lumina
 
         private:
 
-            int32 Line() const { return 1 + int32(Algo::Count(Text.Left(At), '\n')); }
-            void Error(FStringView Message) { Out.Add({ true, Format("{} on {}:{}", Message, Path, Line()) }); }
+            // Only ever asked further on, so everything before the last place is counted once.
+            int32 Line()
+            {
+                LineAt += int32(Algo::Count(Text.Mid(Counted, At - Counted), '\n'));
+                Counted = At;
+                return LineAt;
+            }
+            void Error(FStringView Message) { Out.Add({ .bError = true, .Message = Format("{} on {}:{}", Message, Path, Line()), .Path = Path, .Line = Line() }); }
 
             bool Skip(FStringView Token)
             {
@@ -232,6 +246,8 @@ namespace Lumina
             FStringView             Text;
             FName                   Path;
             int32                   At = 0;
+            int32                   Counted = 0;
+            int32                   LineAt = 1;
             TVector<FUIDiagnostic>& Out;
         };
 
@@ -325,6 +341,7 @@ namespace Lumina
     {
         auto Markup = MakeShared<FUIMarkup>();
         Markup->Path = Path;
+        Markup->bFragment = true;
         FMarkupReader(Text, Path, Out).Read(Markup->Body.Children);
         return Markup;
     }

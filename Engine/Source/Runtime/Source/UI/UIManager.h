@@ -33,6 +33,8 @@ namespace Lumina
         bool    bError = false;
         int32   Times = 0;
         FString Message;
+        FName   Path;
+        int32   Line = 0;
         double  LastTime = 0.0;
         // When its author was last told about it.
         double  LastShown = 0.0;

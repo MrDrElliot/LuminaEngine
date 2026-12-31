@@ -10,7 +10,9 @@ namespace Lumina
         const FUIPageLock Pages;
         if (FUIManager* Manager = FUIManager::TryGet())
         {
-            Screen = Manager->CreateScreen()->Id;
+            FUIScreen* Made = Manager->CreateScreen();
+            Made->bMadeUpData = true;
+            Screen = Made->Id;
             FScopeLock Drawing(Manager->DrawLock);
             Manager->Previews.Add(this);
         }
@@ -93,7 +95,7 @@ namespace Lumina
         }
     }
 
-    bool FUIPreview::ShowPage(FStringView Markup, FStringView Path, TVector<FUIDiagnostic>& OutProblems)
+    bool FUIPreview::ShowPage(FStringView Markup, FStringView Path, TVector<FUIDiagnostic>& OutProblems, TSpan<const FUIUnsavedSheet> Unsaved)
     {
         ClearPage();
         const FUIPageLock Pages;
@@ -104,7 +106,12 @@ namespace Lumina
         }
         // The sheets it uses may be open in another tab and just saved.
         Found->Context.Resources.ForgetFiles();
-        FUIDocument* Loaded = Found->LoadMarkup(Markup, FName(Path), &OutProblems);
+        TVector<TSharedPtr<const FUIStyleSheet>> Sheets;
+        for (const FUIUnsavedSheet& Sheet : Unsaved)
+        {
+            Sheets.Add(FUIStyleSheet::Parse(Sheet.Text, FName(Sheet.Path), OutProblems));
+        }
+        FUIDocument* Loaded = Found->LoadMarkup(Markup, FName(Path), &OutProblems, Sheets);
         if (!Loaded)
         {
             return false;
@@ -117,6 +124,7 @@ namespace Lumina
             OutProblems.Add(Move(Problem));
         }
         Found->Context.Problems.Reset();
+        OutProblems.RemoveAll([](const FUIDiagnostic& Problem) { return Problem.bAboutData; });
         return true;
     }
 
@@ -227,36 +235,5 @@ namespace Lumina
             Found->Context.MouseLeave();
         }
         bLeftDown = bRightDown = false;
-    }
-
-    void FUIPreview::GatherSlots(TVector<FUISlot>& Out) const
-    {
-        const FUIPageLock Pages;
-        const FUIScreen* Found = Pages.FindScreen(Screen);
-        const FUIDocument* Loaded = Found ? Found->Context.ResolveDocument(Page) : nullptr;
-        if (!Loaded)
-        {
-            return;
-        }
-        Loaded->Root->ForEachBelow([&](const FUIElement& Element)
-        {
-            if (Element.bText || Element.Id.IsNone())
-            {
-                return;
-            }
-            FUISlot& Slot = Out.EmplaceGetRef();
-            Slot.Id = FString(*Element.Id);
-            Slot.Tag = FString(*Element.Tag);
-            Slot.Offset = Element.Absolute;
-            Slot.Size = Element.Box.BorderSize();
-            for (const FUIElement* Above = &Element; Above != Loaded->Root; Above = Above->Parent)
-            {
-                ++Slot.Depth;
-            }
-            for (const FUIElement* Child = Element.FirstElement(); Child; Child = Child->NextElement())
-            {
-                ++Slot.NumChildren;
-            }
-        });
     }
 }

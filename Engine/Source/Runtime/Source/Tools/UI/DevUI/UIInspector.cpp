@@ -21,9 +21,11 @@ namespace Lumina
         constexpr ImU32  kMarginTint = IM_COL32(246, 178, 107, 70);
         constexpr ImU32  kBorderTint = IM_COL32(255, 229, 153, 80);
         constexpr ImU32  kPaddingTint = IM_COL32(147, 196, 125, 80);
-        constexpr ImU32  kContentTint = IM_COL32(111, 168, 220, 90);
+        constexpr ImU32  kContentTint = IM_COL32(111, 168, 220, 60);
         constexpr ImU32  kOutlineColor = IM_COL32(120, 190, 255, 255);
         constexpr ImU32  kItemColor = IM_COL32(214, 120, 255, 200);
+        // Pixels a hand may drift between two clicks.
+        constexpr float  kSamePlace = 3.0f;
         constexpr ImU32  kEveryColor = IM_COL32(120, 190, 255, 60);
         constexpr double kMarkSeconds = 0.6;
 
@@ -60,6 +62,30 @@ namespace Lumina
             }
         }
 
+        struct FMarkedArea
+        {
+            FVector2 From;
+            FVector2 Extent;
+        };
+
+        // The part of Outer that is around Inner.
+        void DrawBand(ImDrawList& List, const FUIElement& Element, const FUIPageView& View, const FMarkedArea& Outer, const FMarkedArea& Inner, ImU32 Tint)
+        {
+            const FVector2 OuterEnd = Outer.From + Outer.Extent;
+            const FVector2 InnerEnd = Inner.From + Inner.Extent;
+            const auto Part = [&](FVector2 From, FVector2 To)
+            {
+                if (To.x > From.x && To.y > From.y)
+                {
+                    DrawArea(List, Element, View, From, To - From, Tint, 0);
+                }
+            };
+            Part(Outer.From, FVector2(OuterEnd.x, Inner.From.y));
+            Part(FVector2(Outer.From.x, InnerEnd.y), OuterEnd);
+            Part(FVector2(Outer.From.x, Inner.From.y), FVector2(Inner.From.x, InnerEnd.y));
+            Part(FVector2(InnerEnd.x, Inner.From.y), FVector2(OuterEnd.x, InnerEnd.y));
+        }
+
         bool LaysOutItems(const FUIElement& Element)
         {
             const EUIDisplay Display = Element.Style.Box.Display;
@@ -90,6 +116,19 @@ namespace Lumina
         const SWorldRay Ray = Camera->ScreenToWorldRay(Share * Camera->GetViewportSize());
         const TOptional<FWidgetPlane::FHit> Hit = Ray.bValid ? Plane->Meet({ Ray.Origin, Ray.Direction }) : TOptional<FWidgetPlane::FHit>();
         return Hit ? Hit->Share * Page.Size : TOptional<FVector2>();
+    }
+
+    bool FUIInspectorFocus::Keeps(const FUIElement& Element) const
+    {
+        return Keep && Element.Written.From >= 0 && Element.Written.Path == KeptFile;
+    }
+
+    void FUIInspectorFocus::Changed(const FUIElement& Element, FUIInspectorEdit::EKind Kind, FStringView Name, TOptional<FStringView> Value) const
+    {
+        if (Keeps(Element))
+        {
+            Keep(Element, { Kind, FString(Name), Value ? TOptional<FString>(FString(*Value)) : TOptional<FString>() });
+        }
     }
 
     void FUIInspector::GatherSurfaces(const FUIPageLock& Pages, CWorld& World)
@@ -239,14 +278,17 @@ namespace Lumina
         }
         ImGui::EndDisabled();
         ImGui::SetItemTooltip("Chooses whatever has the keyboard.");
-        const auto Switch = [](const char* Label, const char* Meaning, bool& bOn)
-        {
-            InspectorUI::Wrap(ImGui::CalcTextSize(Label).x + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::Checkbox(Label, &bOn);
-            ImGui::SetItemTooltip("%s", Meaning);
-        };
-        Switch("Flash changes", "Red for painted again, blue for laid out again.", bMarkChanges);
-        Switch("Outline everything", "Draws the border of every element that is shown.", bOutlineAll);
+        InspectorUI::Wrap(ImGui::CalcTextSize("Flash changes").x + ImGui::GetFrameHeight());
+        DrawMarkSwitches();
+    }
+
+    void FUIInspector::DrawMarkSwitches()
+    {
+        ImGui::Checkbox("Flash changes", &bMarkChanges);
+        ImGui::SetItemTooltip("Red for painted again, blue for laid out again.");
+        InspectorUI::Wrap(ImGui::CalcTextSize("Outline everything").x + ImGui::GetFrameHeight());
+        ImGui::Checkbox("Outline everything", &bOutlineAll);
+        ImGui::SetItemTooltip("Draws the border of every element that is shown.");
     }
 
     void FUIInspector::DrawPanel(EUIInspectorPanel Panel)
@@ -341,9 +383,33 @@ namespace Lumina
             {
                 ImGui::SetClipboardText(*Problem.Message);
             }
+            if (Problem.Line > 0)
+            {
+                ImGui::SameLine();
+                InspectorUI::SourceLink(Focus, *Problem.Path, Problem.Line);
+            }
             ImGui::TextWrapped("%s", *Problem.Message);
             ImGui::PopID();
         }
+    }
+
+    const FUIElement* FUIInspector::FindBehind(FUIContext& Context, const FVector2& At)
+    {
+        TVector<const FUIElement*> Through;
+        for (const uint64 Handle : PickedThrough)
+        {
+            if (const FUIElement* Element = Context.Resolve(Handle))
+            {
+                Through.Add(Element);
+            }
+        }
+        const FUIElement* Found = Context.ElementAt(At, Through);
+        if (!Found && !Through.IsEmpty())
+        {
+            PickedThrough.Reset();
+            Found = Context.ElementAt(At);
+        }
+        return Found;
     }
 
     void FUIInspector::DrawMarks(ImDrawList& List, CWorld* World, const FVector2& Min, const FVector2& Size, bool bHovered)
@@ -365,11 +431,24 @@ namespace Lumina
         {
             const ImVec2 Mouse = ImGui::GetMousePos();
             const TOptional<FVector2> At = View.ToPage(Context, FVector2(Mouse.x, Mouse.y));
-            const FUIElement* Under = At ? Context.ElementAt(*At) : nullptr;
+            const FVector2 Place(Mouse.x, Mouse.y);
+            const bool bSamePlace = Math::Length(Place - PickedAt) <= kSamePlace;
+            if (!bSamePlace)
+            {
+                PickedThrough.Reset();
+            }
+            const bool bClicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+            const FUIElement* Under = At ? FindBehind(Context, *At) : nullptr;
+            if (Under && bClicked && bSamePlace && Under->Handle == Focus.Chosen && !ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            {
+                PickedThrough.Add(Focus.Chosen);
+                Under = FindBehind(Context, *At);
+            }
             Marked = Under ? Under->Handle : 0;
-            if (Under && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            if (Under && bClicked)
             {
                 Focus.Choose(Under->Handle);
+                PickedAt = Place;
                 bPicking = false;
             }
         }
@@ -396,7 +475,7 @@ namespace Lumina
         // The chosen one stays marked, so only its border is.
         const FUIElement* Chosen = Context.Resolve(Focus.Chosen);
         const FUIElement* Pointed = Context.Resolve(Marked);
-        if (Chosen && Chosen != Pointed)
+        if (Chosen && Chosen != Pointed && Chosen->IsShown())
         {
             Outline(List, *Chosen, View, false);
         }
@@ -432,12 +511,21 @@ namespace Lumina
     void FUIInspector::Outline(ImDrawList& List, const FUIElement& Element, const FUIPageView& View, bool bTinted) const
     {
         const FUIBox& Box = Element.Box;
-        const auto Tint = [bTinted](ImU32 Color) { return bTinted ? Color : 0; };
         const FVector2 Border = Element.Absolute;
-        DrawArea(List, Element, View, Border - FVector2(Box.Margin[UILeft], Box.Margin[UITop]), Box.MarginSize(), Tint(kMarginTint), 0);
-        DrawArea(List, Element, View, Border, Box.BorderSize(), Tint(kBorderTint), kOutlineColor);
-        DrawArea(List, Element, View, Border + Box.PaddingOffset(), Box.PaddingSize(), Tint(kPaddingTint), 0);
-        DrawArea(List, Element, View, Border + Box.ContentOffset(), Box.Content, Tint(kContentTint), 0);
+        if (bTinted)
+        {
+            const FMarkedArea Areas[] = {
+                { Border - FVector2(Box.Margin[UILeft], Box.Margin[UITop]), Box.MarginSize() },
+                { Border, Box.BorderSize() },
+                { Border + Box.PaddingOffset(), Box.PaddingSize() },
+                { Border + Box.ContentOffset(), Box.Content },
+            };
+            DrawBand(List, Element, View, Areas[0], Areas[1], kMarginTint);
+            DrawBand(List, Element, View, Areas[1], Areas[2], kBorderTint);
+            DrawBand(List, Element, View, Areas[2], Areas[3], kPaddingTint);
+            DrawArea(List, Element, View, Areas[3].From, Areas[3].Extent, kContentTint, 0);
+        }
+        DrawArea(List, Element, View, Border, Box.BorderSize(), 0, kOutlineColor);
         if (LaysOutItems(Element))
         {
             for (const FUIElement* Item = Element.FirstElement(); Item; Item = Item->NextElement())

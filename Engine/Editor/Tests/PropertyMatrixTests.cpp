@@ -25,7 +25,7 @@ namespace Lumina
         static bool IsEditing(const FPropertyMatrixTool& Tool) { return Tool.Edit.IsSet(); }
         static const TVector<CObject*>& Targets(const FPropertyMatrixTool& Tool) { return Tool.Edit->Targets; }
         static bool IsRecording(FPropertyMatrixTool& Tool) { return Tool.GetTransactionManager().IsRecording(); }
-        static bool CanUndo(const FPropertyMatrixTool& Tool) { return Tool.CanUndo(); }
+        static bool CanUndo(FPropertyMatrixTool& Tool) { return Tool.CanUndo(); }
 
         static void Open(FPropertyMatrixTool& Tool, const TVector<CObject*>& Objects)
         {

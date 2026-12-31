@@ -63,6 +63,15 @@ namespace Lumina
         float    Width = 0.0f;
     };
 
+    // Where in a file something was written, in bytes, its insides included. Nothing for what a script made.
+    struct FUISource
+    {
+        FName Path;
+        int32 From = -1;
+        int32 To = -1;
+        int32 Line = 0;
+    };
+
     // One node of a page, where text runs are nodes of their own.
     struct FUIElement
     {
@@ -91,6 +100,8 @@ namespace Lumina
         FUIElement*  Prev = nullptr;
         // The child on the way to whatever held the focus last inside this element.
         FUIElement*  FocusChild = nullptr;
+
+        FUISource    Written;
 
         // Style
         TSharedPtr<const FUIStyleDefinition> Definition;
@@ -183,6 +194,10 @@ namespace Lumina
         void SetProperty(const FUIPropertyDecl& Decl);
         // The way a selector would name it, such as button#buy.wide.
         NODISCARD FString Describe() const;
+        // The nearest element around it, or itself, that a file was written with.
+        NODISCARD RUNTIME_API const FUIElement& FindWritten() const;
+        // Warns about it, with the line it was written at.
+        void Report(bool bError, FString Message, bool bAboutData = false) const;
         // Names a property, a shorthand or a variable.
         bool SetProperty(FStringView Name, FStringView Value);
         // What the element ends up with, as a sheet would spell it, and nothing for an unknown name.
@@ -214,7 +229,7 @@ namespace Lumina
         NODISCARD FUIElement* Query(FStringView Selectors);
         NODISCARD bool Matches(FStringView Selectors) const;
         NODISCARD bool IsInside(const FUIElement* Ancestor) const;
-        NODISCARD bool IsShown() const;
+        NODISCARD RUNTIME_API bool IsShown() const;
 
         void DirtyMatch();
         void DirtyCompute();

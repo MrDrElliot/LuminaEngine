@@ -41,7 +41,7 @@ namespace Lumina
         return Document;
     }
 
-    FUIDocument* FUIScreen::LoadMarkup(FStringView Markup, FName Path, TVector<FUIDiagnostic>* Problems)
+    FUIDocument* FUIScreen::LoadMarkup(FStringView Markup, FName Path, TVector<FUIDiagnostic>* Problems, const TVector<TSharedPtr<const FUIStyleSheet>>& Unsaved)
     {
         if (Manager.LastFileChange != 0)
         {
@@ -50,7 +50,7 @@ namespace Lumina
         TVector<FUIDiagnostic> Own;
         TVector<FUIDiagnostic>& Found = Problems ? *Problems : Own;
         const TSharedPtr<const FUIMarkup> Parsed = FUIMarkup::Parse(Markup, Path, Found);
-        FUIDocument* Document = Parsed ? Context.LoadMarkup(Parsed, { .Problems = &Found }) : nullptr;
+        FUIDocument* Document = Parsed ? Context.LoadMarkup(Parsed, { .Problems = &Found, .Unsaved = Unsaved }) : nullptr;
         Manager.Report(Own);
         if (Document)
         {

@@ -29,6 +29,7 @@ namespace Lumina
     class CViewportCameraSettings;
     class CStruct;
     class CWorld;
+    class FCodeEditor;
     class FInputContext;
     class FInputViewport;
     class FProperty;
@@ -207,8 +208,8 @@ namespace Lumina
         // False when there was nothing to apply, or an open edit or the tool holds history back.
         bool Undo();
         bool Redo();
-        NODISCARD FName PeekUndoLabel() const { return TransactionManager.PeekUndoName(); }
-        NODISCARD FName PeekRedoLabel() const { return TransactionManager.PeekRedoName(); }
+        NODISCARD FName PeekUndoLabel();
+        NODISCARD FName PeekRedoLabel();
 
         void RunObjectTransacted(FName Label, CObject* Object, const TFunction<void()>& Mutate, const FObjectSnapshotCommand::FSerializer& Serializer = {});
 
@@ -340,8 +341,10 @@ namespace Lumina
         virtual bool AllowsUndoRedo() const { return true; }
         virtual void OnPreUndoRedo() {}
         virtual void OnPostUndoRedo() {}
-        bool CanUndo() const { return TransactionManager.CanUndo(); }
-        bool CanRedo() const { return TransactionManager.CanRedo(); }
+        bool CanUndo();
+        bool CanRedo();
+        // The code editor whose text is what this tool edits, so that undoing goes through its history.
+        virtual FCodeEditor* GetEditedText() { return nullptr; }
         void ClearTransactionHistory();
         FTransactionManager& GetTransactionManager() { return TransactionManager; }
 

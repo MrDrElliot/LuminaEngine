@@ -20,7 +20,7 @@ namespace Lumina
 
         // A page stays hidden until it is shown, and is null when it cannot be read.
         FUIDocument* Load(FName Path, FName ModelFrom = {}, FName ModelTo = {});
-        FUIDocument* LoadMarkup(FStringView Markup, FName Path, TVector<FUIDiagnostic>* Problems = nullptr);
+        FUIDocument* LoadMarkup(FStringView Markup, FName Path, TVector<FUIDiagnostic>* Problems = nullptr, const TVector<TSharedPtr<const FUIStyleSheet>>& Unsaved = {});
 
         // Each fails when there is a model of that name already.
         bool AddObject(const TSharedPtr<FUIObjectModel>& Model);
@@ -47,6 +47,8 @@ namespace Lumina
         static constexpr uint64                                        kNeverRecorded = ~0ull;
         uint64                                                         RecordedGeneration = 0;
         uint64                                                         NextModel = 1;
+        // Nobody wants to hear that placeholders do not suit the page.
+        bool                                                           bMadeUpData = false;
 
         // These two belong to whoever holds the draw lock.
         FUISurface                                                     Surface;

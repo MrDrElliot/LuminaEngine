@@ -14,7 +14,9 @@
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
 #include "Core/Reflection/Type/Properties/StructProperty.h"
 #include "Containers/StringFormat.h"
+#include "Config/Config.h"
 #include "FileSystem/FileSystem.h"
+#include "Settings/EditorSettings.h"
 #include <imgui.h>
 
 namespace Lumina
@@ -23,7 +25,6 @@ namespace Lumina
     namespace RmlDataPanel
     {
         constexpr int32 kMaxPreviewCommands = 12;
-        constexpr ImVec4 kDesignErrorColor{1.00f, 0.45f, 0.40f, 1.00f};
         constexpr ImVec4 kDesignInfoColor{0.95f, 0.80f, 0.40f, 1.00f};
         constexpr ImVec4 kDesignDimColor{0.60f, 0.62f, 0.68f, 1.00f};
 
@@ -241,8 +242,15 @@ namespace Lumina
             DesignObjectModels.Add(nullptr);
         }
 
-        RmlBinding::Lint(Bindings, DesignModels, DesignDescribed, BindingProblems);
-        ApplyBindingMarkers();
+        TVector<RmlBinding::FProblem> Missing;
+        if (!bIsStylesheet)
+        {
+            RmlBinding::Lint(Bindings, DesignModels, DesignDescribed, Missing);
+        }
+        for (RmlBinding::FProblem& Problem : Missing)
+        {
+            NoteProblem({ .bError = Problem.bError, .Message = Move(Problem.Message), .Path = FName(*VirtualPath), .Line = Problem.Line });
+        }
 
         PagePreview->SetModels(Inferred);
         for (int32 Index = 0; Index < DesignObjects.Num(); ++Index)
@@ -256,27 +264,82 @@ namespace Lumina
         bScriptsReloaded = false;
     }
 
-    void FUIDocumentEditorTool::ApplyBindingMarkers()
+    void FUIDocumentEditorTool::FillInDesignValues()
     {
-        TVector<FCodeDiagnostic> Diagnostics;
-        Diagnostics.Reserve(BindingProblems.Num());
-        for (const RmlBinding::FProblem& Problem : BindingProblems)
+        for (const FUIDesignModel& Model : DesignModels)
         {
-            FCodeDiagnostic& Diagnostic = Diagnostics.EmplaceGetRef();
-            Diagnostic.Range = { { Problem.Line - 1, 0 }, { Problem.Line, 0 } };
-            Diagnostic.Message = Problem.Message;
-            Diagnostic.Severity = Problem.bError ? ECodeSeverity::Error : ECodeSeverity::Warning;
+            for (const FUIDesignScalar& Scalar : Model.Scalars)
+            {
+                const auto IsReadAs = [&](RmlBinding::ERefUse Use)
+                {
+                    return Algo::AnyOf(Bindings.Refs, [&](const RmlBinding::FBindingRef& Ref)
+                    {
+                        return Ref.Use == Use && Ref.Loop < 0 && Ref.Model == Model.Name && (Ref.Member.IsEmpty() ? Ref.Name : Ref.Name + "." + Ref.Member) == Scalar.Name;
+                    });
+                };
+                const bool bSwitch = Scalar.Type == EUIVarType::Bool && IsReadAs(RmlBinding::ERefUse::Condition);
+                const bool bEmptyText = Scalar.Type == EUIVarType::String && Scalar.Value.IsEmpty() && IsReadAs(RmlBinding::ERefUse::Text);
+                if (bSwitch || bEmptyText)
+                {
+                    DesignOverrides[RmlDataPanel::DesignMemberKey(Model.Name, Scalar.Name)] = bSwitch ? FString("1") : Scalar.Name;
+                }
+            }
         }
-        CodeEditor.SetExternalDiagnostics(Move(Diagnostics));
+        bDesignValuesUnsaved = true;
+        ReloadDocument();
+    }
+
+    void FUIDocumentEditorTool::LoadDesignValues()
+    {
+        DesignOverrides.Reset();
+        DesignRowCounts.Reset();
+        for (const SPagePreviewValue& Kept : GetDefault<CEditorSessionSettings>()->PagePreviewValues)
+        {
+            if (Kept.Page.View() != GetShownPath())
+            {
+                continue;
+            }
+            if (Kept.bRows)
+            {
+                DesignRowCounts[Kept.Name] = std::atoi(*Kept.Value);
+            }
+            else
+            {
+                DesignOverrides[Kept.Name] = Kept.Value;
+            }
+        }
+    }
+
+    void FUIDocumentEditorTool::SaveDesignValues()
+    {
+        if (!std::exchange(bDesignValuesUnsaved, false))
+        {
+            return;
+        }
+        const FString Page(GetShownPath());
+        TVector<SPagePreviewValue>& Kept = GetMutableDefault<CEditorSessionSettings>()->PagePreviewValues;
+        Kept.RemoveAll([&](const SPagePreviewValue& Each) { return Each.Page == Page; });
+        const auto Keep = [&](const FString& Name, FString Value, bool bRows)
+        {
+            SPagePreviewValue& Added = Kept.AddDefaultedGetRef();
+            Added.Page = Page;
+            Added.Name = Name;
+            Added.Value = Move(Value);
+            Added.bRows = bRows;
+        };
+        for (const auto& [Name, Value] : DesignOverrides)
+        {
+            Keep(Name, Value, false);
+        }
+        for (const auto& [Name, Rows] : DesignRowCounts)
+        {
+            Keep(Name, Format("{}", Rows), true);
+        }
+        Global::GConfig->SaveSettings(CEditorSessionSettings::StaticClass());
     }
 
     void FUIDocumentEditorTool::PollDesignActivity()
     {
-        if (bIsStylesheet)
-        {
-            return;
-        }
-
         TVector<FString> Fired;
         PagePreview->TakeFired(Fired);
         for (FString& Call : Fired)
@@ -355,12 +418,13 @@ namespace Lumina
             }
             case RmlBinding::ECompletion::AliasMember:
             {
-                for (const RmlBinding::FForScope& Scope : Bindings.ForScopes)
+                const FString Whole = CodeEditor.GetText();
+                const size_t At = CodeEditor.GetDocument().PositionToOffset(Request.WordStart);
+                const RmlBinding::FEnclosing Around = RmlBinding::Enclosing(std::string_view(*Whole, size_t(Whole.Len())), At);
+                const int32 Loop = Around.Loops.FindLastByPredicate([&](const RmlBinding::FForScope& Each) { return Each.Alias == Context.Alias; });
+                if (Loop >= 0)
                 {
-                    if (Scope.Alias != Context.Alias)
-                    {
-                        continue;
-                    }
+                    const RmlBinding::FForScope& Scope = Around.Loops[Loop];
                     for (const FUIDesignModel& Model : DesignModels)
                     {
                         for (const FUIDesignList& List : Model.Lists)
@@ -424,12 +488,20 @@ namespace Lumina
 
     void FUIDocumentEditorTool::DrawDataPanel()
     {
-        if (bIsStylesheet)
+        if (bIsStylesheet && ShownPage.IsEmpty())
         {
-            ImGui::TextWrapped(LE_ICON_INFORMATION_OUTLINE " Stylesheets bind no data. Open the .rml that links this sheet.");
+            ImGui::TextWrapped(LE_ICON_INFORMATION_OUTLINE " A sample binds no data. Choose a page that uses this sheet above the preview.");
             return;
         }
 
+        ImGui::BeginDisabled(DesignModels.IsEmpty());
+        if (ImGui::SmallButton(LE_ICON_AUTO_FIX " Fill in"))
+        {
+            FillInDesignValues();
+        }
+        ImGui::EndDisabled();
+        ImGuiX::TextTooltip("Switches on every part of the page that waits for a value and names the empty texts, so that all of it can be seen.");
+        ImGui::SameLine();
         if (ImGui::SmallButton(LE_ICON_REFRESH " Refresh"))
         {
             ReloadDocument(/*bAlwaysReport*/ true);
@@ -441,33 +513,14 @@ namespace Lumina
         {
             DesignOverrides.Reset();
             DesignRowCounts.Reset();
+            bDesignValuesUnsaved = true;
             ReloadDocument();
         }
         ImGui::EndDisabled();
-        ImGuiX::TextTooltip("Forget the preview values typed here and go back to the C# defaults.");
+        ImGuiX::TextTooltip("Forget the preview values typed here and go back to what the class starts with.");
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##DesignFilter", LE_ICON_MAGNIFY " Filter", DesignFilter, sizeof(DesignFilter));
         ImGui::Separator();
-
-        if (!BindingProblems.IsEmpty())
-        {
-            RmlDataPanel::DataSectionHeader(LE_ICON_ALERT_CIRCLE_OUTLINE, "Problems");
-            for (int32 Index = 0; Index < BindingProblems.Num(); ++Index)
-            {
-                const RmlBinding::FProblem& Problem = BindingProblems[Index];
-                ImGui::PushID((int)Index);
-                ImGui::PushStyleColor(ImGuiCol_Text, Problem.bError ? RmlDataPanel::kDesignErrorColor : RmlDataPanel::kDesignInfoColor);
-                char Label[48];
-                std::snprintf(Label, sizeof(Label), "%s Line %d", Problem.bError ? LE_ICON_CLOSE_CIRCLE : LE_ICON_INFORMATION, Problem.Line);
-                if (ImGui::Selectable(Label, false, ImGuiSelectableFlags_AllowOverlap))
-                {
-                    JumpToLine(Problem.Line);
-                }
-                ImGui::PopStyleColor();
-                ImGui::SameLine();
-                ImGui::TextWrapped("%s", *Problem.Message);
-                ImGui::PopID();
-            }
-            ImGui::Spacing();
-        }
 
         if (DesignModels.IsEmpty())
         {
@@ -555,6 +608,10 @@ namespace Lumina
             for (int32 Index = 0; Index < Model.Scalars.Num(); ++Index)
             {
                 FUIDesignScalar& Scalar = Model.Scalars[Index];
+                if (DesignFilter[0] != 0 && !ContainsIgnoreCase(Scalar.Name.View(), DesignFilter))
+                {
+                    continue;
+                }
                 ImGui::PushID((int)Index);
                 ImGui::TableNextRow();
 
@@ -624,6 +681,7 @@ namespace Lumina
                 {
                     Scalar.Value = Current;
                     DesignOverrides[RmlDataPanel::DesignMemberKey(Model.Name, Scalar.Name)] = Current;
+                    bDesignValuesUnsaved = true;
                     if (ObjectModel != nullptr)
                     {
                         ObjectModel->SetText(Member, Current);
@@ -649,6 +707,10 @@ namespace Lumina
         for (int32 Index = 0; Index < Model.Lists.Num(); ++Index)
         {
             FUIDesignList& List = Model.Lists[Index];
+            if (DesignFilter[0] != 0 && !ContainsIgnoreCase(List.Name.View(), DesignFilter))
+            {
+                continue;
+            }
             ImGui::PushID(1000 + (int)Index);
             ImGui::AlignTextToFramePadding();
             ImGui::Text(LE_ICON_FORMAT_LIST_BULLETED " %s", *List.Name);
@@ -660,6 +722,7 @@ namespace Lumina
             {
                 Rows = std::clamp(Rows, 0, 64);
                 DesignRowCounts[RmlDataPanel::DesignMemberKey(Model.Name, List.Name)] = Rows;
+                bDesignValuesUnsaved = true;
                 if (bClassBacked)
                 {
                     // The instance's own array is what the preview repeats, so it is rebuilt once the panel is drawn.
@@ -698,6 +761,10 @@ namespace Lumina
         for (int32 Index = 0; Index < Model.Commands.Num(); ++Index)
         {
             const FUIDesignCommand& Command = Model.Commands[Index];
+            if (DesignFilter[0] != 0 && !ContainsIgnoreCase(Command.Name.View(), DesignFilter))
+            {
+                continue;
+            }
             ImGui::PushID(2000 + (int)Index);
             const bool bJustRan = !FiredCommands.IsEmpty() && FiredCommands.Last().FindLast(Command.Name + "(", 0) == 0;
             std::string Params;
@@ -718,42 +785,5 @@ namespace Lumina
         }
 
         ImGui::PopID();
-    }
-
-    void FUIDocumentEditorTool::DrawElementBindings()
-    {
-        if (SelectedOpenLt == ~size_t(0))
-        {
-            return;
-        }
-
-        const std::string_view Text(CompAssignText.data(), CompAssignText.size());
-        TVector<RmlBinding::FAttribute> Attributes;
-        RmlBinding::ReadDataAttributes(Text, SelectedOpenLt, Attributes);
-        if (Attributes.IsEmpty())
-        {
-            return;
-        }
-
-        ImGui::Spacing();
-        ImGui::TextDisabled(LE_ICON_LINK_VARIANT " Bindings");
-        const int32 ModelIndex = Algo::IndexOf(DesignModels, RmlBinding::ModelEnclosing(Text, SelectedOpenLt), &FUIDesignModel::Name);
-        const FUIDesignModel* Model = ModelIndex == Constants::kIndexNone ? nullptr : &DesignModels[ModelIndex];
-        const FUIObjectModel* ObjectModel = Model != nullptr && ModelIndex < DesignObjectModels.Num() ? DesignObjectModels[ModelIndex].Get() : nullptr;
-        for (const RmlBinding::FAttribute& Attribute : Attributes)
-        {
-            ImGui::TextColored(RmlDataPanel::kDesignDimColor, "%s", *Attribute.Name);
-            ImGui::SameLine();
-            ImGui::TextUnformatted(*Attribute.Value);
-
-            // A bare member name shows what the preview currently feeds it.
-            if (Model != nullptr && Model->FindScalar(FStringView(*Attribute.Value, Attribute.Value.Len())) != nullptr)
-            {
-                const FStringView Member(*Attribute.Value, Attribute.Value.Len());
-                const FString Current = ObjectModel != nullptr ? ObjectModel->GetText(Member) : PagePreview->GetValue(Model->Name, Member);
-                ImGui::SameLine();
-                ImGui::TextColored(RmlDataPanel::kDesignInfoColor, "= %s", *Current);
-            }
-        }
     }
 }

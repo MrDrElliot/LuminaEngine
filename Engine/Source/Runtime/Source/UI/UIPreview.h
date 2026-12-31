@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"
@@ -13,15 +14,11 @@ namespace Lumina
     class FUIObjectModel;
     struct FUIDiagnostic;
 
-    // Where one element with an id ended up on the page.
-    struct FUISlot
+    // The text of a sheet as it is being written, ahead of what its file says.
+    struct FUIUnsavedSheet
     {
-        FString  Id;
-        FString  Tag;
-        FVector2 Offset{ 0.0f, 0.0f };
-        FVector2 Size{ 0.0f, 0.0f };
-        int32    Depth = 0;
-        int32    NumChildren = 0;
+        FStringView Path;
+        FStringView Text;
     };
 
     // Shows a page while it is being written, with made-up data in place of what a game would fill it with.
@@ -49,7 +46,7 @@ namespace Lumina
         void RemoveObject(FUIObjectModel& Model);
 
         // Returns false when the markup cannot be shown at all.
-        bool ShowPage(FStringView Markup, FStringView Path, TVector<FUIDiagnostic>& OutProblems);
+        bool ShowPage(FStringView Markup, FStringView Path, TVector<FUIDiagnostic>& OutProblems, TSpan<const FUIUnsavedSheet> Unsaved = {});
         void ClearPage();
 
         void SetValue(FStringView Model, FStringView Variable, FStringView Text);
@@ -61,8 +58,6 @@ namespace Lumina
         // Position is in pixels of the page.
         void MoveMouse(FVector2 Position, float Wheel, bool bLeft, bool bRight);
         void LeaveMouse();
-
-        void GatherSlots(TVector<FUISlot>& Out) const;
 
     private:
 

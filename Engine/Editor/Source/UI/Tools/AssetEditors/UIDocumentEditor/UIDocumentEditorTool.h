@@ -1,8 +1,8 @@
 #pragma once
 
 #include <string>
-#include <vector>
 #include "RmlBindingAnalysis.h"
+#include "RmlEditing.h"
 #include "Containers/HashTable.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
@@ -10,7 +10,8 @@
 #include "Core/Threading/Atomic.h"
 #include "Platform/Filesystem/DirectoryWatcher.h"
 #include "Renderer/RHITexture.h"
-#include "Tools/UI/ImGui/Widgets/TreeListView.h"
+#include "Tools/UI/DevUI/UIInspector.h"
+#include "UI/Core/UIStyleSheet.h"
 #include "UI/UIDesignModel.h"
 #include "UI/CodeEditor/CodeEditor.h"
 #include "UI/CodeEditor/Languages/RmlLanguage.h"
@@ -20,7 +21,6 @@ namespace Lumina
 {
     class FUIObjectModel;
     class FUIPreview;
-    struct FUIDiagnostic;
 
     // Edits raw .rml and .rcss text rather than a package, so documents can include each other without a binary layer.
     class FUIDocumentEditorTool : public FAssetEditorTool
@@ -46,23 +46,33 @@ namespace Lumina
 
         // The text is bulk data, so a whole snapshot per edit would cost more than the undo is worth.
         bool WantsAutomaticAssetUndo() override { return false; }
+        FCodeEditor* GetEditedText() override { return &CodeEditor; }
 
     private:
 
         enum class EBgMode : uint8 { Checker, Solid, Transparent };
 
-        // Filled boxes for every slot bury a real document, so the default draws context slots as thin outlines.
-        enum class EOverlayDetail : uint8 { All, Assigned, SelectionOnly };
-
-        struct FCompSlot
+        // An element, by where it was written, since the elements themselves are made again with every change.
+        struct FPlace
         {
-            FString Id;
-            FString Tag;
-            ImVec2  OffsetPx{0.0f, 0.0f};
-            ImVec2  SizePx{0.0f, 0.0f};
-            int32   Depth = 0;
-            int32   ChildCount = 0;
-            FString AssignedSrc;
+            FName Path;
+            int32 From = -1;
+            // Which of the elements written there it is, when a loop repeats them.
+            int32 Repeat = 0;
+        };
+
+        // Made once nothing looks at the preview any more, since that is loaded again for it.
+        struct FNextChange
+        {
+            RmlEditing::FChange Change;
+            // Where the element to choose afterwards starts.
+            size_t              ChosenAfter = 0;
+        };
+
+        struct FUnwrittenEdit
+        {
+            size_t           Tag = 0;
+            FUIInspectorEdit Edit;
         };
 
         void LoadFromDisk();
@@ -70,7 +80,10 @@ namespace Lumina
 
         // A deliberate action passes bAlwaysReport, so acting on the file always answers; the debounced auto reload does not.
         void ReloadDocument(bool bAlwaysReport = false);
-        void ReportReloadDiagnostics(bool bLoaded, const TVector<FUIDiagnostic>& Diagnostics, bool bAlwaysReport);
+        void ReportReload(bool bLoaded) const;
+        void NoteProblem(FUIDiagnostic Problem);
+        // Pages next to a sheet that link it, which show it better than a sample can.
+        void FindPagesUsingSheet();
 
         // Width and Height are the visible canvas in screen pixels, and the texture is padded up from them.
         void EnsurePreviewTarget(uint32 Width, uint32 Height);
@@ -81,6 +94,7 @@ namespace Lumina
         void PullSettings();
 
         void DrawPreviewToolbar();
+        void DrawPreviewViewPopup();
         void DrawPreviewCanvas();
         void DrawEditorToolbar();
         void DrawEditorStatusBar();
@@ -88,21 +102,23 @@ namespace Lumina
         void DrawFormatPopup();
         void DrawHelpPopup();
         void DrawGotoLinePopup();
+        void DrawProblemsPanel();
         void HandleEditorShortcuts();
         void InsertSnippet(const char* Snippet);
 
-        // Pulls the live DOM's slots, then stamps the assignments parsed from the buffer onto them.
-        void RefreshCompositionSlots();
-        const FCompSlot* FindSlot(const FString& Id) const;
-        void DrawSlotOverlays(const ImVec2& CanvasMin, float ScalePx);
-
-        // False for .rcss, which has no DOM, so the panels explain that rather than showing an empty tree.
-        bool HasElementTree() const { return !bIsStylesheet; }
-
-        void DrawHierarchyPanel();
-        void RebuildHierarchyTree(FTreeListView& Tree);
-        void DrawInspectorPanel();
-        void RevealSelectionInCode();
+        // The code and the preview each follow what is chosen in the other.
+        void FollowSelection();
+        void RestoreSelection(const std::string& TextBefore);
+        void Choose(const FPlace& Place);
+        // Changes from the details panel wait here until the field they were typed in is done.
+        void WriteEdits();
+        void ApplyChange(const RmlEditing::FChange& Change);
+        void DrawElementMenu(const FUIElement& Element);
+        void ShowInCode(const FUIElement& Element);
+        // Whether the preview shows the text as it is now, so that places in one are places in the other.
+        bool IsInSync() const { return CodeEditor.GetVersion() == ShownVersion; }
+        // A page this file is not, when a sheet is shown on one.
+        FStringView GetShownPath() const { return ShownPage.IsEmpty() ? VirtualPath.View() : ShownPage.View(); }
 
         // Rebuilds the preview's stand-in data models from the C# types the document names, before it reloads.
         void RefreshDesignModels(const std::string& Body);
@@ -110,12 +126,15 @@ namespace Lumina
         // Unbinds and drops the preview's class instances, which the page would keep reading.
         void ReleaseDesignObjects();
 
-        void ApplyBindingMarkers();
+        void MarkProblems();
         void ConfigureAutoComplete();
         void GatherBindingCompletions(const FCodeCompletionRequest& Request, TVector<FCodeCompletionItem>& Out);
         void DrawDataPanel();
         void DrawModelSection(int32 ModelIndex);
-        void DrawElementBindings();
+        // Switches on whatever a condition waits for and names every empty text.
+        void FillInDesignValues();
+        void LoadDesignValues();
+        void SaveDesignValues();
         void PollDesignActivity();
 
         FString                             VirtualPath;
@@ -133,39 +152,31 @@ namespace Lumina
         int32                               GotoLineBuffer = 1;
         bool                                bRequestOpenGoto = false;
 
-        // A repeat of the same outcome stays quiet, and starting clean lets a document broken from the start still report.
-        FString                             LastReloadDiagnosticSignature;
-        bool                                bLastReloadWasClean = true;
-
         FDirectoryWatcher                   FileWatcher;
         TAtomic<bool>                       bExternalChangePending{false};
+        // Another page in the folder, which this one may take its frame from.
+        TAtomic<bool>                       bNeighborChanged{false};
         FDelegateHandle                     FileRenamedHandle;
         FDelegateHandle                     SettingsSavedHandle;
         FDelegateHandle                     ScriptsWillReloadHandle;
         bool                                bScriptsReloaded = false;
 
-        TVector<FCompSlot>                  CompSlots;
-        FString                             SelectedSlotId;
-        FString                             SelectedTag;
+        FUIInspector                        Inspector;
+        // Clicks on the preview choose elements instead of pressing them.
+        bool                                bSelecting = true;
+        FPlace                              Chosen;
+        uint64                              SeenElement = 0;
+        FCodePosition                       SeenCaret;
+        uint64                              ShownVersion = 0;
+        // What the preview was last given, which every place on it counts from.
+        std::string                         ShownText;
+        TVector<FUnwrittenEdit>             UnwrittenEdits;
+        TOptional<FNextChange>              NextChange;
+        TVector<FUIDiagnostic>              Problems;
 
-        // The selection's open tag, so an element without an id is still addressable.
-        size_t                              SelectedOpenLt = ~size_t(0);
-
-        // The producers write Pending each frame, which Update promotes, since the hierarchy publishes hover a frame early.
-        FString                             HoveredSlotId;
-        FString                             PendingHoveredSlotId;
-        bool                                bShowSlotOverlays = true;
-        EOverlayDetail                      OverlayDetail = EOverlayDetail::Assigned;
-        char                                HierarchySearch[64] = {};
-
-        FTreeListView                       HierarchyTree;
-        FTreeListViewContext                HierarchyContext;
-        bool                                bHierarchyDirty = true;
-
-        // Keyed on the buffer version, so the text is copied only when it changed.
-        std::string                         CompAssignText;
-        uint64                              CompAssignVersion = ~0ull;
-        bool                                bCompAssignDirty = true;
+        // For a sheet, the page it is shown on, or nothing for a sample of common elements.
+        FString                             ShownPage;
+        TVector<FString>                    PagesUsingSheet;
 
         RmlBinding::FDocumentBindings       Bindings;
         TVector<FUIDesignModel>             DesignModels;
@@ -174,13 +185,14 @@ namespace Lumina
         // Per design model, the transient instance of its class and the object model binding it, both null when inferred.
         TVector<TStrongObjectPtr<CObject>>  DesignObjects;
         TVector<TSharedPtr<FUIObjectModel>> DesignObjectModels;
-        TVector<RmlBinding::FProblem>       BindingProblems;
         TVector<FUIModelInfo>               AvailableModels;
 
-        // Values typed into the Data panel, keyed "Model.Member", which survive the reload every edit causes.
+        // Values typed into the Data panel, keyed "Model.Member", which the project keeps for the next time.
         THashMap<FString, FString>          DesignOverrides;
         THashMap<FString, int32>            DesignRowCounts;
         bool                                bDesignReloadPending = false;
+        bool                                bDesignValuesUnsaved = false;
+        char                                DesignFilter[64] = {};
 
         // Commands the preview fired, newest last, since an editor preview has no script to run them.
         TVector<FString>                    FiredCommands;

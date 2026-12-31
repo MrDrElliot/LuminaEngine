@@ -177,7 +177,7 @@ namespace Lumina
         if (!bWarned)
         {
             bWarned = true;
-            Element.Context.Problems.Add({ true, Format("{} in {} belongs to '{}', which is not on the page", Element.Describe(), Element.Document->Path, For) });
+            Element.Report(true, Format("{} in {} belongs to '{}', which is not on the page", Element.Describe(), Element.Document->Path, For));
         }
         return nullptr;
     }

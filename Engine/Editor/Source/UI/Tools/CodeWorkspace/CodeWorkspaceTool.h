@@ -127,6 +127,7 @@ namespace Lumina
 
         FDocument* FindDocument(FStringView VirtualPath);
         FDocument* ActiveDocument();
+        FCodeEditor* GetEditedText() override;
         FDocument* CreateDocument(FStringView VirtualPath);
         void LoadDocument(FDocument& Document);
         bool SaveDocument(FDocument& Document);

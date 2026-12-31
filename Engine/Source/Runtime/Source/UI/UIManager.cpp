@@ -150,8 +150,9 @@ namespace Lumina
                 const float FontHeight = Font ? Font->Ascent + Font->Descent : 0.0f;
                 if (Font && Owner->Style.Font.LineHeight < FontHeight * kLeastOfFont && Warnings++ < kMostWarnings)
                 {
-                    Out.Add({ false, Format("{}: '{}' has a {:.0f}px line-height but its font is {:.0f}px tall, so the text spills out of its box. Raise line-height or lower font-size.",
-                        Document.Path, Owner->Describe(), Owner->Style.Font.LineHeight, FontHeight) });
+                    const FUISource& Source = Owner->FindWritten().Written;
+                    Out.Add({ .Message = Format("{}: '{}' has a {:.0f}px line-height but its font is {:.0f}px tall, so the text spills out of its box. Raise line-height or lower font-size.",
+                        Document.Path, Owner->Describe(), Owner->Style.Font.LineHeight, FontHeight), .Path = Source.Path, .Line = Source.Line });
                 }
             });
         }
@@ -276,8 +277,10 @@ namespace Lumina
                 KnownProblems.RemoveAt(0);
             }
             Known = &KnownProblems.AddGetRef({ .bError = Problem.bError, .Message = Problem.Message });
+            Known->Path = Problem.Path;
         }
         ++Known->Times;
+        Known->Line = Problem.Line;
         Known->LastTime = PlatformTime::Seconds();
         return *Known;
     }
@@ -511,6 +514,10 @@ namespace Lumina
         }
         if (Context.Problems.Num() > 0)
         {
+            if (Screen.bMadeUpData)
+            {
+                Context.Problems.RemoveAll([](const FUIDiagnostic& Problem) { return Problem.bAboutData; });
+            }
             Report(Context.Problems);
         }
         const bool bRecords = Renderer && Context.Generation != Screen.RecordedGeneration;

@@ -52,93 +52,6 @@ namespace Lumina::RmlBinding
             TVector<size_t> Newlines;
         };
 
-        struct FRawAttribute
-        {
-            std::string_view Name;
-            std::string_view Value;
-            size_t           ValueOffset = 0;
-        };
-
-        // Reads the attributes of the tag whose name ends at Cursor, stopping on the closing '>'.
-        size_t ParseAttributes(std::string_view Text, size_t Cursor, TVector<FRawAttribute>& Out, bool& bSelfClosing)
-        {
-            bSelfClosing = false;
-            while (Cursor < Text.size())
-            {
-                const char Character = Text[Cursor];
-                if (Character == '>')
-                {
-                    return Cursor + 1;
-                }
-                if (Character == '/' && Cursor + 1 < Text.size() && Text[Cursor + 1] == '>')
-                {
-                    bSelfClosing = true;
-                    return Cursor + 2;
-                }
-                if (std::isspace(static_cast<unsigned char>(Character)))
-                {
-                    ++Cursor;
-                    continue;
-                }
-
-                const size_t NameStart = Cursor;
-                while (Cursor < Text.size() && !std::isspace(static_cast<unsigned char>(Text[Cursor])) && Text[Cursor] != '='
-                    && Text[Cursor] != '>' && Text[Cursor] != '/')
-                {
-                    ++Cursor;
-                }
-                FRawAttribute Attribute;
-                Attribute.Name = Text.substr(NameStart, Cursor - NameStart);
-
-                while (Cursor < Text.size() && std::isspace(static_cast<unsigned char>(Text[Cursor])))
-                {
-                    ++Cursor;
-                }
-                if (Cursor < Text.size() && Text[Cursor] == '=')
-                {
-                    ++Cursor;
-                    while (Cursor < Text.size() && std::isspace(static_cast<unsigned char>(Text[Cursor])))
-                    {
-                        ++Cursor;
-                    }
-                    if (Cursor < Text.size() && (Text[Cursor] == '"' || Text[Cursor] == '\''))
-                    {
-                        const char Quote = Text[Cursor++];
-                        const size_t ValueStart = Cursor;
-                        while (Cursor < Text.size() && Text[Cursor] != Quote)
-                        {
-                            ++Cursor;
-                        }
-                        Attribute.Value = Text.substr(ValueStart, Cursor - ValueStart);
-                        Attribute.ValueOffset = ValueStart;
-                        if (Cursor < Text.size())
-                        {
-                            ++Cursor;
-                        }
-                    }
-                    else
-                    {
-                        const size_t ValueStart = Cursor;
-                        while (Cursor < Text.size() && !std::isspace(static_cast<unsigned char>(Text[Cursor])) && Text[Cursor] != '>')
-                        {
-                            ++Cursor;
-                        }
-                        Attribute.Value = Text.substr(ValueStart, Cursor - ValueStart);
-                        Attribute.ValueOffset = ValueStart;
-                    }
-                }
-                if (!Attribute.Name.empty())
-                {
-                    Out.Add(Attribute);
-                }
-                else
-                {
-                    ++Cursor;
-                }
-            }
-            return Cursor;
-        }
-
         bool IsVoidTag(std::string_view Tag)
         {
             return Tag == "br" || Tag == "img" || Tag == "input" || Tag == "hr" || Tag == "meta" || Tag == "link" || Tag == "col";
@@ -318,12 +231,13 @@ namespace Lumina::RmlBinding
 
             Source = Trim(Source);
             const size_t Dot = Source.find('.');
-            Scope.List = ToFString(Dot == std::string_view::npos ? Source : Source.substr(0, Dot));
+            Scope.List = ToFString(Source);
             Out.ForScopes.Add(Scope);
 
             FBindingRef Ref;
             Ref.Model = Model;
-            Ref.Name = Scope.List;
+            Ref.Name = ToFString(Source.substr(0, Dot));
+            Ref.Member = Dot == std::string_view::npos ? FString() : ToFString(Source.substr(Dot + 1));
             Ref.Kind = ERefKind::ListSource;
             Ref.Line = Line;
             Out.Refs.Add(Ref);
@@ -333,6 +247,7 @@ namespace Lumina::RmlBinding
         {
             std::string_view Tag;
             FString          Model;
+            int32            Loop = -1;
         };
 
         FString CurrentModel(const TVector<FOpenElement>& Stack)
@@ -345,6 +260,34 @@ namespace Lumina::RmlBinding
                 }
             }
             return FString();
+        }
+
+        // Ties the names read since First to the innermost loop around them that has a name like that.
+        void FindLoops(FDocumentBindings& Bindings, int32 First, const TVector<FOpenElement>& Stack, int32 Own = -1)
+        {
+            for (int32 Index = First; Index < Bindings.Refs.Num(); ++Index)
+            {
+                FBindingRef& Ref = Bindings.Refs[Index];
+                const auto Names = [&](int32 Loop) { return Loop >= 0 && (Bindings.ForScopes[Loop].Alias == Ref.Name || Bindings.ForScopes[Loop].IndexAlias == Ref.Name); };
+                Ref.Loop = Ref.Kind != ERefKind::Command && Names(Own) ? Own : -1;
+                for (int32 Depth = Stack.Num() - 1; Depth >= 0 && Ref.Loop < 0 && Ref.Kind != ERefKind::Command; --Depth)
+                {
+                    Ref.Loop = Names(Stack[Depth].Loop) ? Stack[Depth].Loop : -1;
+                }
+            }
+        }
+
+        FEnclosing EnclosingOf(const TVector<FOpenElement>& Stack, const FDocumentBindings& Bindings)
+        {
+            FEnclosing Out{ CurrentModel(Stack), {} };
+            for (const FOpenElement& Element : Stack)
+            {
+                if (Element.Loop >= 0)
+                {
+                    Out.Loops.Add(Bindings.ForScopes[Element.Loop]);
+                }
+            }
+            return Out;
         }
 
         template<typename T>
@@ -362,29 +305,87 @@ namespace Lumina::RmlBinding
     }
 
 
-    bool FDocumentBindings::IsAlias(FStringView Model, FStringView Name) const
+    size_t ParseAttributes(std::string_view Text, size_t Cursor, TVector<FRawAttribute>& Out, bool& bSelfClosing)
     {
-        return FindAlias(Model, Name) != nullptr;
-    }
-
-    const FForScope* FDocumentBindings::FindAlias(FStringView Model, FStringView Name) const
-    {
-        for (const FForScope& Scope : ForScopes)
+        bSelfClosing = false;
+        while (Cursor < Text.size())
         {
-            if (FStringView(*Scope.Model, Scope.Model.Len()) != Model)
+            const char Character = Text[Cursor];
+            if (Character == '>')
             {
+                return Cursor + 1;
+            }
+            if (Character == '/' && Cursor + 1 < Text.size() && Text[Cursor + 1] == '>')
+            {
+                bSelfClosing = true;
+                return Cursor + 2;
+            }
+            if (std::isspace(static_cast<unsigned char>(Character)))
+            {
+                ++Cursor;
                 continue;
             }
-            if (FStringView(*Scope.Alias, Scope.Alias.Len()) == Name || FStringView(*Scope.IndexAlias, Scope.IndexAlias.Len()) == Name)
+
+            const size_t NameStart = Cursor;
+            while (Cursor < Text.size() && !std::isspace(static_cast<unsigned char>(Text[Cursor])) && Text[Cursor] != '='
+                && Text[Cursor] != '>' && Text[Cursor] != '/')
             {
-                return &Scope;
+                ++Cursor;
+            }
+            FRawAttribute Attribute;
+            Attribute.Name = Text.substr(NameStart, Cursor - NameStart);
+
+            while (Cursor < Text.size() && std::isspace(static_cast<unsigned char>(Text[Cursor])))
+            {
+                ++Cursor;
+            }
+            if (Cursor < Text.size() && Text[Cursor] == '=')
+            {
+                ++Cursor;
+                while (Cursor < Text.size() && std::isspace(static_cast<unsigned char>(Text[Cursor])))
+                {
+                    ++Cursor;
+                }
+                if (Cursor < Text.size() && (Text[Cursor] == '"' || Text[Cursor] == '\''))
+                {
+                    const char Quote = Text[Cursor++];
+                    const size_t ValueStart = Cursor;
+                    while (Cursor < Text.size() && Text[Cursor] != Quote)
+                    {
+                        ++Cursor;
+                    }
+                    Attribute.Value = Text.substr(ValueStart, Cursor - ValueStart);
+                    Attribute.ValueOffset = ValueStart;
+                    if (Cursor < Text.size())
+                    {
+                        ++Cursor;
+                    }
+                }
+                else
+                {
+                    const size_t ValueStart = Cursor;
+                    while (Cursor < Text.size() && !std::isspace(static_cast<unsigned char>(Text[Cursor])) && Text[Cursor] != '>')
+                    {
+                        ++Cursor;
+                    }
+                    Attribute.Value = Text.substr(ValueStart, Cursor - ValueStart);
+                    Attribute.ValueOffset = ValueStart;
+                }
+            }
+            if (!Attribute.Name.empty())
+            {
+                Out.Add(Attribute);
+            }
+            else
+            {
+                ++Cursor;
             }
         }
-        return nullptr;
+        return Cursor;
     }
 
-    // Scans bindings up to StopAt and returns the data-model in scope there.
-    static FString ScanUntil(std::string_view Text, size_t StopAt, FDocumentBindings& Out)
+    // Scans bindings up to StopAt and returns what is around it.
+    static FEnclosing ScanUntil(std::string_view Text, size_t StopAt, FDocumentBindings& Out)
     {
         Out = FDocumentBindings();
         const Scanning::FLineIndex Lines(Text);
@@ -435,13 +436,13 @@ namespace Lumina::RmlBinding
                 }
                 const std::string_view Tag = Text.substr(Cursor + 1, NameEnd - Cursor - 1);
 
-                TVector<Scanning::FRawAttribute> Attributes;
+                TVector<FRawAttribute> Attributes;
                 bool bSelfClosing = false;
-                Cursor = Scanning::ParseAttributes(Text, NameEnd, Attributes, bSelfClosing);
+                Cursor = ParseAttributes(Text, NameEnd, Attributes, bSelfClosing);
 
                 Scanning::FOpenElement Element;
                 Element.Tag = Tag;
-                for (const Scanning::FRawAttribute& Attribute : Attributes)
+                for (const FRawAttribute& Attribute : Attributes)
                 {
                     if (Attribute.Name == "data-model")
                     {
@@ -452,22 +453,28 @@ namespace Lumina::RmlBinding
                 }
 
                 const FString Model = Element.Model.IsEmpty() ? Scanning::CurrentModel(Stack) : Element.Model;
+                const int32 FirstRef = Out.Refs.Num();
+                if (const FRawAttribute* Loop = Algo::FindIf(Attributes, [](const FRawAttribute& Attribute) { return Attribute.Name == "data-for"; }); Loop != Attributes.end())
+                {
+                    Scanning::ScanForScope(Loop->Value, Lines.LineAt(Loop->ValueOffset), Model, Out);
+                    // The list itself is looked up outside of the loop it makes.
+                    Scanning::FindLoops(Out, FirstRef, Stack);
+                    Element.Loop = Out.ForScopes.Num() - 1;
+                }
                 if (StopAt < Cursor)
                 {
-                    return Model;
+                    Stack.Add(Element);
+                    return Scanning::EnclosingOf(Stack, Out);
                 }
-                for (const Scanning::FRawAttribute& Attribute : Attributes)
+                const int32 FirstInside = Out.Refs.Num();
+                for (const FRawAttribute& Attribute : Attributes)
                 {
-                    if (!Scanning::StartsWith(Attribute.Name, "data-") || Attribute.Name == "data-model" || Scanning::StartsWith(Attribute.Name, "data-alias-"))
+                    if (!Scanning::StartsWith(Attribute.Name, "data-") || Attribute.Name == "data-model" || Attribute.Name == "data-for" || Scanning::StartsWith(Attribute.Name, "data-alias-"))
                     {
                         continue;
                     }
                     const int32 Line = Lines.LineAt(Attribute.ValueOffset);
-                    if (Attribute.Name == "data-for")
-                    {
-                        Scanning::ScanForScope(Attribute.Value, Line, Model, Out);
-                    }
-                    else if (Scanning::StartsWith(Attribute.Name, "data-event-"))
+                    if (Scanning::StartsWith(Attribute.Name, "data-event-"))
                     {
                         Scanning::ScanExpression(Attribute.Value, true, ERefUse::Event, Line, Model, Out.Refs);
                     }
@@ -476,6 +483,8 @@ namespace Lumina::RmlBinding
                         Scanning::ScanExpression(Attribute.Value, false, Scanning::UseOf(Attribute.Name), Line, Model, Out.Refs);
                     }
                 }
+
+                Scanning::FindLoops(Out, FirstInside, Stack, Element.Loop);
 
                 // A stylesheet or script body is not markup, so its braces must not read as {{ }}.
                 if (Tag == "style" || Tag == "script")
@@ -499,6 +508,7 @@ namespace Lumina::RmlBinding
                 TextEnd = Text.size();
             }
             const std::string_view Run = Text.substr(Cursor, TextEnd - Cursor);
+            const int32 FirstRef = Out.Refs.Num();
             size_t Open = Run.find("{{");
             while (Open != std::string_view::npos)
             {
@@ -510,9 +520,10 @@ namespace Lumina::RmlBinding
                 Scanning::ScanExpression(Run.substr(Open + 2, Close - Open - 2), false, ERefUse::Text, Lines.LineAt(Cursor + Open), Scanning::CurrentModel(Stack), Out.Refs);
                 Open = Run.find("{{", Close + 2);
             }
+            Scanning::FindLoops(Out, FirstRef, Stack);
             Cursor = TextEnd;
         }
-        return Scanning::CurrentModel(Stack);
+        return Scanning::EnclosingOf(Stack, Out);
     }
 
     void Scan(std::string_view Text, FDocumentBindings& Out)
@@ -520,7 +531,7 @@ namespace Lumina::RmlBinding
         ScanUntil(Text, std::string_view::npos, Out);
     }
 
-    FString ModelEnclosing(std::string_view Text, size_t Offset)
+    FEnclosing Enclosing(std::string_view Text, size_t Offset)
     {
         FDocumentBindings Ignored;
         return ScanUntil(Text, Offset, Ignored);
@@ -530,11 +541,12 @@ namespace Lumina::RmlBinding
     {
         FUIDesignModel Model;
         Model.Name = ModelName;
-        const FStringView ModelView(*ModelName, ModelName.Len());
 
         for (const FForScope& Scope : Bindings.ForScopes)
         {
-            if (Scope.Model != ModelName || Scanning::ContainsName(Model.Lists, FStringView(*Scope.List, Scope.List.Len())))
+            // A list inside of an item or a struct comes with whatever it is in.
+            const bool bNested = Scope.List.Contains(".");
+            if (bNested || Scope.Model != ModelName || Scanning::ContainsName(Model.Lists, FStringView(*Scope.List, Scope.List.Len())))
             {
                 continue;
             }
@@ -562,7 +574,7 @@ namespace Lumina::RmlBinding
                 continue;
             }
 
-            if (const FForScope* Scope = Bindings.FindAlias(ModelView, Name))
+            if (const FForScope* Scope = Bindings.LoopOf(Ref))
             {
                 if (Ref.Member.IsEmpty())
                 {
@@ -707,13 +719,14 @@ namespace Lumina::RmlBinding
             }
             if (Ref.Kind == ERefKind::ListSource)
             {
-                if (!Scanning::ContainsName(Model->Lists, Name))
+                const bool bInside = Bindings.LoopOf(Ref) || (!Ref.Member.IsEmpty() && Model->HasMember(Name));
+                if (!bInside && !Scanning::ContainsName(Model->Lists, Name))
                 {
                     Add(Ref.Line, "'" + Ref.Name + "' is not a bound collection of " + TypeName + ".", true);
                 }
                 continue;
             }
-            if (const FForScope* Scope = Bindings.FindAlias(FStringView(*Ref.Model, Ref.Model.Len()), Name))
+            if (const FForScope* Scope = Bindings.LoopOf(Ref))
             {
                 if (Ref.Member.IsEmpty() || Ref.Name == Scope->IndexAlias)
                 {
@@ -747,30 +760,6 @@ namespace Lumina::RmlBinding
         }
 
         Algo::StableSort(Out, [](const FProblem& A, const FProblem& B) { return A.Line < B.Line; });
-    }
-
-    void ReadDataAttributes(std::string_view Text, size_t OpenLt, TVector<FAttribute>& Out)
-    {
-        Out.Reset();
-        if (OpenLt >= Text.size() || Text[OpenLt] != '<')
-        {
-            return;
-        }
-        size_t NameEnd = OpenLt + 1;
-        while (NameEnd < Text.size() && (StringUtils::IsIdentifierChar(Text[NameEnd]) || Text[NameEnd] == '-'))
-        {
-            ++NameEnd;
-        }
-        TVector<Scanning::FRawAttribute> Attributes;
-        bool bSelfClosing = false;
-        Scanning::ParseAttributes(Text, NameEnd, Attributes, bSelfClosing);
-        for (const Scanning::FRawAttribute& Attribute : Attributes)
-        {
-            if (Scanning::StartsWith(Attribute.Name, "data-"))
-            {
-                Out.Emplace(Scanning::ToFString(Attribute.Name), Scanning::ToFString(Attribute.Value));
-            }
-        }
     }
 
     FCompletionContext ClassifyCompletion(std::string_view Prefix)

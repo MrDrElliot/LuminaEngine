@@ -71,9 +71,10 @@ namespace Lumina
             TVector<FUIPropertyDecl> Before;
             TVector<FUIPropertyDecl> After;
             TVector<FUIDiagnostic> Ignored;
-            const FName File = Document ? Document->Path : FName();
-            FUIStyleSheet::ParseInline(Old, File, Before, Ignored);
-            FUIStyleSheet::ParseInline(Value, File, After, Context.Problems);
+            const FName File = Written.Path.IsNone() && Document ? Document->Path : Written.Path;
+            const int32 Line = Math::Max(1, Written.Line);
+            FUIStyleSheet::ParseInline(Old, File, Line, Before, Ignored);
+            FUIStyleSheet::ParseInline(Value, File, Line, After, Context.Problems);
             for (const FUIPropertyDecl& Decl : Before)
             {
                 if (!After.ContainsByPredicate([&](const FUIPropertyDecl& Other) { return Other.SetsSame(Decl); }))
@@ -228,6 +229,22 @@ namespace Lumina
             Out.Append(Format(".{}", Spell(Class, Attribute(Names.Class))));
         }
         return Out;
+    }
+
+    const FUIElement& FUIElement::FindWritten() const
+    {
+        const FUIElement* Found = this;
+        while (Found->Written.From < 0 && Found->Parent)
+        {
+            Found = Found->Parent;
+        }
+        return *Found;
+    }
+
+    void FUIElement::Report(bool bError, FString Message, bool bAboutData) const
+    {
+        const FUISource& Source = FindWritten().Written;
+        Context.Problems.Add({ .bError = bError, .Message = Move(Message), .Path = Source.Path, .Line = Source.Line, .bAboutData = bAboutData });
     }
 
     FString FUIElement::ReadProperty(FStringView Name) const
