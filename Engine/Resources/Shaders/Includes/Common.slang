@@ -1206,6 +1206,7 @@ static const float kProbeShapeBox    = 0.0;
 static const float kProbeShapeSphere = 1.0;
 
 static const uint WIDGET_FLAG_BILLBOARD = 1u;
+static const uint WIDGET_FLAG_FOG       = 2u;
 
 // Hot per-light data sized to one 64 B cache line, with cold shadow data in FLightShadowData.
 struct FLight

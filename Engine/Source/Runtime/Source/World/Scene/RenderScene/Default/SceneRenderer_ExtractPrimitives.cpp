@@ -67,7 +67,7 @@ namespace Lumina
             Inst.Transform    = WorldMatrix;
             Inst.WorldSize    = WidgetComponent.WorldSize;
             Inst.TextureIndex = (uint32)Runtime.ResourceID;
-            Inst.Flags        = WidgetComponent.bBillboard ? WIDGET_FLAG_BILLBOARD : 0u;
+            Inst.Flags        = (WidgetComponent.bBillboard ? WIDGET_FLAG_BILLBOARD : 0u) | (WidgetComponent.bReceivesFog ? WIDGET_FLAG_FOG : 0u);
             Inst.ColorPack    = PackColor(WidgetComponent.Tint);
             Inst.EntityID     = Entity.Value;
             Inst.Pad0         = 0u;

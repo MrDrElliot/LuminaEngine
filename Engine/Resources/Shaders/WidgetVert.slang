@@ -29,6 +29,8 @@ struct VertexOutput
     nointerpolation float4 Tint          : TINT;
     nointerpolation uint TextureIndex    : TEXTURE_INDEX;
     nointerpolation uint EntityID        : ENTITY_ID;
+    nointerpolation uint Flags           : WIDGET_FLAGS;
+    float3 ViewPos                       : VIEW_POSITION;
     float4 Position                      : SV_Position;
 };
 
@@ -62,6 +64,8 @@ VertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint InstanceIndex
     Output.Tint         = Widget.Tint;
     Output.TextureIndex = Widget.TextureIndex;
     Output.EntityID     = Widget.EntityID;
-    Output.Position     = mul(GetCameraProjection(), mul(GetCameraView(), float4(WorldPos, 1.0)));
+    Output.Flags        = Widget.Flags;
+    Output.ViewPos      = mul(GetCameraView(), float4(WorldPos, 1.0)).xyz;
+    Output.Position     = mul(GetCameraProjection(), float4(Output.ViewPos, 1.0));
     return Output;
 }

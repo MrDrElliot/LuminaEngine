@@ -805,7 +805,7 @@ namespace Lumina
         FMatrix4        Transform;      // entity world matrix
         FVector2        WorldSize;      // quad size in world units
         uint32          TextureIndex;   // bindless ResourceID of the widget RT
-        uint32          Flags;          // bit0 = billboard (face camera)
+        uint32          Flags;          // WIDGET_FLAG_ bits
         uint32          ColorPack;      // tint, PackColor()
         uint32          EntityID;
         uint32          Pad0;
@@ -813,6 +813,7 @@ namespace Lumina
     };
 
     static constexpr uint32 WIDGET_FLAG_BILLBOARD = 1u << 0;
+    static constexpr uint32 WIDGET_FLAG_FOG       = 1u << 1;
 
     struct alignas(16) FGPUGlyph
     {

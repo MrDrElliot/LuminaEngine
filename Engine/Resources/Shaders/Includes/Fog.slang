@@ -361,8 +361,8 @@ float4 Fog_EvaluateAtPoint(float3 CamPos, float3 RayDir, float ViewDist, float Z
     return float4(InScatter, 1.0 - Clamped);
 }
 
-// Fog between the camera and a view-space point, for surfaces the fullscreen composite cannot reach.
-float4 Fog_EvaluateForTranslucent(float3 ViewPos, float2 PixelPos)
+// Fog between the camera and a view-space point seen at ScreenUV, for surfaces the fullscreen composite cannot reach.
+float4 Fog_EvaluateAtViewPos(float3 ViewPos, float2 ScreenUV)
 {
     float3 CamPos   = GetCameraPosition();
     float3 WorldPos = mul(GetInverseCameraView(), float4(ViewPos, 1.0)).xyz;
@@ -376,9 +376,13 @@ float4 Fog_EvaluateForTranslucent(float3 ViewPos, float2 PixelPos)
     float  ViewDist = max(ViewPos.z, Scene().FogNearPlane);
     float3 RayDir   = Delta / Len;
     float  ZPerT    = max(ViewDist / Len, 1e-4);
-    float2 ScreenUV = PixelPos / float2(Scene().ScreenSize.xy);
 
     return Fog_EvaluateAtPoint(CamPos, RayDir, ViewDist, ZPerT, ScreenUV);
+}
+
+float4 Fog_EvaluateForTranslucent(float3 ViewPos, float2 PixelPos)
+{
+    return Fog_EvaluateAtViewPos(ViewPos, PixelPos / float2(Scene().ScreenSize.xy));
 }
 
 // The same for a pixel known only by its linear view depth, as screen-facing sprites are.

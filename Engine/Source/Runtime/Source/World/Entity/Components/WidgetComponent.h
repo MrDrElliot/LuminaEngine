@@ -74,6 +74,10 @@ namespace Lumina
         PROPERTY(Editable, Color, Category = "Widget")
         FVector4 Tint = FVector4(1.0f);
 
+        // Fades the page into fog with everything around it. Off for a page that has to be read from anywhere.
+        PROPERTY(Editable, Category = "Rendering")
+        bool bReceivesFog = true;
+
         // Drawn by any camera whose CullMask shares one of these layers.
         PROPERTY(Editable, Category = "Rendering")
         SRenderLayerMask RenderLayers;
