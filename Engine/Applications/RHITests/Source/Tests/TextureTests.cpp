@@ -257,10 +257,10 @@ namespace Lumina::RHITests
 
     namespace
     {
-        constexpr float  kRed[4]     = { 1.0f, 0.0f, 0.0f, 1.0f };
-        constexpr float  kGreen[4]   = { 0.0f, 1.0f, 0.0f, 1.0f };
-        constexpr uint32 kRedTexel   = 0xFF0000FFu;
-        constexpr uint32 kGreenTexel = 0xFF00FF00u;
+        constexpr float  kClearRed[4]   = { 1.0f, 0.0f, 0.0f, 1.0f };
+        constexpr float  kClearGreen[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        constexpr uint32 kRedTexel      = 0xFF0000FFu;
+        constexpr uint32 kGreenTexel    = 0xFF00FF00u;
 
         // Clears the whole texture and returns its last texel, which an image bound past its memory would lose.
         uint32 ClearAndReadLast(FTestContext& Ctx, RHI::FTextureH Texture, const float (&Color)[4])
@@ -307,14 +307,14 @@ namespace Lumina::RHITests
 
         for (int32 Turn = 0; Turn < 3; ++Turn)
         {
-            RHI_CHECK_EQ(ClearAndReadLast(Ctx, Owner, kRed), kRedTexel);
-            RHI_CHECK_EQ(ClearAndReadLast(Ctx, Borrower, kGreen), kGreenTexel);
+            RHI_CHECK_EQ(ClearAndReadLast(Ctx, Owner, kClearRed), kRedTexel);
+            RHI_CHECK_EQ(ClearAndReadLast(Ctx, Borrower, kClearGreen), kGreenTexel);
         }
 
         // One that cannot fit still works, in memory of its own.
         const RHI::FTextureH Larger = RHI::CreateTexture(MakeSampledDesc(kOwnerSize * 2, EFormat::RGBA8_UNORM, Usage), Owner);
-        RHI_CHECK_EQ(ClearAndReadLast(Ctx, Larger, kRed), kRedTexel);
-        RHI_CHECK_EQ(ClearAndReadLast(Ctx, Smaller, kGreen), kGreenTexel);
+        RHI_CHECK_EQ(ClearAndReadLast(Ctx, Larger, kClearRed), kRedTexel);
+        RHI_CHECK_EQ(ClearAndReadLast(Ctx, Smaller, kClearGreen), kGreenTexel);
 
         RHI::Retire(Borrower);
         RHI::Retire(Larger);
