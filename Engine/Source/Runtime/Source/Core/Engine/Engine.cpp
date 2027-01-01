@@ -544,6 +544,18 @@ namespace Lumina
         }
     }
 
+    float FEngine::GetDisplayRefreshRate()
+    {
+        const double Now = PlatformTime::Seconds();
+        if (RefreshCheckTime < 0.0 || Now - RefreshCheckTime > 1.0)
+        {
+            RefreshCheckTime = Now;
+            const FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
+            DisplayRefreshRate = Window != nullptr ? Window->GetRefreshRate() : 0.0f;
+        }
+        return DisplayRefreshRate;
+    }
+
     // FIFO shows each frame on a refresh boundary however unevenly the loop runs, so time advances by whole intervals.
     void FEngine::PaceDeltaToDisplay(double Now)
     {
@@ -554,14 +566,8 @@ namespace Lumina
             return;
         }
 
-        if (RefreshCheckTime < 0.0 || Now - RefreshCheckTime > 1.0)
-        {
-            RefreshCheckTime = Now;
-            const FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
-            const float Hz = Window != nullptr ? Window->GetRefreshRate() : 0.0f;
-            RefreshInterval = Hz > 1.0f ? 1.0 / (double)Hz : 0.0;
-        }
-
+        const float  Hz = GetDisplayRefreshRate();
+        const double RefreshInterval = Hz > 1.0f ? 1.0 / (double)Hz : 0.0;
         const double Raw = UpdateContext.DeltaTime;
         if (RefreshInterval <= 0.0 || Raw <= 0.0)
         {

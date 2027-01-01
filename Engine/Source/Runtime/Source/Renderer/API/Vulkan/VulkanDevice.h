@@ -85,6 +85,8 @@ namespace Lumina::RHI
         // Invalid for a swapchain image, whose memory the presentation engine owns.
         Vulkan::FMemoryAllocation Memory;
         FTextureDesc Desc;
+        // Bound into another texture's memory, so only the image itself is this one's to destroy.
+        bool bBorrowsMemory = false;
 
 #if USING(WITH_EDITOR)
         // A tripwire for a destroy that skipped unbind, since the heap's SampledOwners is the authority.
@@ -249,6 +251,22 @@ namespace Lumina::RHI
         operator VkCommandBuffer() const { return CommandBuffer; }
     };
 
+    // Brackets every submit with two timestamps, so the GPU's busy time is known without the profiler.
+    struct FFrameTimer
+    {
+        static constexpr uint32 kMaxSubmits = 64;
+
+        struct FSlot
+        {
+            VkQueryPool     Pool = VK_NULL_HANDLE;
+            TAtomic<uint32> Claimed{0};
+        };
+
+        FSlot         Slots[kFramesInFlight];
+        TAtomic<bool> bEnabled{false};
+        float         LastMs = 0.0f;
+    };
+
     struct FDeviceImpl
     {
         VkInstance                      Instance = VK_NULL_HANDLE;
@@ -392,6 +410,7 @@ namespace Lumina::RHI
         TArray<TVector<FCmdListH>, 3>   FreeCommandLists;
 
         TAtomic<uint32>                 OpenCommandLists[3] = {};
+        FFrameTimer                     FrameTimer;
 
         TVector<FTextureH>              UninitializedTextures;
         // Published under InitMutex, so Submit can skip the lock when no image is waiting.
@@ -547,6 +566,18 @@ namespace Lumina::RHI
 
     // Tracy's GPU zones, all three doing nothing in a build without Tracy.
     void CreateGPUZoneContexts();
+
+    struct FSubmitTiming
+    {
+        // Runs ahead of the submit's own lists, or null when this submit is not timed.
+        VkCommandBuffer Begin    = VK_NULL_HANDLE;
+        VkQueryPool     Pool     = VK_NULL_HANDLE;
+        uint32          EndQuery = 0;
+    };
+    FSubmitTiming BeginSubmitTiming(EQueueType Queue);
+    // Reads the slot's frame back and arms it again, once nothing recorded into it is still running.
+    void ResolveFrameTiming(uint32 Slot);
+    void DestroyFrameTimer();
     void DestroyGPUZoneContexts();
     // Records the read back of finished zones into Cmd, for a queue that owns its context.
     void CollectGPUZones(EQueueType Queue, VkCommandBuffer Cmd);

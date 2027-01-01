@@ -897,6 +897,7 @@ namespace Lumina
             DBufferC,
             DBufferD,
             AdaptedLuminance,
+            BloomChain,
             FroxelScatter,
             // Last frame's scatter volume, swapped with FroxelScatter each frame the fog accumulates.
             FroxelScatterHistory,
@@ -952,6 +953,10 @@ namespace Lumina
             FSceneImage                                     Output;
             // The render resolution, which every scene pass and ScreenSize use.
             FUIntVector2                                    Size = FUIntVector2(0);
+            // The most Size may be, which the shared memory of every render target is made for.
+            FUIntVector2                                    MaxSize = FUIntVector2(0);
+            // Size follows the GPU's load frame by frame, so the render targets keep an image per size.
+            bool                                            bDynamicSize = false;
             // What Output and every pass after the upscale draw at.
             FUIntVector2                                    DisplaySize = FUIntVector2(0);
             // Resolved each extract, since a plugin can register or drop one between frames.
@@ -972,9 +977,20 @@ namespace Lumina
             bool                                            bEnabled = false;
             bool                                            bReservedForProbeBake = false;
             TArray<FSceneImage, (int)ENamedImage::Num>      Images = {};
+            // Owns the images whose size follows the view, which Images then borrows at the size in use.
+            TArray<FSceneImageSizes, (int)ENamedImage::Num> SizedImages = {};
+            // Shares memory another size has written since, so the next frame opens it with a discard.
+            TArray<bool, (int)ENamedImage::Num>             bImageStale = {};
+            // What the last frame left behind, stretched to the new size before the next one reads it.
+            struct FHistoryCarry
+            {
+                RHI::FTextureH From;
+                RHI::FTextureH To;
+                RHI::EFilter   Filter;
+            };
+            TVector<FHistoryCarry>                          HistoryCarries;
             /// Tick each on-demand image was last needed; only the optional entries are read (see EnsureOptionalViewImages).
             TArray<uint64, (int)ENamedImage::Num>           ImageLastUsedTick = {};
-            FSceneImage                                     BloomChainImage;
             // CloudNoise is per-view, so a renderer-wide flag leaves view two sampling an unbaked volume.
             bool                                            bCloudNoiseBaked = false;
             // The aerosol the transmittance and multiple scattering LUTs were built for, negative while unbuilt.
@@ -984,6 +1000,8 @@ namespace Lumina
             // Picks which texel of each 2x2 block the clouds march this frame, the rest keeping their last march.
             uint32                                          CloudFrame = 0;
             bool                                            bCloudHistoryValid = false;
+            // False while the adapted luminance holds whatever its memory last did.
+            bool                                            bAdaptedLuminanceValid = false;
             FVector2                                        CloudHistoryWindOffset = FVector2(0.0f);
             // Steps the froxel fog's sample jitter, and whether last frame's scatter volume is worth reprojecting.
             uint32                                          FroxelFrame = 0;
@@ -1013,6 +1031,13 @@ namespace Lumina
             // Counts traced frames, which both picks the accumulation pair and steps the trace noise even without a temporal upscaler.
             uint32                                          ScreenSpaceGIFrameIndex = 0;
             bool                                            bScreenSpaceGIAccumValid = false;
+
+            void SwapImages(ENamedImage A, ENamedImage B)
+            {
+                Memory::Swap(Images[(int)A], Images[(int)B]);
+                Memory::Swap(SizedImages[(int)A], SizedImages[(int)B]);
+                Memory::Swap(bImageStale[(int)A], bImageStale[(int)B]);
+            }
         };
 
         void Init() override;
@@ -1106,7 +1131,8 @@ namespace Lumina
 
         // The primary view's render size for its display size, from the screen percentage and the upscaler.
         static Upscaling::FUpscaleRequest GetPrimaryRequest(const FUIntVector2& DisplaySize);
-        static FUIntVector2 ComputeRenderSize(const FUIntVector2& DisplaySize, const IUpscaler* Upscaler);
+        FRenderScaleRange ComputeRenderScales(const FUIntVector2& DisplaySize, const IUpscaler* Upscaler) const;
+        bool WantsDynamicSize() const;
         // The registered upscaler the settings name, else this renderer's own TAA when they name that.
         IUpscaler* SelectUpscaler();
         FBuiltInTemporalAA BuiltInTemporalAA{ *this };
@@ -1181,7 +1207,15 @@ namespace Lumina
 
         // On-demand (~230 MB/view at 1080p); an absent FSceneImage reports id -1, which shaders already test for as 0xFFFFFFFF.
         static bool IsOptionalNamedImage(ENamedImage Image);
-        static bool MakeOptionalImageDesc(ENamedImage Image, const FUIntVector2& Extent, RHI::FTextureDesc& OutDesc);
+        // For every image whose size follows the view's.
+        static bool MakeViewImageDesc(ENamedImage Image, const FUIntVector2& Extent, RHI::FTextureDesc& OutDesc);
+        // Points the slot at the image for the view's render size.
+        static void SelectViewImage(FSceneView& View, ENamedImage Image);
+        static void CarryHistory(FSceneView& View, ENamedImage Written, ENamedImage Spare, RHI::EFilter Filter);
+        // Moves the view to another size within MaxSize, which allocates nothing and keeps every history.
+        void ChangeRenderSize(FSceneView& View, const FUIntVector2& Size);
+        // Recorded before anything else touches the view's images.
+        static void OpenResizedImages(RHI::FCmdListH CL, FSceneView& View);
         void        EnsureOptionalViewImages(FSceneView& View);
         void        ReleaseIdleOptionalImages(FSceneView& View);
 

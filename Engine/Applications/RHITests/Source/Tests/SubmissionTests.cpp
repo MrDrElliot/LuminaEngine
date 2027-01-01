@@ -112,6 +112,40 @@ namespace Lumina::RHITests
         RHI::WaitSemaphore(RHI::GetQueueTimeline(RHI::EQueueType::Transfer), Value);
     }
 
+    RHI_TEST(Submission, FrameTimingFollowsTheWork)
+    {
+        constexpr uint64 kBytes = 64ull << 20;
+        const RHI::FGPUAllocation Buffer = Ctx.Malloc(kBytes, RHI::EMemoryType::GPUOnly, "RHITests.FrameTiming");
+        RHI_REQUIRE(Buffer.Gpu != 0);
+
+        // The time read back belongs to the frame that last used the slot, so the ring goes round once after the work.
+        const auto TimeFrame = [&](int32 Fills)
+        {
+            const RHI::FCmdListH CL = Ctx.OpenCL();
+            for (int32 i = 0; i < Fills; ++i)
+            {
+                RHI::CmdMemset(CL, { Buffer.Gpu, kBytes });
+                RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Transfer);
+            }
+            Ctx.SubmitAndWait(CL);
+            Ctx.PumpFrames(RHI::kFramesInFlight);
+            return RHI::GetFrameGPUMs();
+        };
+
+        RHI_CHECK_EQ(TimeFrame(1), 0.0f);
+        RHI::SetFrameTiming(true);
+        Ctx.PumpFrames(RHI::kFramesInFlight);
+        const float Light = TimeFrame(1);
+        const float Heavy = TimeFrame(16);
+        RHI_CHECK(Light > 0.0f);
+        RHI_CHECK(Heavy > Light * 4.0f);
+        RHI_CHECK(Heavy < 1000.0f);
+
+        RHI::SetFrameTiming(false);
+        Ctx.PumpFrames(RHI::kFramesInFlight);
+        RHI_CHECK_EQ(TimeFrame(1), 0.0f);
+    }
+
     RHI_TEST(Submission, EmptyCommandListSubmits)
     {
         const RHI::FCmdListH CL = Ctx.OpenCL();

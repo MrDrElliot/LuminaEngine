@@ -22,7 +22,7 @@ namespace Lumina
             {
                 Desc.Usage = Desc.Usage | RHI::EImageUsageFlags::Storage;
             }
-            FSceneImage Image = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ bUav);
+            FSceneImage Image = CreateSceneImage(Desc);
             RHI::SetDebugName(Image.Texture, DebugName);
             return Image;
         }

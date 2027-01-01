@@ -171,6 +171,7 @@ namespace Lumina::RHI
             ResetTransientRing(GetDevice()->TransientRings[QueueIndex][Slot]);
         }
 
+        ResolveFrameTiming(Slot);
         GetDevice()->CurrentRetireSlot.store(Slot, std::memory_order_release);
 
         if (CopyTrafficArmed())
@@ -306,7 +307,19 @@ namespace Lumina::RHI
         auto* SignalInfos = Scratch.AllocArray<VkSemaphoreSubmitInfo>(Signals.Num());
         auto* WaitInfos   = Scratch.AllocArray<VkSemaphoreSubmitInfo>(Waits.Num());
 
-        VkCommandBuffer TransitionBuffer = DrainPendingImageInits(Queue);
+        // A user queue's work runs beside the frame rather than in it.
+        const bool bTimed = !bUserQueue && !CommandLists.IsEmpty();
+        const FSubmitTiming Timing = bTimed ? BeginSubmitTiming(Queue) : FSubmitTiming{};
+
+        VkCommandBuffer LeadBuffers[2];
+        uint32 LeadCount = 0;
+        for (VkCommandBuffer Lead : { Timing.Begin, DrainPendingImageInits(Queue) })
+        {
+            if (Lead != VK_NULL_HANDLE)
+            {
+                LeadBuffers[LeadCount++] = Lead;
+            }
+        }
 
         for (int32 i = 0; i < Signals.Num(); ++i)
         {
@@ -338,17 +351,16 @@ namespace Lumina::RHI
             SubmitInfo.deviceIndex = 0;
         }
 
-        const uint32 TransitionCount = TransitionBuffer != VK_NULL_HANDLE ? 1u : 0u;
-        const uint32 TotalCommandBuffers = static_cast<uint32>(CommandLists.Num()) + TransitionCount;
+        const uint32 TotalCommandBuffers = static_cast<uint32>(CommandLists.Num()) + LeadCount;
 
         auto* CommandSubmitInfos = Scratch.AllocArray<VkCommandBufferSubmitInfo>(TotalCommandBuffers);
 
-        if (TransitionCount != 0)
+        for (uint32 i = 0; i < LeadCount; ++i)
         {
-            CommandSubmitInfos[0].sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
-            CommandSubmitInfos[0].pNext         = nullptr;
-            CommandSubmitInfos[0].deviceMask    = 1;
-            CommandSubmitInfos[0].commandBuffer = TransitionBuffer;
+            CommandSubmitInfos[i].sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+            CommandSubmitInfos[i].pNext         = nullptr;
+            CommandSubmitInfos[i].deviceMask    = 1;
+            CommandSubmitInfos[i].commandBuffer = LeadBuffers[i];
         }
 
         for (int32 i = 0; i < CommandLists.Num(); ++i)
@@ -369,9 +381,13 @@ namespace Lumina::RHI
                 CollectGPUZones(Queue, CommandList.CommandBuffer);
             }
 
+            if (Timing.Begin != VK_NULL_HANDLE && i + 1 == CommandLists.Num())
+            {
+                Vk().CmdWriteTimestamp2(CommandList.CommandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, Timing.Pool, Timing.EndQuery);
+            }
             Vk().EndCommandBuffer(CommandList.CommandBuffer);
 
-            VkCommandBufferSubmitInfo& SubmitInfo = CommandSubmitInfos[TransitionCount + i];
+            VkCommandBufferSubmitInfo& SubmitInfo = CommandSubmitInfos[LeadCount + i];
 
             SubmitInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
             SubmitInfo.pNext            = nullptr;

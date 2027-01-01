@@ -38,6 +38,10 @@ namespace Lumina
         // The render resolution the settings chose, which an upscaler with quality modes of its own keys its setup on.
         ERenderResolution Resolution{};
 
+        // The most RenderSize can be while dynamic resolution moves it, and the same as it otherwise.
+        FUIntVector2 MaxRenderSize      = FUIntVector2(0);
+        bool         bDynamicResolution = false;
+
         // This frame's projection offset in render pixels, in the [-0.5, 0.5] range with +Y down.
         FVector2 JitterPixels = FVector2(0.0f);
 
@@ -48,6 +52,13 @@ namespace Lumina
 
         // History is meaningless this frame, after a camera cut, a resize or the first frame of a view.
         bool bReset = false;
+    };
+
+    // Fractions of the display each axis may render at. Only dynamic resolution goes below Largest.
+    struct FRenderScaleRange
+    {
+        float Largest  = 1.0f;
+        float Smallest = 0.0f;
     };
 
     // A temporal anti-aliasing method that also restores a lower render resolution, such as TAA or DLSS. It gets a jittered projection and motion vectors.
@@ -62,8 +73,11 @@ namespace Lumina
         // False lets the renderer fall back to TAA, such as on a GPU the SDK does not support.
         virtual bool IsSupported() const = 0;
 
-        // The fraction of the display each axis renders at, where RequestedScale is the engine's standard ratio for Resolution.
-        virtual float GetRenderScale(const FUIntVector2& DisplaySize, ERenderResolution Resolution, float RequestedScale) const { return RequestedScale; }
+        // What this method takes for a resolution, where RequestedScale is the engine's standard ratio for it.
+        virtual FRenderScaleRange GetRenderScales(const FUIntVector2& DisplaySize, ERenderResolution Resolution, float RequestedScale, bool bDynamicResolution) const
+        {
+            return { .Largest = RequestedScale };
+        }
 
         // How many jitter positions one cycle visits, which DLSS wants to grow with the upscale ratio.
         RUNTIME_API virtual uint32 GetJitterPhaseCount(const FUIntVector2& RenderSize, const FUIntVector2& DisplaySize) const;

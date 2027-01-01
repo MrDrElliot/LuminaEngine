@@ -294,6 +294,9 @@ namespace Lumina::RHI
 
         // Costs an image its optimal layout on some drivers, so only a host-copy target asks for it.
         HostTransfer        = BIT(7),
+
+        // Other textures may be created in this one's memory, so it never gets memory the driver ties to one image.
+        SharedMemory        = BIT(8),
     };
 
     ENUM_CLASS_FLAGS(EImageUsageFlags);

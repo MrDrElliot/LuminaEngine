@@ -150,6 +150,9 @@ namespace Lumina
         // The cap this frame paces to, where 0 means uncapped.
         RUNTIME_API int32 GetMaxFrameRate() const;
 
+        // The rate of the monitor the window is on, asked for once a second, or zero without a window.
+        RUNTIME_API float GetDisplayRefreshRate();
+
         /** Queues world travel; swap runs at next FrameStart. Prefers PIE Game world; preserves editor proxy on PIE exit. */
         RUNTIME_API void Travel(FStringView WorldPath, CWorld* FromWorld = nullptr);
 
@@ -226,7 +229,7 @@ namespace Lumina
 
         // Wall time the paced delta has paid out up to, and the display interval it pays in.
         double                  PacedClock = 0.0;
-        double                  RefreshInterval = 0.0;
+        float                   DisplayRefreshRate = 0.0f;
         double                  RefreshCheckTime = -1.0;
 
         // One queued map change, and with bOpen the URL whose role, port and options the new world takes.

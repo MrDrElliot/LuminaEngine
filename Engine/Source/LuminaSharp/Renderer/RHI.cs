@@ -38,9 +38,13 @@ public static unsafe partial class RHI
     [NativeCall("LuminaSharp_RHI_CreateSemaphore")]
     public static partial FSemaphoreH CreateSemaphore(ulong Value);
 
-    /// Create a texture; omit Location (the default) for engine-managed backing memory.
+    /// Create a texture. A MemoryOwner made with EImageUsageFlags.SharedMemory lends its memory to the new one.
     [NativeCall("LuminaSharp_RHI_CreateTexture")]
-    public static partial FTextureH CreateTexture(FTextureDesc Desc, GPUPtr Location = default);
+    public static partial FTextureH CreateTexture(FTextureDesc Desc, FTextureH MemoryOwner = default);
+
+    /// Forget a texture's contents, which opens its turn with memory it shares. Graphics lists only.
+    [NativeCall("LuminaSharp_RHI_CmdDiscardTexture")]
+    public static partial void CmdDiscardTexture(FCmdListH CL, FTextureH Texture);
 
     [NativeCall("LuminaSharp_RHI_GetTextureDesc", SuppressGCTransition = true)]
     public static partial FTextureDesc GetTextureDesc(FTextureH Texture);

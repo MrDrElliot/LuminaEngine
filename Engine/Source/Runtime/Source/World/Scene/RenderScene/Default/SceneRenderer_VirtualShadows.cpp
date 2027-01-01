@@ -164,7 +164,7 @@ namespace Lumina
         Desc.Dimension = FUIntVector3(VSM_POOL_PAGES_X * VSM_PAGE_SIZE, PoolRows * VSM_PAGE_SIZE * 2u, 1u);
         Desc.Format    = EFormat::R32_UINT;
         Desc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
-        Res.Pool = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ true);
+        Res.Pool = CreateSceneImage(Desc);
         RHI::SetDebugName(Res.Pool.Texture, "VirtualShadow.Pool");
         if (!Res.Pages || !Res.Masks || !Res.FreeStack || !Res.Counters || !Res.Pool.IsValid())
         {

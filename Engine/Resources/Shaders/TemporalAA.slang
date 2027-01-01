@@ -9,7 +9,7 @@ struct FData
     FTexture2D   Depth;
     FTexture2D   Velocity;
     FTexture2D   History;
-    // Also next frame's history, which is why one write serves both.
+    // Also next frame's history, which is why one write serves both. Alpha counts the samples gathered under the pixel.
     FRWTexture2D Output;
     uint2        RenderSize;
     uint2        DisplaySize;
@@ -28,8 +28,13 @@ static const float kMovingCurrentWeight = 0.4;
 static const float kMovingPixels = 16.0;
 // The clip gamma a fast mover tightens to, since noisy ground moving under the camera makes a wide box that lets stale history through.
 static const float kMovingClipGamma = 0.75;
-// Blackman-Harris fitted by a Gaussian, per squared render pixel of distance.
+// Blackman-Harris fitted by a Gaussian, per squared pixel of distance.
 static const float kSampleFalloff = 2.29;
+// Samples over which the filter closes from a render pixel's width to a display pixel's, since until then it has too few to fill every pixel.
+static const float kSamplesToSharpen = 4.0;
+// How far apart the history and the new samples may lie on average, in standard deviations, before the surface counts as changed.
+static const float kUnchangedDrift = 0.3;
+static const float kChangedDrift   = 0.8;
 
 float3 RGBToYCoCg(float3 C)
 {
@@ -85,15 +90,33 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
     const int2   Base         = int2(floor(RenderPos + JitterPixels));
     const int2   MaxTexel     = int2(P.RenderSize) - int2(1, 1);
 
-    float3 Filtered     = float3(0.0, 0.0, 0.0);
-    float  WeightSum    = 0.0;
-    float  Coverage     = 0.0;
-    float3 Moment1      = float3(0.0, 0.0, 0.0);
-    float3 Moment2      = float3(0.0, 0.0, 0.0);
-    float3 BoxMin       = float3(1e9, 1e9, 1e9);
-    float3 BoxMax       = float3(-1e9, -1e9, -1e9);
-    float  ClosestDepth = -1.0;
-    int2   ClosestTexel = clamp(Base, int2(0, 0), MaxTexel);
+    // Reverse-Z, so the largest depth is the nearest surface, whose motion the silhouette should follow.
+    float ClosestDepth = -1.0;
+    int2  ClosestTexel = clamp(Base, int2(0, 0), MaxTexel);
+    [ForceUnroll]
+    for (int i = 0; i < 9; ++i)
+    {
+        const int2  Texel = clamp(Base + int2(i % 3, i / 3) - 1, int2(0, 0), MaxTexel);
+        const float Depth = P.Depth.Load(Texel).r;
+        if (Depth > ClosestDepth)
+        {
+            ClosestDepth = Depth;
+            ClosestTexel = Texel;
+        }
+    }
+
+    const float2 Motion       = P.Velocity.Load(ClosestTexel).rg;
+    const float2 HistoryUV    = DisplayUV + Motion;
+    const float  MotionPixels = length(Motion * float2(P.DisplaySize));
+    const float  MotionShare  = saturate(MotionPixels / kMovingPixels);
+    const bool   bHasHistory  = P.bReset == 0u && all(saturate(HistoryUV) == HistoryUV);
+
+    // A pixel stops counting once one more sample would weigh what the settings give a new frame.
+    const float MaxSamples = 1.0 / lerp(P.MinCurrentWeight, kMovingCurrentWeight, MotionShare);
+    float       Samples    = bHasHistory ? min(P.History.SampleLevel(Samplers::LinearClamp, HistoryUV, 0.0).a, MaxSamples) : 0.0;
+
+    const float2 Ratio   = float2(P.DisplaySize) / RenderSize;
+    const float2 Falloff = kSampleFalloff * lerp(float2(1.0, 1.0), Ratio * Ratio, saturate(Samples / kSamplesToSharpen));
 
     // The Gaussian separates by axis, so six exponentials weigh all nine samples.
     int2   Texels[3];
@@ -103,65 +126,77 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
     {
         Texels[i]           = clamp(Base + (i - 1), int2(0, 0), MaxTexel);
         const float2 Offset = float2(Texels[i]) + 0.5 - JitterPixels - RenderPos;
-        AxisWeights[i]      = exp(-kSampleFalloff * Offset * Offset);
+        AxisWeights[i]      = exp(-Falloff * Offset * Offset);
     }
 
+    float3 Filtered  = float3(0.0, 0.0, 0.0);
+    float  WeightSum = 0.0;
+    float  Coverage  = 0.0;
+    float3 Moment1   = float3(0.0, 0.0, 0.0);
+    float3 Moment2   = float3(0.0, 0.0, 0.0);
+    float3 BoxMin    = float3(1e9, 1e9, 1e9);
+    float3 BoxMax    = float3(-1e9, -1e9, -1e9);
+    float  Lumas[9];
     [ForceUnroll]
-    for (int y = 0; y < 3; ++y)
+    for (int i = 0; i < 9; ++i)
     {
-        [ForceUnroll]
-        for (int x = 0; x < 3; ++x)
-        {
-            const int2   Texel  = int2(Texels[x].x, Texels[y].y);
-            const float3 Sample = ToneWeight(Sanitize(P.Color.Load(Texel).rgb));
-            const float  Weight = AxisWeights[x].x * AxisWeights[y].y;
+        const float3 Sample = ToneWeight(Sanitize(P.Color.Load(int2(Texels[i % 3].x, Texels[i / 3].y)).rgb));
+        const float  Weight = AxisWeights[i % 3].x * AxisWeights[i / 3].y;
 
-            Filtered  += Sample * Weight;
-            WeightSum += Weight;
-            Coverage   = max(Coverage, Weight);
+        Filtered  += Sample * Weight;
+        WeightSum += Weight;
+        Coverage   = max(Coverage, Weight);
 
-            const float3 YCoCg = RGBToYCoCg(Sample);
-            Moment1 += YCoCg;
-            Moment2 += YCoCg * YCoCg;
-            BoxMin   = min(BoxMin, YCoCg);
-            BoxMax   = max(BoxMax, YCoCg);
-
-            // Reverse-Z, so the largest depth is the nearest surface, whose motion the silhouette should follow.
-            const float Depth = P.Depth.Load(Texel).r;
-            if (Depth > ClosestDepth)
-            {
-                ClosestDepth = Depth;
-                ClosestTexel = Texel;
-            }
-        }
+        const float3 YCoCg = RGBToYCoCg(Sample);
+        Lumas[i] = YCoCg.x;
+        Moment1 += YCoCg;
+        Moment2 += YCoCg * YCoCg;
+        BoxMin   = min(BoxMin, YCoCg);
+        BoxMax   = max(BoxMax, YCoCg);
     }
 
-    const float3 Current = RGBToYCoCg(Filtered / max(WeightSum, 1e-5));
-
-    const float2 Motion    = P.Velocity.Load(ClosestTexel).rg;
-    const float2 HistoryUV = DisplayUV + Motion;
+    const float3 Current = RGBToYCoCg(Filtered / max(WeightSum, 1e-8));
 
     float3 Result = Current;
-    if (P.bReset == 0u && all(saturate(HistoryUV) == HistoryUV))
+    if (Samples > 0.0)
     {
-        const float MotionPixels = length(Motion * float2(P.DisplaySize));
-        const float MotionShare  = saturate(MotionPixels / kMovingPixels);
-
         // The variance box is cut to the neighborhood's own range, since a gamma above one would reach colors none of its samples hold.
         const float3 Mean    = Moment1 / 9.0;
         const float3 Sigma   = sqrt(max(Moment2 / 9.0 - Mean * Mean, float3(0.0, 0.0, 0.0)));
         const float3 Extent  = Sigma * lerp(P.ClipGamma, kMovingClipGamma, MotionShare);
         const float3 ClipMin = max(Mean - Extent, BoxMin);
         const float3 ClipMax = min(Mean + Extent, BoxMax);
-        const float3 Stored  = Sanitize(SampleCatmullRom(P.History, Samplers::LinearClamp, HistoryUV, float2(P.DisplaySize)));
-        const float3 History = ClipToBox(RGBToYCoCg(ToneWeight(Stored)), (ClipMin + ClipMax) * 0.5, (ClipMax - ClipMin) * 0.5);
+        const float3 Stored  = RGBToYCoCg(ToneWeight(Sanitize(SampleCatmullRom(P.History, Samplers::LinearClamp, HistoryUV, float2(P.DisplaySize)))));
+        float3       History = ClipToBox(Stored, (ClipMin + ClipMax) * 0.5, (ClipMax - ClipMin) * 0.5);
 
-        // A pixel no sample landed near trusts its history more, which is what lets an upscale gather detail over frames.
-        const float Moving = lerp(P.MinCurrentWeight, kMovingCurrentWeight, MotionShare);
-        const float CurrentShare = saturate(Moving * Coverage);
-        Result = lerp(History, Current, CurrentShare);
+        // Detail finer than the render pixels falls outside what this frame's few samples saw without being stale. Where the history agrees with them on average, it stays.
+        if (any(History != Stored))
+        {
+            // The center and its four sides, which say as much as all nine.
+            static const int kCross[5] = { 1, 3, 4, 5, 7 };
+            float HistoryMean   = 0.0;
+            float HistorySquare = 0.0;
+            float CurrentMean   = 0.0;
+            [ForceUnroll]
+            for (int i = 0; i < 5; ++i)
+            {
+                const int    At       = kCross[i];
+                const float2 SampleUV = (float2(Texels[At % 3].x, Texels[At / 3].y) + 0.5 - JitterPixels) / RenderSize + Motion;
+                const float  Luma     = RGBToYCoCg(ToneWeight(Sanitize(P.History.SampleLevel(Samplers::LinearClamp, SampleUV, 0.0).rgb))).x;
+                HistoryMean   += Luma * 0.2;
+                HistorySquare += Luma * Luma * 0.2;
+                CurrentMean   += Lumas[At] * 0.2;
+            }
+            const float Spread = max(Sigma.x, sqrt(max(HistorySquare - HistoryMean * HistoryMean, 0.0)));
+            const float Drift  = abs(HistoryMean - CurrentMean) / max(Spread, 1e-4);
+            const float Unchanged = (1.0 - smoothstep(kUnchangedDrift, kChangedDrift, Drift)) * (1.0 - MotionShare);
+            History = lerp(History, Stored, Unchanged);
+        }
+
+        Result = lerp(History, Current, Coverage / max(Samples + Coverage, 1e-8));
     }
+    Samples = min(Samples + Coverage, MaxSamples);
 
-    const float4 Final = float4(InverseToneWeight(YCoCgToRGB(Result)), 1.0);
+    const float4 Final = float4(InverseToneWeight(YCoCgToRGB(Result)), Samples);
     P.Output[Tid.xy] = Final;
 }

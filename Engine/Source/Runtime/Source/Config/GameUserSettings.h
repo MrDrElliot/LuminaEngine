@@ -82,6 +82,20 @@ namespace Lumina
         PROPERTY(Hidden)
         float ScreenPercentage = 100.0f;
 
+        // Off leaves dynamic resolution to the project's renderer settings, as the three below only count once the player has chosen.
+        PROPERTY(Hidden)
+        bool bOverrideDynamicResolution = false;
+
+        PROPERTY(Hidden)
+        bool bDynamicResolution = false;
+
+        // Zero follows the frame rate limit, or the monitor without one.
+        PROPERTY(Hidden)
+        int32 DynamicResolutionFrameRate = 0;
+
+        PROPERTY(Hidden)
+        float DynamicResolutionMinPercentage = 50.0f;
+
         // Sensitivity, invert, toggles and rebinds, laid over the project's authored input actions.
         PROPERTY(Hidden)
         SPlayerInputSettings Input;
@@ -114,6 +128,8 @@ namespace Lumina
         EQualityLevel GetQuality(EScalabilityGroup Group) const;
         void SetQuality(EScalabilityGroup Group, EQualityLevel Level);
 
+        void OverrideDynamicResolution(bool bOverride);
+
         // Custom when the groups disagree.
         EQualityLevel GetOverallQuality() const;
         void SetOverallQuality(EQualityLevel Level);
@@ -122,6 +138,8 @@ namespace Lumina
 
         void ApplyDisplay();
         void ApplyAntiAliasing();
+        void ApplyDynamicResolution();
+        void TakeProjectDynamicResolution();
 
         EQualityLevel& QualitySlot(EScalabilityGroup Group);
 

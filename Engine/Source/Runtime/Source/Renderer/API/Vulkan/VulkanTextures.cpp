@@ -156,7 +156,7 @@ namespace Lumina::RHI
         return (Props3.optimalTilingFeatures & VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT) != 0;
     }
 
-    FTextureH CreateTexture(const FTextureDesc& Desc, GPUPtr Location)
+    FTextureH CreateTexture(const FTextureDesc& Desc, FTextureH MemoryOwner)
     {
         LUMINA_MEMORY_SCOPE("RHI");
         if (GetDevice() == nullptr)
@@ -205,14 +205,22 @@ namespace Lumina::RHI
 
         VkImage Image = VK_NULL_HANDLE;
         Vulkan::FMemoryAllocation Memory;
+        bool bBorrowed = false;
 
         // A large image or the first in a new shared block reaches the driver's allocator, a very different spike from the rest.
         VkResult ImageResult;
         {
             LUMINA_PROFILE_SECTION("RHI::CreateImageMemory");
-            NoteDriverAllocation();
+            Vulkan::FDeviceMemoryAllocator& Allocator = GetDevice()->MemoryAllocator;
+            const bool bShareable = EnumHasAnyFlags(Desc.Usage, EImageUsageFlags::SharedMemory);
             ImageResult = Vk().CreateImage(GetDevice()->Device, &Info, Vulkan::HostAllocator(), &Image);
-            if (ImageResult == VK_SUCCESS && !GetDevice()->MemoryAllocator.AllocateImage(Image, Usage, Memory))
+            bBorrowed   = ImageResult == VK_SUCCESS && IsValid(MemoryOwner)
+                       && Allocator.BindToOwner(Image, GetDevice()->Textures[MemoryOwner].Memory);
+            if (ImageResult == VK_SUCCESS && !bBorrowed)
+            {
+                NoteDriverAllocation();
+            }
+            if (ImageResult == VK_SUCCESS && !bBorrowed && !Allocator.AllocateImage(Image, Usage, bShareable, Memory))
             {
                 Vk().DestroyImage(GetDevice()->Device, Image, Vulkan::HostAllocator());
                 Image       = VK_NULL_HANDLE;
@@ -246,9 +254,11 @@ namespace Lumina::RHI
             .DefaultImageView   = View,
             .Memory             = Memory,
             .Desc               = StoredDesc,
+            .bBorrowsMemory     = bBorrowed,
         });
 
-        if (!bHostInitialized)
+        // One that shares memory would wipe its owner's contents here, so it waits for its turn to be opened.
+        if (!bHostInitialized && !IsValid(MemoryOwner))
         {
             FScopeLock Lock(GetDevice()->InitMutex);
             GetDevice()->UninitializedTextures.Add(Handle);
@@ -271,6 +281,43 @@ namespace Lumina::RHI
     FTextureDesc GetTextureDesc(FTextureH Texture)
     {
         return GetDevice()->Textures[Texture].Desc;
+    }
+
+    static VkImageMemoryBarrier2 UndefinedToGeneral(const FTexture& Texture)
+    {
+        return
+        {
+            .sType                  = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .pNext                  = nullptr,
+            .srcStageMask           = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            .srcAccessMask          = 0,
+            .dstStageMask           = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .dstAccessMask          = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+            .oldLayout              = VK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout              = VK_IMAGE_LAYOUT_GENERAL,
+            .srcQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
+            .image                  = Texture.Image,
+            .subresourceRange       = FullSubresourceRange(AspectsForFormat(Texture.Desc.Format)),
+        };
+    }
+
+    void CmdDiscardTexture(FCmdListH CL, FTextureH Texture)
+    {
+        const FCommandList& List = ListOf(CL);
+        ASSERT(List.Queue == EQueueType::Graphics, "Only the graphics queue may change an image's layout.");
+
+        VkImageMemoryBarrier2 Barrier = UndefinedToGeneral(List.Device.Textures[Texture]);
+        Barrier.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        Barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+
+        const VkDependencyInfo DependencyInfo
+        {
+            .sType                      = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .imageMemoryBarrierCount    = 1,
+            .pImageMemoryBarriers       = &Barrier,
+        };
+        List.Vk.CmdPipelineBarrier2(List.CommandBuffer, &DependencyInfo);
     }
 
     // Both submit paths must call this, since a target created this frame is still UNDEFINED until it runs.
@@ -339,21 +386,7 @@ namespace Lumina::RHI
                 continue;
             }
 
-            Barriers[BarrierCount++] =
-            {
-                .sType                  = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                .pNext                  = nullptr,
-                .srcStageMask           = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                .srcAccessMask          = 0,
-                .dstStageMask           = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                .dstAccessMask          = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
-                .oldLayout              = VK_IMAGE_LAYOUT_UNDEFINED,
-                .newLayout              = VK_IMAGE_LAYOUT_GENERAL,
-                .srcQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex    = VK_QUEUE_FAMILY_IGNORED,
-                .image                  = Texture->Image,
-                .subresourceRange       = FullSubresourceRange(AspectsForFormat(Texture->Desc.Format)),
-            };
+            Barriers[BarrierCount++] = UndefinedToGeneral(*Texture);
 
             if (BarrierCount == kBarrierBatch)
             {

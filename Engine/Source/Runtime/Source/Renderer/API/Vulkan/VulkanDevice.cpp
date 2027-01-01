@@ -142,7 +142,7 @@ namespace Lumina::RHI
         {
             FDeviceImpl::FReleaseWorker::FItem Item;
             Item.View = Texture->DefaultImageView;
-            if (Texture->Memory.IsValid())
+            if (Texture->Memory.IsValid() || Texture->bBorrowsMemory)
             {
                 Item.Image  = Texture->Image;
                 Item.Memory = Texture->Memory;
@@ -760,6 +760,7 @@ namespace Lumina::RHI
 #if defined(LUMINA_WITH_GPU_PROFILING)
         GDevice->QueryPools.Clear();
 #endif
+        DestroyFrameTimer();
 
         StopReleaseWorker();
 

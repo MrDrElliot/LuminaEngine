@@ -275,7 +275,7 @@ namespace Lumina
                 Desc.Dimension = FUIntVector3(Interaction.Resolution, Interaction.Resolution, 1);
                 Desc.Format    = EFormat::RGBA16_FLOAT;
                 Desc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
-                Image = CreateSceneImage(Desc, true, true);
+                Image = CreateSceneImage(Desc);
                 RHI::SetDebugName(Image.Texture, "Weather.InteractionField");
             }
 

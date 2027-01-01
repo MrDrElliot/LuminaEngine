@@ -74,7 +74,7 @@ namespace Lumina
         View.DisplaySize = Math::Max(Size, FUIntVector2(1));
         // Captures and probe faces render at their own size with nothing to upscale them.
         View.Upscaler    = bPrimary ? SelectUpscaler() : nullptr;
-        View.Size        = bPrimary ? ComputeRenderSize(View.DisplaySize, View.Upscaler) : View.DisplaySize;
+        View.Size        = bPrimary ? Upscaling::ScaleExtent(View.DisplaySize, ComputeRenderScales(View.DisplaySize, View.Upscaler).Largest) : View.DisplaySize;
 
         InitViewImages(View);
 
@@ -466,6 +466,7 @@ namespace Lumina
         const bool      bCullOnCompute = Segments.bCullOnCompute;
 
         RHI::CmdBeginMarker(CL, "RenderView Geometry");
+        OpenResizedImages(CL, *CurrentView);
 
         if (FUIManager* Pages = FUIManager::TryGet())
         {
@@ -1154,11 +1155,16 @@ namespace Lumina
         return Upscaling::LimitToLines(Upscaling::GetRequest(), DisplaySize.y, GetDefault<CRendererSettings>()->MaxRenderLines);
     }
 
-    FUIntVector2 FDefaultSceneRenderer::ComputeRenderSize(const FUIntVector2& DisplaySize, const IUpscaler* Upscaler)
+    FRenderScaleRange FDefaultSceneRenderer::ComputeRenderScales(const FUIntVector2& DisplaySize, const IUpscaler* Upscaler) const
     {
         const Upscaling::FUpscaleRequest Request = GetPrimaryRequest(DisplaySize);
-        const float Scale = Upscaler != nullptr ? Upscaler->GetRenderScale(DisplaySize, Request.Resolution, Request.Scale) : Request.Scale;
-        return Upscaling::ScaleExtent(DisplaySize, Scale);
+        return Upscaler != nullptr ? Upscaler->GetRenderScales(DisplaySize, Request.Resolution, Request.Scale, WantsDynamicSize())
+                                   : FRenderScaleRange{ .Largest = Request.Scale };
+    }
+
+    bool FDefaultSceneRenderer::WantsDynamicSize() const
+    {
+        return World != nullptr && World->IsGameWorld() && Render().GetDynamicResolution().IsEnabled();
     }
 
     IUpscaler* FDefaultSceneRenderer::SelectUpscaler()
@@ -1191,9 +1197,24 @@ namespace Lumina
             Primary.bTemporalHistoryValid = false;
         }
 
-        if (ComputeRenderSize(Primary.DisplaySize, Primary.Upscaler) != Primary.Size)
+        const FRenderScaleRange Scales = ComputeRenderScales(Primary.DisplaySize, Primary.Upscaler);
+        if (Upscaling::ScaleExtent(Primary.DisplaySize, Scales.Largest) != Primary.MaxSize || WantsDynamicSize() != Primary.bDynamicSize)
         {
             ResizePrimaryView(Primary.DisplaySize);
+        }
+        if (Primary.bDynamicSize)
+        {
+            // A capture that has to come out the same every time draws at the full size.
+            const float Scale = FrameSettings.bExactCapture ? Scales.Largest : Render().GetDynamicResolution().ChooseScale(Scales.Largest, Scales.Smallest);
+            const FUIntVector2 Size = Upscaling::ScaleExtent(Primary.DisplaySize, Scale);
+            if (Size != Primary.Size)
+            {
+                ChangeRenderSize(Primary, Size);
+            }
+        }
+        if (World != nullptr && World->IsGameWorld())
+        {
+            Render().GetDynamicResolution().NoteDrawnScale((float)Primary.Size.y / (float)Primary.DisplaySize.y);
         }
     }
 
@@ -1202,7 +1223,9 @@ namespace Lumina
         // Only the primary view is resized here; capture views keep their own size.
         FSceneView& Primary = SceneViews[0];
         Primary.DisplaySize = FUIntVector2(Math::Max(NewSize.x, 1u), Math::Max(NewSize.y, 1u));
-        Primary.Size        = ComputeRenderSize(Primary.DisplaySize, Primary.Upscaler);
+        Primary.MaxSize      = Upscaling::ScaleExtent(Primary.DisplaySize, ComputeRenderScales(Primary.DisplaySize, Primary.Upscaler).Largest);
+        Primary.Size         = Primary.MaxSize;
+        Primary.bDynamicSize = WantsDynamicSize();
         Primary.bTemporalHistoryValid = false;
 
         LOG_TRACE("Primary view resized to {}x{}, rendering at {}x{}; Output texture replaced.",
@@ -1385,8 +1408,13 @@ namespace Lumina
         {
             Image.Release();
         }
+        for (FSceneImageSizes& Sizes : View.SizedImages)
+        {
+            Sizes.Release();
+        }
+        View.HistoryCarries.Reset();
+        View.bImageStale.Fill(false);
         View.Output.Release();
-        View.BloomChainImage.Release();
         View.ImageLastUsedTick.Fill(0);
         View.SkyViewLUTKey = 0;
         View.AtmosphereLUTAerosol = -1.0f;
@@ -1405,6 +1433,7 @@ namespace Lumina
         case ENamedImage::SMAAEdgeMask:       return "Scene.SMAAEdgeMask";
         case ENamedImage::SMAAArea:           return "Scene.SMAAArea";
         case ENamedImage::SMAASearch:         return "Scene.SMAASearch";
+        case ENamedImage::BloomChain:         return "Scene.BloomChain";
         case ENamedImage::GTAOWorkingDepth:   return "Scene.GTAOWorkingDepth";
         case ENamedImage::GTAOEdges:          return "Scene.GTAOEdges";
         case ENamedImage::GTAO:               return "Scene.GTAO";
@@ -1564,7 +1593,154 @@ namespace Lumina
         }
     }
 
-    bool FDefaultSceneRenderer::MakeOptionalImageDesc(ENamedImage Image, const FUIntVector2& Extent, RHI::FTextureDesc& OutDesc)
+    namespace
+    {
+        // Blitted from one size to the next when the render resolution changes, so what it gathered is not thrown away.
+        constexpr RHI::EImageUsageFlags kHistoryUsage = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage
+                                                      | RHI::EImageUsageFlags::TransferSrc | RHI::EImageUsageFlags::TransferDst;
+
+        // Made with the view, unlike the ones EnsureOptionalViewImages adds on first use.
+        constexpr FDefaultSceneRenderer::ENamedImage kRequiredSizedImages[] =
+        {
+            FDefaultSceneRenderer::ENamedImage::HDR,
+            FDefaultSceneRenderer::ENamedImage::DepthAttachment,
+            FDefaultSceneRenderer::ENamedImage::DepthPyramid,
+            #if USING(WITH_EDITOR)
+            FDefaultSceneRenderer::ENamedImage::Picker,
+            FDefaultSceneRenderer::ENamedImage::PickerFoliage,
+            #endif
+            FDefaultSceneRenderer::ENamedImage::VisBuffer,
+            FDefaultSceneRenderer::ENamedImage::GBufferA,
+            FDefaultSceneRenderer::ENamedImage::GBufferB,
+            FDefaultSceneRenderer::ENamedImage::GBufferC,
+            FDefaultSceneRenderer::ENamedImage::GBufferD,
+            FDefaultSceneRenderer::ENamedImage::GBufferE,
+            FDefaultSceneRenderer::ENamedImage::GBufferF,
+            FDefaultSceneRenderer::ENamedImage::MaterialSlot,
+            FDefaultSceneRenderer::ENamedImage::CloudScatter,
+            FDefaultSceneRenderer::ENamedImage::CloudScatterHistory,
+            FDefaultSceneRenderer::ENamedImage::CloudDepth,
+            FDefaultSceneRenderer::ENamedImage::CloudDepthHistory,
+            FDefaultSceneRenderer::ENamedImage::CloudMarch,
+            FDefaultSceneRenderer::ENamedImage::BloomChain,
+        };
+    }
+
+    static FUIntVector2 GetViewImageExtent(const FDefaultSceneRenderer::FSceneView& View, FDefaultSceneRenderer::ENamedImage Image, const FUIntVector2& RenderSize)
+    {
+        using ENamedImage = FDefaultSceneRenderer::ENamedImage;
+        switch (Image)
+        {
+        // Everything after the upscale.
+        case ENamedImage::TemporalHistoryA:
+        case ENamedImage::TemporalHistoryB:
+        case ENamedImage::TemporalAAHistoryA:
+        case ENamedImage::TemporalAAHistoryB:
+        case ENamedImage::UpscaledHDR:
+            return View.DisplaySize;
+
+        // Read across frames by screen position rather than by pixel, so one size serves every resolution.
+        case ENamedImage::DepthPyramid:
+        case ENamedImage::ScreenSpaceGIHistory:
+            return View.MaxSize;
+
+        default:
+            return RenderSize;
+        }
+    }
+
+    void FDefaultSceneRenderer::SelectViewImage(FSceneView& View, ENamedImage Image)
+    {
+        RHI::FTextureDesc Desc;
+        if (!MakeViewImageDesc(Image, GetViewImageExtent(View, Image, View.Size), Desc))
+        {
+            return;
+        }
+
+        FSceneImage& Slot = View.Images[(int)Image];
+        if (Slot.IsValid() && FSceneImageSizes::SameShape(Slot.Desc, Desc))
+        {
+            return;
+        }
+
+        RHI::FTextureDesc LargestDesc;
+        MakeViewImageDesc(Image, GetViewImageExtent(View, Image, View.MaxSize), LargestDesc);
+        if (View.bDynamicSize)
+        {
+            LargestDesc.Usage |= RHI::EImageUsageFlags::SharedMemory;
+        }
+        Slot = View.SizedImages[(int)Image].Select(Desc, LargestDesc, ENamedImageToString(Image)).Borrow();
+        View.bImageStale[(int)Image] = View.bDynamicSize;
+    }
+
+    // Written and Spare take turns from frame to frame, so the new size of Written moves into the memory of Spare.
+    void FDefaultSceneRenderer::CarryHistory(FSceneView& View, ENamedImage Written, ENamedImage Spare, RHI::EFilter Filter)
+    {
+        const RHI::FTextureH Old = View.Images[(int)Written].Texture;
+        View.SwapImages(Written, Spare);
+        SelectViewImage(View, Written);
+        SelectViewImage(View, Spare);
+        View.HistoryCarries.Add({ .From = Old, .To = View.Images[(int)Written].Texture, .Filter = Filter });
+        View.bImageStale[(int)Written] = false;
+    }
+
+    void FDefaultSceneRenderer::ChangeRenderSize(FSceneView& View, const FUIntVector2& Size)
+    {
+        View.Size = Size;
+        if (View.bCloudHistoryValid)
+        {
+            CarryHistory(View, ENamedImage::CloudScatter, ENamedImage::CloudScatterHistory, RHI::EFilter::Linear);
+            CarryHistory(View, ENamedImage::CloudDepth,   ENamedImage::CloudDepthHistory,   RHI::EFilter::Nearest);
+        }
+        if (View.bScreenSpaceGIAccumValid)
+        {
+            const bool bWritesB = (View.ScreenSpaceGIFrameIndex & 1u) != 0u;
+            CarryHistory(View, bWritesB ? ENamedImage::ScreenSpaceGIAccumA : ENamedImage::ScreenSpaceGIAccumB,
+                               bWritesB ? ENamedImage::ScreenSpaceGIAccumB : ENamedImage::ScreenSpaceGIAccumA, RHI::EFilter::Linear);
+            CarryHistory(View, bWritesB ? ENamedImage::ScreenSpaceGIDepthA : ENamedImage::ScreenSpaceGIDepthB,
+                               bWritesB ? ENamedImage::ScreenSpaceGIDepthB : ENamedImage::ScreenSpaceGIDepthA, RHI::EFilter::Nearest);
+        }
+
+        for (int32 i = 0; i < (int32)ENamedImage::Num; ++i)
+        {
+            if (View.SizedImages[i].Largest.IsValid())
+            {
+                SelectViewImage(View, (ENamedImage)i);
+            }
+        }
+
+        #if USING(WITH_EDITOR)
+        // Taken on the old pixel grid, which clicks no longer match.
+        PickerReadbackRing = {};
+        SurfaceSnapshot = {};
+        #endif
+    }
+
+    void FDefaultSceneRenderer::OpenResizedImages(RHI::FCmdListH CL, FSceneView& View)
+    {
+        if (!View.HistoryCarries.IsEmpty())
+        {
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
+            for (const FSceneView::FHistoryCarry& Carry : View.HistoryCarries)
+            {
+                RHI::CmdDiscardTexture(CL, Carry.To);
+                RHI::CmdBlitTexture(CL, Carry.From, RHI::FTextureSlice{}, Carry.To, RHI::FTextureSlice{}, Carry.Filter);
+                RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Transfer | EStageFlags::Compute | EStageFlags::PixelShader);
+            }
+            View.HistoryCarries.Reset();
+        }
+
+        for (int32 i = 0; i < (int32)ENamedImage::Num; ++i)
+        {
+            if (View.bImageStale[i])
+            {
+                RHI::CmdDiscardTexture(CL, View.Images[i].Texture);
+                View.bImageStale[i] = false;
+            }
+        }
+    }
+
+    bool FDefaultSceneRenderer::MakeViewImageDesc(ENamedImage Image, const FUIntVector2& Extent, RHI::FTextureDesc& OutDesc)
     {
         OutDesc           = RHI::FTextureDesc{};
         OutDesc.Type      = RHI::ETextureType::Tex2D;
@@ -1573,6 +1749,78 @@ namespace Lumina
 
         switch (Image)
         {
+        // Storage as well, because the deferred lighting pass writes HDR from compute.
+        case ENamedImage::HDR:
+            OutDesc.Format = EFormat::RGBA16_FLOAT;
+            OutDesc.Usage |= RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferSrc;
+            return true;
+
+        // Transfer-dst for the no-occluder clear, transfer-src for the copy the water samples.
+        case ENamedImage::DepthAttachment:
+            OutDesc.Format = EFormat::D32;
+            OutDesc.Usage  = RHI::EImageUsageFlags::DepthAttachment | RHI::EImageUsageFlags::Sampled |
+                             RHI::EImageUsageFlags::TransferDst | RHI::EImageUsageFlags::TransferSrc;
+            return true;
+
+        // R16_FLOAT HZB, reverse-Z [0,1], min-reduced, with conservative quantization error.
+        case ENamedImage::DepthPyramid:
+            OutDesc.Dimension = FUIntVector3(PreviousPow2(Extent.x), PreviousPow2(Extent.y), 1);
+            OutDesc.Format    = EFormat::R16_FLOAT;
+            OutDesc.MipCount  = RenderUtils::CalculateMipCount(OutDesc.Dimension.x, OutDesc.Dimension.y);
+            OutDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
+            return true;
+
+        // Transfer sources for the click readback, and the visibility ids for an impostor bake reading the surface back.
+        case ENamedImage::VisBuffer:
+        case ENamedImage::Picker:
+        case ENamedImage::PickerFoliage:
+            OutDesc.Format = Image == ENamedImage::PickerFoliage ? EFormat::R8_UINT : EFormat::R32_UINT;
+            OutDesc.Usage |= RHI::EImageUsageFlags::TransferSrc;
+            return true;
+
+        // Never cleared, since lighting walks the same compacted list.
+        case ENamedImage::GBufferA:
+        case ENamedImage::GBufferB:
+        case ENamedImage::GBufferC:
+        case ENamedImage::GBufferD:
+        case ENamedImage::GBufferE:
+        case ENamedImage::GBufferF:
+        // Each pixel's deferred slot plus one, which 16 bits hold up to MATERIAL_MAX_SLOTS.
+        case ENamedImage::MaterialSlot:
+            OutDesc.Format = Image == ENamedImage::GBufferB     ? GBufferNormalFormat()
+                           : Image == ENamedImage::GBufferD     ? EFormat::R11G11B10_FLOAT
+                           : Image == ENamedImage::MaterialSlot ? EFormat::R16_UINT
+                                                                : EFormat::RGBA8_UNORM;
+            OutDesc.Usage  = RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::TransferSrc;
+            return true;
+
+        // The scene depth each half-res texel was marched against goes along, so the composite can upsample by depth.
+        case ENamedImage::CloudScatter:
+        case ENamedImage::CloudScatterHistory:
+        case ENamedImage::CloudDepth:
+        case ENamedImage::CloudDepthHistory:
+        {
+            const bool bDepth = Image == ENamedImage::CloudDepth || Image == ENamedImage::CloudDepthHistory;
+            OutDesc.Dimension = FUIntVector3(Math::Max(Extent.x / 2u, 1u), Math::Max(Extent.y / 2u, 1u), 1);
+            OutDesc.Format    = bDepth ? EFormat::R32_FLOAT : EFormat::RGBA16_FLOAT;
+            OutDesc.Usage     = kHistoryUsage;
+            return true;
+        }
+
+        // One texel per 2x2 scatter block, so the resolve can read every fresh march sample while it rewrites the scatter.
+        case ENamedImage::CloudMarch:
+            OutDesc.Dimension = FUIntVector3((Math::Max(Extent.x / 2u, 1u) + 1u) / 2u, (Math::Max(Extent.y / 2u, 1u) + 1u) / 2u, 1);
+            OutDesc.Format    = EFormat::RGBA16_FLOAT;
+            OutDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
+            return true;
+
+        case ENamedImage::BloomChain:
+            OutDesc.Dimension = FUIntVector3(Math::Max(Extent.x / 2u, 1u), Math::Max(Extent.y / 2u, 1u), 1);
+            OutDesc.Format    = EFormat::R11G11B10_FLOAT;
+            OutDesc.MipCount  = Math::Min(BLOOM_MIP_COUNT, RenderUtils::CalculateMipCount(OutDesc.Dimension.x, OutDesc.Dimension.y));
+            OutDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
+            return true;
+
         case ENamedImage::Accum:
             OutDesc.Format = EFormat::RGBA16_FLOAT;
             return true;
@@ -1670,7 +1918,7 @@ namespace Lumina
             const bool bDepth = Image == ENamedImage::ScreenSpaceGIDepthA || Image == ENamedImage::ScreenSpaceGIDepthB;
             OutDesc.Dimension = FUIntVector3((Extent.x + 1u) / 2u, (Extent.y + 1u) / 2u, 1);
             OutDesc.Format    = bDepth ? EFormat::RG16_FLOAT : EFormat::RGBA16_FLOAT;
-            OutDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
+            OutDesc.Usage     = kHistoryUsage;
             return true;
         }
 
@@ -1765,15 +2013,8 @@ namespace Lumina
 
         const FFrameData& Frame = *RenderFrame;
 
-        FSceneImage& Normals = View.Images[(int)ENamedImage::GBufferB];
-        const EFormat NormalFormat = GBufferNormalFormat();
-        if (Normals.IsValid() && Normals.Desc.Format != NormalFormat)
-        {
-            RHI::FTextureDesc Desc = Normals.Desc;
-            Desc.Format = NormalFormat;
-            Normals = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ true);
-            RHI::SetDebugName(Normals.Texture, ENamedImageToString(ENamedImage::GBufferB));
-        }
+        // Its format follows the reflection quality.
+        SelectViewImage(View, ENamedImage::GBufferB);
 
         // Exactly the conditions the consuming passes early-out on, so a target exists when needed.
         const bool bTranslucency = !Frame.Geometry.TranslucentDrawList.IsEmpty();
@@ -1783,35 +2024,14 @@ namespace Lumina
         const bool bDepthOfField = PostSettings != nullptr && PostSettings->bEnabled && PostSettings->DepthOfFieldFStop > 0.0f;
         const bool bRainLens     = Frame.Weather.bActive && Frame.Weather.bDrops && Frame.Weather.State.Params.Rain.Refraction > 0.0f;
 
-        auto Want = [this, &View](ENamedImage Image, bool bNeeded, bool bMipUAVs = false)
+        auto Want = [this, &View](ENamedImage Image, bool bNeeded)
         {
-            if (!bNeeded)
+            if (bNeeded)
             {
-                return;
+                View.ImageLastUsedTick[(int)Image] = OptionalImageTick;
+                // GTAO's and SSR's trace resolutions follow their quality levels, so a level change resizes those targets here.
+                SelectViewImage(View, Image);
             }
-
-            View.ImageLastUsedTick[(int)Image] = OptionalImageTick;
-
-            // The images after the upscale are display sized, everything before it render sized.
-            const bool bDisplaySized = Image == ENamedImage::TemporalHistoryA || Image == ENamedImage::TemporalHistoryB
-                                    || Image == ENamedImage::TemporalAAHistoryA || Image == ENamedImage::TemporalAAHistoryB
-                                    || Image == ENamedImage::UpscaledHDR;
-
-            RHI::FTextureDesc Desc;
-            if (!MakeOptionalImageDesc(Image, bDisplaySized ? View.DisplaySize : View.Size, Desc))
-            {
-                return;
-            }
-
-            FSceneImage& Slot = View.Images[(int)Image];
-            // GTAO's and SSR's trace resolutions follow their quality levels, so a level change resizes those targets here.
-            if (Slot.IsValid() && Slot.GetSizeX() == Desc.Dimension.x && Slot.GetSizeY() == Desc.Dimension.y)
-            {
-                return;
-            }
-
-            Slot = CreateSceneImage(Desc, /*bSampled*/ true, bMipUAVs);
-            RHI::SetDebugName(Slot.Texture, ENamedImageToString(Image));
         };
 
         Want(ENamedImage::Accum,           bTranslucency);
@@ -1830,35 +2050,35 @@ namespace Lumina
         const bool bHadTemporalTargets = View.Images[(int)ENamedImage::TemporalHistoryA].IsValid()
                                       && View.Images[(int)ENamedImage::TemporalHistoryB].IsValid();
         // Storage slots too, since the material pass writes each moving surface's own motion over the camera-only base.
-        Want(ENamedImage::Velocity,         bTemporal || IsTemporalUpscalerFor(View) || View.Settings.Mode == ESceneViewMode::Velocity, /*bMipUAVs*/ true);
+        Want(ENamedImage::Velocity,         bTemporal || IsTemporalUpscalerFor(View) || View.Settings.Mode == ESceneViewMode::Velocity);
         Want(ENamedImage::TemporalHistoryA, bTemporal);
         Want(ENamedImage::TemporalHistoryB, bTemporal);
 
         const bool bBuiltInTAA = View.Upscaler == &BuiltInTemporalAA;
         const bool bHadTAATargets = View.Images[(int)ENamedImage::TemporalAAHistoryA].IsValid()
                                  && View.Images[(int)ENamedImage::TemporalAAHistoryB].IsValid();
-        Want(ENamedImage::TemporalAAHistoryA, bBuiltInTAA, /*bMipUAVs*/ true);
-        Want(ENamedImage::TemporalAAHistoryB, bBuiltInTAA, /*bMipUAVs*/ true);
+        Want(ENamedImage::TemporalAAHistoryA, bBuiltInTAA);
+        Want(ENamedImage::TemporalAAHistoryB, bBuiltInTAA);
         // A freshly created pair holds whatever the allocator handed back, which is not a previous frame.
         if (bBuiltInTAA && !bHadTAATargets)
         {
             View.bTemporalHistoryValid = false;
         }
-        Want(ENamedImage::UpscaledHDR,      IsUpscalingView(View) && !bBuiltInTAA, /*bMipUAVs*/ true);
+        Want(ENamedImage::UpscaledHDR,      IsUpscalingView(View) && !bBuiltInTAA);
 
         const bool bGTAO = IsGTAOEnabled();
-        Want(ENamedImage::GTAOWorkingDepth, bGTAO, /*bMipUAVs*/ true);
-        Want(ENamedImage::GTAOEdges,        bGTAO, /*bMipUAVs*/ true);
-        Want(ENamedImage::GTAO,             bGTAO, /*bMipUAVs*/ true);
-        Want(ENamedImage::GTAODenoise,      bGTAO, /*bMipUAVs*/ true);
-        Want(ENamedImage::GTAOBlur,         bGTAO, /*bMipUAVs*/ true);
+        Want(ENamedImage::GTAOWorkingDepth, bGTAO);
+        Want(ENamedImage::GTAOEdges,        bGTAO);
+        Want(ENamedImage::GTAO,             bGTAO);
+        Want(ENamedImage::GTAODenoise,      bGTAO);
+        Want(ENamedImage::GTAOBlur,         bGTAO);
 
         // A new or resized history holds whatever the allocator handed back, which is not a previous frame.
         const bool           bScreenSpaceGI = WantsScreenSpaceGI(View);
         const RHI::FTextureH OldGIHistory   = View.Images[(int)ENamedImage::ScreenSpaceGIHistory].Texture;
-        Want(ENamedImage::ScreenSpaceGITrace,   bScreenSpaceGI, /*bMipUAVs*/ true);
-        Want(ENamedImage::ScreenSpaceGIBlur,    bScreenSpaceGI, /*bMipUAVs*/ true);
-        Want(ENamedImage::ScreenSpaceGI,        bScreenSpaceGI, /*bMipUAVs*/ true);
+        Want(ENamedImage::ScreenSpaceGITrace,   bScreenSpaceGI);
+        Want(ENamedImage::ScreenSpaceGIBlur,    bScreenSpaceGI);
+        Want(ENamedImage::ScreenSpaceGI,        bScreenSpaceGI);
         Want(ENamedImage::ScreenSpaceGIHistory, bScreenSpaceGI);
         if (!bScreenSpaceGI || View.Images[(int)ENamedImage::ScreenSpaceGIHistory].Texture != OldGIHistory)
         {
@@ -1869,30 +2089,30 @@ namespace Lumina
         for (ENamedImage Image : { ENamedImage::ScreenSpaceGIAccumA, ENamedImage::ScreenSpaceGIAccumB,
                                    ENamedImage::ScreenSpaceGIDepthA, ENamedImage::ScreenSpaceGIDepthB })
         {
-            Want(Image, bScreenSpaceGI, /*bMipUAVs*/ true);
+            Want(Image, bScreenSpaceGI);
         }
         if (!bScreenSpaceGI || View.Images[(int)ENamedImage::ScreenSpaceGIAccumA].Texture != OldGIAccum)
         {
             View.bScreenSpaceGIAccumValid = false;
         }
 
-        Want(ENamedImage::SunFarShadowMask, View.bIsPrimary && WantsSunFarShadowMask(), /*bMipUAVs*/ true);
+        Want(ENamedImage::SunFarShadowMask, View.bIsPrimary && WantsSunFarShadowMask());
         const bool bDistanceFieldAO = WantsDistanceFieldAO(View);
-        Want(ENamedImage::DistanceFieldAOTrace, bDistanceFieldAO, /*bMipUAVs*/ true);
-        Want(ENamedImage::DistanceFieldAO,      bDistanceFieldAO, /*bMipUAVs*/ true);
-        Want(ENamedImage::SSRTrace,         bSSR,  /*bMipUAVs*/ true);
-        Want(ENamedImage::SSRPyramid,       bSSR,  /*bMipUAVs*/ true);
-        Want(ENamedImage::SSRSurface,       bSSR,  /*bMipUAVs*/ true);
-        Want(ENamedImage::SSRMipLevel,      bSSR,  /*bMipUAVs*/ true);
+        Want(ENamedImage::DistanceFieldAOTrace, bDistanceFieldAO);
+        Want(ENamedImage::DistanceFieldAO,      bDistanceFieldAO);
+        Want(ENamedImage::SSRTrace,         bSSR);
+        Want(ENamedImage::SSRPyramid,       bSSR);
+        Want(ENamedImage::SSRSurface,       bSSR);
+        Want(ENamedImage::SSRMipLevel,      bSSR);
 
         const bool bFogShafts = Frame.Volumetrics.bHasFog && Frame.Volumetrics.FarShaftSteps > 0u;
-        Want(ENamedImage::FogShaft,         bFogShafts, /*bMipUAVs*/ true);
-        Want(ENamedImage::FogShaftDepth,    bFogShafts, /*bMipUAVs*/ true);
+        Want(ENamedImage::FogShaft,         bFogShafts);
+        Want(ENamedImage::FogShaftDepth,    bFogShafts);
 
         const bool bGroundFog = !Frame.GroundFog.Layers.IsEmpty();
-        Want(ENamedImage::GroundFog,        bGroundFog, /*bMipUAVs*/ true);
-        Want(ENamedImage::GroundFogDepth,   bGroundFog, /*bMipUAVs*/ true);
-        Want(ENamedImage::GroundFogRaw,     bGroundFog, /*bMipUAVs*/ true);
+        Want(ENamedImage::GroundFog,        bGroundFog);
+        Want(ENamedImage::GroundFogDepth,   bGroundFog);
+        Want(ENamedImage::GroundFogRaw,     bGroundFog);
 
         const bool bCustomDepth = View.bIsPrimary && Frame.Views.CustomDepthCullView != Constants::kIndexNoneU32;
         Want(ENamedImage::CustomDepth,      bCustomDepth);
@@ -1936,6 +2156,8 @@ namespace Lumina
             {
                 // Frame-deferred, since a frame already recorded against this image is still in flight.
                 Slot.Release();
+                View.SizedImages[i].Release();
+                View.bImageStale[i] = false;
             }
         }
     }
@@ -1949,13 +2171,17 @@ namespace Lumina
 
     void FDefaultSceneRenderer::InitViewImages(FSceneView& View)
     {
-        const FUIntVector2 Extent        = View.Size;
         const FUIntVector2 DisplayExtent = View.DisplaySize;
+        if (!View.bDynamicSize)
+        {
+            View.MaxSize = View.Size;
+        }
 
         // A view taken over by a new owner, or resized, has no last camera worth reprojecting through.
         View.bPrevViewProjectionValid = false;
         View.bCloudHistoryValid       = false;
         View.bFroxelHistoryValid      = false;
+        View.bAdaptedLuminanceValid   = false;
         for (int i = 0; i < (int)ENamedImage::Num; ++i)
         {
             View.Images[i] = NamedImages[i].Borrow();
@@ -1970,15 +2196,7 @@ namespace Lumina
                       RHI::EImageUsageFlags::TransferDst | RHI::EImageUsageFlags::TransferSrc;
         View.Output = CreateSceneImage(Desc);
 
-        // Storage as well, because the deferred lighting pass writes HDR from compute.
-        Desc.Dimension = FUIntVector3(Extent.x, Extent.y, 1);
-        Desc.Format = EFormat::RGBA16_FLOAT;
-        Desc.Usage  = RHI::EImageUsageFlags::ColorAttachment | RHI::EImageUsageFlags::Sampled |
-                      RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferSrc;
-        View.Images[(int)ENamedImage::HDR] = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ true);
-
         // Everything after tonemapping runs at display resolution, the anti-aliasing included.
-        Desc.Dimension = FUIntVector3(DisplayExtent.x, DisplayExtent.y, 1);
 
         // LDR + post-process ping-pong scratch; both copy source/dest in the PP chain hand-off.
         Desc.Format = EFormat::RGBA8_UNORM;
@@ -1998,63 +2216,12 @@ namespace Lumina
         // Depth set only where an edge was found, so the blend-weight pass early-Z rejects every other pixel.
         Desc.Format = EFormat::D16;
         Desc.Usage  = RHI::EImageUsageFlags::DepthAttachment;
-        View.Images[(int)ENamedImage::SMAAEdgeMask] = CreateSceneImage(Desc, /*bSampled*/ false);
+        View.Images[(int)ENamedImage::SMAAEdgeMask] = CreateSceneImage(Desc);
 
-        Desc.Dimension = FUIntVector3(Extent.x, Extent.y, 1);
-
-        // Scene depth; transfer-dst for the no-occluder clear, transfer-src for the copy the water samples.
-        Desc.Format = EFormat::D32;
-        Desc.Usage  = RHI::EImageUsageFlags::DepthAttachment | RHI::EImageUsageFlags::Sampled |
-                      RHI::EImageUsageFlags::TransferDst | RHI::EImageUsageFlags::TransferSrc;
-        View.Images[(int)ENamedImage::DepthAttachment] = CreateSceneImage(Desc);
-
+        for (ENamedImage Image : kRequiredSizedImages)
         {
-            const uint32 Width  = PreviousPow2(Extent.x);
-            const uint32 Height = PreviousPow2(Extent.y);
-
-            // R16_FLOAT HZB, reverse-Z [0,1], min-reduced, with conservative quantization error.
-            RHI::FTextureDesc PyramidDesc;
-            PyramidDesc.Type      = RHI::ETextureType::Tex2D;
-            PyramidDesc.Dimension = FUIntVector3(Width, Height, 1);
-            PyramidDesc.Format    = EFormat::R16_FLOAT;
-            PyramidDesc.MipCount  = RenderUtils::CalculateMipCount(Width, Height);
-            PyramidDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::DepthPyramid] = CreateSceneImage(PyramidDesc, true, /*bMipUAVs*/ true);
+            SelectViewImage(View, Image);
         }
-
-        // Entity picker and copy source for the click readback; a packaged game never picks.
-        #if USING(WITH_EDITOR)
-        Desc.Format = EFormat::R32_UINT;
-        Desc.Usage  = RHI::EImageUsageFlags::ColorAttachment | RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::TransferSrc;
-        View.Images[(int)ENamedImage::Picker] = CreateSceneImage(Desc);
-
-        // Marks the picker texels whose front surface is foliage, which placement reads through.
-        Desc.Format = EFormat::R8_UINT;
-        View.Images[(int)ENamedImage::PickerFoliage] = CreateSceneImage(Desc);
-        #endif
-
-        // Transfer sources too, so an impostor bake can read the surface back.
-        Desc.Format = EFormat::R32_UINT;
-        Desc.Usage  = RHI::EImageUsageFlags::ColorAttachment | RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::TransferSrc;
-        View.Images[(int)ENamedImage::VisBuffer] = CreateSceneImage(Desc);
-
-        // Never cleared, since lighting walks the same compacted list.
-        Desc.Usage  = RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::TransferSrc;
-        Desc.Format = EFormat::RGBA8_UNORM;
-        View.Images[(int)ENamedImage::GBufferA] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-        View.Images[(int)ENamedImage::GBufferC] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-        Desc.Format = GBufferNormalFormat();
-        View.Images[(int)ENamedImage::GBufferB] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-        Desc.Format = EFormat::R11G11B10_FLOAT;
-        View.Images[(int)ENamedImage::GBufferD] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-        Desc.Format = EFormat::RGBA8_UNORM;
-        View.Images[(int)ENamedImage::GBufferE] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-        View.Images[(int)ENamedImage::GBufferF] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-        // Each pixel's deferred slot plus one, which 16 bits hold up to MATERIAL_MAX_SLOTS.
-        Desc.Format = EFormat::R16_UINT;
-        View.Images[(int)ENamedImage::MaterialSlot] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
-
-        // The optional targets now arrive through EnsureOptionalViewImages on first use.
 
         {
             float FroxelScale = 1.0f;
@@ -2072,12 +2239,12 @@ namespace Lumina
             FroxelDesc.Dimension = FroxelGridSize;
             FroxelDesc.Format    = EFormat::RGBA16_FLOAT;
             FroxelDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::FroxelScatter]    = CreateSceneImage(FroxelDesc, true, true);
-            View.Images[(int)ENamedImage::FroxelIntegrated] = CreateSceneImage(FroxelDesc, true, true);
+            View.Images[(int)ENamedImage::FroxelScatter]    = CreateSceneImage(FroxelDesc);
+            View.Images[(int)ENamedImage::FroxelIntegrated] = CreateSceneImage(FroxelDesc);
             // Only the primary view carries a previous view projection to reproject through.
             if (View.bIsPrimary)
             {
-                View.Images[(int)ENamedImage::FroxelScatterHistory] = CreateSceneImage(FroxelDesc, true, true);
+                View.Images[(int)ENamedImage::FroxelScatterHistory] = CreateSceneImage(FroxelDesc);
             }
             View.bFroxelHistoryValid = false;
         }
@@ -2088,8 +2255,8 @@ namespace Lumina
             AerialDesc.Dimension = FUIntVector3(kAerialLUTSize, kAerialLUTSize, kAerialLUTSlices);
             AerialDesc.Format    = EFormat::RGBA16_FLOAT;
             AerialDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::AerialInScatter]     = CreateSceneImage(AerialDesc, true, true);
-            View.Images[(int)ENamedImage::AerialTransmittance] = CreateSceneImage(AerialDesc, true, true);
+            View.Images[(int)ENamedImage::AerialInScatter]     = CreateSceneImage(AerialDesc);
+            View.Images[(int)ENamedImage::AerialTransmittance] = CreateSceneImage(AerialDesc);
         }
 
         {
@@ -2099,11 +2266,11 @@ namespace Lumina
             LUTDesc.Usage  = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
 
             LUTDesc.Dimension = FUIntVector3(SKY_TRANSMITTANCE_LUT_WIDTH, SKY_TRANSMITTANCE_LUT_HEIGHT, 1);
-            View.Images[(int)ENamedImage::AtmosphereTransmittance] = CreateSceneImage(LUTDesc, true, true);
+            View.Images[(int)ENamedImage::AtmosphereTransmittance] = CreateSceneImage(LUTDesc);
             LUTDesc.Dimension = FUIntVector3(SKY_MULTISCATTER_LUT_SIZE * 2u, SKY_MULTISCATTER_LUT_SIZE, 1);
-            View.Images[(int)ENamedImage::AtmosphereMultiScatter]  = CreateSceneImage(LUTDesc, true, true);
+            View.Images[(int)ENamedImage::AtmosphereMultiScatter]  = CreateSceneImage(LUTDesc);
             LUTDesc.Dimension = FUIntVector3(SKY_VIEW_LUT_WIDTH * 2u, SKY_VIEW_LUT_HEIGHT, 1);
-            View.Images[(int)ENamedImage::SkyView]                 = CreateSceneImage(LUTDesc, true, true);
+            View.Images[(int)ENamedImage::SkyView]                 = CreateSceneImage(LUTDesc);
             View.AtmosphereLUTAerosol = -1.0f;
         }
 
@@ -2113,7 +2280,7 @@ namespace Lumina
             CloudDesc.Dimension = FUIntVector3(kCloudNoiseSize, kCloudNoiseSize, kCloudNoiseSize);
             CloudDesc.Format    = EFormat::RGBA8_UNORM;
             CloudDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::CloudNoise] = CreateSceneImage(CloudDesc, true, true);
+            View.Images[(int)ENamedImage::CloudNoise] = CreateSceneImage(CloudDesc);
             View.bCloudNoiseBaked = false;
 
             RHI::FTextureDesc WeatherDesc;
@@ -2121,28 +2288,7 @@ namespace Lumina
             WeatherDesc.Dimension = FUIntVector3(kCloudNoiseSize, kCloudNoiseSize, 1);
             WeatherDesc.Format    = EFormat::RGBA16_FLOAT;
             WeatherDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::CloudWeather] = CreateSceneImage(WeatherDesc, true, true);
-
-            RHI::FTextureDesc ScatterDesc;
-            ScatterDesc.Type      = RHI::ETextureType::Tex2D;
-            ScatterDesc.Dimension = FUIntVector3(Math::Max<uint32>(Extent.x / 2u, 1u),
-                                                 Math::Max<uint32>(Extent.y / 2u, 1u), 1);
-            ScatterDesc.Format    = EFormat::RGBA16_FLOAT;
-            ScatterDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::CloudScatter]        = CreateSceneImage(ScatterDesc, true, true);
-            View.Images[(int)ENamedImage::CloudScatterHistory] = CreateSceneImage(ScatterDesc, true, true);
-
-            // The scene depth each half-res texel was marched against, so the composite can upsample by depth.
-            RHI::FTextureDesc CloudDepthDesc = ScatterDesc;
-            CloudDepthDesc.Format = EFormat::R32_FLOAT;
-            View.Images[(int)ENamedImage::CloudDepth]        = CreateSceneImage(CloudDepthDesc, true, true);
-            View.Images[(int)ENamedImage::CloudDepthHistory] = CreateSceneImage(CloudDepthDesc, true, true);
-
-            // One texel per 2x2 scatter block, so the resolve can read every fresh march sample while it rewrites the scatter.
-            RHI::FTextureDesc MarchDesc = ScatterDesc;
-            MarchDesc.Dimension = FUIntVector3((ScatterDesc.Dimension.x + 1u) / 2u, (ScatterDesc.Dimension.y + 1u) / 2u, 1);
-            View.Images[(int)ENamedImage::CloudMarch] = CreateSceneImage(MarchDesc, true, true);
-            View.bCloudHistoryValid = false;
+            View.Images[(int)ENamedImage::CloudWeather] = CreateSceneImage(WeatherDesc);
 
             int32 CloudShadowRes = 512;
             if (const CRendererSettings* RS = GetDefault<CRendererSettings>())
@@ -2154,20 +2300,7 @@ namespace Lumina
             CloudShadowDesc.Dimension = FUIntVector3((uint32)CloudShadowRes, (uint32)CloudShadowRes, 1);
             CloudShadowDesc.Format    = EFormat::R16_FLOAT;
             CloudShadowDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::CloudShadow] = CreateSceneImage(CloudShadowDesc, true, true);
-        }
-
-        {
-            const uint32 BloomW = Math::Max<uint32>(Extent.x / 2u, 1u);
-            const uint32 BloomH = Math::Max<uint32>(Extent.y / 2u, 1u);
-
-            RHI::FTextureDesc BloomDesc;
-            BloomDesc.Type      = RHI::ETextureType::Tex2D;
-            BloomDesc.Dimension = FUIntVector3(BloomW, BloomH, 1);
-            BloomDesc.Format    = EFormat::R11G11B10_FLOAT;
-            BloomDesc.MipCount  = Math::Min(BLOOM_MIP_COUNT, RenderUtils::CalculateMipCount(BloomW, BloomH));
-            BloomDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.BloomChainImage = CreateSceneImage(BloomDesc, true, true);
+            View.Images[(int)ENamedImage::CloudShadow] = CreateSceneImage(CloudShadowDesc);
         }
 
         {
@@ -2177,12 +2310,11 @@ namespace Lumina
             AdaptedDesc.Dimension = FUIntVector3(1, 1, 1);
             AdaptedDesc.Format    = EFormat::R32_FLOAT;
             AdaptedDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            View.Images[(int)ENamedImage::AdaptedLuminance] = CreateSceneImage(AdaptedDesc, true, true);
+            View.Images[(int)ENamedImage::AdaptedLuminance] = CreateSceneImage(AdaptedDesc);
         }
 
         NameOwnedImages(View.Images);
         RHI::SetDebugName(View.Output.Texture, "View.Output");
-        RHI::SetDebugName(View.BloomChainImage.Texture, "View.BloomChain");
     }
 
     void FDefaultSceneRenderer::BakeBRDFLUT()
@@ -2242,7 +2374,7 @@ namespace Lumina
         Desc.Format     = EFormat::R11G11B10_FLOAT;
         Desc.Usage      = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
 
-        NamedImages[(int)ENamedImage::SkyCube] = CreateSceneImage(Desc, true, /*bMipUAVs*/ true);
+        NamedImages[(int)ENamedImage::SkyCube] = CreateSceneImage(Desc);
     }
 
     void FDefaultSceneRenderer::InitIBLConvolutionTargets(const FIBLBakeResolution& Resolution)
@@ -2255,7 +2387,7 @@ namespace Lumina
             Desc.Format     = EFormat::R11G11B10_FLOAT;
             Desc.Usage      = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
 
-            NamedImages[(int)ENamedImage::SkyIrradiance] = CreateSceneImage(Desc, true, true);
+            NamedImages[(int)ENamedImage::SkyIrradiance] = CreateSceneImage(Desc);
         }
 
         {
@@ -2267,7 +2399,7 @@ namespace Lumina
             Desc.Format     = EFormat::R11G11B10_FLOAT;
             Desc.Usage      = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
 
-            NamedImages[(int)ENamedImage::SkyPrefilter] = CreateSceneImage(Desc, true, true);
+            NamedImages[(int)ENamedImage::SkyPrefilter] = CreateSceneImage(Desc);
         }
 
         NameOwnedImages(NamedImages);
@@ -2302,7 +2434,7 @@ namespace Lumina
             Desc.Format     = EFormat::R11G11B10_FLOAT;
             Desc.Usage      = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
 
-            NamedImages[(int)ENamedImage::ProbePrefiltered] = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ true);
+            NamedImages[(int)ENamedImage::ProbePrefiltered] = CreateSceneImage(Desc);
         }
 
         RHI::FCmdListH CL = RHI::OpenCommandList();
@@ -2333,7 +2465,7 @@ namespace Lumina
         Desc.Format     = EFormat::RGBA16_FLOAT;
         Desc.Usage      = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::TransferDst;
 
-        NamedImages[(int)ENamedImage::ProbeCaptureCube] = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ false);
+        NamedImages[(int)ENamedImage::ProbeCaptureCube] = CreateSceneImage(Desc);
         ProbeCaptureCubeSize = FaceSize;
 
         NameOwnedImages(NamedImages);

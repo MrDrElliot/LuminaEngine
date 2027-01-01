@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "VulkanDevice.h"
 
+#include "Containers/Algorithm.h"
 #include "Log/Log.h"
 #include "Memory/Allocators/Allocator.h"
 #include "Memory/Construct.h"
@@ -96,6 +97,112 @@ namespace Lumina::RHI
             TracyVkCollect(Context, Cmd);
         }
 #endif
+    }
+
+    void SetFrameTiming(bool bEnabled)
+    {
+        if (GetDevice() != nullptr)
+        {
+            GetDevice()->FrameTimer.bEnabled.store(bEnabled && GetDevice()->bHostQueryReset, std::memory_order_relaxed);
+        }
+    }
+
+    float GetFrameGPUMs()
+    {
+        return GetDevice() != nullptr ? GetDevice()->FrameTimer.LastMs : 0.0f;
+    }
+
+    FSubmitTiming BeginSubmitTiming(EQueueType Queue)
+    {
+        FFrameTimer& Timer = GetDevice()->FrameTimer;
+        FFrameTimer::FSlot& Slot = Timer.Slots[GetDevice()->CurrentRetireSlot.load(std::memory_order_acquire)];
+        if (!Timer.bEnabled.load(std::memory_order_relaxed) || Slot.Pool == VK_NULL_HANDLE || Queue == EQueueType::Transfer
+            || !GetDevice()->bQueueTimestamps[(uint32)Queue])
+        {
+            return {};
+        }
+
+        const uint32 Pair = Slot.Claimed.fetch_add(1, std::memory_order_relaxed);
+        if (Pair >= FFrameTimer::kMaxSubmits)
+        {
+            return {};
+        }
+
+        const VkCommandBuffer Begin = BeginTransientCommandBuffer(Queue);
+        Vk().CmdWriteTimestamp2(Begin, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, Slot.Pool, Pair * 2);
+        Vk().EndCommandBuffer(Begin);
+        return { .Begin = Begin, .Pool = Slot.Pool, .EndQuery = Pair * 2 + 1 };
+    }
+
+    void ResolveFrameTiming(uint32 SlotIndex)
+    {
+        FFrameTimer& Timer = GetDevice()->FrameTimer;
+        FFrameTimer::FSlot& Slot = Timer.Slots[SlotIndex];
+        constexpr uint32 kQueries = FFrameTimer::kMaxSubmits * 2;
+
+        const uint32 NumSubmits = Math::Min(Slot.Claimed.exchange(0, std::memory_order_relaxed), FFrameTimer::kMaxSubmits);
+        Timer.LastMs = 0.0f;
+        if (NumSubmits != 0)
+        {
+            struct FStamp { uint64 Tick; uint64 Available; };
+            struct FSpan { uint64 Begin; uint64 End; };
+            FMemMark Mark;
+            FStamp* Stamps = Mark.AllocArray<FStamp>(NumSubmits * 2);
+            FSpan*  Spans  = Mark.AllocArray<FSpan>(NumSubmits);
+            Vk().GetQueryPoolResults(*GetDevice(), Slot.Pool, 0, NumSubmits * 2, NumSubmits * 2 * sizeof(FStamp), Stamps, sizeof(FStamp),
+                                     VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+
+            // A submit that failed never wrote its stamps.
+            int32 NumSpans = 0;
+            for (uint32 i = 0; i < NumSubmits; ++i)
+            {
+                const FStamp& Begin = Stamps[i * 2];
+                const FStamp& End   = Stamps[i * 2 + 1];
+                if (Begin.Available != 0 && End.Available != 0 && End.Tick > Begin.Tick)
+                {
+                    Spans[NumSpans++] = { Begin.Tick, End.Tick };
+                }
+            }
+
+            TSpan<FSpan> Sorted(Spans, NumSpans);
+            Algo::Sort(Sorted, [](const FSpan& A, const FSpan& B) { return A.Begin < B.Begin; });
+            uint64 Busy = 0;
+            uint64 Done = 0;
+            for (const FSpan& Span : Sorted)
+            {
+                Busy += Span.End > Done ? Span.End - Math::Max(Span.Begin, Done) : 0;
+                Done  = Math::Max(Done, Span.End);
+            }
+            Timer.LastMs = (float)((double)Busy * GetDevice()->Caps.TimestampPeriodNs / 1000000.0);
+        }
+
+        if (!Timer.bEnabled.load(std::memory_order_relaxed))
+        {
+            return;
+        }
+        if (Slot.Pool == VK_NULL_HANDLE)
+        {
+            const VkQueryPoolCreateInfo Info
+            {
+                .sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType  = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = kQueries,
+            };
+            VK_CHECK(Vk().CreateQueryPool(*GetDevice(), &Info, Vulkan::HostAllocator(), &Slot.Pool));
+        }
+        Vk().ResetQueryPool(GetDevice()->Device, Slot.Pool, 0, kQueries);
+    }
+
+    void DestroyFrameTimer()
+    {
+        for (FFrameTimer::FSlot& Slot : GetDevice()->FrameTimer.Slots)
+        {
+            if (Slot.Pool != VK_NULL_HANDLE)
+            {
+                Vk().DestroyQueryPool(*GetDevice(), Slot.Pool, Vulkan::HostAllocator());
+                Slot.Pool = VK_NULL_HANDLE;
+            }
+        }
     }
 
 #if defined(LUMINA_WITH_GPU_PROFILING)

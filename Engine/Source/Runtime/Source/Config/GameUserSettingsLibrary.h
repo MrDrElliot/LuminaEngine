@@ -109,6 +109,38 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API void SetScreenPercentage(float Percent);
 
+        // Off hands dynamic resolution back to the project's renderer settings; every setter below turns it on.
+        FUNCTION()
+        RUNTIME_API bool GetOverrideDynamicResolution();
+
+        FUNCTION()
+        RUNTIME_API void SetOverrideDynamicResolution(bool bOverride);
+
+        // Lowers the render resolution while the GPU cannot hold the frame rate, and never above what the render resolution asks for.
+        FUNCTION()
+        RUNTIME_API bool GetDynamicResolution();
+
+        FUNCTION()
+        RUNTIME_API void SetDynamicResolution(bool bEnabled);
+
+        // Zero follows the frame rate limit, or the monitor without one.
+        FUNCTION()
+        RUNTIME_API int32 GetDynamicResolutionFrameRate();
+
+        FUNCTION()
+        RUNTIME_API void SetDynamicResolutionFrameRate(int32 FrameRate);
+
+        // The lowest percentage of the display each axis may drop to, from 25 to 100.
+        FUNCTION()
+        RUNTIME_API float GetDynamicResolutionMinPercentage();
+
+        FUNCTION()
+        RUNTIME_API void SetDynamicResolutionMinPercentage(float Percent);
+
+        // The percentage of the display the last frame was drawn at, after the render resolution and dynamic resolution, for a counter on screen.
+        FUNCTION()
+        RUNTIME_API float GetCurrentRenderPercentage();
+
         // The methods this machine can run, for a menu to offer, with DLSS listed only where its plugin supports the GPU.
         FUNCTION()
         RUNTIME_API int32 GetAvailableAntiAliasingCount();

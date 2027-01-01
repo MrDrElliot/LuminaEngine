@@ -1,5 +1,6 @@
 #include "RHITestHarness.h"
 #include "Renderer/RHIBarriers.h"
+#include "Renderer/RHIDiagnostics.h"
 
 #include "Renderer/RHITexture.h"
 #include "Renderer/RHIUpload.h"
@@ -252,6 +253,71 @@ namespace Lumina::RHITests
         RHI_CHECK_EQ(RHI::GetTextureDesc(Managed.Texture).Dimension.x, 16u);
 
         RHI::Textures::Release(Managed);
+    }
+
+    namespace
+    {
+        constexpr float  kRed[4]     = { 1.0f, 0.0f, 0.0f, 1.0f };
+        constexpr float  kGreen[4]   = { 0.0f, 1.0f, 0.0f, 1.0f };
+        constexpr uint32 kRedTexel   = 0xFF0000FFu;
+        constexpr uint32 kGreenTexel = 0xFF00FF00u;
+
+        // Clears the whole texture and returns its last texel, which an image bound past its memory would lose.
+        uint32 ClearAndReadLast(FTestContext& Ctx, RHI::FTextureH Texture, const float (&Color)[4])
+        {
+            const FUIntVector3 Extent = RHI::GetTextureDesc(Texture).Dimension;
+            const RHI::FGPUAllocation Readback = Ctx.Malloc((uint64)Extent.x * Extent.y * 4, RHI::EMemoryType::CPURead, "RHITests.Shared");
+
+            const RHI::FCmdListH CL = Ctx.OpenCL();
+            RHI::CmdDiscardTexture(CL, Texture);
+            RHI::CmdClearTexture(CL, Texture, Color);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Transfer);
+            RHI::FTextureSlice Slice;
+            Slice.Extent = FUIntVector3(Extent.x, Extent.y, 1);
+            RHI::CmdCopyTextureToMemory(CL, Texture, Slice, Readback, Extent.x);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
+            Ctx.SubmitAndWait(CL);
+            return Readback.CpuAs<const uint32>()[Extent.x * Extent.y - 1];
+        }
+    }
+
+    RHI_TEST(Textures, SharedMemoryTakesTurns)
+    {
+        const RHI::EImageUsageFlags Usage = RHI::EImageUsageFlags::TransferSrc | RHI::EImageUsageFlags::Storage;
+        // Over the size that would otherwise get memory the driver ties to one image.
+        constexpr uint32 kOwnerSize = 2048;
+        const RHI::FTextureH Owner  = Ctx.CreateTexture(MakeSampledDesc(kOwnerSize, EFormat::RGBA8_UNORM,
+                                                                        Usage | RHI::EImageUsageFlags::SharedMemory), "RHITests.Owner");
+        RHI_REQUIRE(RHI::IsValid(Owner));
+
+        const auto NumAllocations = []
+        {
+            RHI::FGPUMemoryStats Stats;
+            RHI::GetGPUMemoryStats(Stats);
+            return Stats.TotalAllocations;
+        };
+        const RHI::FTextureDesc SmallerDesc = MakeSampledDesc(kOwnerSize - 512, EFormat::RGBA8_UNORM, Usage);
+        const uint32 Before = NumAllocations();
+        const RHI::FTextureH Smaller = Ctx.CreateTexture(SmallerDesc, "RHITests.Smaller");
+        RHI_CHECK_EQ(NumAllocations(), Before + 1);
+
+        const RHI::FTextureH Borrower = RHI::CreateTexture(SmallerDesc, Owner);
+        RHI_REQUIRE(RHI::IsValid(Borrower));
+        RHI_CHECK_EQ(NumAllocations(), Before + 1);
+
+        for (int32 Turn = 0; Turn < 3; ++Turn)
+        {
+            RHI_CHECK_EQ(ClearAndReadLast(Ctx, Owner, kRed), kRedTexel);
+            RHI_CHECK_EQ(ClearAndReadLast(Ctx, Borrower, kGreen), kGreenTexel);
+        }
+
+        // One that cannot fit still works, in memory of its own.
+        const RHI::FTextureH Larger = RHI::CreateTexture(MakeSampledDesc(kOwnerSize * 2, EFormat::RGBA8_UNORM, Usage), Owner);
+        RHI_CHECK_EQ(ClearAndReadLast(Ctx, Larger, kRed), kRedTexel);
+        RHI_CHECK_EQ(ClearAndReadLast(Ctx, Smaller, kGreen), kGreenTexel);
+
+        RHI::Retire(Borrower);
+        RHI::Retire(Larger);
     }
 
     RHI_TEST(Textures, StorageSlotIsStable)

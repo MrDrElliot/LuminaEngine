@@ -251,7 +251,7 @@ namespace Lumina
             Desc.Dimension = FUIntVector3(Extent.x, Extent.y, 1);
             Desc.Format    = EFormat::D32;
             Desc.Usage     = RHI::EImageUsageFlags::DepthAttachment | RHI::EImageUsageFlags::TransferDst;
-            WidgetDepth    = CreateSceneImage(Desc, /*bSampled*/ false);
+            WidgetDepth    = CreateSceneImage(Desc);
             if (!WidgetDepth.IsValid())
             {
                 return WidgetDepth;

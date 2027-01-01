@@ -411,7 +411,7 @@ namespace Lumina
                               && CurrentView->Images[(int)ENamedImage::FroxelScatterHistory].IsValid();
         if (bAccumulate)
         {
-            Memory::Swap(CurrentView->Images[(int)ENamedImage::FroxelScatter], CurrentView->Images[(int)ENamedImage::FroxelScatterHistory]);
+            CurrentView->SwapImages(ENamedImage::FroxelScatter, ENamedImage::FroxelScatterHistory);
         }
         const bool bHistory = bAccumulate && CurrentView->bFroxelHistoryValid && CameraCutFramesLeft == 0u;
         CurrentView->bFroxelHistoryValid = bAccumulate;
@@ -583,7 +583,7 @@ namespace Lumina
 
         // Finished before the bloom reuses the same chain later in the frame.
         static const FShaderH SourceCS = FShaderLibrary::Get("FogScatterSource.slang");
-        const FSceneImage& Chain = CurrentView->BloomChainImage;
+        const FSceneImage& Chain = GetNamedImage(ENamedImage::BloomChain);
         if (!SourceCS || !Chain.IsValid() || Chain.GetMipUAVIndex(0) < 0)
         {
             return;
@@ -910,8 +910,8 @@ namespace Lumina
         }
 
         // Last frame's targets become the history, so the march writes into the pair the composite read two frames ago.
-        Memory::Swap(CurrentView->Images[(int)ENamedImage::CloudScatter], CurrentView->Images[(int)ENamedImage::CloudScatterHistory]);
-        Memory::Swap(CurrentView->Images[(int)ENamedImage::CloudDepth], CurrentView->Images[(int)ENamedImage::CloudDepthHistory]);
+        CurrentView->SwapImages(ENamedImage::CloudScatter, ENamedImage::CloudScatterHistory);
+        CurrentView->SwapImages(ENamedImage::CloudDepth, ENamedImage::CloudDepthHistory);
 
         // Cleared until this frame's clouds are written, so a bail below leaves no half-swapped history to reproject.
         const bool bHistoryValid = CurrentView->bCloudHistoryValid;

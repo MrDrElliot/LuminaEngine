@@ -129,7 +129,7 @@ namespace Lumina
             Desc.Dimension = FUIntVector3(Resolution, Resolution, 1);
             Desc.Format    = Format;
             Desc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage | RHI::EImageUsageFlags::TransferDst;
-            Image = CreateSceneImage(Desc, true, true);
+            Image = CreateSceneImage(Desc);
             RHI::SetDebugName(Image.Texture, Name);
         }
     }

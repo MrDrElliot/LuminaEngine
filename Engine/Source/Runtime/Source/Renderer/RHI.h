@@ -100,7 +100,14 @@ namespace Lumina::RHI
     NODISCARD RUNTIME_API FPipelineH      CreateComputePipeline(const FShaderSource& Compute, TSpan<const FSpecializationConstant> Constants = {});
     NODISCARD RUNTIME_API FPipelineH      CreateMeshShaderPipeline(const FShaderSource& Task, const FShaderSource& Mesh, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants = {});
     NODISCARD RUNTIME_API FSemaphoreH     CreateTimelineSemaphore(uint64 Value);
-    NODISCARD RUNTIME_API FTextureH       CreateTexture(const FTextureDesc& Desc, GPUPtr Location = 0);
+    // A MemoryOwner made with SharedMemory lends its memory for as long as it lives, and each of its users then opens its turns with CmdDiscardTexture.
+    NODISCARD RUNTIME_API FTextureH       CreateTexture(const FTextureDesc& Desc, FTextureH MemoryOwner = {});
+
+    // Times each frame's GPU work in every build, off until asked for since it costs two timestamps a command list.
+    RUNTIME_API void        SetFrameTiming(bool bEnabled);
+
+    // Milliseconds the GPU was busy with the frame BeginFrame last waited out, overlapping queues counted once, or zero when unknown.
+    RUNTIME_API float       GetFrameGPUMs();
 
     RUNTIME_API FTextureDesc    GetTextureDesc(FTextureH Texture);
 
@@ -149,6 +156,8 @@ namespace Lumina::RHI
     RUNTIME_API bool        HostCopyToTextureUnsynchronized(FTextureH Dest, const FTextureSlice& Slice, const void* Data, uint32 RowLength = 0);
     RUNTIME_API void        CmdBlitTexture(FCmdListH CL, FTextureH Source, const FTextureSlice& SourceSlice, FTextureH Dest, const FTextureSlice& DestSlice, EFilter Filter = EFilter::Linear);
     RUNTIME_API void        CmdResolveTexture(FCmdListH CL, FTextureH Source, FTextureH Dest);
+    // Forgets the contents and waits out whoever last wrote the memory. Graphics lists only.
+    RUNTIME_API void        CmdDiscardTexture(FCmdListH CL, FTextureH Texture);
     RUNTIME_API void        CmdClearTexture(FCmdListH CL, FTextureH Texture, const float Value[4]);
     RUNTIME_API void        CmdClearTextureUInt(FCmdListH CL, FTextureH Texture, const uint32 Value[4]);
 

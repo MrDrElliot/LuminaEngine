@@ -326,17 +326,22 @@ namespace Lumina
         }
     };
 
-    inline FSceneImage CreateSceneImage(const RHI::FTextureDesc& Desc, bool bSampled = true, bool bMipUAVs = false)
+    // Takes a sampled slot and one storage slot a mip wherever the usage allows them.
+    inline FSceneImage CreateSceneImage(const RHI::FTextureDesc& Desc, const char* Name = nullptr, RHI::FTextureH MemoryOwner = {})
     {
         FSceneImage Out;
         Out.Desc    = Desc;
-        Out.Texture = RHI::CreateTexture(Desc);
+        Out.Texture = RHI::CreateTexture(Desc, MemoryOwner);
         Out.bOwned  = true;
-        if (bSampled)
+        if (Name != nullptr)
+        {
+            RHI::SetDebugName(Out.Texture, Name);
+        }
+        if (EnumHasAnyFlags(Desc.Usage, RHI::EImageUsageFlags::Sampled))
         {
             Out.SampledSlot = RHI::HeapWriteTexture(Out.Texture);
         }
-        if (bMipUAVs)
+        if (EnumHasAnyFlags(Desc.Usage, RHI::EImageUsageFlags::Storage))
         {
             Out.MipUAVSlots.SetNum(Desc.MipCount);
             for (uint32 Mip = 0; Mip < Desc.MipCount; ++Mip)
@@ -346,6 +351,47 @@ namespace Lumina
         }
         return Out;
     }
+
+    // One render target at every resolution its view has drawn at, all in the memory of the largest so a change allocates nothing.
+    struct FSceneImageSizes
+    {
+        FSceneImage          Largest;
+        TVector<FSceneImage> Smaller;
+
+        // The image Desc asks for, made on first use, and all of them anew once LargestDesc is not what they were made for.
+        const FSceneImage& Select(const RHI::FTextureDesc& Desc, const RHI::FTextureDesc& LargestDesc, const char* Name)
+        {
+            if (!SameShape(Largest.Desc, LargestDesc))
+            {
+                Release();
+                Largest = CreateSceneImage(LargestDesc, Name);
+            }
+            if (SameShape(Largest.Desc, Desc))
+            {
+                return Largest;
+            }
+            for (const FSceneImage& Image : Smaller)
+            {
+                if (SameShape(Image.Desc, Desc))
+                {
+                    return Image;
+                }
+            }
+            Smaller.Add(CreateSceneImage(Desc, Name, Largest.Texture));
+            return Smaller.Last();
+        }
+
+        void Release()
+        {
+            Smaller.Reset();
+            Largest.Release();
+        }
+
+        static bool SameShape(const RHI::FTextureDesc& A, const RHI::FTextureDesc& B)
+        {
+            return A.Dimension == B.Dimension && A.Format == B.Format && A.MipCount == B.MipCount;
+        }
+    };
 
     // Reached only by device address, so without a name a GPU fault in one is an unattributed number.
     inline RHI::FGPUAllocation CreateSceneBuffer(uint64 Size, const char* DebugName = nullptr)

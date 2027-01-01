@@ -322,7 +322,19 @@ namespace Lumina::Vulkan
         return true;
     }
 
-    bool FDeviceMemoryAllocator::AllocateImage(VkImage Image, VkImageUsageFlags Usage, FMemoryAllocation& Out)
+    bool FDeviceMemoryAllocator::BindToOwner(VkImage Image, const FMemoryAllocation& Owner) const
+    {
+        VkMemoryRequirements2 Requirements{ .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+        const VkImageMemoryRequirementsInfo2 Info{ .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2, .image = Image };
+        Api->GetImageMemoryRequirements2(Device, &Info, &Requirements);
+
+        const VkMemoryRequirements& Needs = Requirements.memoryRequirements;
+        const bool bFits = Owner.IsValid() && Needs.size <= Owner.Size && Owner.Offset % Needs.alignment == 0
+                        && (Needs.memoryTypeBits & (1u << Owner.TypeIndex)) != 0;
+        return bFits && Api->BindImageMemory(Device, Image, Owner.Memory, Owner.Offset) == VK_SUCCESS;
+    }
+
+    bool FDeviceMemoryAllocator::AllocateImage(VkImage Image, VkImageUsageFlags Usage, bool bShareable, FMemoryAllocation& Out)
     {
         VkMemoryDedicatedRequirements DedicatedRequirements{ .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS };
         VkMemoryRequirements2 Requirements{ .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, .pNext = &DedicatedRequirements };
@@ -354,7 +366,7 @@ namespace Lumina::Vulkan
                 .image  = Image,
                 .buffer = VK_NULL_HANDLE,
             };
-            bAllocated = AllocateOwn(Needs, RHI::EMemoryType::GPUOnly, &Dedicated, Priority, false, Out);
+            bAllocated = AllocateOwn(Needs, RHI::EMemoryType::GPUOnly, bShareable ? nullptr : &Dedicated, Priority, false, Out);
         }
         if (!bAllocated)
         {

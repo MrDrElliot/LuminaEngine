@@ -72,7 +72,10 @@ namespace Lumina::Vulkan
         bool AllocateBuffer(VkBuffer Buffer, RHI::EMemoryType Type, FMemoryAllocation& Out);
 
         // An attachment gets the highest residency priority, since the driver evicting a render target stalls every frame.
-        bool AllocateImage(VkImage Image, VkImageUsageFlags Usage, FMemoryAllocation& Out);
+        bool AllocateImage(VkImage Image, VkImageUsageFlags Usage, bool bShareable, FMemoryAllocation& Out);
+
+        // Binds Image into memory another image owns. False when it does not fit there, which leaves it unbound.
+        bool BindToOwner(VkImage Image, const FMemoryAllocation& Owner) const;
 
         // Any thread, once whatever was bound to the memory is destroyed.
         void Free(FMemoryAllocation& Allocation);

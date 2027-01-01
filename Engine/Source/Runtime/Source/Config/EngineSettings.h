@@ -612,6 +612,18 @@ namespace Lumina
         PROPERTY(Editable, Category = "Resolution", ClampMin = 0, ClampMax = 4320)
         int32 MaxRenderLines = 0;
 
+        // Draws fewer pixels while the GPU falls behind the frame rate below, and goes back up to the resolution above once it keeps up.
+        PROPERTY(Editable, Category = "Resolution")
+        bool bDynamicResolution = false;
+
+        // Zero follows the frame rate limit, or the monitor's refresh rate when there is none.
+        PROPERTY(Editable, Category = "Resolution", ClampMin = 0, ClampMax = 1000, EditCondition = "bDynamicResolution", EditConditionHides)
+        int32 DynamicResolutionFrameRate = 0;
+
+        // The lowest percentage of the display each axis may drop to.
+        PROPERTY(Editable, Category = "Resolution", ClampMin = 25.0f, ClampMax = 100.0f, EditCondition = "bDynamicResolution", EditConditionHides)
+        float DynamicResolutionMinPercentage = 50.0f;
+
         // Sharpening on the spatial upscale, which softens the image it enlarges.
         PROPERTY(Editable, Category = "Resolution", ClampMin = 0.0f, ClampMax = 1.0f, EditCondition = "AntiAliasing == None || AntiAliasing == SMAA || AntiAliasing == SMAAT2x", EditConditionHides)
         float SpatialUpscaleSharpness = 0.25f;

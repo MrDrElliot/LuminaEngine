@@ -468,7 +468,7 @@ namespace Lumina
             Desc.Dimension = FUIntVector3(FWorldDistanceField::kResolution);
             Desc.Format    = EFormat::R16_FLOAT;
             Desc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
-            Image = CreateSceneImage(Desc, true, true);
+            Image = CreateSceneImage(Desc);
             RHI::SetDebugName(Image.Texture, "WorldDF.Level");
             bCreated = true;
         }

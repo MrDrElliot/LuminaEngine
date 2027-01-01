@@ -93,6 +93,10 @@ namespace Lumina
         PROPERTY()
         TVector<SEngineFrame> Worst;
 
+        // The percentage of the display the game renders at, which dynamic resolution moves.
+        PROPERTY()
+        float RenderPercentage = 100.0f;
+
         PROPERTY()
         int32 ProcessMemoryMB = 0;
 

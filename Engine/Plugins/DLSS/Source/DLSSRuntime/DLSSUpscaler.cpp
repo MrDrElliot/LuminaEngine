@@ -1,7 +1,6 @@
 #include "DLSSUpscaler.h"
 
 #include "Config/EngineSettings.h"
-#include "Containers/Algorithm.h"
 #include "Core/Console/ConsoleVariable.h"
 #include "Log/Log.h"
 #include "Lumina.h"
@@ -65,18 +64,21 @@ namespace Lumina
             return NVSDK_NGX_PerfQuality_Value_UltraPerformance;
         }
 
-        NVSDK_NGX_PerfQuality_Value QualityForResolution(ERenderResolution Resolution, float Scale)
+        NVSDK_NGX_PerfQuality_Value QualityFor(ERenderResolution Resolution, float Scale, bool bDynamicResolution)
         {
+            NVSDK_NGX_PerfQuality_Value Quality = QualityForScale(Scale);
             switch (Resolution)
             {
-            case ERenderResolution::Native:           return NVSDK_NGX_PerfQuality_Value_DLAA;
-            case ERenderResolution::Quality:          return NVSDK_NGX_PerfQuality_Value_MaxQuality;
-            case ERenderResolution::Balanced:         return NVSDK_NGX_PerfQuality_Value_Balanced;
-            case ERenderResolution::Performance:      return NVSDK_NGX_PerfQuality_Value_MaxPerf;
-            case ERenderResolution::UltraPerformance: return NVSDK_NGX_PerfQuality_Value_UltraPerformance;
+            case ERenderResolution::Native:           Quality = NVSDK_NGX_PerfQuality_Value_DLAA;             break;
+            case ERenderResolution::Quality:          Quality = NVSDK_NGX_PerfQuality_Value_MaxQuality;       break;
+            case ERenderResolution::Balanced:         Quality = NVSDK_NGX_PerfQuality_Value_Balanced;         break;
+            case ERenderResolution::Performance:      Quality = NVSDK_NGX_PerfQuality_Value_MaxPerf;          break;
+            case ERenderResolution::UltraPerformance: Quality = NVSDK_NGX_PerfQuality_Value_UltraPerformance; break;
             case ERenderResolution::Custom:           break;
             }
-            return QualityForScale(Scale);
+
+            // DLAA only takes the display's own size, while the quality mode goes up to it and down to half.
+            return bDynamicResolution && Quality == NVSDK_NGX_PerfQuality_Value_DLAA ? NVSDK_NGX_PerfQuality_Value_MaxQuality : Quality;
         }
 
         NVSDK_NGX_Resource_VK MakeResource(const FRenderTexture& Texture, bool bDepth, bool bWritable)
@@ -170,49 +172,56 @@ namespace Lumina
         return EnsureInitialized();
     }
 
-    float FDLSSUpscaler::GetRenderScale(const FUIntVector2& DisplaySize, ERenderResolution Resolution, float RequestedScale) const
+    FDLSSUpscaler::FModeSizes FDLSSUpscaler::GetModeSizes(const FUIntVector2& Display, int32 Quality) const
+    {
+        for (const FModeSizes& Cached : CachedModes)
+        {
+            if (Cached.Display == Display && Cached.Quality == Quality)
+            {
+                return Cached;
+            }
+        }
+
+        FModeSizes Sizes;
+        Sizes.Display = Display;
+        Sizes.Quality = Quality;
+        float Sharpness = 0.0f;
+        const NVSDK_NGX_Result Result = NGX_DLSS_GET_OPTIMAL_SETTINGS(Parameters, Display.x, Display.y, (NVSDK_NGX_PerfQuality_Value)Quality,
+            &Sizes.Optimal.x, &Sizes.Optimal.y, &Sizes.Max.x, &Sizes.Max.y, &Sizes.Min.x, &Sizes.Min.y, &Sharpness);
+        if (NVSDK_NGX_FAILED(Result))
+        {
+            Sizes.Optimal = FUIntVector2(0);
+        }
+        if (Sizes.Min.x == 0 || Sizes.Max.x < Sizes.Min.x)
+        {
+            Sizes.Min = Sizes.Max = Sizes.Optimal;
+        }
+
+        CachedModes[NextCachedMode] = Sizes;
+        NextCachedMode = (NextCachedMode + 1) % MaxCachedModes;
+        return Sizes;
+    }
+
+    FRenderScaleRange FDLSSUpscaler::GetRenderScales(const FUIntVector2& DisplaySize, ERenderResolution Resolution, float RequestedScale, bool bDynamicResolution) const
     {
         FScopeLock Lock(Mutex);
         if (!EnsureInitialized() || DisplaySize.x == 0 || DisplaySize.y == 0)
         {
-            return RequestedScale;
+            return { .Largest = RequestedScale };
         }
 
-        const TSpan<FRenderScaleCacheEntry> LiveEntries(RenderScaleCache.GetData(), RenderScaleCacheNum);
-        const auto MatchesRequest = [&](const FRenderScaleCacheEntry& Entry)
+        const FModeSizes Sizes = GetModeSizes(DisplaySize, (int32)QualityFor(Resolution, RequestedScale, bDynamicResolution));
+        if (Sizes.Optimal.x == 0)
         {
-            return Entry.DisplaySize == DisplaySize && Entry.Resolution == Resolution && Entry.RequestedScale == RequestedScale;
-        };
-        if (auto Found = Algo::FindIf(LiveEntries, MatchesRequest); Found != LiveEntries.end())
-        {
-            return Found->Result;
+            return { .Largest = RequestedScale };
         }
 
-        uint32 OptimalWidth  = 0;
-        uint32 OptimalHeight = 0;
-        uint32 MaxWidth = 0, MaxHeight = 0, MinWidth = 0, MinHeight = 0;
-        float  Sharpness = 0.0f;
-        const NVSDK_NGX_Result Result = NGX_DLSS_GET_OPTIMAL_SETTINGS(Parameters, DisplaySize.x, DisplaySize.y,
-            QualityForResolution(Resolution, RequestedScale), &OptimalWidth, &OptimalHeight, &MaxWidth, &MaxHeight, &MinWidth, &MinHeight, &Sharpness);
-        if (NVSDK_NGX_FAILED(Result) || OptimalWidth == 0)
-        {
-            return RequestedScale;
-        }
-
-        // A custom percentage keeps its own size inside the range the nearest mode accepts.
-        float RenderScale = (float)OptimalWidth / (float)DisplaySize.x;
-        if (Resolution == ERenderResolution::Custom && MinWidth > 0 && MaxWidth >= MinWidth)
-        {
-            const float Wanted = Math::Clamp(RequestedScale * (float)DisplaySize.x, (float)MinWidth, (float)MaxWidth);
-            RenderScale = Wanted / (float)DisplaySize.x;
-        }
-
-        if (RenderScaleCacheNum >= RenderScaleCache.Num())
-        {
-            RenderScaleCacheNum = 0;
-        }
-        RenderScaleCache[RenderScaleCacheNum++] = FRenderScaleCacheEntry{ DisplaySize, Resolution, RequestedScale, RenderScale };
-        return RenderScale;
+        // A named resolution takes the size NGX tuned its mode for. A custom one keeps its own, and dynamic resolution starts from the native one.
+        const float Width    = (float)DisplaySize.x;
+        const float Smallest = (float)Sizes.Min.x / Width;
+        const bool  bNamed   = Resolution != ERenderResolution::Custom && !(bDynamicResolution && Resolution == ERenderResolution::Native);
+        const float Largest  = bNamed ? (float)Sizes.Optimal.x / Width : Math::Clamp(RequestedScale, Smallest, (float)Sizes.Max.x / Width);
+        return { .Largest = Largest, .Smallest = Smallest };
     }
 
     void FDLSSUpscaler::Evaluate(RHI::FCmdListH CL, const FUpscaleInputs& Inputs)
@@ -229,24 +238,26 @@ namespace Lumina
             return;
         }
 
-        const float Scale = (float)Inputs.RenderSize.x / (float)Math::Max(Inputs.DisplaySize.x, 1u);
-        const NVSDK_NGX_PerfQuality_Value Quality = QualityForResolution(Inputs.Resolution, Scale);
+        const float Scale   = (float)Inputs.MaxRenderSize.x / (float)Math::Max(Inputs.DisplaySize.x, 1u);
+        const int32 Quality = (int32)QualityFor(Inputs.Resolution, Scale, Inputs.bDynamicResolution);
 
         FFeature& Feature = Features.FindOrAdd(Inputs.ViewKey);
-        if (Feature.Render != Inputs.RenderSize || Feature.Display != Inputs.DisplaySize || Feature.Quality != (int32)Quality)
+        if (Feature.Display != Inputs.DisplaySize || Feature.Quality != Quality)
         {
             ReleaseFeature(Feature);
             // Recorded before creating so a failed configuration is not retried until its inputs change.
-            Feature.Render  = Inputs.RenderSize;
             Feature.Display = Inputs.DisplaySize;
-            Feature.Quality = (int32)Quality;
+            Feature.Quality = Quality;
+
+            const FModeSizes   Sizes  = GetModeSizes(Inputs.DisplaySize, Quality);
+            const FUIntVector2 Render = Sizes.Optimal.x != 0 ? Sizes.Optimal : Inputs.RenderSize;
 
             NVSDK_NGX_DLSS_Create_Params Create = {};
-            Create.Feature.InWidth            = Inputs.RenderSize.x;
-            Create.Feature.InHeight           = Inputs.RenderSize.y;
+            Create.Feature.InWidth            = Render.x;
+            Create.Feature.InHeight           = Render.y;
             Create.Feature.InTargetWidth      = Inputs.DisplaySize.x;
             Create.Feature.InTargetHeight     = Inputs.DisplaySize.y;
-            Create.Feature.InPerfQualityValue = Quality;
+            Create.Feature.InPerfQualityValue = (NVSDK_NGX_PerfQuality_Value)Quality;
             // Motion vectors carry no jitter, depth is reverse-Z, and the color is pre-exposure linear HDR.
             Create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes
                                         | NVSDK_NGX_DLSS_Feature_Flags_DepthInverted | NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
@@ -255,13 +266,13 @@ namespace Lumina
             if (NVSDK_NGX_FAILED(Result) || Feature.Handle == nullptr)
             {
                 LOG_WARN("[DLSS] Creating the {}x{} to {}x{} feature failed ({:#x}).",
-                    Inputs.RenderSize.x, Inputs.RenderSize.y, Inputs.DisplaySize.x, Inputs.DisplaySize.y, (uint32)Result);
+                    Render.x, Render.y, Inputs.DisplaySize.x, Inputs.DisplaySize.y, (uint32)Result);
                 Feature.Handle = nullptr;
                 return;
             }
 
-            LOG_INFO("[DLSS] Feature created for {}x{} to {}x{}, quality mode {}.",
-                Inputs.RenderSize.x, Inputs.RenderSize.y, Inputs.DisplaySize.x, Inputs.DisplaySize.y, (int32)Quality);
+            LOG_INFO("[DLSS] Feature created for {}x{} to {}x{}, quality mode {}, which takes {}x{} to {}x{}.",
+                Render.x, Render.y, Inputs.DisplaySize.x, Inputs.DisplaySize.y, Quality, Sizes.Min.x, Sizes.Min.y, Sizes.Max.x, Sizes.Max.y);
         }
         else if (Feature.Handle == nullptr)
         {

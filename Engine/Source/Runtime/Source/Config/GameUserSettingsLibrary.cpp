@@ -250,6 +250,55 @@ namespace Lumina
         Settings.bOverrideAntiAliasing = true;
     }
 
+    void GameUserSettings::SetOverrideDynamicResolution(bool bOverride)
+    {
+        CGameUserSettings::Get().OverrideDynamicResolution(bOverride);
+    }
+
+    bool GameUserSettings::GetOverrideDynamicResolution()
+    {
+        return CGameUserSettings::Get().bOverrideDynamicResolution;
+    }
+
+    bool GameUserSettings::GetDynamicResolution()
+    {
+        return CGameUserSettings::Get().bDynamicResolution;
+    }
+
+    void GameUserSettings::SetDynamicResolution(bool bEnabled)
+    {
+        SetOverrideDynamicResolution(true);
+        CGameUserSettings::Get().bDynamicResolution = bEnabled;
+    }
+
+    int32 GameUserSettings::GetDynamicResolutionFrameRate()
+    {
+        return CGameUserSettings::Get().DynamicResolutionFrameRate;
+    }
+
+    void GameUserSettings::SetDynamicResolutionFrameRate(int32 FrameRate)
+    {
+        SetOverrideDynamicResolution(true);
+        CGameUserSettings::Get().DynamicResolutionFrameRate = Math::Clamp(FrameRate, 0, 1000);
+    }
+
+    float GameUserSettings::GetDynamicResolutionMinPercentage()
+    {
+        return CGameUserSettings::Get().DynamicResolutionMinPercentage;
+    }
+
+    void GameUserSettings::SetDynamicResolutionMinPercentage(float Percent)
+    {
+        SetOverrideDynamicResolution(true);
+        CGameUserSettings::Get().DynamicResolutionMinPercentage = Math::Clamp(Percent, 25.0f, 100.0f);
+    }
+
+    float GameUserSettings::GetCurrentRenderPercentage()
+    {
+        const FRenderManager* Manager = TryRender();
+        return Manager != nullptr ? Manager->GetDynamicResolution().GetDrawnScale() * 100.0f : 100.0f;
+    }
+
     namespace
     {
         TVector<EAntiAliasingMethod> AvailableAntiAliasing()

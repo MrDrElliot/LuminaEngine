@@ -14,7 +14,7 @@ namespace
 
         EAntiAliasingMethod GetMethod() const override { return EAntiAliasingMethod::DLSS; }
         bool  IsSupported() const override { return bSupported; }
-        float GetRenderScale(const FUIntVector2&, ERenderResolution, float) const override { return 0.5f; }
+        FRenderScaleRange GetRenderScales(const FUIntVector2&, ERenderResolution, float, bool) const override { return { .Largest = 0.5f }; }
         void  Evaluate(RHI::FCmdListH, const FUpscaleInputs&) override {}
 
         bool bSupported = true;

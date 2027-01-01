@@ -69,6 +69,8 @@ public enum EImageUsageFlags : ushort
     DepthAttachment = 1 << 4,
     TransferSrc     = 1 << 5,
     TransferDst     = 1 << 6,
+    HostTransfer    = 1 << 7,
+    SharedMemory    = 1 << 8,
 }
 
 public enum ESpecializationConstantType : byte

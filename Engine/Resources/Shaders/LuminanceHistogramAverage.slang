@@ -91,8 +91,8 @@ void ComputeMain(uint GroupIndex : SV_GroupIndex)
         PrevLum = TargetLum;
     }
 
-    float Blend      = 1.0 - exp(-Pass().DeltaTime * Pass().AdaptationSpeed);
-    float AdaptedLum = PrevLum + (TargetLum - PrevLum) * Blend;
+    float Kept       = exp(-Pass().DeltaTime * Pass().AdaptationSpeed);
+    float AdaptedLum = TargetLum + (PrevLum - TargetLum) * Kept;
 
     Pass().Adapt[int2(0, 0)] = float4(AdaptedLum, 0.0, 0.0, 0.0);
 }

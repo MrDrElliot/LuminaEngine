@@ -19,7 +19,7 @@ namespace Lumina
 
         EAntiAliasingMethod GetMethod() const override { return EAntiAliasingMethod::DLSS; }
         bool  IsSupported() const override;
-        float GetRenderScale(const FUIntVector2& DisplaySize, ERenderResolution Resolution, float RequestedScale) const override;
+        FRenderScaleRange GetRenderScales(const FUIntVector2& DisplaySize, ERenderResolution Resolution, float RequestedScale, bool bDynamicResolution) const override;
         void  Evaluate(RHI::FCmdListH CL, const FUpscaleInputs& Inputs) override;
         void  ReleaseViewResources(const void* ViewKey) override;
 
@@ -31,7 +31,6 @@ namespace Lumina
         struct FFeature
         {
             NVSDK_NGX_Handle* Handle  = nullptr;
-            FUIntVector2      Render  = FUIntVector2(0);
             FUIntVector2      Display = FUIntVector2(0);
             int32             Quality = -1;
         };
@@ -41,24 +40,29 @@ namespace Lumina
 
         static void ReleaseFeature(FFeature& Feature);
 
-        struct FRenderScaleCacheEntry
+        // The sizes one DLSS mode renders at for a display. A feature is created for Optimal and takes anything from Min to Max.
+        struct FModeSizes
         {
-            FUIntVector2      DisplaySize    = FUIntVector2(0);
-            ERenderResolution Resolution     = ERenderResolution::Native;
-            float             RequestedScale = 0.0f;
-            float             Result         = 1.0f;
+            FUIntVector2 Display = FUIntVector2(0);
+            int32        Quality = -1;
+            FUIntVector2 Optimal = FUIntVector2(0);
+            FUIntVector2 Min     = FUIntVector2(0);
+            FUIntVector2 Max     = FUIntVector2(0);
         };
 
-        // Several views can call with their own DisplaySize at once, so one cache slot would thrash between them.
-        static constexpr int32 MaxRenderScaleCacheEntries = 8;
+        // Optimal stays zero when NGX has no answer.
+        FModeSizes GetModeSizes(const FUIntVector2& Display, int32 Quality) const;
+
+        // Several views can call with their own display size at once, so one cache slot would thrash between them.
+        static constexpr int32 MaxCachedModes = 8;
 
         mutable FMutex               Mutex;
         mutable bool                 bInitAttempted = false;
         mutable bool                 bAvailable     = false;
         mutable void*                InitializedDevice = nullptr;
         mutable NVSDK_NGX_Parameter* Parameters     = nullptr;
-        mutable TArray<FRenderScaleCacheEntry, MaxRenderScaleCacheEntries> RenderScaleCache;
-        mutable int32                RenderScaleCacheNum = 0;
+        mutable TArray<FModeSizes, MaxCachedModes> CachedModes;
+        mutable int32                NextCachedMode = 0;
 
         THashMap<const void*, FFeature> Features;
     };

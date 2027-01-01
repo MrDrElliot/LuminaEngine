@@ -6,6 +6,7 @@
 #include "RenderResource.h"
 #include "SwapchainTarget.h"
 #include "HDROutput.h"
+#include "DynamicResolution.h"
 #include "Platform/Display/PlatformDisplay.h"
 #include "Core/Delegates/Delegate.h"
 #include "Containers/FunctionRef.h"
@@ -201,6 +202,10 @@ namespace Lumina
 
         uint32 GetCurrentFrameIndex() const { return CurrentFrameIndex; }
 
+        // One for the whole GPU, which every view being played shares.
+        NODISCARD FDynamicResolution&       GetDynamicResolution()       { return DynamicResolution; }
+        NODISCARD const FDynamicResolution& GetDynamicResolution() const { return DynamicResolution; }
+
         NODISCARD RHI::FMaterialManager& GetMaterialManager() const { return *MaterialManager.get(); }
         NODISCARD RHI::FMaterialCollectionManager& GetCollectionManager() const { return *CollectionManager.get(); }
 
@@ -236,8 +241,13 @@ namespace Lumina
         // Runs once the slot's fence has been waited, which is when its copy is complete.
         void ResolveWindowCapture(uint8 FrameIndex);
 
+        // Waits out the slot's last frame, and reports how that frame went.
+        void BeginFrameSlot(uint8 FrameIndex);
+
         // Runs once the slot's fence has been waited, which is when its frame finished on the GPU.
         void PlotInputToGPUComplete(uint8 FrameIndex);
+
+        void UpdateDynamicResolution();
 
         void PublishPendingMeshes();
 
@@ -294,6 +304,10 @@ namespace Lumina
 
         // Set by WaitForFrameSlot, cleared by the FrameEnd that consumes it.
         bool                                bFrameSlotWaited = false;
+
+        FDynamicResolution                  DynamicResolution;
+        // The share of the full resolution each slot's frame was drawn at.
+        float                               SlotResolutionShare[RHI::kFramesInFlight] = {};
 
         // Zero means no read to measure, as in a headless or minimized frame.
         double                              InputReadSeconds = 0.0;

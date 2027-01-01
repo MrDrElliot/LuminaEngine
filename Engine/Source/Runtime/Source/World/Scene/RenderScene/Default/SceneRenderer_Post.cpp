@@ -219,7 +219,7 @@ namespace Lumina
         }
 
         const FSceneImage& HDR   = GetNamedImage(ENamedImage::HDR);
-        const FSceneImage& Bloom = CurrentView->BloomChainImage;
+        const FSceneImage& Bloom = GetNamedImage(ENamedImage::BloomChain);
 
         const FSceneImage& AdaptedLum = GetNamedImage(ENamedImage::AdaptedLuminance);
 
@@ -422,10 +422,13 @@ namespace Lumina
         AvgPC.LogLumRange     = LogLumRange;
         AvgPC.LowPercent      = LowPercent;
         AvgPC.HighPercent     = HighPercent;
-        AvgPC.DeltaTime       = Frame.SceneGlobalData.DeltaTime;
+        // A new image has nothing to adapt from, so it lands on the target at once.
+        constexpr float kFullyAdaptedSeconds = 1.0e6f;
+        AvgPC.DeltaTime       = CurrentView->bAdaptedLuminanceValid ? Frame.SceneGlobalData.DeltaTime : kFullyAdaptedSeconds;
         AvgPC.AdaptationSpeed = ActivePostProcess->AutoExposureSpeed;
 
         RHI::CmdDispatch(CL, MakeArgs(AvgPC), 1, 1, 1);
+        CurrentView->bAdaptedLuminanceValid = true;
 
         RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
     }
@@ -450,7 +453,7 @@ namespace Lumina
         const FSceneImage& Output = (bSMAAEnabled || bPPMaterials) ? GetNamedImage(ENamedImage::LDR) : CurrentView->Output;
 
         const FSceneImage& HDRTex     = GetPostInputImage();
-        const FSceneImage& BloomTex   = CurrentView->BloomChainImage;
+        const FSceneImage& BloomTex   = GetNamedImage(ENamedImage::BloomChain);
         const FSceneImage& AdaptedTex = GetNamedImage(ENamedImage::AdaptedLuminance);
 
         FColorGradingConstants Constants = BuildColorGradingConstants(ActivePostProcess, SceneGlobalData.Time);
@@ -1066,7 +1069,7 @@ namespace Lumina
             return EAntiAliasingMethod::SMAA;
         }
         // The T2x subsample pair is a native-resolution pattern, and a capture has no jitter sequence to resolve.
-        if (Method == EAntiAliasingMethod::SMAAT2x && (!View.bIsPrimary || View.Size != View.DisplaySize))
+        if (Method == EAntiAliasingMethod::SMAAT2x && (!View.bIsPrimary || View.bDynamicSize || View.Size != View.DisplaySize))
         {
             return EAntiAliasingMethod::SMAA;
         }
@@ -1150,6 +1153,8 @@ namespace Lumina
         Inputs.ViewKey            = this;
         Inputs.RenderSize         = CurrentView->Size;
         Inputs.DisplaySize        = CurrentView->DisplaySize;
+        Inputs.MaxRenderSize      = CurrentView->MaxSize;
+        Inputs.bDynamicResolution = CurrentView->bDynamicSize;
         Inputs.Resolution         = GetPrimaryRequest(CurrentView->DisplaySize).Resolution;
         Inputs.JitterPixels       = FVector2(Global.TemporalJitterU * (float)CurrentView->Size.x,
                                              Global.TemporalJitterV * (float)CurrentView->Size.y);

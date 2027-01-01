@@ -45,6 +45,10 @@ namespace Lumina
         constexpr const char* kAntiAliasingKey      = "RendererSettings.AntiAliasing";
         constexpr const char* kRenderResolutionKey  = "RendererSettings.RenderResolution";
         constexpr const char* kScreenPercentageKey  = "RendererSettings.ScreenPercentage";
+
+        constexpr const char* kDynamicResolutionKey              = "RendererSettings.bDynamicResolution";
+        constexpr const char* kDynamicResolutionFrameRateKey     = "RendererSettings.DynamicResolutionFrameRate";
+        constexpr const char* kDynamicResolutionMinPercentageKey = "RendererSettings.DynamicResolutionMinPercentage";
     }
 
     CGameUserSettings& CGameUserSettings::Get()
@@ -152,6 +156,40 @@ namespace Lumina
             Scalability::ApplyGroup(Group, GetQuality(Group));
         }
         ApplyAntiAliasing();
+        ApplyDynamicResolution();
+    }
+
+    void CGameUserSettings::TakeProjectDynamicResolution()
+    {
+        const CRendererSettings& Project = *GetDefault<CRendererSettings>();
+        bDynamicResolution             = Project.bDynamicResolution;
+        DynamicResolutionFrameRate     = Project.DynamicResolutionFrameRate;
+        DynamicResolutionMinPercentage = Project.DynamicResolutionMinPercentage;
+    }
+
+    void CGameUserSettings::OverrideDynamicResolution(bool bOverride)
+    {
+        // Whatever the player leaves alone stays as the project has it.
+        if (bOverride && !bOverrideDynamicResolution)
+        {
+            TakeProjectDynamicResolution();
+        }
+        bOverrideDynamicResolution = bOverride;
+    }
+
+    void CGameUserSettings::ApplyDynamicResolution()
+    {
+        if (!bOverrideDynamicResolution)
+        {
+            Scalability::RestoreSetting(kDynamicResolutionKey);
+            Scalability::RestoreSetting(kDynamicResolutionFrameRateKey);
+            Scalability::RestoreSetting(kDynamicResolutionMinPercentageKey);
+            return;
+        }
+
+        Scalability::OverrideSetting(kDynamicResolutionKey, bDynamicResolution ? "true" : "false");
+        Scalability::OverrideSetting(kDynamicResolutionFrameRateKey, Lumina::Format("{}", Math::Clamp(DynamicResolutionFrameRate, 0, 1000)));
+        Scalability::OverrideSetting(kDynamicResolutionMinPercentageKey, Lumina::Format("{}", Math::Clamp(DynamicResolutionMinPercentage, 25.0f, 100.0f)));
     }
 
     void CGameUserSettings::ApplyAntiAliasing()
@@ -223,6 +261,8 @@ namespace Lumina
         AntiAliasing = EAntiAliasingMethod::SMAA;
         RenderResolution = ERenderResolution::Native;
         ScreenPercentage = 100.0f;
+        bOverrideDynamicResolution = false;
+        TakeProjectDynamicResolution();
         Input = SPlayerInputSettings();
     }
 

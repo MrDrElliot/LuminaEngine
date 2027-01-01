@@ -14,6 +14,9 @@
 
 using namespace Lumina;
 
+// MSVC refuses a C-linkage function returning a handle type nothing has completed yet.
+static_assert(sizeof(RHI::FCmdListH) == sizeof(uint64));
+
 // At file scope with external linkage, so they are well-formed as C-linkage parameter types.
 
 // Scalar mirror of FRasterDesc (no ColorTargets span); matches the C# FRasterDesc wire struct (8 bytes).
@@ -108,9 +111,14 @@ LUMINA_DOTNET_EXPORT(RHI::FSemaphoreH, RHI_CreateSemaphore)(uint64 Value)
     return RHI::CreateTimelineSemaphore(Value);
 }
 
-LUMINA_DOTNET_EXPORT(RHI::FTextureH, RHI_CreateTexture)(RHI::FTextureDesc Desc, RHI::GPUPtr Location)
+LUMINA_DOTNET_EXPORT(RHI::FTextureH, RHI_CreateTexture)(RHI::FTextureDesc Desc, RHI::FTextureH MemoryOwner)
 {
-    return RHI::CreateTexture(Desc, Location);
+    return RHI::CreateTexture(Desc, MemoryOwner);
+}
+
+LUMINA_DOTNET_EXPORT(void, RHI_CmdDiscardTexture)(RHI::FCmdListH CL, RHI::FTextureH Texture)
+{
+    RHI::CmdDiscardTexture(CL, Texture);
 }
 
 LUMINA_DOTNET_EXPORT(RHI::FTextureDesc, RHI_GetTextureDesc)(RHI::FTextureH Texture)
@@ -485,6 +493,7 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(RHI_RetireTexture),
     LUMINA_DOTNET_SIG(RHI_CreateSemaphore),
     LUMINA_DOTNET_SIG(RHI_CreateTexture),
+    LUMINA_DOTNET_SIG(RHI_CmdDiscardTexture),
     LUMINA_DOTNET_SIG(RHI_GetTextureDesc),
     LUMINA_DOTNET_SIG(RHI_CreateGraphicsPipeline),
     LUMINA_DOTNET_SIG(RHI_CreateComputePipeline),

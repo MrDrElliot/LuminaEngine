@@ -39,6 +39,11 @@ namespace Lumina
     // Not exported, so exactly one place can be wrong about whether a renderer exists.
     static FRenderManager* GRenderManager = nullptr;
 
+    static TConsoleVar<int32> CVarDynamicResolution(
+        "r.DynamicResolution",
+        -1,
+        "Overrides the project's dynamic resolution without touching the saved settings. 0 off, 1 on, above that on and aiming for that frame rate, below 0 follows the project.");
+
     // Under 3 GiB so a Steam Deck (3 GiB UMA heap) still passes whatever its driver reserves off the heap.
     static constexpr uint32 kMinimumVRAMMiB     = 2816;
     static constexpr uint32 kRecommendedVRAMMiB = 6144;
@@ -758,9 +763,34 @@ namespace Lumina
         }
 
         // FrameEnd records into CurrentFrameIndex and advances afterwards, so this is that same slot.
-        RHI::BeginFrame(CurrentFrameIndex);
-        PlotInputToGPUComplete(CurrentFrameIndex);
+        BeginFrameSlot(CurrentFrameIndex);
         bFrameSlotWaited = true;
+    }
+
+    void FRenderManager::BeginFrameSlot(uint8 FrameIndex)
+    {
+        RHI::BeginFrame(FrameIndex);
+        PlotInputToGPUComplete(FrameIndex);
+        DynamicResolution.OnFrameFinished(RHI::GetFrameGPUMs(), SlotResolutionShare[FrameIndex]);
+        SlotResolutionShare[FrameIndex] = 0.0f;
+        LUMINA_PROFILE_VALUE("Render Resolution (%)", DynamicResolution.GetDrawnScale() * 100.0f);
+    }
+
+    void FRenderManager::UpdateDynamicResolution()
+    {
+        const CRendererSettings* Settings = GetDefault<CRendererSettings>();
+        const int32 Override = CVarDynamicResolution.GetValue();
+        const bool  bEnabled = Override >= 0 ? Override != 0 : Settings->bDynamicResolution;
+
+        constexpr float kFallbackFrameRate = 60.0f;
+        float FrameRate = (float)(Override > 1 ? Override : Settings->DynamicResolutionFrameRate);
+        for (float Candidate : { (float)Global::GEngine->GetMaxFrameRate(), Global::GEngine->GetDisplayRefreshRate(), kFallbackFrameRate })
+        {
+            FrameRate = FrameRate > 0.0f ? FrameRate : Candidate;
+        }
+
+        DynamicResolution.SetTarget(bEnabled ? 1000.0f / FrameRate : 0.0f, Settings->DynamicResolutionMinPercentage / 100.0f);
+        RHI::SetFrameTiming(bEnabled);
     }
 
     void FRenderManager::MarkInputRead()
@@ -792,6 +822,8 @@ namespace Lumina
             ImGuiRenderer->StartFrame(UpdateContext);
         }
         #endif
+
+        UpdateDynamicResolution();
 
         // Before the worlds sync, so a resource that landed is resolved and drawn this frame.
         PublishPendingMeshes();
@@ -848,8 +880,7 @@ namespace Lumina
             if (!bFrameSlotWaited)
             {
                 LUMINA_PROFILE_SECTION_COLORED("Frame Fence (GPU)", tracy::Color::Crimson);
-                RHI::BeginFrame(ThisFrameIndex);
-                PlotInputToGPUComplete(ThisFrameIndex);
+                BeginFrameSlot(ThisFrameIndex);
             }
             bFrameSlotWaited = false;
 
@@ -866,6 +897,7 @@ namespace Lumina
             RHI::SetMaxAnisotropy((float)GetDefault<CRendererSettings>()->MaxAnisotropy);
 
             Global::GWorldManager->RenderWorlds(ThisFrameIndex);
+            SlotResolutionShare[ThisFrameIndex] = DynamicResolution.TakeFrameShare();
 
             RHI::FTextureH SwapImage;
             {

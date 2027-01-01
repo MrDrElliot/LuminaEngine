@@ -71,6 +71,7 @@ namespace Lumina::MCP
             Out.TrackedNativeMB = (int32)(Memory::GetTrackedLiveBytes() / Constants::kMiB);
             if (FRenderManager* Render = TryRender())
             {
+                Out.RenderPercentage = Render->GetDynamicResolution().GetDrawnScale() * 100.0f;
                 Out.MaterialSlots = (int32)Render->GetMaterialManager().GetNumMaterials();
                 Out.MaterialOverrideSlots = (int32)Render->GetMaterialOverrideSlots()->GetNumSlots();
             }
