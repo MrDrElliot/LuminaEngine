@@ -53,7 +53,7 @@ namespace Lumina
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 14;
+        inline constexpr uint32 WireFormat = 15;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
@@ -80,9 +80,11 @@ namespace Lumina
             bool bNeedsMint = false;
         };
 
-        // Host, makes a differ that mints an index for whatever is new, or one that only looks and so runs beside others.
+        // Host, makes a differ that mints an index for whatever is new.
         NETWORKINGRUNTIME_API void BindMinting(FNetDiffer& Differ, FNetWorldState& State);
-        NETWORKINGRUNTIME_API void BindLooking(FNetDiffer& Differ, const FNetWorldState& State);
+
+        // Host, an archive that only looks indices up and so runs beside others, and that says when something had none yet.
+        NETWORKINGRUNTIME_API void BindLooking(FNetArchive& Ar, const FNetWorldState& State, bool& bNeedsMint);
 
         // Host, brings what clients were told of one component up to date, and says whether that is news. A differ that needs a mint changes nothing.
         NETWORKINGRUNTIME_API bool DiffComponent(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity,

@@ -204,7 +204,7 @@ namespace Lumina
                 MaxClients = Limit.IsEmpty() ? MaxClients : atoi(*Limit);
             }
             MaxClients = Global::GCommandLine->GetInt("maxclients").Get(MaxClients);
-            State.MaxClients = static_cast<uint32>(Math::Clamp(MaxClients, 1, 4091));
+            State.MaxClients = static_cast<uint32>(Math::Clamp(MaxClients, 1, 50000));
 
             if (bCarried)
             {
@@ -225,6 +225,7 @@ namespace Lumina
             Params.MaxConnections = State.MaxClients + RefusalSlots;
             Params.ChannelCount   = NetChannelCount;
             Params.MaxPerAddress  = static_cast<uint32>(Math::Max(Global::GCommandLine->GetInt("maxperaddress").Get(GetDefault<CNetworkSettings>()->MaxClientsPerAddress), 0));
+            Params.Sockets        = static_cast<uint32>(Math::Max(Global::GCommandLine->GetInt("serversockets").Get(GetDefault<CNetworkSettings>()->ServerSockets), 1));
             if (State.Transport->StartServer(Params))
             {
                 LOG_DISPLAY("[Net] Hosting on port {} for up to {} clients", Port, State.MaxClients);
@@ -320,7 +321,7 @@ namespace Lumina
                 SendSessionEvent(World, ENetSessionEventKind::ClientLeft, Id, ENetLeaveReason::None);
             }
             State.ClientViews.Remove(Id);
-            NetGraph::ForgetClient(*State.Registry, Id);
+            NetGraph::ForgetClient(*State.Registry, State.Records, Id);
             State.ClientOptions.Remove(Id);
             ForgetSubLevelClient(State, Id);
             NetSimulation::OnConnectionLeft(State, Id);

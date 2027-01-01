@@ -2,12 +2,14 @@
 
 #include "Containers/FunctionRef.h"
 #include "Containers/HashTable.h"
-#include "Components/RepTransformComponent.h"
+#include "Containers/Span.h"
 #include "Containers/Vector.h"
 #include "Platform/GenericPlatform.h"
 
 namespace Lumina
 {
+    struct FNetStateBlock;
+
     // Property changes go host to client on their own channel, so a lost packet never holds up the movement.
     inline constexpr uint8 NetPropertyChannel = 2;
     inline constexpr uint8 NetChannelCount    = 3;
@@ -34,12 +36,13 @@ namespace Lumina
         uint32 Since = 0;
     };
 
-    // An entity in a movement packet, and which of its poses the client was sent.
-    struct FNetSentPose
+    // A group whose poses were in a movement packet, and how much of it the client had been told before.
+    struct FNetSentPoses
     {
-        uint32        Guid   = 0;
-        FNetChangeSeq Seq;
-        bool          bScale = false;
+        uint32 Group     = 0;
+        uint32 Serial    = 0;
+        uint32 Since     = 0; // FNetWatch::Since
+        uint32 RestSince = 0; // FNetWatch::RestSince
     };
 
     // A numbered packet the client has not confirmed yet, holding property changes or movement.
@@ -48,7 +51,7 @@ namespace Lumina
         uint32                 Seq    = 0;
         double                 SentAt = 0.0;
         TVector<FNetSentState> States;
-        TVector<FNetSentPose>  Poses;
+        TVector<FNetSentPoses> Poses;
     };
 
     // Everything that changed after Since is still to go to the client, as it is when it goes. Zero owes it the whole state.
@@ -60,8 +63,9 @@ namespace Lumina
 
     struct FNetOwedPick
     {
-        uint32 Guid     = 0;
-        float  Priority = 0.0f;
+        uint32                Guid     = 0;
+        float                 Priority = 0.0f;
+        const FNetStateBlock* Block    = nullptr; // what changed about it, for a host that writes that once for all its clients
     };
 
     // Host, what one client has been sent and is still owed. It holds that rather than bytes, so changes merge while they wait and a lost packet only puts its own back.
@@ -72,7 +76,7 @@ namespace Lumina
         uint32                                   NextSeq = 1;
 
         // Poses in packets that never arrived, looked at when the client is next serviced.
-        TVector<FNetSentPose>                    LostPoses;
+        TVector<FNetSentPoses>                   LostPoses;
 
         // Share of recent packets that were lost, and the share of the client's byte budget the connection is trusted with because of it.
         float Loss      = 0.0f;
@@ -96,14 +100,14 @@ namespace Lumina
 
         NETWORKINGRUNTIME_API void Owe(FNetPropertyDelivery& Delivery, uint32 Guid, uint32 Since, double Now);
 
-        // Writes one entity's changes after Since as a PropertyUpdate, or nothing when it has none to tell.
-        using FWriteState = TFunctionRef<void(uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)>;
+        // One entity's changes since the client last heard of it as a PropertyUpdate, empty when it has none to tell.
+        using FStateOf = TFunctionRef<TSpan<const uint8>(const FNetOwedPick& Pick, uint32 Since)>;
 
         // Starts the next numbered packet, which stays in flight until the client confirms it.
         NETWORKINGRUNTIME_API FNetSentPacket& BeginPacket(FNetPropertyDelivery& Delivery, double Now);
 
         // Packs the picked entities in order into framed PropertyPacket batches, one per datagram, until BudgetBytes are spent. The rest stay owed. Returns the bytes used.
-        NETWORKINGRUNTIME_API int32 Pack(FNetPropertyDelivery& Delivery, double Now, const TVector<FNetOwedPick>& Picks, int32 BudgetBytes, FWriteState Write,
+        NETWORKINGRUNTIME_API int32 Pack(FNetPropertyDelivery& Delivery, double Now, const TVector<FNetOwedPick>& Picks, int32 BudgetBytes, FStateOf StateOf,
             TVector<TVector<uint8>>& OutPackets, int32& OutCount);
 
         // Reads a PropertyPacket's sequence and returns where its framed messages start, or 0 when it is malformed.

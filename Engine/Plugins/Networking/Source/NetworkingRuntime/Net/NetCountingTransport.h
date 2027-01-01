@@ -36,6 +36,12 @@ namespace Lumina
             return Inner->Send(Connection, Data, Size, Channel, Mode);
         }
 
+        void SendAll(TSpan<const FNetPacket> Packets) override
+        {
+            for (const FNetPacket& Packet : Packets) { Tally(static_cast<const uint8*>(Packet.Data), Packet.Size); }
+            Inner->SendAll(Packets);
+        }
+
         // Bytes per type since the last call, which also starts a new window.
         TArray<uint64, TypeCount> TakeBytesByType()
         {

@@ -14,11 +14,15 @@ namespace Lumina
     public:
 
         // Most remote connections a server accepts.
-        PROPERTY(Editable, Category = "Server", ClampMin = 1, ClampMax = 4000)
+        PROPERTY(Editable, Category = "Server", ClampMin = 1, ClampMax = 50000)
         int32 MaxClients = 64;
 
+        // How many sockets a server spreads its players over, each on a processor core of its own. Every 500 or so players need one. They take the ports from the game's own one up, which all have to be open.
+        PROPERTY(Editable, Category = "Server", ClampMin = 1, ClampMax = 64)
+        int32 ServerSockets = 1;
+
         // Most connections one address may hold, so one machine cannot take every slot. Players behind one router share an address. Zero is no limit.
-        PROPERTY(Editable, Category = "Server", ClampMin = 0, ClampMax = 4000)
+        PROPERTY(Editable, Category = "Server", ClampMin = 0, ClampMax = 50000)
         int32 MaxClientsPerAddress = 64;
 
         // Seconds a client waits for its host to answer before it gives up and reports TimedOut.

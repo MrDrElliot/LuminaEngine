@@ -92,8 +92,8 @@ namespace Lumina
 
     private:
 
-        void   WriteBit(uint32 Bit);
-        uint32 ReadBit();
+        void   WriteUpToByte(uint32 Bits, uint32 NumBits);
+        uint32 ReadUpToByte(uint32 NumBits);
 
         TVector<uint8>* WriteBytes = nullptr; // writer target (null when reading)
         const uint8*    ReadBytes  = nullptr; // reader source (null when writing)

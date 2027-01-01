@@ -39,7 +39,7 @@ namespace Lumina
     };
 
     // ENet-backed transport, with all ENet state behind FImpl so no vendored header leaks past the .cpp.
-    class FENetTransport final : public INetworkTransport
+    class NETWORKINGRUNTIME_API FENetTransport final : public INetworkTransport
     {
     public:
 
@@ -57,6 +57,8 @@ namespace Lumina
         void Disconnect(FConnectionHandle Connection, uint32 Reason, bool bForce) override;
 
         bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override;
+
+        void SendAll(TSpan<const FNetPacket> Packets) override;
 
         void Service(TVector<FNetworkEvent>& OutEvents) override;
         void Flush() override;

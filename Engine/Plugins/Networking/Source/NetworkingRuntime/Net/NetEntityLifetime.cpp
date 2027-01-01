@@ -190,12 +190,23 @@ namespace Lumina
             return State;
         }
 
-        void WriteSpawn(ECS::FRegistry& Registry, FNetWorldState& State, const FNetSpawnPart& Part, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale,
-            ENetRecipient To, TVector<uint8>& OutMsg)
+        void NoteSpawnSent(ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part)
+        {
+            Part.ForEachBrought([&](ECS::FEntity Entity, int32)
+            {
+                if (!Registry.HasAll<FComponentRepState>(Entity))
+                {
+                    FComponentRepState& Sent = Registry.Emplace<FComponentRepState>(Entity);
+                    Sent.ToldTick   = State.SyncChangeTick;
+                    Sent.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
+                }
+            });
+        }
+
+        void WriteSpawn(FNetArchive& Writer, ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part, const FVector3& Pos, const FQuat& Rot,
+            const FVector3& Scale, ENetRecipient To)
         {
             const ECS::FEntity Top = Part.Entities[0];
-            FNetArchive Writer(OutMsg);
-            Net::BindWriters(Writer, State);
             uint8 Type = static_cast<uint8>(ENetMessage::SpawnEntity);
             Writer << Type;
             Net::WriteNetGuid(Writer, Registry.Get<ECS::Read<SNetworkComponent>>(Top).NetGUID.Value);
@@ -214,13 +225,6 @@ namespace Lumina
             }
             Part.ForEachBrought([&](ECS::FEntity Entity, int32 Index)
             {
-                if (!Registry.HasAll<FComponentRepState>(Entity))
-                {
-                    FComponentRepState& Sent = Registry.Emplace<FComponentRepState>(Entity);
-                    Sent.ToldTick   = State.SyncChangeTick;
-                    Sent.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
-                }
-
                 Net::FNetAuthored Authored;
                 SNetworkComponent Inherited;
                 if (Part.Layout != nullptr)
@@ -243,7 +247,11 @@ namespace Lumina
         void WriteSpawnMessage(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale,
             ENetRecipient To, TVector<uint8>& OutMsg)
         {
-            WriteSpawn(Registry, State, Net::GatherSpawnPart(Registry, State, Entity), Pos, Rot, Scale, To, OutMsg);
+            const FNetSpawnPart Part = Net::GatherSpawnPart(Registry, State, Entity);
+            NoteSpawnSent(Registry, State, Part);
+            FNetArchive Writer(OutMsg);
+            Net::BindWriters(Writer, State);
+            WriteSpawn(Writer, Registry, State, Part, Pos, Rot, Scale, To);
         }
 
         void WriteDespawnMessage(uint32 Guid, TVector<uint8>& OutMsg)
@@ -479,6 +487,13 @@ namespace Lumina
                 // One that had come loose from this copy arrived by itself, and is back with it now.
                 if (const ECS::FEntity Loose = FindLiveEntity(Registry, State, Arrival.Guid); Loose != ECS::NullEntity) { Registry.Destroy(Loose); }
                 State.GuidTable.Register(SNetGUID{ Arrival.Guid }, Arrival.Entity);
+
+                // A pose kept from before this spawn was sent is from when the client last had the entity.
+                const FNetReceivedPose* Held = State.HeldPoses.Find(Arrival.Guid);
+                if (Held != nullptr && Held->Seq < State.PropertyAcks.Floor)
+                {
+                    State.HeldPoses.Remove(Arrival.Guid);
+                }
             }
 
             const ECS::FEntity Top = Arrived[0].Entity;

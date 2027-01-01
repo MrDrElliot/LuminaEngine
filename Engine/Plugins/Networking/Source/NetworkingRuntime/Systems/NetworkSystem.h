@@ -1,6 +1,8 @@
 #pragma once
 #include "World/Entity/Systems/ExclusiveSystem.h"
 #include "World/ECS/Registry.h"
+#include "Containers/FunctionRef.h"
+#include "Containers/Span.h"
 #include "Core/Math/Math.h"
 #include "World/Net/NetInterpolation.h"
 #include "Net/NetReplicationGraph.h"
@@ -9,25 +11,25 @@
 namespace Lumina
 {
     struct FNetWorldState;
+    struct FNetPoseRun;
     class FNetArchive;
     class CWorld;
 
     // Exported so the replication tests can drive spawn and despawn without a transport.
     namespace NetworkSystemInternal
     {
-        // The wire encoding is chosen by tier at write time and mirrored by tier at read time.
+        // A pose on its way to the wire.
         struct FTransformSendRecord
         {
-            uint32      Guid = 0;
-            ENetLODTier Tier = ENetLODTier::Near;
-            FVector3    Pos;
-            FQuat       Rot;
-            bool        bScale = false;
-            FVector3    Scale  = FVector3(1.0f);
-            bool        bCharacter = false;
-            int8        Pitch      = 0;
-            uint8       MoveState  = 0;
-            FNetChangeSeq Seq;
+            uint32   Guid = 0;
+            FVector3 Pos;
+            bool     bLocal = false; // relative to a parent that replicates, so nowhere near where the others are
+            FQuat    Rot;
+            bool     bScale = false;
+            FVector3 Scale  = FVector3(1.0f);
+            bool     bCharacter = false;
+            int8     Pitch      = 0;
+            uint8    MoveState  = 0;
         };
 
         // A pose as it came off the wire.
@@ -43,9 +45,11 @@ namespace Lumina
             uint32              Seq = 0;
         };
 
-        NETWORKINGRUNTIME_API void WriteTransformRecord(FNetArchive& Writer, const FTransformSendRecord& R, const FVector3& Anchor);
-        NETWORKINGRUNTIME_API bool ReadTransformIntoRing(ECS::FRegistry& Registry, FNetWorldState& State, FNetArchive& Reader, double SampleTime,
-            uint32 OwnerGate, const FVector3& Anchor, uint32 Seq = 0);
+        // Writes the poses, in order of Guid, as runs that each fit a datagram along with others. The tier says how finely.
+        NETWORKINGRUNTIME_API void WritePoseRuns(TSpan<const FTransformSendRecord> Poses, ENetLODTier Tier, TVector<uint8>& OutBytes, TVector<FNetPoseRun>& OutRuns);
+
+        // Reads runs to the end of the message. False when it is malformed, with Take called for every pose before that.
+        NETWORKINGRUNTIME_API bool ReadPoseRuns(FNetArchive& Reader, TFunctionRef<void(uint32 Guid, FNetReceivedPose& Pose)> Take);
 
         // Client, hands over the poses whose entity can take them now, and forgets those sent before the last spawns.
         NETWORKINGRUNTIME_API void ReleaseHeldPoses(ECS::FRegistry& Registry, FNetWorldState& State);
@@ -57,7 +61,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void MaintainDynamicLifetime(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // A PropertyUpdate with everything about the entity that changed after Since, or nothing when no diff has seen it.
-        NETWORKINGRUNTIME_API void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, uint32 Connection, TVector<uint8>& OutMsg);
+        NETWORKINGRUNTIME_API void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, ENetRecipient To, TVector<uint8>& OutMsg);
 
         // Client, applies a numbered property packet and acknowledges it only when every update in it landed.
         NETWORKINGRUNTIME_API void ApplyPropertyPacket(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);

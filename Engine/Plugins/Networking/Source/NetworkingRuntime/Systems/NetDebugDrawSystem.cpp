@@ -26,7 +26,6 @@ namespace Lumina
         const FVector4 kSampleColor(0.3f, 0.7f, 1.0f, 1.0f);
         const FVector4 kExtrapolateColor(1.0f, 0.2f, 0.2f, 1.0f);
         const FVector4 kTextColor(0.85f, 0.9f, 1.0f, 1.0f);
-        const FVector4 kCellColor(0.30f, 0.55f, 1.0f, 1.0f);
         const FVector4 kEnterColor(0.2f, 1.0f, 0.3f, 1.0f);
         const FVector4 kLeaveColor(1.0f, 0.9f, 0.2f, 1.0f);
 
@@ -98,18 +97,28 @@ namespace Lumina
             return;
         }
 
-        // Only occupied cells, so a large grid costs what its entities do.
+        // What every client hears of, as the squares whose entities are written together, colored by how finely that is.
         constexpr float kGroundY = 0.05f;
-        const FNetGrid& Grid = Net->Records.Grid;
-        for (int32 Cell = 0; Cell < Grid.Cells.Num(); ++Cell)
+        const FNetRecords& Records = Net->Records;
+        uint32 Held = 0, Heard = 0;
+        for (const auto& [Connection, View] : Net->ClientViews)
         {
-            if (Grid.Cells[Cell].IsEmpty())
+            Held  += static_cast<uint32>(View.Relevant.Num());
+            Heard += static_cast<uint32>(View.Watches.Num());
+            for (const FNetWatch& Watch : View.Watches)
             {
-                continue;
+                const FNetGroup& Group = Records.Groups[Watch.Group];
+                const FVector4&  Color = kTierColors[static_cast<int32>(Watch.Tier) & 3];
+                if (Group.Serial != Watch.Serial)
+                {
+                    continue;
+                }
+                Draw->DrawBox(FVector3(Group.Center.x, kGroundY, Group.Center.z), FVector3(Group.HalfSize, 0.0f, Group.HalfSize), FQuat::Identity(), Color, 1.0f, false, -1.0f);
+                for (const FNetGroup::FMember& Member : Group.Members)
+                {
+                    Draw->DrawPoint(Records.PlaceOf(Member.Record), 0.5f, Color, 2.0f, false, -1.0f);
+                }
             }
-            const FVector3 Corner = Grid.CellOrigin(Cell % Grid.DimX, Cell / Grid.DimX);
-            const FVector3 Center(Corner.x + Grid.CellSize * 0.5f, kGroundY, Corner.z + Grid.CellSize * 0.5f);
-            Draw->DrawBox(Center, FVector3(Grid.CellSize * 0.5f, 0.0f, Grid.CellSize * 0.5f), FQuat::Identity(), kCellColor, 1.0f, false, -1.0f);
         }
 
         const SDefaultWorldSettings& Settings = World->GetDefaultWorldSettings();
@@ -120,22 +129,8 @@ namespace Lumina
             Draw->DrawCircle(At, FVector3(0.0f, 1.0f, 0.0f), Settings.AOILeaveRadius, kLeaveColor, 1.5f, false, -1.0f);
         }
 
-        uint32 Held = 0;
-        for (const auto& [Connection, View] : Net->ClientViews)
-        {
-            for (const auto& [Guid, Entry] : View.Relevant)
-            {
-                const ECS::FEntity Entity = Net->GuidTable.Find(SNetGUID{ Guid });
-                const SGlobalTransformComponent* Transform = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity) : nullptr;
-                if (Transform != nullptr)
-                {
-                    Draw->DrawPoint(Transform->GetLocation(), 0.5f, kTierColors[static_cast<int32>(Entry.Tier) & 3], 2.0f, false, -1.0f);
-                    ++Held;
-                }
-            }
-        }
-        Draw->DrawText(Format("Interest | {} clients | {} entities held | grid {} x {} of {:.0f} m | enter {:.0f} m, leave {:.0f} m",
-            Net->ClientViews.Num(), Held, Grid.DimX, Grid.DimZ, Grid.CellSize, Settings.AOIEnterRadius, Settings.AOILeaveRadius), kTextColor);
+        Draw->DrawText(Format("Interest | {} clients | {} entities held in {} groups | enter {:.0f} m, leave {:.0f} m",
+            Net->ClientViews.Num(), Held, Heard, Settings.AOIEnterRadius, Settings.AOILeaveRadius), kTextColor);
     }
 
     void CNetDebugDrawSystem::DrawLagCompensation(const SExclusiveContext& Context)

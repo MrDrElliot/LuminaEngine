@@ -7,7 +7,9 @@
 #include "Containers/StringFormat.h"
 #include "Core/Console/ConsoleVariable.h"
 #include "Log/Log.h"
+#include "Containers/Algorithm.h"
 #include "Core/CommandLine/CommandLine.h"
+#include "TaskSystem/TaskSystem.h"
 
 namespace Lumina
 {
@@ -124,10 +126,42 @@ namespace Lumina
         }
     }
 
+    namespace
+    {
+        // The most connections ENet keeps on one socket.
+        constexpr uint32 kMaxPerSocket = ENET_PROTOCOL_MAXIMUM_PEER_ID;
+
+        // Sockets fill unevenly, and the first also holds those it is about to send on.
+        constexpr uint32 kSpareConnections = 64;
+
+        // Whoever has not come by then is not coming.
+        constexpr uint32 kArrivesWithinMs = 5000;
+
+        // The first thing a server says to whoever it keeps, since a client it sends on to another port was connected for a moment too.
+        constexpr uint8 kWelcome = 0xC5;
+
+        // The reason a client is closed with when it is to come to another port, which is how far up from the first in the low byte.
+        constexpr uint32 kMoved     = 0x4D4F5600;
+        constexpr uint32 kMovedMask = 0xFFFFFF00;
+        constexpr uint32 kMaxSockets = 64;
+    }
+
     struct FENetTransport::FImpl
     {
-        ENetHost*                      Host       = nullptr;
+        // One socket, which only one thread touches at a time.
+        struct FSocket
+        {
+            ENetHost*          Host = nullptr;
+            TVector<ENetEvent> Events;
+            uint32             Held   = 0; // server, connections it keeps
+            uint32             Coming = 0; // and those sent here that have not arrived
+        };
+
+        TVector<FSocket>               Sockets;   // a client has one
+        uint32                         LastSentOn = 0; // server, when somebody was last sent to another socket
+        uint32                         MaxPerAddress = 0; // server, connections one address may hold, 0 is unlimited
         bool                           bIsServer  = false;
+        bool                           bWelcomed  = false; // client, the server said it keeps it
         uint32                         NextHandle = 1;
         THashMap<uint32, ENetPeer*>    Peers;
         FNetSimQueue                   Sim;
@@ -148,18 +182,18 @@ namespace Lumina
             return It != nullptr ? (*It) : nullptr;
         }
 
-        void SendImmediate(uint32 PeerHandle, uint8 Channel, ESendMode Mode, const void* Data, SIZE_T Size)
+        static void SendTo(ENetPeer* Peer, uint8 Channel, ESendMode Mode, const void* Data, SIZE_T Size)
         {
             ENetPacket* Packet = enet_packet_create(Data, Size, ToPacketFlags(Mode));
-            if (Packet == nullptr)
+            if (Packet != nullptr && enet_peer_send(Peer, Channel, Packet) < 0)
             {
-                return;
+                enet_packet_destroy(Packet); // the send failed, so ENet did not take ownership
             }
-            ENetPeer* Peer = FindPeer(FConnectionHandle{ PeerHandle });
-            if (Peer == nullptr || enet_peer_send(Peer, Channel, Packet) < 0)
-            {
-                enet_packet_destroy(Packet); // no peer or the send failed, so ENet did not take ownership
-            }
+        }
+
+        void SendImmediate(uint32 PeerHandle, uint8 Channel, ESendMode Mode, const void* Data, SIZE_T Size)
+        {
+            if (ENetPeer* Peer = FindPeer(FConnectionHandle{ PeerHandle })) { SendTo(Peer, Channel, Mode, Data, Size); }
         }
 
         // A peer that went away meanwhile is skipped.
@@ -169,6 +203,104 @@ namespace Lumina
             {
                 SendImmediate(P.Peer, P.Channel, P.Mode, P.Data.GetData(), static_cast<SIZE_T>(P.Data.Num()));
             });
+        }
+
+        bool IsOpen() const { return !Sockets.IsEmpty(); }
+
+        void Close()
+        {
+            for (const FSocket& Socket : Sockets)
+            {
+                enet_host_flush(Socket.Host);
+                enet_host_destroy(Socket.Host);
+            }
+            Sockets.Reset();
+        }
+
+        // Each on a worker of its own when there are several, since most of what a send costs is spent in the operating system.
+        template<typename TFunc>
+        void ForEachSocket(TFunc&& Func)
+        {
+            if (Sockets.Num() == 1)
+            {
+                Func(Sockets[0]);
+                return;
+            }
+            Jobs::ParallelFor(static_cast<uint32>(Sockets.Num()), [&](uint32 Index, uint32) { Func(Sockets[static_cast<int32>(Index)]); });
+        }
+
+        static uint32 HandleOf(const ENetPeer* Peer) { return static_cast<uint32>(reinterpret_cast<uintptr_t>(Peer->data)); }
+
+        void SetHandle(ENetPeer* Peer, uint32 Handle)
+        {
+            Peer->data    = reinterpret_cast<void*>(static_cast<uintptr_t>(Handle));
+            Peers[Handle] = Peer;
+        }
+
+        // The emptiest, counting those already sent there.
+        uint32 PickSocket()
+        {
+            const uint32 Now = enet_time_get();
+            if (Now - LastSentOn > kArrivesWithinMs)
+            {
+                for (FSocket& Socket : Sockets) { Socket.Coming = 0; }
+            }
+            const auto Count = [](const FSocket& Socket) { return Socket.Held + Socket.Coming; };
+            FSocket* const Picked = &*Algo::MinElement(Sockets, [&](const FSocket& A, const FSocket& B) { return Count(A) < Count(B); });
+            if (Picked != &Sockets[0])
+            {
+                ++Picked->Coming;
+                LastSentOn = Now;
+            }
+            return static_cast<uint32>(Picked - &Sockets[0]);
+        }
+
+        void Forget(uint32 Handle, ENetPeer* Peer)
+        {
+            Peer->data = nullptr;
+            Peers.Remove(Handle);
+            for (FSocket& Socket : Sockets) { Socket.Held -= bIsServer && Socket.Host == Peer->host ? 1u : 0u; }
+        }
+
+        // ENet counts an address on one socket only.
+        bool HasTooMany(const ENetAddress& Address) const
+        {
+            return static_cast<uint32>(Algo::CountIf(Peers, [&](const auto& Held) { return Held.Value->address.host == Address.host; })) >= MaxPerAddress;
+        }
+
+        // Server, keeps whoever connected or sends it on to the socket it is to use. Returns the handle it goes by, 0 when it is not kept here.
+        uint32 Accept(uint32 Socket, ENetPeer* Peer)
+        {
+            Peer->data = nullptr;
+            if (Sockets.Num() > 1 && MaxPerAddress > 0 && HasTooMany(Peer->address))
+            {
+                enet_peer_disconnect(Peer, 0);
+                return 0;
+            }
+            const uint32 Target = Socket == 0 ? PickSocket() : Socket;
+            if (Target != Socket)
+            {
+                enet_peer_disconnect(Peer, kMoved | Target);
+                return 0;
+            }
+            const uint32 Handle = AllocHandle();
+            SetHandle(Peer, Handle);
+            FSocket& Kept = Sockets[static_cast<int32>(Socket)];
+            ++Kept.Held;
+            Kept.Coming -= Kept.Coming > 0 ? 1u : 0u;
+            SendImmediate(Handle, 0, ESendMode::Reliable, &kWelcome, sizeof(kWelcome));
+            return Handle;
+        }
+
+        // Client, follows the server to another of its ports. Returns false when there is no getting there.
+        bool Follow(const ENetPeer* Left, uint32 Steps)
+        {
+            const uint32 Handle = HandleOf(Left);
+            ENetAddress Address = Left->address;
+            Address.port        = static_cast<enet_uint16>(Address.port + Steps);
+            ENetPeer* Peer      = enet_host_connect(Sockets[0].Host, &Address, Left->channelCount != 0 ? Left->channelCount : Sockets[0].Host->channelLimit, 0);
+            if (Peer != nullptr) { SetHandle(Peer, Handle); }
+            return Peer != nullptr;
         }
 
         bool ApplySim(uint32 PeerHandle, uint8 Channel, ESendMode Mode, const void* Data, SIZE_T Size)
@@ -184,100 +316,97 @@ namespace Lumina
 
     FENetTransport::~FENetTransport()
     {
-        if (Impl->Host)
+        // disconnect_now queues the packet and closing pushes it, so the peer gets a clean disconnect.
+        for (const auto& [Id, Peer] : Impl->Peers)
         {
-            // disconnect_now queues the packet and flush pushes it, so the peer gets a clean disconnect.
-            for (const auto& [Id, Peer] : Impl->Peers)
+            if (Peer != nullptr)
             {
-                if (Peer != nullptr)
-                {
-                    enet_peer_disconnect_now(Peer, 0);
-                }
+                enet_peer_disconnect_now(Peer, 0);
             }
-            if (!Impl->Peers.IsEmpty())
-            {
-                enet_host_flush(Impl->Host);
-            }
-
-            enet_host_destroy(Impl->Host);
-            Impl->Host = nullptr;
         }
+        Impl->Close();
     }
 
     bool FENetTransport::StartServer(const FListenParams& Params)
     {
-        if (Impl->Host)
+        if (Impl->IsOpen())
         {
             LOG_ERROR("FENetTransport::StartServer: transport already has an active host");
             return false;
         }
 
-        ENetAddress Address{};
-        Address.host = ENET_HOST_ANY;
-        Address.port = Params.Port;
-
-        Impl->Host = enet_host_create(&Address, Params.MaxConnections, Params.ChannelCount,
-            Params.IncomingBandwidth, Params.OutgoingBandwidth);
-
-        if (Impl->Host == nullptr)
+        const uint32 Count    = Math::Clamp(Math::Max(Params.Sockets, (Params.MaxConnections + kMaxPerSocket - 1) / kMaxPerSocket), 1u, kMaxSockets);
+        const uint32 Capacity = Count == 1 ? Params.MaxConnections : Math::Min((Params.MaxConnections + Count - 1) / Count + kSpareConnections, kMaxPerSocket);
+        for (uint32 Index = 0; Index < Count; ++Index)
         {
-            LOG_ERROR("FENetTransport::StartServer: failed to create host on port {}", Params.Port);
-            return false;
+            ENetAddress Address{};
+            Address.host = ENET_HOST_ANY;
+            Address.port = static_cast<enet_uint16>(Params.Port + Index);
+
+            ENetHost* Host = enet_host_create(&Address, Capacity, Params.ChannelCount, Params.IncomingBandwidth / Count, Params.OutgoingBandwidth / Count);
+            if (Host == nullptr)
+            {
+                LOG_ERROR("FENetTransport::StartServer: failed to create host on port {}", Address.port);
+                Impl->Close();
+                return false;
+            }
+            Impl->Sockets.EmplaceGetRef().Host = Host;
+
+            EnablePacketCompression(Host);
+            Host->intercept = &InterceptSimulatedLoss;
+            Host->maximumWaitingData = MaxClientPacketBytes;
+            if (Params.MaxPerAddress > 0)
+            {
+                Host->duplicatePeers = Params.MaxPerAddress;
+            }
         }
 
-        EnablePacketCompression(Impl->Host);
-        Impl->Host->intercept = &InterceptSimulatedLoss;
-        Impl->Host->maximumWaitingData = MaxClientPacketBytes;
-        if (Params.MaxPerAddress > 0)
-        {
-            Impl->Host->duplicatePeers = Params.MaxPerAddress;
-        }
-
-        Impl->bIsServer = true;
-        LOG_DISPLAY("Network: ENet server listening on port {} (max {} connections)", Params.Port, Params.MaxConnections);
+        Impl->bIsServer     = true;
+        Impl->MaxPerAddress = Params.MaxPerAddress;
+        LOG_DISPLAY("Network: ENet server listening on {} (max {} connections)",
+            Count == 1 ? Format("port {}", Params.Port) : Format("ports {} to {}", Params.Port, Params.Port + Count - 1), Params.MaxConnections);
         return true;
     }
 
     FConnectionHandle FENetTransport::ConnectToServer(const FConnectParams& Params)
     {
-        if (Impl->Host)
+        if (Impl->IsOpen())
         {
             LOG_ERROR("FENetTransport::ConnectToServer: transport already has an active host");
             return FConnectionHandle::Invalid();
         }
 
-        Impl->Host = enet_host_create(nullptr, 1, Params.ChannelCount, 0, 0);
-        if (Impl->Host == nullptr)
+        ENetHost* Host = enet_host_create(nullptr, 1, Params.ChannelCount, 0, 0);
+        if (Host == nullptr)
         {
             LOG_ERROR("FENetTransport::ConnectToServer: failed to create client host");
             return FConnectionHandle::Invalid();
         }
-        EnablePacketCompression(Impl->Host);
-        Impl->Host->intercept = &InterceptSimulatedLoss;
+        Impl->Sockets.EmplaceGetRef().Host = Host;
+        EnablePacketCompression(Host);
+        Host->intercept = &InterceptSimulatedLoss;
         Impl->bIsServer = false;
+        Impl->bWelcomed = false;
 
         ENetAddress Address{};
         if (enet_address_set_host(&Address, *Params.Address.Host) != 0)
         {
             LOG_ERROR("FENetTransport::ConnectToServer: could not resolve host '{}'", *Params.Address.Host);
-            enet_host_destroy(Impl->Host);
-            Impl->Host = nullptr;
+            Impl->Close();
             return FConnectionHandle::Invalid();
         }
         Address.port = Params.Address.Port;
 
-        ENetPeer* Peer = enet_host_connect(Impl->Host, &Address, Params.ChannelCount, 0);
+        ENetPeer* Peer = enet_host_connect(Host, &Address, Params.ChannelCount, 0);
         if (Peer == nullptr)
         {
             LOG_ERROR("FENetTransport::ConnectToServer: no available peers for connection");
-            enet_host_destroy(Impl->Host);
-            Impl->Host = nullptr;
+            Impl->Close();
             return FConnectionHandle::Invalid();
         }
 
-        FConnectionHandle Handle{ Impl->AllocHandle() };
-        Peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(Handle.Value));
-        Impl->Peers[Handle.Value] = Peer;
+        const FConnectionHandle Handle{ Impl->AllocHandle() };
+        Impl->SetHandle(Peer, Handle.Value);
         return Handle;
     }
 
@@ -298,8 +427,7 @@ namespace Lumina
         {
             enet_peer_disconnect_now(Peer, Reason);
             // disconnect_now emits no event; drop the mapping here.
-            Peer->data = nullptr;
-            Impl->Peers.Remove(Connection.Value);
+            Impl->Forget(Connection.Value, Peer);
         }
         else
         {
@@ -309,7 +437,7 @@ namespace Lumina
 
     bool FENetTransport::Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode)
     {
-        if (Impl->Host == nullptr || Impl->FindPeer(Connection) == nullptr)
+        if (Impl->FindPeer(Connection) == nullptr)
         {
             return false;
         }
@@ -323,88 +451,108 @@ namespace Lumina
         return true;
     }
 
+    void FENetTransport::SendAll(TSpan<const FNetPacket> Packets)
+    {
+        if (Impl->Sockets.Num() <= 1 || CVarSimLatencyMs.GetValue() > 0 || !Impl->Sim.IsEmpty())
+        {
+            INetworkTransport::SendAll(Packets);
+            return;
+        }
+        Impl->ForEachSocket([&](const FImpl::FSocket& Socket)
+        {
+            for (const FNetPacket& Packet : Packets)
+            {
+                ENetPeer* const Peer = Impl->FindPeer(Packet.Connection);
+                if (Peer != nullptr && Peer->host == Socket.Host) { FImpl::SendTo(Peer, Packet.Channel, Packet.Mode, Packet.Data, Packet.Size); }
+            }
+        });
+    }
+
     void FENetTransport::Flush()
     {
-        if (Impl->Host != nullptr)
+        if (Impl->IsOpen())
         {
             Impl->FlushDelayed();
-            enet_host_flush(Impl->Host);
+            Impl->ForEachSocket([](const FImpl::FSocket& Socket) { enet_host_flush(Socket.Host); });
         }
     }
 
     void FENetTransport::Service(TVector<FNetworkEvent>& OutEvents)
     {
-        if (Impl->Host == nullptr)
+        if (!Impl->IsOpen())
         {
             return;
         }
 
         Impl->FlushDelayed(); // release any latency-delayed packets that are now due
 
-        // ENet has one limit for both directions, and only what a client sends has to be small.
-        const size_t SendLimit = Impl->Host->maximumPacketSize;
-        Impl->Host->maximumPacketSize = Impl->bIsServer ? MaxClientPacketBytes : SendLimit;
-
-        ENetEvent Event;
-        while (enet_host_service(Impl->Host, &Event, 0) > 0)
+        const bool bServer = Impl->bIsServer;
+        Impl->ForEachSocket([bServer](FImpl::FSocket& Socket)
         {
-            switch (Event.type)
+            // ENet has one limit for both directions, and only what a client sends has to be small.
+            const size_t SendLimit = Socket.Host->maximumPacketSize;
+            Socket.Host->maximumPacketSize = bServer ? MaxClientPacketBytes : SendLimit;
+            ENetEvent Event;
+            while (enet_host_service(Socket.Host, &Event, 0) > 0) { Socket.Events.Add(Event); }
+            Socket.Host->maximumPacketSize = SendLimit;
+        });
+
+        const auto Report = [&OutEvents](ENetworkEventType Type, uint32 Handle) -> FNetworkEvent&
+        {
+            FNetworkEvent& Out = OutEvents.EmplaceGetRef();
+            Out.Type       = Type;
+            Out.Connection = FConnectionHandle{ Handle };
+            return Out;
+        };
+        for (int32 Index = 0; Index < Impl->Sockets.Num(); ++Index)
+        {
+            FImpl::FSocket& Socket = Impl->Sockets[Index];
+            for (const ENetEvent& Event : Socket.Events)
             {
-            case ENET_EVENT_TYPE_CONNECT:
+                const uint32 Handle = FImpl::HandleOf(Event.peer);
+                switch (Event.type)
                 {
+                case ENET_EVENT_TYPE_CONNECT:
                     DisablePacketThrottle(Event.peer);
-                    uint32 Id;
-                    if (Impl->bIsServer)
+                    if (bServer)
                     {
-                        Id = Impl->AllocHandle();
-                        Event.peer->data = reinterpret_cast<void*>(static_cast<uintptr_t>(Id));
-                        Impl->Peers[Id] = Event.peer;
+                        if (const uint32 Accepted = Impl->Accept(static_cast<uint32>(Index), Event.peer); Accepted != 0) { Report(ENetworkEventType::Connected, Accepted); }
                     }
-                    else
+                    break;
+
+                case ENET_EVENT_TYPE_RECEIVE:
+                    if (Handle != 0 && !bServer && !Impl->bWelcomed)
                     {
-                        // The handle was assigned in ConnectToServer, and CONNECT only confirms it.
-                        Id = static_cast<uint32>(reinterpret_cast<uintptr_t>(Event.peer->data));
+                        // What is not reliable can overtake the welcome.
+                        if (Event.channelID == 0)
+                        {
+                            Impl->bWelcomed = true;
+                            Report(ENetworkEventType::Connected, Handle);
+                        }
                     }
-
-                    FNetworkEvent& Out = OutEvents.EmplaceGetRef();
-                    Out.Type       = ENetworkEventType::Connected;
-                    Out.Connection = FConnectionHandle{ Id };
-                }
-                break;
-
-            case ENET_EVENT_TYPE_RECEIVE:
-                {
-                    const uint32 Id = static_cast<uint32>(reinterpret_cast<uintptr_t>(Event.peer->data));
-
-                    FNetworkEvent& Out = OutEvents.EmplaceGetRef();
-                    Out.Type       = ENetworkEventType::Data;
-                    Out.Connection = FConnectionHandle{ Id };
-                    Out.Channel    = Event.channelID;
-                    Out.Data.Append(Event.packet->data, Event.packet->data + Event.packet->dataLength);
-
+                    else if (Handle != 0)
+                    {
+                        FNetworkEvent& Out = Report(ENetworkEventType::Data, Handle);
+                        Out.Channel = Event.channelID;
+                        Out.Data.Append(Event.packet->data, Event.packet->data + Event.packet->dataLength);
+                    }
                     enet_packet_destroy(Event.packet);
+                    break;
+
+                case ENET_EVENT_TYPE_DISCONNECT:
+                    if (Handle != 0 && (bServer || (Event.data & kMovedMask) != kMoved || !Impl->Follow(Event.peer, Event.data & ~kMovedMask)))
+                    {
+                        Report(ENetworkEventType::Disconnected, Handle).Reason = Event.data;
+                        Impl->Forget(Handle, Event.peer);
+                    }
+                    break;
+
+                default:
+                    break;
                 }
-                break;
-
-            case ENET_EVENT_TYPE_DISCONNECT:
-                {
-                    const uint32 Id = static_cast<uint32>(reinterpret_cast<uintptr_t>(Event.peer->data));
-
-                    FNetworkEvent& Out = OutEvents.EmplaceGetRef();
-                    Out.Type       = ENetworkEventType::Disconnected;
-                    Out.Connection = FConnectionHandle{ Id };
-                    Out.Reason     = Event.data;
-
-                    Impl->Peers.Remove(Id);
-                    Event.peer->data = nullptr;
-                }
-                break;
-
-            default:
-                break;
             }
+            Socket.Events.Reset();
         }
-        Impl->Host->maximumPacketSize = SendLimit;
     }
 
     EConnectionState FENetTransport::GetConnectionState(FConnectionHandle Connection) const
@@ -437,14 +585,14 @@ namespace Lumina
     FNetworkStats FENetTransport::GetStats() const
     {
         FNetworkStats Stats;
-        if (Impl->Host != nullptr)
+        for (const FImpl::FSocket& Socket : Impl->Sockets)
         {
-            Stats.TotalSentBytes       = Impl->Host->totalSentData;
-            Stats.TotalReceivedBytes   = Impl->Host->totalReceivedData;
-            Stats.TotalSentPackets     = Impl->Host->totalSentPackets;
-            Stats.TotalReceivedPackets = Impl->Host->totalReceivedPackets;
-            Stats.IncomingBandwidth    = Impl->Host->incomingBandwidth;
-            Stats.OutgoingBandwidth    = Impl->Host->outgoingBandwidth;
+            Stats.TotalSentBytes       += Socket.Host->totalSentData;
+            Stats.TotalReceivedBytes   += Socket.Host->totalReceivedData;
+            Stats.TotalSentPackets     += Socket.Host->totalSentPackets;
+            Stats.TotalReceivedPackets += Socket.Host->totalReceivedPackets;
+            Stats.IncomingBandwidth    += Socket.Host->incomingBandwidth;
+            Stats.OutgoingBandwidth    += Socket.Host->outgoingBandwidth;
         }
         return Stats;
     }

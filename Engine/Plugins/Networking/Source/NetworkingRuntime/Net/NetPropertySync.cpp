@@ -22,12 +22,12 @@ namespace Lumina
 {
     namespace NetworkSystemInternal
     {
-        ENetRecipient RecipientOf(const SNetworkComponent& Net, uint32 Connection)
+        ENetRecipient RecipientOf(uint32 Owner, uint32 Connection)
         {
-            return Net.OwningConnectionId != 0 && Net.OwningConnectionId == Connection ? ENetRecipient::Owner : ENetRecipient::Other;
+            return Owner != 0 && Owner == Connection ? ENetRecipient::Owner : ENetRecipient::Other;
         }
 
-        void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, uint32 Connection, TVector<uint8>& OutMsg)
+        void WriteStateSince(ECS::FRegistry& Registry, const FNetWorldState& State, uint32 Guid, uint32 Since, ENetRecipient To, TVector<uint8>& OutMsg)
         {
             const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
             const FComponentRepState* Sent = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<FComponentRepState>>(Entity) : nullptr;
@@ -39,7 +39,7 @@ namespace Lumina
             uint8 Type = static_cast<uint8>(ENetMessage::PropertyUpdate);
             Writer << Type;
             Net::WriteNetGuid(Writer, Guid);
-            if (!Net::WriteEntitySince(Writer, Registry, State, Entity, *Sent, Since, RecipientOf(Registry.Get<ECS::Read<SNetworkComponent>>(Entity), Connection)))
+            if (!Net::WriteEntitySince(Writer, Registry, State, Entity, *Sent, Since, To))
             {
                 OutMsg.Reset();
             }
@@ -185,7 +185,7 @@ namespace Lumina
             for (int32 Thread = State.Differs.Num(), Threads = Jobs::IsRuntimeRunning() ? static_cast<int32>(Jobs::GetNumThreadSlots()) : 1; Thread < Threads; ++Thread)
             {
                 State.Differs.Add(MakeUnique<Net::FNetDiffer>());
-                Net::BindLooking(*State.Differs[Thread], State);
+                Net::BindLooking(State.Differs[Thread]->Hooks, State, State.Differs[Thread]->bNeedsMint);
             }
 
             constexpr uint32 kEntitiesPerJob = 16;

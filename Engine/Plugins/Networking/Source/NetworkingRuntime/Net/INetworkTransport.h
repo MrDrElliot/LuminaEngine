@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "ModuleAPI.h"
@@ -54,6 +55,7 @@ namespace Lumina
         uint32 IncomingBandwidth = 0; // bytes/sec, 0 == unlimited
         uint32 OutgoingBandwidth = 0; // bytes/sec, 0 == unlimited
         uint32 MaxPerAddress     = 0; // connections one address may hold, 0 == unlimited
+        uint32 Sockets           = 1; // ports from Port up to spread the connections over, each served on a thread of its own
     };
 
     struct FConnectParams
@@ -72,6 +74,16 @@ namespace Lumina
         // Disconnected only, the code the other end closed with, 0 when it gave none or the link just dropped.
         uint32            Reason     = 0;
         TVector<uint8>    Data;
+    };
+
+    // A packet to one connection. What Data points at only has to last for the call it is passed to.
+    struct FNetPacket
+    {
+        FConnectionHandle Connection;
+        const void*       Data    = nullptr;
+        SIZE_T            Size    = 0;
+        uint8             Channel = 0;
+        ESendMode         Mode    = ESendMode::Reliable;
     };
 
     // Host-level transport counters (cumulative since start), for the network debug tool.
@@ -118,6 +130,12 @@ namespace Lumina
 
         // Queue a packet to one connection. Returns false if the handle is unknown.
         virtual bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) = 0;
+
+        // Queues a whole tick's packets, in order for each connection, which a backend may spread over several threads.
+        virtual void SendAll(TSpan<const FNetPacket> Packets)
+        {
+            for (const FNetPacket& Packet : Packets) { Send(Packet.Connection, Packet.Data, Packet.Size, Packet.Channel, Packet.Mode); }
+        }
 
         // Pump the backend and append any events produced this call to OutEvents. Non-blocking.
         virtual void Service(TVector<FNetworkEvent>& OutEvents) = 0;

@@ -23,7 +23,7 @@ namespace Lumina::NetworkSystemInternal
 {
     inline constexpr uint32 kPlayer = 1;
 
-    // A host that runs its whole send every tick, and one client that takes what the test lets through.
+    // A host that runs its whole send every tick, one client that takes what the test lets through, and any number that take everything.
     struct FHostAndClient
     {
         ECS::FRegistry        Host;
@@ -49,6 +49,10 @@ namespace Lumina::NetworkSystemInternal
 
         TVector<TVector<uint8>> HeldBack;
 
+        // What the others were sent in the last tick, by connection.
+        THashMap<uint32, TVector<TVector<uint8>>> SentToOthers;
+        TVector<TVector<uint8>>                   SentToClient;
+
         FHostAndClient()
         {
             RegisterPendingTypes();
@@ -71,10 +75,7 @@ namespace Lumina::NetworkSystemInternal
             ClientState->Registry    = &Client;
             ClientState->LocalPeerId = kPlayer;
 
-            Pawn = Add(FVector3(0.0f));
-            Host.Get<ECS::Write<SNetworkComponent>>(Pawn).OwningConnectionId = kPlayer;
-            HostState->ClientViews[kPlayer].bJoined = true;
-            HostState->ReadyClientIds.Add(kPlayer);
+            Pawn = Join(kPlayer, FVector3(0.0f));
         }
 
         ~FHostAndClient()
@@ -83,6 +84,16 @@ namespace Lumina::NetworkSystemInternal
             {
                 Global::GCommandLine = nullptr;
             }
+        }
+
+        // Returns the pawn of the player.
+        ECS::FEntity Join(uint32 Connection, const FVector3& At)
+        {
+            const ECS::FEntity Body = Add(At);
+            Host.Get<ECS::Write<SNetworkComponent>>(Body).OwningConnectionId = Connection;
+            HostState->ClientViews[Connection].bJoined = true;
+            HostState->ReadyClientIds.Add(Connection);
+            return Body;
         }
 
         ECS::FEntity Add(const FVector3& At)
@@ -147,9 +158,23 @@ namespace Lumina::NetworkSystemInternal
             ReplicateMapDespawns(*HostState);
             ServerReplicateRelevant(Host, *HostState, Settings, 1.0f / 60.0f, Time);
 
+            if (!bHoldReliable)
+            {
+                for (const TVector<uint8>& Late : HeldBack) { Take(Late); }
+                HeldBack.Reset();
+            }
+            SentToOthers.Empty();
+            SentToClient.Reset();
             for (int32 Index = 0; Index < Wire->Sent.Num(); ++Index)
             {
                 const TVector<uint8>& Packet = Wire->Sent[Index];
+                if (Wire->To[Index] != kPlayer)
+                {
+                    SentToOthers[Wire->To[Index]].Add(Packet);
+                    if (Wire->Modes[Index] != ESendMode::Reliable) { Confirm(Wire->To[Index], Packet); }
+                    continue;
+                }
+                SentToClient.Add(Packet);
                 Count(Packet);
                 if (Wire->Modes[Index] != ESendMode::Reliable)
                 {
@@ -166,12 +191,8 @@ namespace Lumina::NetworkSystemInternal
             }
             Wire->Sent.Reset();
             Wire->Modes.Reset();
+            Wire->To.Reset();
 
-            if (!bHoldReliable)
-            {
-                for (const TVector<uint8>& Late : HeldBack) { Take(Late); }
-                HeldBack.Reset();
-            }
             RefreshNetRoles(Client, *ClientState, false);
             DropFollowedPoses(Client);
             ReleaseHeldPoses(Client, *ClientState);
@@ -187,6 +208,14 @@ namespace Lumina::NetworkSystemInternal
                     NetProperties::ApplyAck(HostState->ClientViews[kPlayer].Properties, Latest, Bits);
                 });
             }
+        }
+
+        void Confirm(uint32 Connection, const TVector<uint8>& Packet)
+        {
+            uint32 Seq = 0;
+            FNetArchive Reader(Packet.GetData() + sizeof(uint16) + sizeof(uint8), sizeof(Seq));
+            Reader << Seq;
+            NetProperties::ApplyAck(HostState->ClientViews[Connection].Properties, Seq, ~0ull);
         }
 
         void Count(const TVector<uint8>& Packet)
@@ -227,6 +256,7 @@ namespace Lumina::NetworkSystemInternal
                 case ENetMessage::PropertyUpdate:    ApplyPropertyUpdate(Client, *ClientState, Msg, Size); break;
                 case ENetMessage::PropertyPacket:    ApplyPropertyPacket(Client, *ClientState, Msg, Size); break;
                 case ENetMessage::PropertyFence:     ApplyPropertyFence(*ClientState, Msg, Size); break;
+                case ENetMessage::OwnershipUpdate:   ApplyOwnershipUpdate(Client, *ClientState, Msg, Size); break;
                 case ENetMessage::NameExport:        Net::ApplyNameExport(ClientState->InNames, Msg, Size); break;
                 case ENetMessage::ObjectExport:      Net::ApplyObjectExport(ClientState->InObjects, Msg, Size); break;
                 default: break;

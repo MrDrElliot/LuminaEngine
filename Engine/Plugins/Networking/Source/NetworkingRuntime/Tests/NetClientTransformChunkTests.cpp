@@ -61,14 +61,12 @@ TEST(NetClientTransformChunk, ALargeOwnedUploadSplitsAndTheServerAppliesEveryRec
     uint32 NumMessages = 0;
     Net::ForEachFramedMessage(Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), [&](const uint8* Msg, SIZE_T Size)
     {
-        EXPECT_LE(Size, Net::MaxFramedMessageSize);
+        EXPECT_LE(Size, static_cast<SIZE_T>(NetProperties::kPacketBudgetBytes));
         FNetArchive Reader(Msg, Size);
-        uint8  Type  = 0;
-        uint16 Count = 0;
+        uint8 Type = 0;
         Reader << Type;
-        Reader << Count;
         EXPECT_EQ(Type, static_cast<uint8>(ENetMessage::ClientTransform));
-        TotalCount += Count;
+        EXPECT_TRUE(ReadPoseRuns(Reader, [&](uint32, FNetReceivedPose&) { ++TotalCount; }));
         ++NumMessages;
         ApplyClientTransform(Server, ServerState, SenderConn, 1.0, Msg, Size);
     });

@@ -21,38 +21,44 @@ namespace Lumina
         SetFlag(EArchiverFlags::Reading);
     }
 
-    void FNetArchive::WriteBit(uint32 Bit)
+    void FNetArchive::WriteUpToByte(uint32 Bits, uint32 NumBits)
     {
-        const int64 ByteIndex = BitCursor >> 3;
-        const int64 BitIndex  = BitCursor & 7;
-        if (WriteBytes->Num() <= ByteIndex)
+        const int64  End   = BitCursor + NumBits;
+        const int32  First = IntCastChecked<int32>(BitCursor >> 3);
+        const uint32 Shift = static_cast<uint32>(BitCursor & 7);
+        const uint32 Mask  = ((1u << NumBits) - 1u) << Shift;
+        const uint32 Value = (Bits << Shift) & Mask;
+        if (const int32 Needed = IntCastChecked<int32>((End + 7) >> 3); WriteBytes->Num() < Needed)
         {
-            WriteBytes->SetNum(IntCastChecked<int32>(ByteIndex + 1), 0);
+            WriteBytes->SetNum(Needed, 0);
         }
-        if (Bit)
+        uint8* Bytes = WriteBytes->GetData() + First;
+        Bytes[0] = static_cast<uint8>((Bytes[0] & ~Mask) | Value);
+        if (Shift + NumBits > 8)
         {
-            (*WriteBytes)[static_cast<int32>(ByteIndex)] |= static_cast<uint8>(1u << BitIndex);
+            Bytes[1] = static_cast<uint8>((Bytes[1] & ~(Mask >> 8)) | (Value >> 8));
         }
-        else
-        {
-            (*WriteBytes)[static_cast<int32>(ByteIndex)] &= static_cast<uint8>(~(1u << BitIndex));
-        }
-        ++BitCursor;
+        BitCursor = End;
         TotalBits = Math::Max(BitCursor, TotalBits);
     }
 
-    uint32 FNetArchive::ReadBit()
+    uint32 FNetArchive::ReadUpToByte(uint32 NumBits)
     {
-        if (BitCursor >= TotalBits)
+        if (BitCursor + NumBits > TotalBits)
         {
             SetHasError(true);
+            BitCursor = TotalBits;
             return 0;
         }
-        const int64 ByteIndex = BitCursor >> 3;
-        const int64 BitIndex  = BitCursor & 7;
-        const uint32 Bit = (ReadBytes[ByteIndex] >> BitIndex) & 1u;
-        ++BitCursor;
-        return Bit;
+        const uint8* Bytes = ReadBytes + (BitCursor >> 3);
+        const uint32 Shift = static_cast<uint32>(BitCursor & 7);
+        uint32 Value = Bytes[0];
+        if (Shift + NumBits > 8)
+        {
+            Value |= static_cast<uint32>(Bytes[1]) << 8;
+        }
+        BitCursor += NumBits;
+        return (Value >> Shift) & ((1u << NumBits) - 1u);
     }
 
     void FNetArchive::SerializeBits(void* Value, uint32 NumBits)
@@ -94,27 +100,11 @@ namespace Lumina
         }
 
         // Bit path (e.g. a bool, or a multi-byte value after an odd number of bits).
-        if (IsWriting())
+        for (uint32 Done = 0; Done < NumBits; Done += 8)
         {
-            for (uint32 i = 0; i < NumBits; ++i)
-            {
-                WriteBit((Bytes[i >> 3] >> (i & 7)) & 1u);
-            }
-        }
-        else
-        {
-            const uint32 NumBytes = (NumBits + 7) / 8;
-            for (uint32 b = 0; b < NumBytes; ++b)
-            {
-                Bytes[b] = 0;
-            }
-            for (uint32 i = 0; i < NumBits; ++i)
-            {
-                if (ReadBit())
-                {
-                    Bytes[i >> 3] |= static_cast<uint8>(1u << (i & 7));
-                }
-            }
+            const uint32 Num = Math::Min(NumBits - Done, 8u);
+            if (IsWriting()) { WriteUpToByte(Bytes[Done >> 3], Num); }
+            else             { Bytes[Done >> 3] = static_cast<uint8>(ReadUpToByte(Num)); }
         }
     }
 
@@ -142,11 +132,11 @@ namespace Lumina
     {
         if (IsWriting())
         {
-            WriteBit(bValue ? 1u : 0u);
+            WriteUpToByte(bValue ? 1u : 0u, 1);
         }
         else
         {
-            bValue = (ReadBit() != 0);
+            bValue = ReadUpToByte(1) != 0;
         }
     }
 
@@ -198,10 +188,7 @@ namespace Lumina
         const int64 Pad = 8 - Rem;
         if (IsWriting())
         {
-            for (int64 i = 0; i < Pad; ++i)
-            {
-                WriteBit(0u);
-            }
+            WriteUpToByte(0u, static_cast<uint32>(Pad));
         }
         else
         {

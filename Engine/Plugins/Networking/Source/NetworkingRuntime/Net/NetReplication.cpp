@@ -1223,15 +1223,14 @@ namespace Lumina::Net
         BindWriters(Differ.Hooks, State);
     }
 
-    void BindLooking(FNetDiffer& Differ, const FNetWorldState& State)
+    void BindLooking(FNetArchive& Ar, const FNetWorldState& State, bool& bNeedsMint)
     {
-        const auto Look = [&Differ](const auto& Indices, const auto& Key) -> uint32
+        const auto Look = [&bNeedsMint](const auto& Indices, const auto& Key) -> uint32
         {
             const uint32* const Index = Indices.Find(Key);
-            Differ.bNeedsMint |= Index == nullptr;
+            bNeedsMint |= Index == nullptr;
             return Index != nullptr ? *Index : 0u;
         };
-        FNetArchive& Ar = Differ.Hooks;
         Ar.EntityToNetGUID  = [&State](uint32 Raw) { return EntityToNetGuid(State, Raw); };
         Ar.ObjectToNetIndex = [&State, Look](CObject* Object)
         {

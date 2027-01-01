@@ -21,8 +21,11 @@ namespace Lumina
         void SendRemoval(FNetWorldState& State, uint32 Guid, const TVector<uint8>& Message);
 
         // Host, everything To may have of what the part holds, so later updates send only changes.
-        void WriteSpawn(ECS::FRegistry& Registry, FNetWorldState& State, const FNetSpawnPart& Part, const FVector3& Pos, const FQuat& Rot, const FVector3& Scale,
-            ENetRecipient To, TVector<uint8>& OutMsg);
+        void WriteSpawn(FNetArchive& Writer, ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part, const FVector3& Pos, const FQuat& Rot,
+            const FVector3& Scale, ENetRecipient To);
+
+        // Starts the record of what clients were told about everything the spawn brings, which has to be before it is written.
+        void NoteSpawnSent(ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part);
 
         // Client, an id has its entity, so the states that named it can be asked for again.
         void NoteArrival(FNetWorldState& State, uint32 Guid);
@@ -49,7 +52,7 @@ namespace Lumina
                              const TVector<FNetOwnerRecord>* JoinerTable, TVector<uint8>& Reliable);
 
         // Client, apply an ownership table. Roles refresh from it on the same tick.
-        void ApplyOwnershipUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ApplyOwnershipUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         // Keeps proxy physics from fighting replication, configuring each proxy once.
         NETWORKINGRUNTIME_API void ConfigureProxyPhysics(ECS::FRegistry& Registry, CWorld* World);
@@ -66,7 +69,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void NoteOwnerChange(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
 
         // What a client counts as when the fields some may not have are written for it.
-        ENetRecipient RecipientOf(const SNetworkComponent& Net, uint32 Connection);
+        ENetRecipient RecipientOf(uint32 Owner, uint32 Connection);
 
         // Diffs each dirty entity once for every client, then clears the tag. What each client is told of it is up to its own budget.
         NETWORKINGRUNTIME_API void ReplicateDirtyProperties(ECS::FRegistry& Registry, FNetWorldState& State);
@@ -88,27 +91,37 @@ namespace Lumina
 
         //~ NetTransformStream.cpp
 
-        // Quantum is coarser the farther away and both peers derive it from the wire tier; the anchor rides once per snapshot, so 1 cm stays cheap.
-        constexpr double SnapshotAnchorQuantum = 0.01;
+        // Writes the poses of a group that the block is for.
+        void WritePoseBlock(const FNetRecords& Records, uint32 RestTick, TVector<FTransformSendRecord>& Scratch, FNetPoseBlock& Block);
 
-        constexpr SIZE_T TransformHeaderBytes = 15 + 30;
-        constexpr SIZE_T MaxRecordBytes       = 5 + 30 + 6 + 2 + 30;
-        constexpr int32  MaxRecordsPerFrame   = (Net::MaxFramedMessageSize - TransformHeaderBytes) / MaxRecordBytes;
-        static_assert(MaxRecordsPerFrame >= 1 && MaxRecordsPerFrame <= 0xFFFF, "frame chunk size invalid");
+        // Packs blocks of poses into the numbered datagrams of one client's outbox.
+        class FNetSnapshotWriter
+        {
+        public:
 
-        // About a datagram of records, so a lost packet costs only the entities in it rather than a whole snapshot's.
-        constexpr int32  RecordsPerDatagram   = 80;
+            FNetSnapshotWriter(FNetOutbox& InOutbox, FNetPropertyDelivery& InDelivery, double InNow, double InServerTime)
+                : Outbox(InOutbox)
+                , Delivery(InDelivery)
+                , Now(InNow)
+                , ServerTime(InServerTime)
+            {}
 
-        // A client nothing moves for hears the host's time this often.
-        constexpr double kQuietSnapshotSeconds = 0.1;
+            // Told is what the client is owed again should a datagram with some of the block in it not arrive.
+            void Add(const FNetPoseBlock& Block, const FNetSentPoses& Told);
+            void AddNothing();
+            void Finish();
 
-        // Frames Records from Begin to End as one message led by WriteHeader, and returns its size.
-        uint32 AppendTransformFrame(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, int32 Begin, int32 End,
-                                    const FVector3& Anchor, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
+        private:
 
-        // Frames Records as messages of at most RecordsPerFrame, each led by WriteHeader, and returns the largest message size.
-        uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
-                                     int32 RecordsPerFrame, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
+            void Begin();
+
+            FNetOutbox&           Outbox;
+            FNetPropertyDelivery& Delivery;
+            const double          Now;
+            const double          ServerTime;
+            int32                 Start = -1; // of the datagram being filled, -1 for none
+            uint16                Count = 0;  // of the poses in it
+        };
 
         // Drops the poses of what this peer now moves itself, or what stopped streaming, which would pull it back to where another peer last had it.
         NETWORKINGRUNTIME_API void DropFollowedPoses(ECS::FRegistry& Registry);

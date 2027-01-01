@@ -1,103 +1,83 @@
-#include <gtest/gtest.h>
-#include "World/ECS/Registry.h"
-#include "World/Entity/Components/TransformComponent.h"
-#include "World/Subsystems/WorldSettings.h"
+#include "HostAndClient.h"
 
-#include "Components/NetworkComponent.h"
-#include "Components/RepTransformComponent.h"
-#include "Net/NetReplicationGraph.h"
-
-using namespace Lumina;
-
-namespace
+namespace Lumina::NetworkSystemInternal
 {
-    constexpr float TickSeconds = 1.0f / 60.0f;
-
-    struct FSendHarness
+    namespace
     {
-        ECS::FRegistry        Registry;
-        FNetRecords           Records;
-        SDefaultWorldSettings Settings;
-        ECS::FEntity          Entity;
+        constexpr int32 kSecond = 60;
 
-        FSendHarness()
+        // How many poses a second the client gets of something that never stops moving this far away.
+        uint32 PosesPerSecond(float Distance)
         {
-            Entity = Registry.Create();
-            Registry.Emplace<SNetworkComponent>(Entity).NetGUID = SNetGUID{ NetGUID_DynamicStart + 1 };
-            Registry.Emplace<STransformComponent>(Entity);
-        }
-
-        void Tick(const FVector3& Pos, const FVector3& Scale = FVector3(1.0f))
-        {
-            STransformComponent& Transform = Registry.Get<ECS::Write<STransformComponent>>(Entity);
-            Transform.Transform.SetLocation(Pos);
-            Transform.Transform.SetScale(Scale);
-            NetGraph::UpdateRecords(Registry, Settings, Records);
-            ASSERT_EQ(Records.Num(), 1u);
-        }
-
-        // Services Client as the relevancy pass does, returning whether it got a record.
-        bool Service(FRelevantEntry& Client, float SinceServiced, bool* bOutScale = nullptr)
-        {
-            Client.TimeSinceSent += SinceServiced;
-            bool bScale = false;
-            if (!NetGraph::IsTransformDue(Client, Records[0].Seq, false, Settings, bScale))
+            FHostAndClient Scene;
+            const ECS::FEntity Mover = Scene.Add(FVector3(Distance, 0.0f, 0.0f));
+            Scene.Tick(kSecond);
+            Scene.PosesSent = 0;
+            for (int32 Tick = 0; Tick < 4 * kSecond; ++Tick)
             {
-                return false;
+                Scene.MoveTo(Mover, FVector3(Distance, 0.0f, 0.02f * static_cast<float>(Tick % 50)));
+                Scene.Tick();
             }
-            Client.bToldAtRest   = Client.SentSeq == Records[0].Seq;
-            Client.TimeSinceSent = 0.0f;
-            Client.SentSeq       = Records[0].Seq;
-            if (bOutScale != nullptr)
-            {
-                *bOutScale = bScale;
-            }
-            return true;
+            return (Scene.PosesSent + 2) / 4;
         }
-    };
-}
-
-TEST(NetTransformSend, AClientServicedAfterTheEntityStopsStillGetsTheFinalPose)
-{
-    FSendHarness H;
-    FRelevantEntry NearClient;
-    FRelevantEntry MidClient;
-    MidClient.Tier = ENetLODTier::Mid;
-
-    H.Tick(FVector3(0.0f));
-    EXPECT_TRUE(H.Service(NearClient, TickSeconds));
-    EXPECT_TRUE(H.Service(MidClient, TickSeconds));
-
-    H.Tick(FVector3(4.0f, 0.0f, 0.0f));
-    H.Tick(FVector3(4.0f, 0.0f, 0.0f));
-    EXPECT_TRUE(H.Service(NearClient, 2.0f * TickSeconds));
-    EXPECT_EQ(H.Records[0].Pos, FVector3(4.0f, 0.0f, 0.0f));
-    EXPECT_FALSE(H.Service(MidClient, 2.0f * TickSeconds)) << "a Mid client waits for its cadence";
-
-    const float MidPeriod = 1.0f / H.Settings.TierMidRate;
-    H.Tick(FVector3(4.0f, 0.0f, 0.0f));
-    EXPECT_TRUE(H.Service(MidClient, MidPeriod)) << "the Mid client gets the final pose once its cadence opens";
-    for (FRelevantEntry* Client : { &NearClient, &MidClient })
-    {
-        EXPECT_TRUE(H.Service(*Client, MidPeriod)) << "it is told once that the entity rests there";
-        EXPECT_FALSE(H.Service(*Client, MidPeriod)) << "and then nothing more";
     }
-}
 
-TEST(NetTransformSend, AScaleChangeReachesAClientServicedOnALaterTick)
-{
-    FSendHarness H;
-    FRelevantEntry Client;
+    TEST(NetTransformSend, WhatIsFartherOffIsSentLessOften)
+    {
+        const SDefaultWorldSettings Settings;
+        EXPECT_NEAR(PosesPerSecond(10.0f), 30.0, 2.0);
+        EXPECT_NEAR(PosesPerSecond(60.0f), Settings.TierMidRate, 2.0);
+        EXPECT_NEAR(PosesPerSecond(110.0f), Settings.TierFarRate, 1.0);
+    }
 
-    H.Tick(FVector3(0.0f));
-    EXPECT_TRUE(H.Service(Client, TickSeconds));
+    TEST(NetTransformSend, WhereSomethingStopsIsToldAtEveryDistanceAndThenNoMore)
+    {
+        for (const float Distance : { 10.0f, 60.0f, 110.0f })
+        {
+            FHostAndClient Scene;
+            const ECS::FEntity Mover = Scene.Add(FVector3(Distance, 0.0f, 0.0f));
+            Scene.Tick(kSecond);
+            for (int32 Tick = 1; Tick <= 20; ++Tick)
+            {
+                Scene.MoveTo(Mover, FVector3(Distance, 0.0f, 0.1f * static_cast<float>(Tick)));
+                Scene.Tick();
+            }
+            Scene.PosesSent = 0;
+            Scene.Tick(2 * kSecond);
+            EXPECT_NEAR(Scene.ShownAt(Mover).z, 2.0f, 0.051f) << Distance;
+            EXPECT_GE(Scene.PosesSent, 1u) << "told at least once more that it rests, at " << Distance;
+            EXPECT_LE(Scene.PosesSent, 4u) << Distance;
 
-    H.Tick(FVector3(0.0f), FVector3(2.0f));
-    H.Tick(FVector3(0.0f), FVector3(2.0f));
-    bool bScale = false;
-    EXPECT_TRUE(H.Service(Client, 2.0f * TickSeconds, &bScale));
-    EXPECT_TRUE(bScale);
+            Scene.PosesSent = 0;
+            Scene.Tick(5 * kSecond);
+            EXPECT_EQ(Scene.PosesSent, 0u) << Distance;
+        }
+    }
 
-    H.Tick(FVector3(0.0f), FVector3(2.0f));
-    EXPECT_FALSE(H.Service(Client, TickSeconds));
+    TEST(NetTransformSend, ARestingEntityIsToldFinerOnceTheClientComesCloser)
+    {
+        FHostAndClient Scene;
+        const ECS::FEntity Statue = Scene.Add(FVector3(110.0f, 0.0f, 0.0f));
+        Scene.Tick(2 * kSecond);
+        Scene.MoveTo(Statue, FVector3(110.037f, 0.0f, 0.0f));
+        Scene.Tick(2 * kSecond);
+        EXPECT_NEAR(Scene.ShownAt(Statue).x, 110.037f, 0.051f);
+
+        Scene.MoveTo(Scene.Pawn, FVector3(105.0f, 0.0f, 0.0f));
+        Scene.Tick(2 * kSecond);
+        EXPECT_NEAR(Scene.ShownAt(Statue).x, 110.037f, 0.002f);
+    }
+
+    TEST(NetTransformSend, AScaleChangeArrives)
+    {
+        FHostAndClient Scene;
+        const ECS::FEntity Balloon = Scene.Add(FVector3(5.0f, 0.0f, 0.0f));
+        Scene.Tick(kSecond);
+        Scene.Host.Get<ECS::Write<STransformComponent>>(Balloon).Transform.SetScale(FVector3(2.0f));
+        Scene.Tick(kSecond);
+        const FNetInterpolation* Remote = Scene.Client.TryGet<ECS::Read<FNetInterpolation>>(Scene.OnClient(Balloon));
+        ASSERT_NE(Remote, nullptr);
+        ASSERT_TRUE(Remote->Scale.IsSet());
+        EXPECT_NEAR(Remote->Scale->x, 2.0f, 0.01f);
+    }
 }

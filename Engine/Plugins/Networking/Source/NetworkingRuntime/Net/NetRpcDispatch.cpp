@@ -80,7 +80,7 @@ namespace Lumina
             }
             if (bMissed && Call.IsReliable() && Guid >= NetGUID_DynamicStart)
             {
-                State.MissedCalls.Add(FNetMissedCall{ Guid, Call.Caller, bToOwner ? Owner : 0u, State.RelevancyTick, Move(Message) });
+                State.MissedCalls.Add(FNetMissedCall{ Guid, Call.Caller, bToOwner ? Owner : 0u, State.Records.Tick, Move(Message) });
             }
         }
 

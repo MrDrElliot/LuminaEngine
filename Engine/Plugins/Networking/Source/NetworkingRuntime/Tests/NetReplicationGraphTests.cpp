@@ -34,43 +34,66 @@ namespace
         return Settings;
     }
 
-    // Everything a send reads of a record has to be where its lists and the grid say it is.
+    // Everything a send reads of a record has to be where its group and the lists of groups say it is.
     void ExpectFiledRight(const FNetRecords& Records)
     {
         int32 Filed = 0;
-        for (const TVector<FNetGrid::FEntry>& Cell : Records.Grid.Cells) { Filed += Cell.Num(); }
-        for (const FNetRecord& Record : Records.Slots)                   { Filed += Record.Carried.Num(); }
-        EXPECT_EQ(Filed, static_cast<int32>(Records.Num()));
+        for (uint32 Index = 0; Index < static_cast<uint32>(Records.Groups.Num()); ++Index)
+        {
+            const FNetGroup& Group = Records.Groups[Index];
+            Filed += Group.Members.Num();
+            int32 Heads = 0;
+            for (int32 Row = 0; Row < Group.Members.Num(); ++Row)
+            {
+                const FNetGroup::FMember& Member = Group.Members[Row];
+                EXPECT_TRUE(Row == 0 || Group.Members[Row - 1].Guid < Member.Guid);
+                EXPECT_EQ(Records[Member.Record].Group, Index);
+                EXPECT_EQ(Records[Member.Record].Guid, Member.Guid);
+                Heads += Records[Member.Record].Carrier == FNetRecords::None ? 1 : 0;
+            }
+            EXPECT_EQ(Group.Heads, Heads);
+            if (Group.Members.IsEmpty())
+            {
+                continue;
+            }
+            const FNetAudience& Audience = Group.Audience;
+            const TVector<uint32>* Listed = Audience.bOwnerOnly ? Records.Private.Find(Audience.Owner) : &Records.Grid.Cells[Group.Plot.Cell].Groups;
+            ASSERT_NE(Listed, nullptr);
+            EXPECT_TRUE(Listed->Contains(Index));
+            EXPECT_EQ(Records.Everywhere.Contains(Index), Audience.Reach != ENetReach::Nearby && !Audience.bOwnerOnly);
+        }
 
         for (uint32 Slot = 0; Slot < static_cast<uint32>(Records.Slots.Num()); ++Slot)
         {
             const FNetRecord& Record = Records[Slot];
-            if (Record.Entity == ECS::NullEntity)
+            if (Record.Entity == ECS::NullEntity || Record.Guid == 0)
             {
-                EXPECT_EQ(Record.Cell, -1);
+                EXPECT_EQ(Record.Group, FNetRecords::None);
                 continue;
             }
             EXPECT_EQ(Records.SlotOf(Record.Entity), Slot);
+            ASSERT_NE(Record.Group, FNetRecords::None);
+            const FNetGroup& Group = Records.Groups[Record.Group];
             if (Record.Carrier != FNetRecords::None)
             {
-                EXPECT_EQ(Record.Cell, -1);
+                EXPECT_EQ(Record.Group, Records[Record.Carrier].Group);
                 EXPECT_EQ(Records[Record.Carrier].Entity, Record.Decider);
-                EXPECT_EQ(Records[Record.Carrier].Carried[Record.Row], Slot);
-                EXPECT_FALSE(Records.AlwaysRelevant.Contains(Slot));
+                EXPECT_EQ(Records[Record.Carrier].Carried[Record.CarriedRow], Slot);
                 continue;
             }
-            ASSERT_EQ(Record.Cell, Records.Grid.CellAt(Record.WorldPos));
-            const FNetGrid::FEntry& Entry = Records.Grid.Cells[Record.Cell][Record.Row];
-            EXPECT_EQ(Entry.Record, Slot);
-            EXPECT_EQ(Entry.Guid, Record.Guid);
-            EXPECT_EQ(Entry.Flags, Record.Flags);
-            EXPECT_EQ(Entry.WorldPos, Record.WorldPos);
-            EXPECT_EQ(Records.AlwaysRelevant.Contains(Slot), (Record.Flags & NETREC_AlwaysRelevant) != 0);
+            const FVector3 At = Records.Grid.Inside(Record.WorldPos);
+            EXPECT_LE(Math::Abs(At.x - Group.Center.x), Group.HalfSize * 1.07f);
+            EXPECT_LE(Math::Abs(At.z - Group.Center.z), Group.HalfSize * 1.07f);
+            EXPECT_EQ(Group.Audience.Layers, Record.Layers);
+            EXPECT_EQ(Group.Audience.bOwnerOnly, (Record.Flags & NETREC_OwnerOnly) != 0);
+            EXPECT_EQ(Group.Audience.Hidden == Slot, (Record.Flags & NETREC_Hidden) != 0);
         }
+        for (const FNetRecord& Record : Records.Slots) { Filed += Record.Entity != ECS::NullEntity && Record.Guid == 0 ? 1 : 0; }
+        EXPECT_EQ(Filed, static_cast<int32>(Records.Num()));
     }
 }
 
-TEST(NetReplicationGraph, EachRecordIsFiledInTheCellItStandsIn)
+TEST(NetReplicationGraph, EachRecordIsFiledWithWhatStandsAroundIt)
 {
     ECS::FRegistry Registry;
     FNetRecords Records;
@@ -91,13 +114,40 @@ TEST(NetReplicationGraph, EachRecordIsFiledInTheCellItStandsIn)
     Registry.Get<ECS::Write<STransformComponent>>(Walker).Transform.SetLocation(FVector3(120.0f, 0.0f, 120.0f));
     NetGraph::UpdateRecords(Registry, Settings, Records);
     ExpectFiledRight(Records);
-    EXPECT_EQ(Records.Grid.Cells[Records.Grid.CellAt(FVector3(120.0f, 0.0f, 120.0f))].Num(), 2) << "it walked into the other one's cell";
+    const FNetPlot Corner = Records.Grid.PlotAt(FVector3(120.0f, 0.0f, 120.0f));
+    ASSERT_EQ(Records.Grid.Cells[Corner.Cell].Groups.Num(), 1);
+    EXPECT_EQ(Records.Groups[Records.Grid.Cells[Corner.Cell].Groups[0]].Members.Num(), 2) << "it walked up to the other one";
 
     SDefaultWorldSettings Coarser = Settings;
     Coarser.GridCellSize = 128.0f;
     NetGraph::UpdateRecords(Registry, Coarser, Records);
     ASSERT_EQ(Records.Grid.DimX, 2);
     ExpectFiledRight(Records);
+}
+
+TEST(NetReplicationGraph, ACrowdedTileSplitsAndMergesAgainOnceItThins)
+{
+    ECS::FRegistry Registry;
+    FNetRecords Records;
+    const SDefaultWorldSettings Settings = SmallWorld();
+    TVector<ECS::FEntity> Crowd;
+    for (uint32 Index = 0; Index < 100; ++Index)
+    {
+        Crowd.Add(MakeNetworked(Registry, NetGUID_DynamicStart + Index, FVector3(1.0f + 1.5f * static_cast<float>(Index % 10), 0.0f, 1.0f + 1.5f * static_cast<float>(Index / 10))));
+    }
+    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ExpectFiledRight(Records);
+    const TVector<uint32>& Groups = Records.Grid.Cells[Records.Grid.PlotAt(FVector3(1.0f, 0.0f, 1.0f)).Cell].Groups;
+    const auto Standing = [&] { return Algo::CountIf(Groups, [&](uint32 Index) { return !Records.Groups[Index].Members.IsEmpty(); }); };
+    EXPECT_EQ(Standing(), FNetGrid::PartsPerSide * FNetGrid::PartsPerSide);
+
+    for (int32 Index = 20; Index < Crowd.Num(); ++Index) { Registry.Destroy(Crowd[Index]); }
+    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ExpectFiledRight(Records);
+    EXPECT_EQ(Standing(), 1);
+
+    NetGraph::ForgetTold(Records, Records.Tick, 0);
+    EXPECT_EQ(Groups.Num(), 1) << "the empty ones go once everyone has heard";
 }
 
 TEST(NetReplicationGraph, TheGridWidensItsCellsPastMaxDim)
@@ -141,7 +191,7 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
             const int32 Index = static_cast<int32>(Pick(static_cast<uint32>(Alive.Num())));
             const ECS::FEntity Entity = Alive[Index];
             const bool bNetworked = Registry.HasAll<SNetworkComponent>(Entity);
-            switch (Pick(13))
+            switch (Pick(16))
             {
             case 0: Registry.Destroy(Entity); Alive.RemoveAtSwap(Index); break;
             case 1:
@@ -152,6 +202,9 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
             case 6: if (bNetworked) { Registry.Get<ECS::Write<SNetworkComponent>>(Entity).OwningConnectionId = Pick(4); } break;
             case 7: if (bNetworked) { SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity); Net.bAlwaysRelevant = !Net.bAlwaysRelevant; } break;
             case 8: if (bNetworked) { Registry.Remove<SNetworkComponent>(Entity); } else { Registry.Emplace<SNetworkComponent>(Entity).NetGUID = SNetGUID{ ++NextGuid }; } break;
+            case 13: if (bNetworked) { SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity); Net.bOnlyForOwner = !Net.bOnlyForOwner; } break;
+            case 14: if (bNetworked) { Registry.Get<ECS::Write<SNetworkComponent>>(Entity).VisibilityLayers = 1u << Pick(3); } break;
+            case 15: if (bNetworked) { NetGraph::SetVisibleTo(Registry, Entity, 1 + Pick(3), Pick(2) == 0); } break;
             case 11:
             case 12: if (bNetworked) { SNetworkComponent& Net = Registry.Get<ECS::Write<SNetworkComponent>>(Entity); Net.bInherited = !Net.bInherited; } break;
             case 9: if (Registry.HasAll<SSocketAttachmentComponent>(Entity)) { Registry.Remove<SSocketAttachmentComponent>(Entity); } else { Registry.Emplace<SSocketAttachmentComponent>(Entity); } break;
@@ -167,6 +220,7 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
 
         FNetRecords Fresh;
         NetGraph::UpdateRecords(Registry, Settings, Fresh);
+        if (Pick(2) == 0) { NetGraph::ForgetTold(Kept, Kept.Tick, 0); }
         ExpectFiledRight(Kept);
         ASSERT_EQ(Kept.Num(), Fresh.Num()) << "tick " << Tick;
         ASSERT_EQ(Kept.OwnerToRecord.Num(), Fresh.OwnerToRecord.Num()) << "tick " << Tick;
@@ -211,104 +265,6 @@ TEST(NetReplicationGraph, OnlyWhatMovedCountsAsMoved)
     EXPECT_NE(Records[Records.SlotOf(Cart)].Seq.Pose, CartBefore.Pose);
     EXPECT_EQ(Records[Records.SlotOf(Cart)].Seq.Scale, CartBefore.Scale);
     EXPECT_EQ(Records[Records.SlotOf(Rock)].Seq, RockBefore) << "written with where it already was";
-}
-
-namespace
-{
-    SDefaultWorldSettings MakeDueSettings()
-    {
-        SDefaultWorldSettings Settings;
-        Settings.TierMidRate = 10.0f;
-        Settings.TierFarRate = 3.0f;
-        return Settings;
-    }
-}
-
-TEST(NetReplicationGraph, IsTransformDueForcedBaselineAlwaysSends)
-{
-    const SDefaultWorldSettings Settings = MakeDueSettings();
-    FRelevantEntry Entry;
-    Entry.TimeSinceSent = 0.0f;
-    FNetChangeSeq Current = Entry.SentSeq; // unchanged
-
-    bool bOutScale = false;
-    EXPECT_TRUE(NetGraph::IsTransformDue(Entry, Current, /*bForceBaseline*/ true, Settings, bOutScale));
-    EXPECT_TRUE(bOutScale);
-}
-
-TEST(NetReplicationGraph, IsTransformDueNeedsBaselineSendsUnchanged)
-{
-    const SDefaultWorldSettings Settings = MakeDueSettings();
-    FRelevantEntry Entry;
-    Entry.bNeedsBaseline = true;
-    Entry.TimeSinceSent  = 0.0f;
-    FNetChangeSeq Current = Entry.SentSeq;
-
-    bool bOutScale = false;
-    EXPECT_TRUE(NetGraph::IsTransformDue(Entry, Current, false, Settings, bOutScale));
-    EXPECT_TRUE(bOutScale);
-}
-
-TEST(NetReplicationGraph, AnEntityThatStopsIsSentOnceMoreAndThenNoLonger)
-{
-    const SDefaultWorldSettings Settings = MakeDueSettings();
-    FRelevantEntry Entry;
-    const FNetChangeSeq Current = Entry.SentSeq;
-
-    bool bOutScale = false;
-    Entry.TimeSinceSent = 0.05f;
-    EXPECT_FALSE(NetGraph::IsTransformDue(Entry, Current, false, Settings, bOutScale)) << "it may only have paused";
-
-    Entry.TimeSinceSent = 0.2f;
-    EXPECT_TRUE(NetGraph::IsTransformDue(Entry, Current, false, Settings, bOutScale));
-
-    Entry.bToldAtRest   = true;
-    Entry.TimeSinceSent = 60.0f;
-    EXPECT_FALSE(NetGraph::IsTransformDue(Entry, Current, false, Settings, bOutScale));
-}
-
-TEST(NetReplicationGraph, ARestingEntityIsSentAgainWhenTheClientComesCloserThanItsPrecision)
-{
-    const SDefaultWorldSettings Settings = MakeDueSettings();
-    FRelevantEntry Entry;
-    Entry.bToldAtRest   = true;
-    Entry.SentTier      = ENetLODTier::Far;
-    Entry.Tier          = ENetLODTier::Far;
-    Entry.TimeSinceSent = 60.0f;
-
-    bool bOutScale = false;
-    EXPECT_FALSE(NetGraph::IsTransformDue(Entry, Entry.SentSeq, false, Settings, bOutScale));
-    Entry.Tier = ENetLODTier::Near;
-    EXPECT_TRUE(NetGraph::IsTransformDue(Entry, Entry.SentSeq, false, Settings, bOutScale));
-}
-
-TEST(NetReplicationGraph, IsTransformDueThrottlesMidAndFarTiersToCadence)
-{
-    SDefaultWorldSettings Settings = MakeDueSettings();
-
-    FRelevantEntry MidEntry;
-    MidEntry.Tier = ENetLODTier::Mid;
-    FNetChangeSeq Current;
-    ++Current.Pose; // changed since last send
-
-    const float MidPeriod = 1.0f / Settings.TierMidRate;
-    MidEntry.TimeSinceSent = MidPeriod * 0.5f;
-    bool bOutScale = false;
-    EXPECT_FALSE(NetGraph::IsTransformDue(MidEntry, Current, false, Settings, bOutScale))
-        << "a changed Mid entry still waits for its cadence";
-
-    MidEntry.TimeSinceSent = MidPeriod;
-    EXPECT_TRUE(NetGraph::IsTransformDue(MidEntry, Current, false, Settings, bOutScale));
-
-    FRelevantEntry FarEntry;
-    FarEntry.Tier = ENetLODTier::Far;
-    const float FarPeriod = 1.0f / Settings.TierFarRate;
-    FarEntry.TimeSinceSent = FarPeriod * 0.5f;
-    EXPECT_FALSE(NetGraph::IsTransformDue(FarEntry, Current, false, Settings, bOutScale))
-        << "a changed Far entry still waits for its cadence";
-
-    FarEntry.TimeSinceSent = FarPeriod;
-    EXPECT_TRUE(NetGraph::IsTransformDue(FarEntry, Current, false, Settings, bOutScale));
 }
 
 TEST(NetReplicationGraph, MultiOwnedConnectionAnchorIsStableAcrossUnrelatedChurn)

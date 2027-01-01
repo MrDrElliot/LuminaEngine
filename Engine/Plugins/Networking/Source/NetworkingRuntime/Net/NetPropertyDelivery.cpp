@@ -100,14 +100,12 @@ namespace Lumina::NetProperties
         return Packet;
     }
 
-    int32 Pack(FNetPropertyDelivery& Delivery, double Now, const TVector<FNetOwedPick>& Picks, int32 BudgetBytes, FWriteState Write,
+    int32 Pack(FNetPropertyDelivery& Delivery, double Now, const TVector<FNetOwedPick>& Picks, int32 BudgetBytes, FStateOf StateOf,
         TVector<TVector<uint8>>& OutPackets, int32& OutCount)
     {
         OutCount = 0;
         int32 Used = 0;
         TVector<uint8> Body;
-        TVector<uint8> Message;
-        TVector<uint8> Framed;
 
         const auto Close = [&]
         {
@@ -140,20 +138,14 @@ namespace Lumina::NetProperties
             const uint32 Since = Owed->Since;
             Delivery.Owed.Remove(Pick.Guid);
 
-            Message.Reset();
-            Framed.Reset();
-            Write(Pick.Guid, Since, Message);
-            if (!Message.IsEmpty())
-            {
-                Net::AppendFramedMessage(Framed, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
-            }
-            if (Framed.IsEmpty())
+            const TSpan<const uint8> Message = StateOf(Pick, Since);
+            if (Message.IsEmpty())
             {
                 continue;
             }
 
             // A message larger than the budget still goes, alone in its own packet.
-            if (!Body.IsEmpty() && Body.Num() + Framed.Num() > kPacketBudgetBytes)
+            if (!Body.IsEmpty() && Body.Num() + static_cast<int32>(sizeof(uint16)) + Message.Num() > kPacketBudgetBytes)
             {
                 Close();
             }
@@ -166,7 +158,7 @@ namespace Lumina::NetProperties
                 uint32 Seq = Packet.Seq;
                 Writer << Seq;
             }
-            Body.Append(Framed);
+            Net::AppendFramedMessage(Body, Message.GetData(), static_cast<SIZE_T>(Message.Num()));
             Delivery.InFlight.Last().States.Emplace(Pick.Guid, Since);
         }
         Close();

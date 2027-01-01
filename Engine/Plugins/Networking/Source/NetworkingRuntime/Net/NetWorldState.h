@@ -16,6 +16,8 @@
 #include "Net/INetworkTransport.h"
 #include "World/ECS/EventQueue.h"
 #include "World/Net/NetGUID.h"
+#include "Net/NetBlocks.h"
+#include "Net/NetInterest.h"
 #include "Net/NetReplicationGraph.h"
 #include "Net/NetReplication.h"
 #include "Net/NetPrediction.h"
@@ -215,23 +217,6 @@ namespace Lumina
         uint32       WireIndex = 0;
     };
 
-    // One grid-gathered candidate for a client's relevancy pass, copied out of the grid's cell-ordered arrays.
-    struct FNetGatheredRecord
-    {
-        uint32      Rec   = 0;
-        uint32      Guid  = 0;
-        uint8       Flags = 0;
-        ENetLODTier Tier  = ENetLODTier::Near;
-        float       Score = 0.0f;
-    };
-
-    // A transform record waiting on the per-client send budget, ranked by Priority.
-    struct FNetDueRecord
-    {
-        NetworkSystemInternal::FTransformSendRecord Record;
-        float                                       Priority = 0.0f;
-    };
-
     // Reused by the serial replication and prediction paths, which never overlap in a tick.
     struct FNetReplicationScratch
     {
@@ -255,7 +240,7 @@ namespace Lumina
         uint32         Guid   = 0;
         uint32         Caller = 0;
         uint32         Owner  = 0; // the one client it is for, 0 for every client
-        uint64         Tick   = 0;
+        uint32         Tick   = 0; // FNetRecords::Tick
         TVector<uint8> Message;
     };
 
@@ -506,8 +491,18 @@ namespace Lumina
             return View != nullptr && View->Relevant.Contains(Guid);
         }
 
-        // An FRelevantEntry is relevant this tick when its RelevantTick matches, which replaces a full-map reset pass.
-        uint64                           RelevancyTick = 0;
+        // Host, what is written once a tick for every client that is sent the same.
+        TNetBlocks<FNetPoseBlock>        PoseBlocks;
+        TNetBlocks<FNetStateBlock>       StateBlocks;
+
+        // Host, when the records were last updated, and the latest update long enough ago that whatever has not moved since is at rest.
+        struct FRecentTick
+        {
+            uint32 Tick = 0;
+            double Time = 0.0;
+        };
+        TVector<FRecentTick>             RecentTicks;
+        uint32                           RestTick = 0;
 
         // Of every prefab spawned over the network so far.
         THashMap<const CPrefab*, TUniquePtr<FNetPrefabLayout>> PrefabLayouts;
@@ -521,9 +516,8 @@ namespace Lumina
         FNetReplicationScratch ReplicationScratch;
 
         // One slot per Jobs::GetThreadSlot(), sized to Jobs::GetNumThreadSlots() before each client-parallel pass.
-        TVector<TVector<FNetGatheredRecord>>      GatheredScratch;
-        TVector<TVector<FNetDueRecord>>           DueScratch;
-        TVector<TVector<FNetOwedPick>>            OwedScratch;
-        mutable TVector<TVector<FNetOwnerRecord>> OwnershipPickedScratch;
+        TVector<FNetInterestScratch>                                  InterestScratch;
+        TVector<TVector<NetworkSystemInternal::FTransformSendRecord>> PoseScratch;
+        mutable TVector<TVector<FNetOwnerRecord>>                     OwnershipPickedScratch;
     };
 }

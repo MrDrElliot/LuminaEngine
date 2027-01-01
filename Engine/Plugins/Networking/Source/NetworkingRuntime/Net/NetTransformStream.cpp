@@ -31,9 +31,8 @@ namespace Lumina
             }
         }
 
-        constexpr uint32 YawBits    = 12;
-
-        constexpr uint32 FarYawBits = 8;
+        // Something far off only shows roughly where it faces.
+        constexpr uint32 YawBitsOf(ENetLODTier Tier) { return Tier == ENetLODTier::Far ? 8 : 12; }
 
         // An upright pose turns about Y alone, which covers characters and most props on the ground.
         bool IsYawOnly(const FQuat& Rot)
@@ -57,79 +56,331 @@ namespace Lumina
             return FQuat(FVector3(0.0f, Yaw, 0.0f));
         }
 
-        void WriteTransformRecord(FNetArchive& Writer, const FTransformSendRecord& R, const FVector3& Anchor)
+        namespace
         {
-            uint8 Tier = static_cast<uint8>(R.Tier);
-            Writer.SerializeBits(&Tier, 2);
-            Net::WriteNetGuid(Writer, R.Guid);
+            // Small enough that a datagram is filled well, and large enough to spread what they share over many.
+            constexpr int32 kPosesPerRun = 32;
 
-            // Relative to the receiver's own position the numbers stay small, but an attached child's local pose does not.
-            const double Quantum = TierPosQuantum(R.Tier);
-            const NetQuantize::FQuantizedVector Relative = NetQuantize::FQuantizedVector::FromVector(R.Pos - Anchor, Quantum);
-            const NetQuantize::FQuantizedVector Absolute = NetQuantize::FQuantizedVector::FromVector(R.Pos, Quantum);
-            auto Magnitude = [](const NetQuantize::FQuantizedVector& V) { return std::llabs(V.X) + std::llabs(V.Y) + std::llabs(V.Z); };
-            bool bAnchored = Magnitude(Relative) < Magnitude(Absolute);
-            Writer.SerializeBit(bAnchored);
-            (bAnchored ? Relative : Absolute).Write(Writer);
+            constexpr uint32 kCountBits = 5;
+            static_assert(kPosesPerRun == 1 << kCountBits);
 
-            if (R.Tier == ENetLODTier::Far)
+            // What the poses of a run have in common. Those of a crowd are written from one corner of it, in no more bits than the farthest needs.
+            struct FRunShape
             {
-                // Far entities need no full orientation fidelity, so only the heading rides.
-                WriteYaw(Writer, R.Rot, FarYawBits);
-            }
-            else
-            {
-                bool bYawOnly = IsYawOnly(R.Rot);
-                Writer.SerializeBit(bYawOnly);
-                if (bYawOnly)
+                uint32 Count      = 0;
+                uint32 Tier       = 0;
+                bool   bLocals    = false; // some are relative to a parent
+                bool   bScales    = false;
+                bool   bTilted    = false; // some are not upright
+                bool   bCharacters = false;
+                uint32 GuidBits   = 0;     // of the gaps between ids
+                uint32 GroundBits = 0;     // of X and Z
+                uint32 HeightBits = 0;
+
+                void Serialize(FNetArchive& Ar)
                 {
-                    WriteYaw(Writer, R.Rot, YawBits);
+                    uint32 Last = Ar.IsWriting() ? Count - 1 : 0;
+                    Ar.SerializeBits(&Last, kCountBits);
+                    Count = Last + 1;
+                    Ar.SerializeBits(&Tier, 2);
+                    Ar.SerializeBit(bLocals);
+                    Ar.SerializeBit(bScales);
+                    Ar.SerializeBit(bTilted);
+                    Ar.SerializeBit(bCharacters);
+                    Ar.SerializeBits(&GuidBits, 5);
+                    Ar.SerializeBits(&GroundBits, 6);
+                    Ar.SerializeBits(&HeightBits, 6);
                 }
-                else
+            };
+
+            uint32 BitsFor(int64 Largest) { return static_cast<uint32>(std::bit_width(static_cast<uint64>(Largest))); }
+
+            // One that would leave the others no corner to be written from goes by itself as well.
+            bool IsLocal(const FTransformSendRecord& Pose)
+            {
+                return Pose.bLocal || !std::isfinite(Pose.Pos.x) || !std::isfinite(Pose.Pos.y) || !std::isfinite(Pose.Pos.z);
+            }
+
+            void WritePoseRun(FNetArchive& Writer, TSpan<const FTransformSendRecord> Poses, ENetLODTier Tier)
+            {
+                FRunShape Shape;
+                Shape.Count = static_cast<uint32>(Poses.Num());
+                Shape.Tier  = static_cast<uint32>(Tier);
+
+                FVector3 Low(TNumericLimits<float>::Max());
+                for (const FTransformSendRecord& Pose : Poses)
                 {
-                    NetQuantize::FQuantizedQuat::FromQuat(R.Rot).Write(Writer);
+                    if (IsLocal(Pose)) { Shape.bLocals = true; }
+                    else               { Low = Math::Min(Low, Pose.Pos); }
+                    Shape.bScales     |= Pose.bScale;
+                    Shape.bCharacters |= Pose.bCharacter;
+                    Shape.bTilted     |= Tier != ENetLODTier::Far && !IsYawOnly(Pose.Rot);
                 }
+                const FVector3 Floor = Low.x == TNumericLimits<float>::Max() ? FVector3(0.0f) : FVector3(std::floor(Low.x), std::floor(Low.y), std::floor(Low.z));
+                const NetQuantize::FQuantizedVector Corner = NetQuantize::FQuantizedVector::FromVector(Floor, 1.0);
+
+                const double Quantum = TierPosQuantum(Tier);
+                TInlineVector<NetQuantize::FQuantizedVector, kPosesPerRun> Offsets;
+                int64 Ground = 0, Height = 0;
+                uint32 Gap = 0;
+                for (int32 Index = 0; Index < Poses.Num(); ++Index)
+                {
+                    const FTransformSendRecord& Pose = Poses[Index];
+                    const bool bLocal = IsLocal(Pose);
+                    const NetQuantize::FQuantizedVector& Offset = Offsets.AddGetRef(NetQuantize::FQuantizedVector::FromVector(bLocal ? Pose.Pos : Pose.Pos - Floor, Quantum));
+                    if (!bLocal)
+                    {
+                        Ground |= Offset.X | Offset.Z;
+                        Height |= Offset.Y;
+                    }
+                    if (Index > 0) { Gap |= Pose.Guid - Poses[Index - 1].Guid - 1; }
+                }
+                Shape.GuidBits   = BitsFor(Gap);
+                Shape.GroundBits = BitsFor(Ground);
+                Shape.HeightBits = BitsFor(Height);
+
+                Shape.Serialize(Writer);
+                Net::WriteNetGuid(Writer, Poses[0].Guid);
+                Corner.Write(Writer);
+                for (int32 Index = 0; Index < Poses.Num(); ++Index)
+                {
+                    const FTransformSendRecord& Pose = Poses[Index];
+                    NetQuantize::FQuantizedVector Offset = Offsets[Index];
+                    if (Index > 0)
+                    {
+                        uint32 Between = Pose.Guid - Poses[Index - 1].Guid - 1;
+                        Writer.SerializeBits(&Between, Shape.GuidBits);
+                    }
+                    bool bLocal = IsLocal(Pose);
+                    if (Shape.bLocals) { Writer.SerializeBit(bLocal); }
+                    if (bLocal)
+                    {
+                        Offset.Write(Writer);
+                    }
+                    else
+                    {
+                        Writer.SerializeBits(&Offset.X, Shape.GroundBits);
+                        Writer.SerializeBits(&Offset.Z, Shape.GroundBits);
+                        Writer.SerializeBits(&Offset.Y, Shape.HeightBits);
+                    }
+
+                    bool bTilted = !IsYawOnly(Pose.Rot);
+                    if (Shape.bTilted) { Writer.SerializeBit(bTilted); }
+                    if (Shape.bTilted && bTilted) { NetQuantize::FQuantizedQuat::FromQuat(Pose.Rot).Write(Writer); }
+                    else                          { WriteYaw(Writer, Pose.Rot, YawBitsOf(Tier)); }
+
+                    bool bScale = Pose.bScale;
+                    if (Shape.bScales) { Writer.SerializeBit(bScale); }
+                    if (bScale)
+                    {
+                        const NetQuantize::FQuantizedVector Scale = NetQuantize::FQuantizedVector::FromVector(Pose.Scale, NetQuantize::ScaleQuantum);
+                        bool bPlain = Scale == NetQuantize::FQuantizedVector::FromVector(FVector3(1.0f), NetQuantize::ScaleQuantum);
+                        Writer.SerializeBit(bPlain);
+                        if (!bPlain) { Scale.Write(Writer); }
+                    }
+
+                    bool bCharacter = Pose.bCharacter;
+                    if (Shape.bCharacters) { Writer.SerializeBit(bCharacter); }
+                    if (bCharacter)
+                    {
+                        int8  Pitch     = Pose.Pitch;
+                        uint8 MoveState = Pose.MoveState;
+                        bool  bStanding = MoveState == 0;
+                        Writer.SerializeBits(&Pitch, 8);
+                        Writer.SerializeBit(bStanding);
+                        if (!bStanding) { Writer.SerializeBits(&MoveState, 8); }
+                    }
+                }
+                Writer.AlignToByte();
             }
 
-            bool bScale = R.bScale;
-            Writer.SerializeBit(bScale); // 1-bit has-scale flag
-            if (bScale)
+            bool ReadPoseRun(FNetArchive& Reader, TFunctionRef<void(uint32, FNetReceivedPose&)> Take)
             {
-                NetQuantize::FQuantizedVector::FromVector(R.Scale, NetQuantize::ScaleQuantum).Write(Writer);
-            }
+                FRunShape Shape;
+                Shape.Serialize(Reader);
+                uint32 Guid = Net::ReadNetGuid(Reader);
+                NetQuantize::FQuantizedVector Corner;
+                Corner.Read(Reader);
+                const FVector3    Floor   = Corner.ToVector(1.0);
+                const ENetLODTier Tier    = static_cast<ENetLODTier>(Shape.Tier);
+                const double      Quantum = TierPosQuantum(Tier);
+                for (uint32 Index = 0; Index < Shape.Count; ++Index)
+                {
+                    if (Index > 0)
+                    {
+                        uint32 Between = 0;
+                        Reader.SerializeBits(&Between, Shape.GuidBits);
+                        Guid += Between + 1;
+                    }
+                    FNetReceivedPose Pose;
+                    bool bLocal = false;
+                    if (Shape.bLocals) { Reader.SerializeBit(bLocal); }
+                    NetQuantize::FQuantizedVector Offset;
+                    if (bLocal)
+                    {
+                        Offset.Read(Reader);
+                    }
+                    else
+                    {
+                        Reader.SerializeBits(&Offset.X, Shape.GroundBits);
+                        Reader.SerializeBits(&Offset.Z, Shape.GroundBits);
+                        Reader.SerializeBits(&Offset.Y, Shape.HeightBits);
+                    }
+                    Pose.Sample.Pos = Offset.ToVector(Quantum) + (bLocal ? FVector3(0.0f) : Floor);
 
-            bool bCharacter = R.bCharacter;
-            Writer.SerializeBit(bCharacter);
-            if (bCharacter)
-            {
-                uint8 Packed = static_cast<uint8>(R.Pitch);
-                Writer.SerializeBits(&Packed, 8);
-                uint8 MoveState = R.MoveState;
-                Writer.SerializeBits(&MoveState, 8);
+                    bool bTilted = false;
+                    if (Shape.bTilted) { Reader.SerializeBit(bTilted); }
+                    if (bTilted)
+                    {
+                        NetQuantize::FQuantizedQuat Rot;
+                        Rot.Read(Reader);
+                        Pose.Sample.Rot = Rot.ToQuat();
+                    }
+                    else
+                    {
+                        Pose.Sample.Rot = ReadYaw(Reader, YawBitsOf(Tier));
+                    }
+
+                    bool bScale = false;
+                    if (Shape.bScales) { Reader.SerializeBit(bScale); }
+                    if (bScale)
+                    {
+                        bool bPlain = false;
+                        Reader.SerializeBit(bPlain);
+                        NetQuantize::FQuantizedVector Scale;
+                        if (!bPlain) { Scale.Read(Reader); }
+                        Pose.Scale = bPlain ? FVector3(1.0f) : Scale.ToVector(NetQuantize::ScaleQuantum);
+                    }
+
+                    bool bCharacter = false;
+                    if (Shape.bCharacters) { Reader.SerializeBit(bCharacter); }
+                    if (bCharacter)
+                    {
+                        int8 Pitch = 0;
+                        bool bStanding = false;
+                        Reader.SerializeBits(&Pitch, 8);
+                        Reader.SerializeBit(bStanding);
+                        if (!bStanding) { Reader.SerializeBits(&Pose.Sample.MoveState, 8); }
+                        Pose.Pitch = Pitch;
+                    }
+                    if (Reader.HasError())
+                    {
+                        return false;
+                    }
+                    Take(Guid, Pose);
+                }
+                Reader.AlignToByte();
+                return true;
             }
         }
 
-        uint32 AppendTransformFrame(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, int32 Begin, int32 End,
-                                    const FVector3& Anchor, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader)
+        void WritePoseRuns(TSpan<const FTransformSendRecord> Poses, ENetLODTier Tier, TVector<uint8>& OutBytes, TVector<FNetPoseRun>& OutRuns)
         {
+            FNetArchive Writer(OutBytes);
+            for (int32 First = 0; First < Poses.Num(); )
+            {
+                // Ids handed out at runtime are far from the map's, so the gap between the two is in no run.
+                const bool bDynamic = Poses[First].Guid >= NetGUID_DynamicStart;
+                int32 Last = First;
+                while (Last < Poses.Num() && Last - First < kPosesPerRun && (Poses[Last].Guid >= NetGUID_DynamicStart) == bDynamic) { ++Last; }
+                WritePoseRun(Writer, Poses.Mid(First, Last - First), Tier);
+                OutRuns.Emplace(OutBytes.Num(), Last - First);
+                First = Last;
+            }
+        }
+
+        bool ReadPoseRuns(FNetArchive& Reader, TFunctionRef<void(uint32 Guid, FNetReceivedPose& Pose)> Take)
+        {
+            while (!Reader.HasError() && Reader.Tell() < Reader.TotalSize())
+            {
+                if (!ReadPoseRun(Reader, Take)) { return false; }
+            }
+            return !Reader.HasError();
+        }
+
+        void WritePoseBlock(const FNetRecords& Records, uint32 RestTick, TVector<FTransformSendRecord>& Scratch, FNetPoseBlock& Block)
+        {
+            const auto IsOwed = [&](uint32 At) { return At > Block.Key.Since || (At > Block.Key.RestSince && At <= RestTick); };
             Scratch.Reset();
-            FNetArchive Writer(Scratch);
-            WriteHeader(Writer, static_cast<uint16>(End - Begin));
-            for (int32 i = Begin; i < End; ++i) { WriteTransformRecord(Writer, Records[i], Anchor); }
-            Net::AppendFramedMessage(Batch, Scratch.GetData(), static_cast<SIZE_T>(Scratch.Num()));
-            return static_cast<uint32>(Scratch.Num());
+            for (const FNetGroup::FMember& Member : Records.Groups[Block.Key.Group].Members)
+            {
+                const FNetRecord& Record = Records[Member.Record];
+                const bool bScale = IsOwed(Record.Seq.Scale);
+                if ((Record.Flags & NETREC_Movement) && (bScale || IsOwed(Record.Seq.Pose)))
+                {
+                    FTransformSendRecord& Pose = Scratch.EmplaceGetRef();
+                    Pose.Guid       = Member.Guid;
+                    Pose.Pos        = Record.Pos;
+                    Pose.bLocal     = (Record.Flags & NETREC_Local) != 0;
+                    Pose.Rot        = Record.Rot.ToQuat();
+                    Pose.bScale     = bScale;
+                    Pose.Scale      = Record.Scale.ToVector(NetQuantize::ScaleQuantum);
+                    Pose.bCharacter = (Record.Flags & NETREC_Character) != 0;
+                    Pose.Pitch      = Record.Pitch;
+                    Pose.MoveState  = Record.MoveState;
+                }
+            }
+            WritePoseRuns(Scratch, Block.Key.Tier, Block.Bytes, Block.Runs);
         }
 
-        uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
-                                     int32 RecordsPerFrame, TFunctionRef<void(FNetArchive&, uint16)> WriteHeader)
+        namespace
         {
-            uint32 LargestFrame = 0;
-            for (int32 Begin = 0; Begin < Records.Num(); Begin += RecordsPerFrame)
+            constexpr int32 kFrameBytes = sizeof(uint16);
+
+            // Of a snapshot before its first run, with the count of its poses last.
+            constexpr int32 kSnapshotHeaderBytes = kFrameBytes + sizeof(uint8) + sizeof(uint32) + sizeof(double) + sizeof(uint16);
+
+            void PatchUInt16(TVector<uint8>& Bytes, int32 At, int32 Value)
             {
-                const int32 End = Math::Min(Records.Num(), Begin + RecordsPerFrame);
-                LargestFrame = Math::Max(LargestFrame, AppendTransformFrame(Batch, Scratch, Records, Begin, End, Anchor, WriteHeader));
+                const uint16 Written = static_cast<uint16>(Value);
+                Memory::Memcpy(Bytes.GetData() + At, &Written, sizeof(Written));
             }
-            return LargestFrame;
+        }
+
+        void FNetSnapshotWriter::Begin()
+        {
+            Start = Outbox.Movement.Num();
+            Count = 0;
+            uint16 Unknown = 0;
+            uint8  Type    = static_cast<uint8>(ENetMessage::TransformSnapshot);
+            uint32 Seq     = NetProperties::BeginPacket(Delivery, Now).Seq;
+            double Time    = ServerTime;
+            FNetArchive Writer(Outbox.Movement);
+            Writer << Unknown << Type << Seq << Time << Unknown;
+        }
+
+        void FNetSnapshotWriter::Add(const FNetPoseBlock& Block, const FNetSentPoses& Told)
+        {
+            int32 From = 0;
+            for (const FNetPoseRun& Run : Block.Runs)
+            {
+                const int32 Size = Run.End - From;
+                if (Start >= 0 && Outbox.Movement.Num() - Start + Size > NetProperties::kPacketBudgetBytes) { Finish(); }
+                if (Start < 0) { Begin(); }
+
+                TVector<FNetSentPoses>& InPacket = Delivery.InFlight.Last().Poses;
+                if (InPacket.IsEmpty() || InPacket.Last().Group != Told.Group) { InPacket.Add(Told); }
+                Outbox.Movement.Append(Block.Bytes.GetData() + From, Size);
+                Outbox.PosesSent += static_cast<uint32>(Run.Count);
+                Count += static_cast<uint16>(Run.Count);
+                From = Run.End;
+            }
+        }
+
+        void FNetSnapshotWriter::AddNothing()
+        {
+            if (Start < 0) { Begin(); }
+        }
+
+        void FNetSnapshotWriter::Finish()
+        {
+            if (Start >= 0)
+            {
+                PatchUInt16(Outbox.Movement, Start, Outbox.Movement.Num() - Start - kFrameBytes);
+                PatchUInt16(Outbox.Movement, Start + kSnapshotHeaderBytes - static_cast<int32>(sizeof(uint16)), Count);
+                Outbox.MovementEnds.Add(Outbox.Movement.Num());
+                Start = -1;
+            }
         }
 
         // Returns true to send, and bOutScale says whether scale must ride along on the wire.
@@ -204,7 +455,6 @@ namespace Lumina
                 }
                 FTransformSendRecord R;
                 R.Guid   = Net.NetGUID.Value;
-                R.Tier   = ENetLODTier::Near; // the owner's own pawn -> full precision upstream
                 R.Pos    = T.GetLocation();
                 R.Rot    = T.GetRotation();
                 R.bScale = bScale;
@@ -212,23 +462,37 @@ namespace Lumina
                 Records.Add(R);
             });
 
-            TVector<uint8> Scratch;
-            AppendTransformFrames(OutBatch, Scratch, Records, FVector3(0.0f), MaxRecordsPerFrame, [](FNetArchive& Writer, uint16 Count)
+            Algo::Sort(Records, [](const FTransformSendRecord& A, const FTransformSendRecord& B) { return A.Guid < B.Guid; });
+
+            TVector<uint8>       Bytes;
+            TVector<FNetPoseRun> Runs;
+            WritePoseRuns(Records, ENetLODTier::Near, Bytes, Runs);
+            TVector<uint8> Message;
+            const auto Close = [&]
             {
-                uint8 Type = static_cast<uint8>(ENetMessage::ClientTransform);
-                Writer << Type;
-                Writer << Count;
-            });
+                if (!Message.IsEmpty()) { Net::AppendFramedMessage(OutBatch, Message.GetData(), static_cast<SIZE_T>(Message.Num())); }
+                Message.Reset();
+            };
+            int32 From = 0;
+            for (const FNetPoseRun& Run : Runs)
+            {
+                if (Message.Num() + Run.End - From + kFrameBytes > NetProperties::kPacketBudgetBytes) { Close(); }
+                if (Message.IsEmpty()) { Message.Add(static_cast<uint8>(ENetMessage::ClientTransform)); }
+                Message.Append(Bytes.GetData() + From, Run.End - From);
+                From = Run.End;
+            }
+            Close();
         }
 
         void SendOwnedTransforms(ECS::FRegistry& Registry, FNetWorldState& State, float DeltaTime)
         {
             TVector<uint8> Batch;
             WriteOwnedTransforms(Registry, DeltaTime, Batch);
-            if (!Batch.IsEmpty())
+            // A datagram each, so a lost one costs only what was in it.
+            Net::ForEachFramedMessage(Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), [&State](const uint8* Msg, SIZE_T Size)
             {
-                State.Transport->Send(State.ServerConnection, Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), 0, ESendMode::UnreliableSequenced);
-            }
+                State.Transport->Send(State.ServerConnection, Msg - kFrameBytes, Size + kFrameBytes, 0, ESendMode::UnreliableSequenced);
+            });
         }
 
         void TakePose(ECS::FRegistry& Registry, ECS::FEntity Entity, const FNetReceivedPose& Pose)
@@ -274,97 +538,29 @@ namespace Lumina
             });
         }
 
-        // Returns false on a decode error so the caller breaks the batch. A client's own upload names it as the OwnerGate, zero is the host's stream.
-        bool ReadTransformIntoRing(ECS::FRegistry& Registry, FNetWorldState& State, FNetArchive& Reader, double SampleTime, uint32 OwnerGate,
-                                   const FVector3& Anchor, uint32 Seq)
+        namespace
         {
-            // Decode mirrors WriteTransformRecord, where the tier byte selects quantum and precision.
-            uint8 TierByte = 0;
-            Reader.SerializeBits(&TierByte, 2);
-            const ENetLODTier Tier = static_cast<ENetLODTier>(TierByte);
-            const uint32 Guid = Net::ReadNetGuid(Reader);
-
-            bool bAnchored = false;
-            Reader.SerializeBit(bAnchored);
-            NetQuantize::FQuantizedVector QPos;
-            QPos.Read(Reader);
-            const FVector3 Pos = QPos.ToVector(TierPosQuantum(Tier)) + (bAnchored ? Anchor : FVector3(0.0f));
-
-            FQuat Rot;
-            if (Tier == ENetLODTier::Far)
+            // Client, a pose the host sent.
+            void TakeHostPose(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Guid, const FNetReceivedPose& Pose)
             {
-                Rot = ReadYaw(Reader, FarYawBits);
-            }
-            else
-            {
-                bool bYawOnly = false;
-                Reader.SerializeBit(bYawOnly);
-                if (bYawOnly)
-                {
-                    Rot = ReadYaw(Reader, YawBits);
-                }
-                else
-                {
-                    NetQuantize::FQuantizedQuat QRot;
-                    QRot.Read(Reader);
-                    Rot = QRot.ToQuat();
-                }
-            }
-
-            bool bScale = false;
-            Reader.SerializeBit(bScale);
-            NetQuantize::FQuantizedVector QScale;
-            if (bScale)
-            {
-                QScale.Read(Reader);
-            }
-            bool bCharacter = false;
-            Reader.SerializeBit(bCharacter);
-            uint8 PackedPitch = 0;
-            uint8 MoveState = 0;
-            if (bCharacter)
-            {
-                Reader.SerializeBits(&PackedPitch, 8);
-                Reader.SerializeBits(&MoveState, 8);
-            }
-            if (Reader.HasError())
-            {
-                return false;
-            }
-
-            FNetReceivedPose Pose{ { SampleTime, Pos, Rot, MoveState } };
-            Pose.Seq = Seq;
-            if (bScale)
-            {
-                Pose.Scale = QScale.ToVector(NetQuantize::ScaleQuantum);
-            }
-
-            const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
-            if (OwnerGate == 0)
-            {
-                // Only another player's character takes the pitch, since the owner's own view is its input.
-                if (bCharacter)
-                {
-                    Pose.Pitch = static_cast<int8>(PackedPitch);
-                }
                 // The host counts this one as delivered, so it is kept until the entity can use it.
-                if (!TakesPoses(Registry, Entity))
-                {
-                    State.HeldPoses.FindOrAdd(Guid) = Pose;
-                    return true;
-                }
-                TakePose(Registry, Entity, Pose);
-                return true;
+                const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
+                if (TakesPoses(Registry, Entity)) { TakePose(Registry, Entity, Pose); }
+                else                              { State.HeldPoses.FindOrAdd(Guid) = Pose; }
             }
 
-            // The server only accepts poses for entities the sender actually owns, and simulates its characters itself.
-            const SNetworkComponent* Net = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
-            if (Net != nullptr && Net->OwningConnectionId == OwnerGate && StreamsMovement(Registry, Entity, *Net)
-                && !NetPrediction::IsPredictedCharacter(Registry, Entity) && Registry.HasAll<STransformComponent>(Entity))
+            // Host, a pose a client sent, taken only for what that client owns. Characters are simulated here and not by their owner.
+            void TakeClientPose(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Sender, uint32 Guid, FNetReceivedPose& Pose)
             {
-                TakePose(Registry, Entity, Pose);
+                const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
+                const SNetworkComponent* Net = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
+                if (Net != nullptr && Net->OwningConnectionId == Sender && StreamsMovement(Registry, Entity, *Net)
+                    && !NetPrediction::IsPredictedCharacter(Registry, Entity) && Registry.HasAll<STransformComponent>(Entity))
+                {
+                    Pose.Pitch.Reset();
+                    TakePose(Registry, Entity, Pose);
+                }
             }
-            return true;
         }
 
         // Client, buffer each received pose into the entity's ring; the interp system writes the smoothed pose.
@@ -385,39 +581,28 @@ namespace Lumina
             Reader << SampleTime;
             uint16 Count = 0;
             Reader << Count;
-            NetQuantize::FQuantizedVector QAnchor;
-            QAnchor.Read(Reader);
-            const FVector3 Anchor = QAnchor.ToVector(SnapshotAnchorQuantum);
 
             State.LatestServerTime = Math::Max(SampleTime, State.LatestServerTime);
-
-            for (uint16 Index = 0; Index < Count; ++Index)
+            ReadPoseRuns(Reader, [&](uint32 Guid, FNetReceivedPose& Pose)
             {
-                if (!ReadTransformIntoRing(Registry, State, Reader, SampleTime, /*OwnerGate*/ 0, Anchor, Seq))
-                {
-                    break;
-                }
-            }
+                Pose.Sample.Time = SampleTime;
+                Pose.Seq         = Seq;
+                TakeHostPose(Registry, State, Guid, Pose);
+            });
         }
 
         // Server, buffer each client-owned pose into its ring (gated on ownership). Relayed raw next snapshot.
         void ApplyClientTransform(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, double ServerNow, const uint8* Data, SIZE_T Size)
         {
             FNetArchive Reader(Data, Size);
-            uint8  Type  = 0;
-            uint16 Count = 0;
+            uint8 Type = 0;
             Reader << Type;
-            Reader << Count;
-
             State.LatestServerTime = Math::Max(ServerNow, State.LatestServerTime);
-
-            for (uint16 i = 0; i < Count; ++i)
+            ReadPoseRuns(Reader, [&](uint32 Guid, FNetReceivedPose& Pose)
             {
-                if (!ReadTransformIntoRing(Registry, State, Reader, ServerNow, SenderConn, FVector3(0.0f), 0))
-                {
-                    break;
-                }
-            }
+                Pose.Sample.Time = ServerNow;
+                TakeClientPose(Registry, State, SenderConn, Guid, Pose);
+            });
         }
     }
 }

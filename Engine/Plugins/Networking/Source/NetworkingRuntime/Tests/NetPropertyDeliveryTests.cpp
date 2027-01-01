@@ -70,10 +70,13 @@ namespace
                 Picks.Emplace(Guid);
             }
             TVector<TVector<uint8>> Packets;
+            TVector<uint8> Message;
             int32 Count = 0;
-            NetProperties::Pack(Delivery, 0.0, Picks, INT32_MAX, [this](uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
+            NetProperties::Pack(Delivery, 0.0, Picks, INT32_MAX, [&, this](const FNetOwedPick& Pick, uint32 Since)
             {
-                NetworkSystemInternal::WriteStateSince(Server, ServerState, Guid, Since, kConnection, OutMsg);
+                Message.Reset();
+                NetworkSystemInternal::WriteStateSince(Server, ServerState, Pick.Guid, Since, ENetRecipient::Other, Message);
+                return TSpan<const uint8>(Message.GetData(), Message.Num());
             }, Packets, Count);
             return Count == 1 ? Packets[0] : TVector<uint8>();
         }
@@ -103,9 +106,10 @@ namespace
         return Picks;
     }
 
-    void Write400Bytes(uint32 Guid, uint32 Since, TVector<uint8>& OutMsg)
+    TSpan<const uint8> Write400Bytes(const FNetOwedPick&, uint32)
     {
-        OutMsg.SetNum(400, 7);
+        static constexpr uint8 kState[400] = {};
+        return TSpan<const uint8>(kState, 400);
     }
 
     void DestroyEntity(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -362,7 +366,7 @@ TEST(NetPropertyDelivery, AMapEntityChangedAfterTheLoadCatchesAJoinerUp)
     {
         Scene.Diff();
         TVector<uint8> Message;
-        NetworkSystemInternal::WriteStateSince(Scene.Server, Scene.ServerState, kPlaced, 0, kConnection, Message);
+        NetworkSystemInternal::WriteStateSince(Scene.Server, Scene.ServerState, kPlaced, 0, ENetRecipient::Other, Message);
         return Message;
     };
     EXPECT_TRUE(CatchUp().IsEmpty()) << "it is as the joiner loaded it";
@@ -439,7 +443,7 @@ TEST(NetPropertyDelivery, AJoinerLearnsWhatAMapEntityGainedAndLostSince)
     Scene.Diff();
 
     TVector<uint8> Baseline;
-    NetworkSystemInternal::WriteStateSince(Scene.Server, Scene.ServerState, kGuid, 0, kConnection, Baseline);
+    NetworkSystemInternal::WriteStateSince(Scene.Server, Scene.ServerState, kGuid, 0, ENetRecipient::Other, Baseline);
     EXPECT_TRUE(NetworkSystemInternal::ApplyPropertyUpdate(Scene.Client, *Scene.ClientState, Baseline.GetData(), static_cast<SIZE_T>(Baseline.Num())));
 
     ASSERT_NE(Scene.OnClient<SPointLightComponent>(), nullptr);
