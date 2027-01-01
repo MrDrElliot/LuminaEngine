@@ -8,6 +8,7 @@
 #include "SaveStorage.h"
 #include "Containers/Algorithm.h"
 #include "Core/Engine/Engine.h"
+#include "Core/Math/Hash/Hash.h"
 #include "Core/Object/Class.h"
 #include "Core/Serialization/MemoryArchiver.h"
 #include "Paths/Paths.h"
@@ -18,7 +19,16 @@ namespace Lumina
     namespace
     {
         constexpr uint32 SlotMagic         = 0x5641534C;
-        constexpr uint32 SlotFormatVersion = 1;
+        constexpr uint32 SlotFormatVersion = 2;
+        constexpr uint32 SlotVersionWithHash = 2;
+        constexpr int32  SlotHashOffset = sizeof(SlotMagic) + sizeof(SlotFormatVersion);
+        constexpr int32  SlotContentOffset = SlotHashOffset + sizeof(uint64);
+
+        // A file cut short or blanked by a power cut can otherwise read to its end and load as wrong values.
+        uint64 HashContent(const TVector<uint8>& Bytes)
+        {
+            return Hash::XXHash::GetHash64(Bytes.GetData() + SlotContentOffset, size_t(Bytes.Num() - SlotContentOffset));
+        }
 
         bool IsSlotCharacter(char Character)
         {
@@ -124,16 +134,20 @@ namespace Lumina
         FMemoryWriter Writer(Bytes);
         uint32 Magic       = SlotMagic;
         uint32 Version     = SlotFormatVersion;
+        uint64 ContentHash = 0;
         int32  FileVersion = Global::GPackageFileLuminaVersion.FileVersion;
         FName  ClassName   = SaveGame->GetClass()->GetName();
-        Writer << Magic << Version << FileVersion << ClassName;
+        Writer << Magic << Version << ContentHash << FileVersion << ClassName;
 
         FSaveGameArchive Ar(Writer);
         SaveGame::SerializeObjectState(Ar, SaveGame);
         if (Writer.HasError())
         {
             Bytes.Reset();
+            return Bytes;
         }
+        ContentHash = HashContent(Bytes);
+        Memory::Memcpy(Bytes.GetData() + SlotHashOffset, &ContentHash, sizeof(ContentHash));
         return Bytes;
     }
 
@@ -148,6 +162,17 @@ namespace Lumina
         {
             LOG_ERROR("Not a save game this engine can read (magic {:x}, version {}).", Magic, Version);
             return nullptr;
+        }
+
+        if (Version >= SlotVersionWithHash)
+        {
+            uint64 ContentHash = 0;
+            Reader << ContentHash;
+            if (Reader.HasError() || ContentHash != HashContent(Bytes))
+            {
+                LOG_ERROR("The save game is damaged, what it holds is not what was written.");
+                return nullptr;
+            }
         }
 
         Reader << FileVersion;
@@ -171,7 +196,8 @@ namespace Lumina
         TStrongObjectPtr<CSaveGame> SaveGame = NewObject<CSaveGame>(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
         FSaveGameArchive Ar(Reader);
         SaveGame::SerializeObjectState(Ar, SaveGame.Get());
-        if (Reader.HasError())
+        // Older files hold no hash, but one blanked partway ends its values early and leaves the rest unread.
+        if (Reader.HasError() || (Version < SlotVersionWithHash && Reader.Tell() != Bytes.Num()))
         {
             LOG_ERROR("The save game is damaged and could not be read to the end.");
             return nullptr;

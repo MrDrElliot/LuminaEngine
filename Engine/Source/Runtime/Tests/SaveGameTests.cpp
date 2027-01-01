@@ -469,6 +469,42 @@ TEST(SaveGame, BytesThatAreNotASaveAreRefused)
     EXPECT_EQ(SaveGame::LoadGameFromBytes(Bytes), nullptr);
 }
 
+TEST(SaveGame, ABlankedOrAlteredSaveDoesNotLoadAsWrongValues)
+{
+    CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    Game->Score = 7;
+    const TVector<uint8> Good = SaveGame::SaveGameToBytes(Game);
+
+    TVector<uint8> Altered = Good;
+    Altered.Last() ^= 0x01;
+    EXPECT_EQ(SaveGame::LoadGameFromBytes(Altered), nullptr);
+
+    TVector<uint8> Blanked = Good;
+    Memory::Memset(Blanked.GetData() + Blanked.Num() / 2, 0, size_t(Blanked.Num() - Blanked.Num() / 2));
+    EXPECT_EQ(SaveGame::LoadGameFromBytes(Blanked), nullptr);
+
+    EXPECT_NE(SaveGame::LoadGameFromBytes(Good), nullptr);
+}
+
+TEST(SaveGame, ASaveFromBeforeTheContentHashStillLoads)
+{
+    CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    Game->Score = 7;
+    TVector<uint8> Bytes = SaveGame::SaveGameToBytes(Game);
+
+    constexpr int32 kVersionAt = sizeof(uint32);
+    constexpr int32 kHashAt = 2 * sizeof(uint32);
+    Bytes[kVersionAt] = 1;
+    Bytes.RemoveAt(kHashAt, sizeof(uint64));
+
+    const TStrongObjectPtr<CSaveGame> Loaded = SaveGame::LoadGameFromBytes(Bytes);
+    ASSERT_NE(Loaded, nullptr);
+    EXPECT_EQ(static_cast<CSaveGameTest*>(Loaded.Get())->Score, 7);
+
+    Bytes.SetNum(Bytes.Num() + 64, uint8(0));
+    EXPECT_EQ(SaveGame::LoadGameFromBytes(Bytes), nullptr) << "a blanked tail has to be refused even without a hash";
+}
+
 TEST(SaveGame, SlotNamesStayInsideTheSaveDirectory)
 {
     const FString Directory = SaveGame::GetSaveGameDirectory(0);
