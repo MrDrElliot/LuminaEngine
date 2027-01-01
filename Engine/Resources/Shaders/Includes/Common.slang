@@ -39,6 +39,8 @@ static const float INV_PI = 0.31830988618;
 #define CULL_VIEW_FLAG_VIRTUAL_SHADOW   BIT(14)
 // Only skinned instances and, while the sun's cache holds the still ones, everything it does not hold.
 #define CULL_VIEW_FLAG_MOVERS_ONLY      BIT(15)
+// Skinned bodies drop out, while a roof that moves with its passengers stays.
+#define CULL_VIEW_FLAG_NO_SKINNED       BIT(16)
 
 
 #define BIT(X) (1u << (X))

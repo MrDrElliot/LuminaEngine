@@ -59,7 +59,8 @@ float RainExposure(FWeatherData W, float3 WorldPos, bool bSoft = false)
     const float4 Clip = mul(W.RainViewProjection, float4(WorldPos, 1.0));
     const float3 NDC  = Clip.xyz / Clip.w;
     const float2 UV   = NDC.xy * 0.5 + 0.5;
-    if (any(UV <= 0.0) || any(UV >= 1.0) || NDC.z <= 0.0)
+    // Past the map's far end nothing was drawn, and its cleared depth would read as a roof.
+    if (any(UV <= 0.0) || any(UV >= 1.0) || NDC.z <= 0.0 || NDC.z >= 1.0)
     {
         return 1.0;
     }

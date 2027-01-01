@@ -400,7 +400,7 @@ bool PassesCaptureFilter(FCullView View, uint CaptureMask)
 }
 
 bool IsInstanceVisibleToView(FCullView View, float3 Center, float Radius, bool bNoCull, bool bCaster,
-                             bool bShadowOnly, bool bFoliage, bool bCustomDepth, uint Layers, bool bShadowCached, bool bMover, uint CaptureMask)
+                             bool bShadowOnly, bool bFoliage, bool bSkinned, bool bCustomDepth, uint Layers, bool bShadowCached, bool bMover, uint CaptureMask)
 {
     if ((View.LayerMask & Layers) == 0u || !PassesCaptureFilter(View, CaptureMask))
     {
@@ -418,6 +418,11 @@ bool IsInstanceVisibleToView(FCullView View, float3 Center, float Radius, bool b
     }
 
     if (View.HasFlag(CULL_VIEW_FLAG_NO_FOLIAGE) && bFoliage)
+    {
+        return false;
+    }
+
+    if (View.HasFlag(CULL_VIEW_FLAG_NO_SKINNED) && bSkinned)
     {
         return false;
     }

@@ -226,6 +226,7 @@ bool TestMeshletAgainstView(FMeshletCullContext Ctx, FCullView View,
     bool bKeep = (View.LayerMask & Ctx.Layers) != 0u
               && !(bShadowView && !Ctx.bCaster)
               && !(View.HasFlag(CULL_VIEW_FLAG_NO_FOLIAGE) && Ctx.bFoliage)
+              && !(View.HasFlag(CULL_VIEW_FLAG_NO_SKINNED) && Ctx.bSkinned)
               && !(View.HasFlag(CULL_VIEW_FLAG_CUSTOM_DEPTH_ONLY) && !Ctx.bCustomDepth)
               && !(!bShadowView && Ctx.bShadowOnly)
               && !IsShadowCacheSplitRejected(View, Ctx.bShadowCached, Ctx.bMover)

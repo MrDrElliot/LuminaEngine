@@ -973,7 +973,9 @@ namespace Lumina
         if (Frame.Weather.OcclusionShadowDataIndex != Constants::kIndexNone)
         {
             // No cone test, since its sphere form assumes a perspective view origin.
-            const uint32 RainFlags = ECullViewFlags::Frustum | ECullViewFlags::CastShadowOnly | ECullViewFlags::OrthographicLOD | ECullViewFlags::NoFoliage;
+            // A character passing by must not clear the snow or dry the ground downwind of it.
+            const uint32 RainFlags = ECullViewFlags::Frustum | ECullViewFlags::CastShadowOnly | ECullViewFlags::OrthographicLOD
+                                   | ECullViewFlags::NoFoliage | ECullViewFlags::NoSkinned;
             const FMatrix4& RainVP = Frame.Weather.OcclusionViewProjection;
             Frame.Weather.OcclusionCullView = PushView(RainVP, ViewVolume.GetViewPosition(), RainFlags,
                 MakeLODErrorScale(RainVP, (float)Frame.Weather.OcclusionResolution, ShadowTolerance));

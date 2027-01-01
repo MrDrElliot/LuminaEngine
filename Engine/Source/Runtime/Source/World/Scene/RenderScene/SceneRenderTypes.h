@@ -1428,6 +1428,7 @@ namespace Lumina
             ShadowCacheDynamic = BIT(13),
             VirtualShadow      = BIT(14),
             MoversOnly         = BIT(15),
+            NoSkinned          = BIT(16),
         };
     }
 
