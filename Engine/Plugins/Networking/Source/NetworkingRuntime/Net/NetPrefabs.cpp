@@ -222,14 +222,48 @@ namespace Lumina::Net
         [](auto&&...) {});
     }
 
-    bool MakeSpawnPart(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, uint32 Guid, TVector<FNetArrival>& OutNamed, TVector<ECS::FEntity>& OutMade)
+    bool ReadSpawnPart(FNetArchive& Ar, FNetWorldState& State, uint32 Guid, FNetSpawnNodes& Out)
     {
         const uint32 PrefabIndex = ReadVarUInt(Ar);
-        if (Ar.HasError())
+        if (PrefabIndex == 0)
+        {
+            Out.Named.Emplace(ECS::NullEntity, Guid);
+            return !Ar.HasError();
+        }
+
+        uint16 Hash = 0;
+        Ar << Hash;
+        const uint32 Top = ReadVarUInt(Ar);
+        Out.Prefab = Cast<CPrefab>(Ar.NetIndexToObject(PrefabIndex));
+        const FNetPrefabLayout* Layout = FindLayout(State, Out.Prefab);
+        if (Ar.HasError() || Layout == nullptr || Layout->Hash != Hash || Top >= static_cast<uint32>(Layout->Nodes.Num()))
         {
             return false;
         }
-        if (PrefabIndex == 0)
+
+        Out.Layout = Layout;
+        uint32 Last = Guid;
+        WalkPart(*Layout, static_cast<int32>(Top), Guid, [&](int32) { return ReadIdAfter(Ar, Last); }, [&](const FNetPrefabLayout::FNode& Node, uint32 NodeGuid)
+        {
+            Out.Nodes.Add(Node.Entity);
+            if (NodeGuid != 0) { Out.Named.Emplace(Node.Entity, NodeGuid); }
+        });
+        return !Ar.HasError();
+    }
+
+    bool MakeSpawnPart(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, uint32 Guid, TVector<FNetArrival>& OutNamed, TVector<ECS::FEntity>& OutMade)
+    {
+        FNetSpawnNodes Part;
+        if (!ReadSpawnPart(Ar, State, Guid, Part))
+        {
+            if (!Ar.HasError())
+            {
+                LOG_ERROR("[Net] The host spawned a copy of prefab '{}', which this peer {}, so the copy is missing here.", Part.Prefab != nullptr ? *Part.Prefab->GetName() : "?",
+                    Part.Prefab != nullptr ? "has another version of" : "cannot load");
+            }
+            return false;
+        }
+        if (Part.Layout == nullptr)
         {
             const ECS::FEntity Entity = Registry.Create();
             OutNamed.Emplace(Entity, Guid);
@@ -237,38 +271,13 @@ namespace Lumina::Net
             return true;
         }
 
-        uint16 Hash = 0;
-        Ar << Hash;
-        const uint32 Top = ReadVarUInt(Ar);
-        CPrefab* const Prefab = Cast<CPrefab>(Ar.NetIndexToObject(PrefabIndex));
-        const FNetPrefabLayout* Layout = FindLayout(State, Prefab);
-        if (Ar.HasError() || Layout == nullptr || Layout->Hash != Hash || Top >= static_cast<uint32>(Layout->Nodes.Num()))
-        {
-            LOG_ERROR("[Net] The host spawned a copy of prefab '{}', which this peer {}, so the copy is missing here.", Prefab != nullptr ? *Prefab->GetName() : "?",
-                Prefab != nullptr ? "has another version of" : "cannot load");
-            return false;
-        }
-
-        TVector<ECS::FEntity> Nodes;
-        TVector<FNetArrival>  Named;
-        uint32 Last = Guid;
-        WalkPart(*Layout, static_cast<int32>(Top), Guid, [&](int32) { return ReadIdAfter(Ar, Last); }, [&](const FNetPrefabLayout::FNode& Node, uint32 NodeGuid)
-        {
-            Nodes.Add(Node.Entity);
-            if (NodeGuid != 0) { Named.Emplace(Node.Entity, NodeGuid); }
-        });
-        if (Ar.HasError())
-        {
-            return false;
-        }
-
         THashMap<ECS::FEntity, ECS::FEntity> Copies;
-        Prefab->CopyNodes(Registry, Copies, &Nodes);
-        for (const FNetArrival& Node : Named)
+        Part.Prefab->CopyNodes(Registry, Copies, &Part.Nodes);
+        for (const FNetArrival& Node : Part.Named)
         {
             OutNamed.Emplace(Copies[Node.Entity], Node.Guid);
         }
-        for (const ECS::FEntity Node : Nodes)
+        for (const ECS::FEntity Node : Part.Nodes)
         {
             OutMade.Add(Copies[Node]);
         }

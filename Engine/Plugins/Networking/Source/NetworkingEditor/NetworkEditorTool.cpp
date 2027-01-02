@@ -22,6 +22,8 @@
 #include "Net/LagCompensation.h"
 #include "Simulation/Simulation.h"
 #include "World/Entity/Components/EntityTags.h"
+#include "Containers/Algorithm.h"
+#include "imgui_internal.h"
 
 namespace Lumina
 {
@@ -77,13 +79,6 @@ namespace Lumina
         const ImVec4 ColWarn (0.95f, 0.80f, 0.25f, 1.0f);
         const ImVec4 ColBad  (0.95f, 0.35f, 0.30f, 1.0f);
 
-        // A networked world is one whose registry has a live FNetWorldState with a transport.
-        FNetWorldState* GetNetState(CWorld* World)
-        {
-            if (World == nullptr) { return nullptr; }
-            FNetWorldState* State = World->TryGetSingleton<FNetWorldState>();
-            return (State != nullptr && State->Transport) ? State : nullptr;
-        }
     }
 
     void FNetworkEditorTool::OnInitialize()
@@ -92,16 +87,39 @@ namespace Lumina
         {
             DrawNetworkWindow(bIsFocused);
         });
+        CreateToolWindow("Traffic", [&](bool) { DrawTrafficWindow(); });
+    }
+
+    void FNetworkEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const
+    {
+        ImGui::DockBuilderRemoveNodeChildNodes(InDockspaceID);
+        ImGuiID Left  = 0;
+        ImGuiID Right = 0;
+        ImGui::DockBuilderSplitNode(InDockspaceID, ImGuiDir_Left, 0.35f, &Left, &Right);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName("Network"), Left);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName("Traffic"), Right);
     }
 
     void FNetworkEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
         Histories.Reset();
+        TrafficWatcher.StopAll();
+    }
+
+    void FNetworkEditorTool::Update(const FUpdateContext& UpdateContext)
+    {
+        FEditorTool::Update(UpdateContext);
+
+        // Every session from the moment the tool opens, so the other one's side is there when it is picked.
+        if (Global::GWorldManager != nullptr)
+        {
+            Global::GWorldManager->ForEachWorld([&](CWorld& Each) { TrafficWatcher.Watch(&Each); });
+        }
     }
 
     void FNetworkEditorTool::SampleRates(CWorld* InWorld, FNetHistory& History, float DeltaSeconds)
     {
-        FNetWorldState* State = GetNetState(InWorld);
+        FNetWorldState* State = FNetTrafficWatcher::NetStateOf(InWorld);
         if (State == nullptr) { return; }
 
         // The raw per-tick value jitters as each tick sends a different subset of due entities.
@@ -130,37 +148,30 @@ namespace Lumina
 
     }
 
-    void FNetworkEditorTool::DrawNetworkWindow(bool bIsFocused)
+    bool FNetworkEditorTool::DrawSessionPicker()
     {
         if (Global::GWorldManager == nullptr)
         {
             ImGui::TextDisabled("World manager not initialized.");
-            return;
+            return false;
         }
 
-        // Gather networked worlds, and keep their rate history sampled every frame (even when unselected).
-        const float Dt = ImGui::GetIO().DeltaTime;
         TVector<CWorld*> NetWorlds;
         for (const TUniquePtr<FWorldContext>& Ctx : Global::GWorldManager->GetContexts())
         {
             CWorld* ContextWorld = Ctx->World.Get();
-            if (GetNetState(ContextWorld) == nullptr)
+            if (FNetTrafficWatcher::NetStateOf(ContextWorld) != nullptr)
             {
-                continue;
+                NetWorlds.Add(ContextWorld);
             }
-            NetWorlds.Add(ContextWorld);
-            SampleRates(ContextWorld, Histories[ContextWorld], Dt);
         }
-
-        // Prune ended sessions so a reused CWorld address never inherits a stale graph.
-        Histories.RemoveAll([&NetWorlds](const auto& Pair) { return !NetWorlds.Contains(Pair.Key); });
 
         if (NetWorlds.IsEmpty())
         {
             ImGui::TextDisabled("No active network sessions.");
             ImGui::TextWrapped("Start a multiplayer PIE session (Play settings -> Net Mode) to see connections and stats here.");
             SelectedWorld = nullptr;
-            return;
+            return false;
         }
 
         // Default / validate the selection.
@@ -196,13 +207,54 @@ namespace Lumina
         ImGui::TextDisabled("(%d networked world%s)", NetWorlds.Num(), NetWorlds.Num() == 1 ? "" : "s");
 
         ImGui::Separator();
+        return true;
+    }
 
-        FNetWorldState* State = GetNetState(SelectedWorld);
-        if (State == nullptr)
+    void FNetworkEditorTool::DrawTrafficWindow()
+    {
+        if (DrawSessionPicker())
         {
-            ImGui::TextDisabled("Selected world is no longer networked.");
+            TrafficPanel.Draw(*TrafficWatcher.Watch(SelectedWorld));
+        }
+    }
+
+    FString FNetworkEditorTool::DescribeTraffic(FNetTrafficView View, double Seconds)
+    {
+        FString Out;
+        Global::GWorldManager->ForEachWorld([&](CWorld& Each)
+        {
+            const FNetTraffic* Traffic = TrafficWatcher.Watch(&Each);
+            const int32 Moments = Traffic != nullptr ? static_cast<int32>(Traffic->GetMoments().Num()) : 0;
+            if (Moments > 0)
+            {
+                View.Last  = Moments - 1;
+                View.First = Math::Max(Moments - Math::Max(static_cast<int32>(Seconds / FNetTraffic::kMomentSeconds), 1), 0);
+                Out += Format("{} {} ", NetModeName(Each.GetNetMode()), View.bSent ? "sends" : "receives");
+                Out += NetTraffic::Describe(Traffic->BreakDown(View), (View.Last - View.First + 1) * FNetTraffic::kMomentSeconds, 0.002);
+            }
+        });
+        return Out.IsEmpty() ? FString("No networked world has sent anything since the Network tool opened.") : Out;
+    }
+
+    void FNetworkEditorTool::DrawNetworkWindow(bool bIsFocused)
+    {
+        // Kept sampled every frame, also for sessions that are not picked. Ended ones go, so a reused address never inherits a stale graph.
+        if (Global::GWorldManager != nullptr)
+        {
+            Histories.RemoveAll([](const auto& Pair)
+            {
+                return !Algo::AnyOf(Global::GWorldManager->GetContexts(), [&](const TUniquePtr<FWorldContext>& Context) { return Context->World.Get() == Pair.Key; });
+            });
+            Global::GWorldManager->ForEachWorld([&](CWorld& Each)
+            {
+                if (FNetTrafficWatcher::NetStateOf(&Each) != nullptr) { SampleRates(&Each, Histories[&Each], ImGui::GetIO().DeltaTime); }
+            });
+        }
+        if (!DrawSessionPicker())
+        {
             return;
         }
+        FNetWorldState* State = FNetTrafficWatcher::NetStateOf(SelectedWorld);
 
         ECS::FRegistry& Registry = SelectedWorld->GetEntityRegistry();
         const bool bIsServer = SelectedWorld->IsNetServer();
@@ -585,6 +637,10 @@ namespace Lumina
         DrawHelpTextRow("Sessions",
             "Each networked world (the listen server and every client preview) is a separate session. "
             "Pick one to inspect its transport and connections.");
+        DrawHelpTextRow("Traffic",
+            "What every byte is for, for as long as this tool is open. The graph is the last minute in half seconds, colored by kind of message, and "
+            "a click shows one half second by itself. The table opens from a kind of message down to each component and field, or starts from "
+            "the entity or the player. What one peer sends to several counts once for each of them. Recording exists only in the editor.");
         DrawHelpTextRow("Transport",
             "Cumulative bytes/packets the ENet host has sent/received, plus bytes/sec graphs sampled every quarter second over the last minute.");
         DrawHelpTextRow("Validation",

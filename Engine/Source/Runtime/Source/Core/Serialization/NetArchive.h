@@ -42,6 +42,7 @@ namespace Lumina
         const uint8* ReadBytesInPlace(int64 NumBytes);
 
         int64 Tell() override      { return BitCursor / 8; }
+        int64 TellBits() const     { return BitCursor; }
         int64 TotalSize() override { return (TotalBits + 7) / 8; }
         void  Seek(int64 BytePos) override
         {

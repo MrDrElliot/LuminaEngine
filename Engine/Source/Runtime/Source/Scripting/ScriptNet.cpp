@@ -6,6 +6,7 @@
 #include "Core/Reflection/PropertySnapshot.h"
 #include "Core/Reflection/Type/Function.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Core/Reflection/Type/PropertyValue.h"
 #include "Core/Serialization/NetArchive.h"
 #include "DotNet/DotNetHost.h"
 #include "EntityScript.h"
@@ -155,31 +156,6 @@ namespace Lumina
 
             return {};
         }
-
-        // One value of a property outside any container, for a write that has not been accepted yet.
-        struct FValueBuffer
-        {
-            explicit FValueBuffer(const FProperty& InField)
-                : Field(&InField)
-                , Storage(Memory::MallocOrThrow(InField.GetElementSize(), FFunction::kFrameAlignment))
-            {
-                Memory::Memzero(Storage, Field->GetElementSize());
-                Field->ConstructValue(Storage);
-            }
-
-            ~FValueBuffer()
-            {
-                Field->DestructValue(Storage);
-                Memory::Free(Storage);
-            }
-
-            LE_NO_COPYMOVE(FValueBuffer);
-
-            void* Data() const { return Storage; }
-
-            const FProperty* Field;
-            void* Storage;
-        };
 
         // Writes values with only entity ids bound, so names, objects and assets travel inline and a relayed call reads the same on every peer.
         TVector<uint8> WriteValues(const CWorld* World, TFunctionRef<void(FNetArchive&)> Write)
@@ -411,7 +387,7 @@ namespace Lumina
                 if (Index != Constants::kIndexNone && !Snapshot->Matches(Index, &Script))
                 {
                     const FProperty* Field = Snapshot->Field(Index);
-                    FValueBuffer Old(*Field);
+                    FPropertyValue Old(*Field);
                     Field->CopyCompleteValue(Old.Data(), Snapshot->Slot(Index));
                     Snapshot->Store(Index, &Script);
                     NotifySyncChanged(Script, Field, Old.Data());
@@ -434,7 +410,7 @@ namespace Lumina
                 return;
             }
 
-            FValueBuffer Value(*Field);
+            FPropertyValue Value(*Field);
             FNetArchive Reader(Payload, PayloadSize);
             GetNetworkRuntime().BindEntityIds(World, Reader);
             Field->NetSerialize(Reader, Value.Data());
@@ -815,7 +791,7 @@ namespace Lumina
         {
             TStrongObjectPtr<CEntityScript> Script;
             const FProperty*                Field = nullptr;
-            TUniquePtr<FValueBuffer>        Old;
+            TUniquePtr<FPropertyValue>      Old;
         };
         TVector<FChange> Changes;
 
@@ -867,7 +843,7 @@ namespace Lumina
                     FChange& Change = Changes.EmplaceGetRef();
                     Change.Script = Held;
                     Change.Field  = Field;
-                    Change.Old    = MakeUnique<FValueBuffer>(*Field);
+                    Change.Old    = MakeUnique<FPropertyValue>(*Field);
                     Field->CopyCompleteValue(Change.Old->Data(), Snapshot->Slot(Index));
                 }
                 Snapshot->Store(Index, Script);

@@ -1,34 +1,19 @@
 #pragma once
 
 #include "Containers/StaticArray.h"
-#include "Memory/SmartPtr.h"
-#include "Net/INetworkTransport.h"
+#include "Net/NetForwardingTransport.h"
 
 namespace Lumina
 {
     // Forwards to the real transport and tallies outgoing bytes by message type, for the -netstats breakdown.
-    class FNetCountingTransport final : public INetworkTransport
+    class FNetCountingTransport final : public FNetForwardingTransport
     {
     public:
 
         // Every ENetMessage has its own count, and 0 takes whatever is past them.
         static constexpr uint32 TypeCount = 32;
 
-        explicit FNetCountingTransport(TUniquePtr<INetworkTransport> InInner)
-            : Inner(Move(InInner))
-        {}
-
-        bool StartServer(const FListenParams& Params) override { return Inner->StartServer(Params); }
-        FConnectionHandle ConnectToServer(const FConnectParams& Params) override { return Inner->ConnectToServer(Params); }
-        bool IsServer() const override { return Inner->IsServer(); }
-        void Disconnect(FConnectionHandle Connection, uint32 Reason, bool bForce) override { Inner->Disconnect(Connection, Reason, bForce); }
-        void Service(TVector<FNetworkEvent>& OutEvents) override { Inner->Service(OutEvents); }
-        void Flush() override { Inner->Flush(); }
-        EConnectionState GetConnectionState(FConnectionHandle Connection) const override { return Inner->GetConnectionState(Connection); }
-        uint32 GetReliableBacklogBytes(FConnectionHandle Connection) const override { return Inner->GetReliableBacklogBytes(Connection); }
-        FString GetRemoteAddress(FConnectionHandle Connection) const override { return Inner->GetRemoteAddress(Connection); }
-        FNetworkStats GetStats() const override { return Inner->GetStats(); }
-        bool GetConnectionStats(FConnectionHandle Connection, FConnectionStats& OutStats) const override { return Inner->GetConnectionStats(Connection, OutStats); }
+        using FNetForwardingTransport::FNetForwardingTransport;
 
         bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8 Channel, ESendMode Mode) override
         {
@@ -65,7 +50,6 @@ namespace Lumina
             }
         }
 
-        TUniquePtr<INetworkTransport>  Inner;
-        TArray<uint64, TypeCount>      BytesByType{};
+        TArray<uint64, TypeCount> BytesByType{};
     };
 }

@@ -57,7 +57,7 @@ namespace Lumina
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
-        uint32 ReadNetGuid (FNetArchive& Ar);
+        NETWORKINGRUNTIME_API uint32 ReadNetGuid (FNetArchive& Ar);
 
         // What an update says of one component, in the low bits of its wire index.
         enum class EComponentNews : uint8
@@ -65,6 +65,16 @@ namespace Lumina
             Fields,
             Removed,
             Whole,
+        };
+        inline constexpr uint32 kNewsBits = 2;
+
+        // Which parts of a spawned entity follow, a bit each.
+        enum ESpawnNews : uint8
+        {
+            SpawnNews_Components   = 1 << 0,
+            SpawnNews_Tags         = 1 << 1,
+            SpawnNews_Scripts      = 1 << 2,
+            SpawnNews_ScriptStates = 1 << 3,
         };
 
         // Reused buffers of one thread that compares entities, and what an archive needs to write references.

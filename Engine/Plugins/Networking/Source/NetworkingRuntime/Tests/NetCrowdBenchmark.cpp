@@ -256,7 +256,7 @@ namespace Lumina::NetworkSystemInternal
                     for (uint32 Change = 0; Change < Crowd.Players / kChangeOneIn; ++Change)
                     {
                         const int32 Which = Math::Min(static_cast<int32>(Rng.RandRange(0.0f, 1.0f) * Walkers.Num()), Walkers.Num() - 1);
-                        Host.Get<ECS::Write<SProjectileComponent>>(Walkers[Which].Entity).Damage += 1.0f;
+                        Host.Get<ECS::Write<SProjectileComponent>>(Walkers[Which].Entity).GravityScale += 1.0f;
                     }
                     if (Tick == kWarmTicks)
                     {

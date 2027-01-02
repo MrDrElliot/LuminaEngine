@@ -18,5 +18,8 @@ public class NetworkingEditor : LuminaModuleRules
             "ImGui",
             "Tracy",
         });
+
+        // The tests record a host and client of the runtime's own.
+        TestDependencyModuleNames.AddRange(new[] { "NetworkingRuntime", "Editor" });
     }
 }

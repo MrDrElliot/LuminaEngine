@@ -108,8 +108,6 @@ namespace Lumina::Net
             }
         }
 
-        constexpr uint32 kNewsBits = 2;
-
         void WriteNews(FNetArchive& Ar, uint32 WireIndex, EComponentNews News)
         {
             WriteVarUInt(Ar, (WireIndex << kNewsBits) | static_cast<uint32>(News));
@@ -712,15 +710,6 @@ namespace Lumina::Net
 
     namespace
     {
-        // Which parts of a spawned entity follow, a bit each.
-        enum ESpawnNews : uint8
-        {
-            SpawnNews_Components   = 1 << 0,
-            SpawnNews_Tags         = 1 << 1,
-            SpawnNews_Scripts      = 1 << 2,
-            SpawnNews_ScriptStates = 1 << 3,
-        };
-
         struct FSpawnComponent
         {
             uint32 WireIndex = 0;

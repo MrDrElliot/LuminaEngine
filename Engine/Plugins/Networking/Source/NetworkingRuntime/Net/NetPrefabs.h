@@ -79,6 +79,21 @@ namespace Lumina
         uint32       Guid   = 0;
     };
 
+    // The entities a spawn message is about, in its order.
+    struct FNetSpawnNodes
+    {
+        CPrefab*                Prefab = nullptr;
+
+        // Null for an entity made from scratch, or when this peer has no prefab like the host's.
+        const FNetPrefabLayout* Layout = nullptr;
+
+        // Every node a copy gets, in the prefab's own registry, those that are each peer's own too.
+        TVector<ECS::FEntity>   Nodes;
+
+        // Those the host named, as nodes of the prefab, or null for an entity made from scratch.
+        TVector<FNetArrival>    Named;
+    };
+
     namespace Net
     {
         // Host, everything a client gets along with Entity.
@@ -86,6 +101,9 @@ namespace Lumina
 
         // Host, which prefab and which of its nodes, with the id of each.
         void WriteSpawnPart(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetSpawnPart& Part);
+
+        // False when the message is malformed or this peer has another version of the prefab.
+        NETWORKINGRUNTIME_API bool ReadSpawnPart(FNetArchive& Ar, FNetWorldState& State, uint32 Guid, FNetSpawnNodes& Out);
 
         // Client, makes the entities with parents first, or fails when this peer has another version of the prefab. OutMade holds what is this peer's own too.
         bool MakeSpawnPart(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, uint32 Guid, TVector<FNetArrival>& OutNamed, TVector<ECS::FEntity>& OutMade);
