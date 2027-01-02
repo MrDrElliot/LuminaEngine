@@ -172,13 +172,12 @@ namespace Lumina
         return Target <= static_cast<uint32>(ENetMessageTarget::Everyone) && SendMessageOfType(Route, static_cast<ECS::FComponentTypeID>(TypeId), Message);
     }
 
-    void CNetSubsystem::RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 NumEntities, void* NameOffsets, uint32 NumNames, const FString& Fields)
+    void CNetSubsystem::RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* Fields, uint32 NumFields, const FString& Description)
     {
         FScriptNetMessageLayout Layout;
         Layout.SenderOffset = SenderOffset;
-        Layout.EntityOffsets.Append(static_cast<const uint32*>(EntityOffsets), static_cast<int32>(NumEntities));
-        Layout.NameOffsets.Append(static_cast<const uint32*>(NameOffsets), static_cast<int32>(NumNames));
-        Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(static_cast<ECS::FComponentTypeID>(TypeId), Move(Layout), FStringView(*Fields, Fields.Len()));
+        Layout.Fields.Append(static_cast<const FScriptNetField*>(Fields), static_cast<int32>(NumFields));
+        Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(static_cast<ECS::FComponentTypeID>(TypeId), Move(Layout), FStringView(*Description, Description.Len()));
     }
 
     bool CNetSubsystem::SendMessageOfType(const FNetMessageRoute& Route, ECS::FComponentTypeID TypeID, const void* Message)

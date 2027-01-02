@@ -22,28 +22,59 @@ namespace Lumina
         SetFlag(EArchiverFlags::Reading);
     }
 
-    void FNetArchive::WriteUpToByte(uint32 Bits, uint32 NumBits)
+    namespace
+    {
+        // The most bits that fit a 64-bit word behind the up to seven the cursor can be into its first byte.
+        constexpr uint32 kMostBitsAtOnce  = 57;
+        constexpr uint32 kMostBytesAtOnce = 7;
+
+        // One to eight bytes, by overlapping reads rather than a loop.
+        FORCEINLINE uint64 LoadBytes(const uint8* From, uint32 Count)
+        {
+            if (Count >= 4)
+            {
+                uint32 Low, High;
+                Memory::Memcpy(&Low, From, sizeof(uint32));
+                Memory::Memcpy(&High, From + Count - 4, sizeof(uint32));
+                return Low | static_cast<uint64>(High) << ((Count - 4) * 8);
+            }
+            return From[0] | static_cast<uint64>(From[Count >> 1]) << ((Count >> 1) * 8) | static_cast<uint64>(From[Count - 1]) << ((Count - 1) * 8);
+        }
+
+        FORCEINLINE void StoreBytes(uint8* To, uint64 Word, uint32 Count)
+        {
+            if (Count >= 4)
+            {
+                const uint32 Low  = static_cast<uint32>(Word);
+                const uint32 High = static_cast<uint32>(Word >> ((Count - 4) * 8));
+                Memory::Memcpy(To, &Low, sizeof(uint32));
+                Memory::Memcpy(To + Count - 4, &High, sizeof(uint32));
+                return;
+            }
+            To[0]          = static_cast<uint8>(Word);
+            To[Count >> 1] = static_cast<uint8>(Word >> ((Count >> 1) * 8));
+            To[Count - 1]  = static_cast<uint8>(Word >> ((Count - 1) * 8));
+        }
+    }
+
+    void FNetArchive::WriteBits(uint64 Bits, uint32 NumBits)
     {
         const int64  End   = BitCursor + NumBits;
         const int32  First = IntCastChecked<int32>(BitCursor >> 3);
         const uint32 Shift = static_cast<uint32>(BitCursor & 7);
-        const uint32 Mask  = ((1u << NumBits) - 1u) << Shift;
-        const uint32 Value = (Bits << Shift) & Mask;
+        const uint64 Mask  = ((uint64(1) << NumBits) - 1u) << Shift;
         if (const int32 Needed = IntCastChecked<int32>((End + 7) >> 3); WriteBytes->Num() < Needed)
         {
             WriteBytes->SetNum(Needed, 0);
         }
-        uint8* Bytes = WriteBytes->GetData() + First;
-        Bytes[0] = static_cast<uint8>((Bytes[0] & ~Mask) | Value);
-        if (Shift + NumBits > 8)
-        {
-            Bytes[1] = static_cast<uint8>((Bytes[1] & ~(Mask >> 8)) | (Value >> 8));
-        }
+        uint8* const At    = WriteBytes->GetData() + First;
+        const uint32 Count = (Shift + NumBits + 7) >> 3;
+        StoreBytes(At, (LoadBytes(At, Count) & ~Mask) | ((Bits << Shift) & Mask), Count);
         BitCursor = End;
         TotalBits = Math::Max(BitCursor, TotalBits);
     }
 
-    uint32 FNetArchive::ReadUpToByte(uint32 NumBits)
+    uint64 FNetArchive::ReadBits(uint32 NumBits)
     {
         if (BitCursor + NumBits > TotalBits)
         {
@@ -51,15 +82,10 @@ namespace Lumina
             BitCursor = TotalBits;
             return 0;
         }
-        const uint8* Bytes = ReadBytes + (BitCursor >> 3);
         const uint32 Shift = static_cast<uint32>(BitCursor & 7);
-        uint32 Value = Bytes[0];
-        if (Shift + NumBits > 8)
-        {
-            Value |= static_cast<uint32>(Bytes[1]) << 8;
-        }
+        const uint64 Word  = LoadBytes(ReadBytes + (BitCursor >> 3), (Shift + NumBits + 7) >> 3);
         BitCursor += NumBits;
-        return (Value >> Shift) & ((1u << NumBits) - 1u);
+        return (Word >> Shift) & ((uint64(1) << NumBits) - 1u);
     }
 
     void FNetArchive::SerializeBits(void* Value, uint32 NumBits)
@@ -101,11 +127,12 @@ namespace Lumina
         }
 
         // Bit path (e.g. a bool, or a multi-byte value after an odd number of bits).
-        for (uint32 Done = 0; Done < NumBits; Done += 8)
+        for (uint32 Done = 0; Done < NumBits; Done += kMostBytesAtOnce * 8)
         {
-            const uint32 Num = Math::Min(NumBits - Done, 8u);
-            if (IsWriting()) { WriteUpToByte(Bytes[Done >> 3], Num); }
-            else             { Bytes[Done >> 3] = static_cast<uint8>(ReadUpToByte(Num)); }
+            const uint32 Num   = Math::Min(NumBits - Done, kMostBytesAtOnce * 8);
+            const uint32 Count = (Num + 7) >> 3;
+            if (IsWriting()) { WriteBits(LoadBytes(Bytes + (Done >> 3), Count), Num); }
+            else             { StoreBytes(Bytes + (Done >> 3), ReadBits(Num), Count); }
         }
     }
 
@@ -133,23 +160,35 @@ namespace Lumina
     {
         if (IsWriting())
         {
-            WriteUpToByte(bValue ? 1u : 0u, 1);
+            WriteBits(bValue ? 1u : 0u, 1);
         }
         else
         {
-            bValue = ReadUpToByte(1) != 0;
+            bValue = ReadBits(1) != 0;
         }
     }
 
     void FNetArchive::SerializePacked(uint64& Value, uint32 TypeBits)
     {
-        uint32 Highest = IsWriting() ? static_cast<uint32>(std::bit_width(Value | 1u)) - 1u : 0u;
-        SerializeBits(&Highest, static_cast<uint32>(std::bit_width(TypeBits - 1u)));
-
         // The highest bit is known from its place, except that 0 and 1 share the lowest.
-        if (IsReading()) { Value = 0; }
+        const uint32 PlaceBits = static_cast<uint32>(std::bit_width(TypeBits - 1u));
+        if (IsWriting())
+        {
+            const uint32 Highest = static_cast<uint32>(std::bit_width(Value | 1u)) - 1u;
+            const uint32 Below   = Math::Max(Highest, 1u);
+            if (PlaceBits + Below <= kMostBitsAtOnce)
+            {
+                WriteBits(Highest | Value << PlaceBits, PlaceBits + Below);
+                return;
+            }
+            WriteBits(Highest, PlaceBits);
+            SerializeBits(&Value, Below);
+            return;
+        }
+        const uint32 Highest = static_cast<uint32>(ReadBits(PlaceBits));
+        Value = 0;
         SerializeBits(&Value, Math::Max(Highest, 1u));
-        if (IsReading() && Highest > 0) { Value |= uint64(1) << Highest; }
+        if (Highest > 0) { Value |= uint64(1) << Highest; }
     }
 
     void FNetArchive::SerializeFieldMask(TSpan<uint8> Mask, uint32 Count)
@@ -242,7 +281,7 @@ namespace Lumina
         const int64 Pad = 8 - Rem;
         if (IsWriting())
         {
-            WriteUpToByte(0u, static_cast<uint32>(Pad));
+            WriteBits(0u, static_cast<uint32>(Pad));
         }
         else
         {

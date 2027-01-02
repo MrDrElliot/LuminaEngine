@@ -43,6 +43,41 @@ namespace
         Field->NetSerialize(Reader, Value);
     }
 
+    // Each value sits between bits of its own, so one written over its neighbor or read from it shows.
+    TEST(NetFieldWire, BitsOfAnyLengthCrossFromAnyPlace)
+    {
+        const uint64 Pattern[2] = { 0xD1B54A32D192ED03u, 0x9E3779B97F4A7C15u };
+        for (uint32 Before = 0; Before < 8; ++Before)
+        {
+            for (uint32 Length = 1; Length <= 128; ++Length)
+            {
+                TVector<uint8> Bytes;
+                FNetArchive Writer(Bytes);
+                uint64 Ones = ~uint64(0);
+                uint64 Sent[2] = { Pattern[0], Pattern[1] };
+                Writer.SerializeBits(&Ones, Before);
+                Writer.SerializeBits(Sent, Length);
+                Writer.SerializeBits(&Ones, 5);
+                ASSERT_EQ(Writer.TellBits(), static_cast<int64>(Before + Length + 5));
+
+                FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+                uint64 Skipped = 0, After = 0;
+                uint64 Got[2] = {};
+                Reader.SerializeBits(&Skipped, Before);
+                Reader.SerializeBits(Got, Length);
+                Reader.SerializeBits(&After, 5);
+                EXPECT_EQ(Skipped, (uint64(1) << Before) - 1u);
+                EXPECT_EQ(After, 31u);
+                for (uint32 Bit = 0; Bit < 128; ++Bit)
+                {
+                    const bool bSent = Bit < Length && ((Pattern[Bit >> 6] >> (Bit & 63)) & 1u) != 0;
+                    ASSERT_EQ(((Got[Bit >> 6] >> (Bit & 63)) & 1u) != 0, bSent) << "bit " << Bit << " of " << Length << " after " << Before;
+                }
+                EXPECT_FALSE(Reader.HasError());
+            }
+        }
+    }
+
     TEST(NetFieldWire, AnEnumTakesTheBitsOfItsLargestValueAndNeverArrivesUnnamed)
     {
         FProperty* const Steering = FieldOf(SVehicleComponent::StaticStruct(), "Steering");
@@ -193,5 +228,11 @@ namespace
         float Wrong = std::numeric_limits<float>::quiet_NaN(), Got = 0.0f;
         Read(Steer, Write(Steer, &Wrong), &Got);
         EXPECT_TRUE(std::isnan(Got));
+
+        const TVector<uint8> Bytes = Write(Steer, &Wrong);
+        FNetArchive FromClient(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+        FromClient.bFiniteOnly = true;
+        Steer->NetSerialize(FromClient, &Got);
+        EXPECT_TRUE(FromClient.HasError()) << "a host never takes one from a client";
     }
 }

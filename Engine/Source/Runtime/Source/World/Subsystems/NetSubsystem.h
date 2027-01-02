@@ -205,9 +205,9 @@ namespace Lumina
         FUNCTION(ScriptInternal)
         bool SendScriptMessage(uint32 Target, uint32 Connection, uint32 TypeId, void* Message, ENetFlags Flags, FVector3 Center, float Range);
 
-        // Where a C# message keeps its Sender and the entities and names it carries, as byte offsets, and what its fields are.
+        // Where a C# message keeps its Sender, how each field crosses as NumFields of FScriptNetField, and what they are called.
         FUNCTION(ScriptInternal)
-        static void RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* EntityOffsets, uint32 NumEntities, void* NameOffsets, uint32 NumNames, const FString& Fields);
+        static void RegisterScriptMessage(uint32 TypeId, uint32 SenderOffset, void* Fields, uint32 NumFields, const FString& Description);
 
         FUNCTION()
         uint32 EntityToNetId(ECS::FEntity Entity);

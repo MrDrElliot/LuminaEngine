@@ -795,28 +795,29 @@ public:
     }
 };
 
-// Changing the text on the way proves the receiver read it, rather than the number the name goes by in this process.
-TEST_F(FManagedNetTest, ACSharpMessageCarriesItsNamesAsText)
+// Naming it anew on the way proves the receiver read it, rather than the number the name goes by in this process.
+TEST_F(FManagedNetTest, ACSharpMessageCrossesFieldByField)
 {
     auto* Fill    = (int32(*)(uint32*, uint8*, int32))DotNet::ResolveManagedExport("Test_NetMessageTypes");
     auto* Arrived = (int32(*)(const void*, uint32, const FName*))DotNet::ResolveManagedExport("Test_NetMessageArrived");
     ASSERT_NE(Fill, nullptr);
     ASSERT_NE(Arrived, nullptr);
-    uint32 Types[3] = {};
+    uint32 Types[2] = {};
     alignas(16) uint8 Message[64] = {};
     ASSERT_GT(Fill(Types, Message, sizeof(Message)), 0);
 
     TVector<uint8> Bytes;
     FNetArchive Writer(Bytes);
+    Writer.NameToNetIndex  = [](const FName& Name) { return Name == FName("NetProbe.Label") ? 1u : 0u; };
+    Writer.EntityToNetGUID = [](uint32 Entity) { return Entity == ECS::NullEntity.Value ? 0u : Entity; };
     ASSERT_TRUE(NetMessages::Write(Writer, static_cast<ECS::FComponentTypeID>(Types[0]), Message));
-    const std::string_view Text(reinterpret_cast<const char*>(Bytes.GetData()), static_cast<size_t>(Bytes.Num()));
-    const size_t At = Text.find("NetProbe.Label");
-    ASSERT_NE(At, std::string_view::npos);
-    Bytes[static_cast<int32>(At)] = 'S';
+    EXPECT_LE(Writer.TellBits(), 32 + 3 + 8 + 8 + 1 + 4 + 3 + 5 + 8 + 32 + 24);
 
     ECS::FRegistry Registry;
     ECS::FEventQueues Events(Registry);
     FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+    Reader.NetIndexToName  = [](uint32 Index, FName& Out) { Out = Index == 1u ? FName("SetProbe.Label") : FName(); };
+    Reader.NetGUIDToEntity = [](uint32 Guid) { return Guid; };
     NetMessages::Read(Reader, Events, 7);
     Events.Commit();
     uint64 Cursor = 0;
@@ -825,12 +826,9 @@ TEST_F(FManagedNetTest, ACSharpMessageCarriesItsNamesAsText)
     const FName Label("SetProbe.Label");
     EXPECT_EQ(Arrived(Runs.First.Data, 7, &Label), 0);
 
-    for (const uint32 Unsendable : { Types[1], Types[2] })
-    {
-        TVector<uint8> Nothing;
-        FNetArchive Refused(Nothing);
-        EXPECT_FALSE(NetMessages::Write(Refused, static_cast<ECS::FComponentTypeID>(Unsendable), Message));
-    }
+    TVector<uint8> Nothing;
+    FNetArchive Refused(Nothing);
+    EXPECT_FALSE(NetMessages::Write(Refused, static_cast<ECS::FComponentTypeID>(Types[1]), Message));
 }
 
 TEST_F(FManagedNetTest, ACSharpBackendSeesTheWorldItRunsFor)

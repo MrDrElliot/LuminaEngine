@@ -1,6 +1,9 @@
 #include "RuntimePCH.h"
 #include "Networking/NetMessages.h"
 
+#include <bit>
+#include <cmath>
+
 #include "Core/Math/Hash/Hash.h"
 #include "Core/Math/Math.h"
 #include "Core/Object/Class.h"
@@ -98,39 +101,65 @@ namespace Lumina
             void* Data;
         };
 
-        void TranslateEntities(uint8* Bytes, const FScriptNetMessageLayout& Layout, uint32 Size, const TFunction<uint32(uint32)>& Translate)
+        // Packs the fields at Bytes, or fills them in on zeroed memory, each in no more bits than it needs.
+        void SerializeFields(FNetArchive& Ar, uint8* Bytes, const FScriptNetMessageLayout& Layout, uint32 Size)
         {
-            if (!Translate)
+            for (const FScriptNetField& Field : Layout.Fields)
             {
-                return;
-            }
-            for (uint32 Offset : Layout.EntityOffsets)
-            {
-                if (Offset + sizeof(uint32) <= Size)
+                const bool bWhole = Field.Kind == EScriptNetField::Bytes || Field.Kind == EScriptNetField::Name;
+                if (Ar.HasError() || Field.Offset > Size || Field.Size > Size - Field.Offset || (!bWhole && Field.Size > sizeof(uint64)))
                 {
-                    uint32 Id = 0;
-                    Memory::Memcpy(&Id, Bytes + Offset, sizeof(uint32));
-                    Id = Translate(Id);
-                    Memory::Memcpy(Bytes + Offset, &Id, sizeof(uint32));
+                    Ar.SetHasError(true);
+                    return;
                 }
-            }
-        }
 
-        // Follow the struct's own bytes, where a name is only a number this process gave it.
-        void SerializeNames(FNetArchive& Ar, uint8* Bytes, const FScriptNetMessageLayout& Layout, uint32 Size)
-        {
-            for (uint32 Offset : Layout.NameOffsets)
-            {
-                if (Offset + sizeof(FName) <= Size)
+                uint8* const At = Bytes + Field.Offset;
+                if (Field.Kind == EScriptNetField::Bytes)
+                {
+                    Ar.Serialize(At, Field.Size);
+                    continue;
+                }
+                if (Field.Kind == EScriptNetField::Name)
                 {
                     FName Name;
-                    if (Ar.IsWriting())
-                    {
-                        Memory::Memcpy(&Name, Bytes + Offset, sizeof(FName));
-                    }
+                    Memory::Memcpy(&Name, At, sizeof(FName));
                     Ar.SerializeName(Name);
-                    Memory::Memcpy(Bytes + Offset, &Name, sizeof(FName));
+                    Memory::Memcpy(At, &Name, sizeof(FName));
+                    continue;
                 }
+
+                const uint32 TypeBits = Field.Size * 8u;
+                uint64 Value = 0;
+                Memory::Memcpy(&Value, At, Field.Size);
+                switch (Field.Kind)
+                {
+                case EScriptNetField::Bits:
+                    // Cut to the bits there are, a value the enum does not name would read as another.
+                    if (Field.Bits < TypeBits && (Value >> Field.Bits) != 0) { Value = 0; }
+                    Ar.SerializeBits(&Value, Field.Bits);
+                    break;
+                case EScriptNetField::Unsigned:
+                    Ar.SerializePacked(Value, TypeBits);
+                    break;
+                case EScriptNetField::Signed:
+                    Value = ZigZag(static_cast<int64>(Value << (64u - TypeBits)) >> (64u - TypeBits));
+                    Ar.SerializePacked(Value, TypeBits);
+                    Value = static_cast<uint64>(UnZigZag(Value));
+                    break;
+                case EScriptNetField::Real:
+                    Ar.SerializeBits(&Value, TypeBits);
+                    if (Ar.IsReading() && Ar.bFiniteOnly && !(TypeBits == 32u ? std::isfinite(std::bit_cast<float>(static_cast<uint32>(Value))) : std::isfinite(std::bit_cast<double>(Value))))
+                    {
+                        Ar.SetHasError(true);
+                    }
+                    break;
+                default:
+                    uint32 Entity = static_cast<uint32>(Value);
+                    Ar.SerializeEntity(Entity);
+                    Value = Entity;
+                    break;
+                }
+                if (Ar.IsReading()) { Memory::Memcpy(At, &Value, Field.Size); }
             }
         }
 
@@ -164,11 +193,7 @@ namespace Lumina
         }
         else
         {
-            TVector<uint8> Bytes;
-            Bytes.Append(static_cast<const uint8*>(Message), static_cast<int32>(Info.Size));
-            TranslateEntities(Bytes.GetData(), Layout, Info.Size, Writer.EntityToNetGUID);
-            Writer.Serialize(Bytes.GetData(), Info.Size);
-            SerializeNames(Writer, Bytes.GetData(), Layout, Info.Size);
+            SerializeFields(Writer, static_cast<uint8*>(const_cast<void*>(Message)), Layout, Info.Size);
         }
         return !Writer.HasError();
     }
@@ -189,6 +214,7 @@ namespace Lumina
         const ECS::FComponentTypeInfo& Info = ECS::FComponentTypeRegistry::Get().GetInfo(TypeID);
         FEventScratch Scratch(Info);
 
+        Reader.bFiniteOnly = Sender != 0;
         if (const CStruct* Struct = MessageStructOf(Info))
         {
             Struct->InitializeStruct(Scratch.Data);
@@ -208,13 +234,12 @@ namespace Lumina
             return;
         }
         uint8* Raw = static_cast<uint8*>(Scratch.Data);
-        Reader.Serialize(Raw, Info.Size);
-        SerializeNames(Reader, Raw, Layout, Info.Size);
+        Memory::Memzero(Raw, Info.Size);
+        SerializeFields(Reader, Raw, Layout, Info.Size);
         if (Reader.HasError())
         {
             return;
         }
-        TranslateEntities(Raw, Layout, Info.Size, Reader.NetGUIDToEntity);
         WriteSender(Raw, Layout.SenderOffset, Info.Size, Sender);
         Events.Get(TypeID).Send(Raw);
     }

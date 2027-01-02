@@ -64,6 +64,11 @@ internal static unsafe class NetArchiveTestHooks
         public ENetProbeKind Kind;
         public FName Label;
         public FEntity Target;
+        public bool bArmed;
+        public short Turn;
+        public uint Serial;
+        public float Charge;
+        public FThreeEntities Crowd;
     }
 
     private struct FAddressMessage : INetMessage
@@ -77,26 +82,22 @@ internal static unsafe class NetArchiveTestHooks
     {
         private FEntity First;
     }
-
-    private struct FCrowdMessage : INetMessage
-    {
-        public FThreeEntities Targets;
-    }
 #pragma warning restore CS0649
 
-    // Writes one message into OutMessage and returns its size, with the event types of it and of two that cannot cross in OutTypes.
+    // Writes one message into OutMessage and returns its size, with the event types of it and of one that cannot cross in OutTypes.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static int Test_NetMessageTypes(uint* OutTypes, byte* OutMessage, int Capacity)
     {
         OutTypes[0] = EventType<FLabelMessage>.Id;
         OutTypes[1] = EventType<FAddressMessage>.Id;
-        OutTypes[2] = EventType<FCrowdMessage>.Id;
         if (Capacity < sizeof(FLabelMessage))
         {
             return 0;
         }
-        *(FLabelMessage*)OutMessage = new FLabelMessage { Kind = ENetProbeKind.Loud, Label = "NetProbe.Label", Target = new FEntity(42u) };
+        var Sent = new FLabelMessage { Kind = ENetProbeKind.Loud, Label = "NetProbe.Label", Target = new FEntity(42u), bArmed = true, Turn = -3, Serial = 300u, Charge = 0.5f };
+        Sent.Crowd[2] = new FEntity(9u);
+        *(FLabelMessage*)OutMessage = Sent;
         return sizeof(FLabelMessage);
     }
 
@@ -110,6 +111,8 @@ internal static unsafe class NetArchiveTestHooks
         Failures |= Arrived.Kind == ENetProbeKind.Loud ? 0 : 2;
         Failures |= Arrived.Label == *Label ? 0 : 4;
         Failures |= Arrived.Target.Id == 42u ? 0 : 8;
+        Failures |= Arrived is { bArmed: true, Turn: -3, Serial: 300u, Charge: 0.5f } ? 0 : 16;
+        Failures |= Arrived.Crowd[2].Id == 9u ? 0 : 32;
         return Failures;
     }
 

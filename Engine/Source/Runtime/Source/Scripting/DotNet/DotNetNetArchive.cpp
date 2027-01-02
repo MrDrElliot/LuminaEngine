@@ -19,6 +19,11 @@ LUMINA_DOTNET_EXPORT(int, NetArchiveHasError)(void* Archive)
     return Lumina::DotNetNetArchiveInternal::AsArchive(Archive).HasError() ? 1 : 0;
 }
 
+LUMINA_DOTNET_EXPORT(int, NetArchiveIsFiniteOnly)(void* Archive)
+{
+    return Lumina::DotNetNetArchiveInternal::AsArchive(Archive).bFiniteOnly ? 1 : 0;
+}
+
 LUMINA_DOTNET_EXPORT(void, NetArchiveSetError)(void* Archive)
 {
     Lumina::DotNetNetArchiveInternal::AsArchive(Archive).SetHasError(true);
@@ -43,6 +48,7 @@ LUMINA_DOTNET_EXPORT(void, NetArchiveEntity)(void* Archive, Lumina::uint32* Enti
 LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(NetArchiveIsReading),
     LUMINA_DOTNET_SIG(NetArchiveHasError),
+    LUMINA_DOTNET_SIG(NetArchiveIsFiniteOnly),
     LUMINA_DOTNET_SIG(NetArchiveSetError),
     LUMINA_DOTNET_SIG(NetArchiveBits),
     LUMINA_DOTNET_SIG(NetArchiveBytes),

@@ -412,6 +412,7 @@ namespace Lumina
 
             FPropertyValue Value(*Field);
             FNetArchive Reader(Payload, PayloadSize);
+            Reader.bFiniteOnly = !bCorrection && CallerId != 0;
             GetNetworkRuntime().BindEntityIds(World, Reader);
             Field->NetSerialize(Reader, Value.Data());
             if (Reader.HasError())
@@ -479,6 +480,7 @@ namespace Lumina
 
             FFunctionFrame Frame(*Function);
             FNetArchive Reader(Payload, PayloadSize);
+            Reader.bFiniteOnly = IsHostWorld(World) && CallerId != 0;
             GetNetworkRuntime().BindEntityIds(Script.GetWorld(), Reader);
             for (FProperty* Argument : Function->GetArguments())
             {

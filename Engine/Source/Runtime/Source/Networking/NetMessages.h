@@ -32,13 +32,32 @@ namespace Lumina
         NODISCARD bool Reaches(const FVector3& Character) const { return Range <= 0.0f || Math::DistanceSquared(Character, Center) <= Range * Range; }
     };
 
-    // Where a C# message keeps what cannot cross as it is, since it has no reflection to say.
+    // How a field of a C# message crosses, matching ENetFieldKind in NetMessages.cs.
+    enum class EScriptNetField : uint32
+    {
+        Bytes,
+        Bits,
+        Unsigned,
+        Signed,
+        Real,
+        Entity,
+        Name,
+    };
+
+    struct FScriptNetField
+    {
+        uint32          Offset = 0;
+        uint32          Size   = 0;
+        EScriptNetField Kind   = EScriptNetField::Bytes;
+        uint32          Bits   = 0;
+    };
+
+    // What the fields of a C# message are, since it has no reflection to say.
     struct FScriptNetMessageLayout
     {
-        uint32          WireId       = 0;
-        uint32          SenderOffset = 0;
-        TVector<uint32> EntityOffsets;
-        TVector<uint32> NameOffsets;
+        uint32                   WireId       = 0;
+        uint32                   SenderOffset = 0;
+        TVector<FScriptNetField> Fields;
     };
 
     // The event types that may cross the network, by the id each crosses under. Used by any thread that writes or reads one.

@@ -50,9 +50,19 @@ public readonly unsafe ref struct FNetArchive
 
     public ulong Serialize(ulong Value) => SerializeBits(Value, 64);
 
-    public float Serialize(float Value) => BitConverter.UInt32BitsToSingle((uint)SerializeBits(BitConverter.SingleToUInt32Bits(Value), 32));
+    public float Serialize(float Value) => (float)Checked(BitConverter.UInt32BitsToSingle((uint)SerializeBits(BitConverter.SingleToUInt32Bits(Value), 32)));
 
-    public double Serialize(double Value) => BitConverter.UInt64BitsToDouble(SerializeBits(BitConverter.DoubleToUInt64Bits(Value), 64));
+    public double Serialize(double Value) => Checked(BitConverter.UInt64BitsToDouble(SerializeBits(BitConverter.DoubleToUInt64Bits(Value), 64)));
+
+    // A client may not send NaN or infinity, which a check of a distance or a range would let through.
+    private double Checked(double Value)
+    {
+        if (!double.IsFinite(Value) && IsReading && Native.NetArchiveIsFiniteOnly(Handle) != 0)
+        {
+            SetError();
+        }
+        return Value;
+    }
 
     public FVector2 Serialize(FVector2 Value) => new(Serialize(Value.X), Serialize(Value.Y));
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -13,15 +14,29 @@ namespace LuminaSharp
     {
     }
 
-    // What native needs to carry an event by its bytes, read off the struct's fields once per type.
+    // How a field crosses, matching EScriptNetField in NetMessages.h.
+    internal enum ENetFieldKind : uint
+    {
+        Bytes,
+        Bits,
+        Unsigned,
+        Signed,
+        Real,
+        Entity,
+        Name,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct NetField(uint Offset, uint Size, ENetFieldKind Kind, uint Bits);
+
+    // What native needs to pack an event, read off the struct's fields once per type.
     internal sealed class NetMessageLayout
     {
-        private const uint Marker = 0x9E3779B9u;
         private const BindingFlags InstanceFields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-        private readonly List<FieldInfo> Path = new();
-        private readonly List<FieldInfo[]> Entities = new();
-        private readonly List<FieldInfo[]> Names = new();
+        private readonly List<string> Path = new();
+        private readonly List<NetField> Packed = new();
+        private uint SenderOffset = uint.MaxValue;
 
         // Every field by name and type, which two peers' structs must share.
         private readonly StringBuilder Fields = new();
@@ -29,65 +44,59 @@ namespace LuminaSharp
         internal static unsafe void Register<T>(uint TypeId) where T : struct
         {
             var Layout = new NetMessageLayout();
-            if (Layout.Describe(typeof(T)) is string Refused)
+            if (typeof(T).GetField("Sender", InstanceFields) is FieldInfo SenderField && SenderField.FieldType == typeof(Connection))
+            {
+                Layout.SenderOffset = OffsetOf(typeof(T), SenderField);
+            }
+            if (Layout.Describe(typeof(T), 0) is string Refused)
             {
                 Native.Log(ELogLevel.Error, $"[Net] {typeof(T).Name} cannot be sent, since {Refused}");
                 return;
             }
             Layout.Fields.Append(Unsafe.SizeOf<T>());
 
-            FieldInfo? SenderField = typeof(T).GetField("Sender", InstanceFields);
-            uint SenderOffset = SenderField != null && SenderField.FieldType == typeof(Connection)
-                ? OffsetOf<T>([SenderField, FirstFieldOf(typeof(Connection))])
-                : uint.MaxValue;
-
-            uint[] EntityOffsets = Layout.Entities.ConvertAll(OffsetOf<T>).ToArray();
-            uint[] NameOffsets = Layout.Names.ConvertAll(OffsetOf<T>).ToArray();
-            fixed (uint* EntityData = EntityOffsets, NameData = NameOffsets)
+            fixed (NetField* Packed = CollectionsMarshal.AsSpan(Layout.Packed))
             {
-                Lumina.CNetSubsystem.RegisterScriptMessage(TypeId, SenderOffset, (IntPtr)EntityData, (uint)EntityOffsets.Length,
-                    (IntPtr)NameData, (uint)NameOffsets.Length, Layout.Fields.ToString());
+                Lumina.CNetSubsystem.RegisterScriptMessage(TypeId, Layout.SenderOffset, (IntPtr)Packed, (uint)Layout.Packed.Count, Layout.Fields.ToString());
             }
         }
 
-        private static FieldInfo FirstFieldOf(Type Wrapper) => Wrapper.GetFields(InstanceFields)[0];
-
-        // Walks Type's fields into the lists above, and returns why one of them cannot cross, or null when they all can.
-        private string? Describe(Type Type)
+        // Walks the fields of Type, which starts Base bytes into the message, and returns why one of them cannot cross, or null when they all can.
+        private string? Describe(Type Type, uint Base)
         {
             foreach (FieldInfo Field in Type.GetFields(InstanceFields))
             {
                 Type FieldType = Field.FieldType;
-                Path.Add(Field);
+                Path.Add(Field.Name);
                 Fields.Append(Field.Name).Append(':').Append(FieldType.Name);
-                if (FieldType.IsEnum)
-                {
-                    DescribeValues(FieldType);
-                }
+                uint EnumBits = FieldType.IsEnum ? DescribeValues(FieldType) : 0u;
                 Fields.Append(';');
 
                 if (FieldType.IsPointer || FieldType.IsFunctionPointer || FieldType == typeof(IntPtr) || FieldType == typeof(UIntPtr))
                 {
-                    return $"'{string.Join('.', Path.ConvertAll(Step => Step.Name))}' is an address, which means nothing to another peer.";
+                    return $"'{string.Join('.', Path)}' is an address, which means nothing to another peer.";
                 }
-                if (FieldType == typeof(FEntity))
+
+                uint Offset = Base + (IsArray(Type) ? 0u : OffsetOf(Type, Field));
+                uint Size = SizeOf(FieldType);
+                if (KindOf(FieldType) is ENetFieldKind Kind)
                 {
-                    Entities.Add([.. Path, FirstFieldOf(FieldType)]);
+                    // Native fills in who sent it, so that is not sent.
+                    if (Offset != SenderOffset)
+                    {
+                        Packed.Add(new NetField(Offset, Size, Kind, FieldType == typeof(bool) ? 1u : EnumBits));
+                    }
                 }
-                else if (FieldType == typeof(Lumina.FName))
+                else
                 {
-                    Names.Add([.. Path, FirstFieldOf(FieldType)]);
-                }
-                else if (!FieldType.IsPrimitive && !FieldType.IsEnum && FieldType != typeof(Connection))
-                {
-                    int Translated = Entities.Count + Names.Count;
-                    if (Describe(FieldType) is string Refused)
+                    int First = Packed.Count;
+                    if (Describe(FieldType, Offset) is string Refused)
                     {
                         return Refused;
                     }
-                    if (Entities.Count + Names.Count != Translated && FieldType.IsDefined(typeof(InlineArrayAttribute)))
+                    if (IsArray(FieldType))
                     {
-                        return $"'{Field.Name}' is an inline array of entities or names, and each of those needs a field of its own.";
+                        Repeat(First, SizeOf(FieldType.GetFields(InstanceFields)[0].FieldType), Size);
                     }
                 }
                 Path.RemoveAt(Path.Count - 1);
@@ -95,34 +104,91 @@ namespace LuminaSharp
             return null;
         }
 
-        private void DescribeValues(Type Enum)
+        // Null for a struct, whose own fields say.
+        private static ENetFieldKind? KindOf(Type Type)
         {
-            string[] ValueNames = Enum.GetEnumNames();
-            Array Values = Enum.GetEnumValuesAsUnderlyingType();
-            for (int Index = 0; Index < ValueNames.Length; ++Index)
+            if (Type == typeof(FEntity))
             {
-                Fields.Append(',').Append(ValueNames[Index]).Append('=').Append(Values.GetValue(Index));
+                return ENetFieldKind.Entity;
+            }
+            if (Type == typeof(Lumina.FName))
+            {
+                return ENetFieldKind.Name;
+            }
+            if (Type == typeof(bool) || Type.IsEnum)
+            {
+                return ENetFieldKind.Bits;
+            }
+            if (Type == typeof(float) || Type == typeof(double))
+            {
+                return ENetFieldKind.Real;
+            }
+            if (Type == typeof(short) || Type == typeof(int) || Type == typeof(long))
+            {
+                return ENetFieldKind.Signed;
+            }
+            if (Type == typeof(byte) || Type == typeof(sbyte))
+            {
+                return ENetFieldKind.Bytes;
+            }
+            return Type.IsPrimitive || Type == typeof(Connection) ? ENetFieldKind.Unsigned : null;
+        }
+
+        // An inline array or a fixed buffer, which reflection shows as its first element alone.
+        private static bool IsArray(Type Type) => Type.IsDefined(typeof(InlineArrayAttribute)) || Type.IsDefined(typeof(UnsafeValueTypeAttribute));
+
+        // Copies what the first element of an array took, from First on, to the elements after it.
+        private void Repeat(int First, uint ElementSize, uint Size)
+        {
+            int PerElement = Packed.Count - First;
+            if (PerElement == 1 && Packed[First].Kind == ENetFieldKind.Bytes)
+            {
+                Packed[First] = Packed[First] with { Size = Size };
+                return;
+            }
+            for (uint At = ElementSize; At < Size; At += ElementSize)
+            {
+                for (int Index = First; Index < First + PerElement; ++Index)
+                {
+                    Packed.Add(Packed[Index] with { Offset = Packed[Index].Offset + At });
+                }
             }
         }
 
-        // Writes a marker through the field path of an otherwise zeroed T and finds where it landed, which holds for any layout.
-        private static uint OffsetOf<T>(FieldInfo[] Path) where T : struct
+        // Returns the bits the largest of them takes, where a negative one takes them all.
+        private uint DescribeValues(Type Enum)
         {
-            object Boxed = default(T);
-            FieldInfo Leaf = Path[^1];
-            TypedReference Reference = TypedReference.MakeTypedReference(Boxed, Path[..^1]);
-            Leaf.SetValueDirect(Reference, Marker);
-
-            T Value = (T)Boxed;
-            ReadOnlySpan<byte> Bytes = MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref Value), Unsafe.SizeOf<T>());
-            for (int Offset = 0; Offset + sizeof(uint) <= Bytes.Length; ++Offset)
+            string[] ValueNames = Enum.GetEnumNames();
+            Array Values = Enum.GetEnumValuesAsUnderlyingType();
+            uint TypeBits = SizeOf(Enum) * 8;
+            ulong Used = 0;
+            for (int Index = 0; Index < ValueNames.Length; ++Index)
             {
-                if (MemoryMarshal.Read<uint>(Bytes[Offset..]) == Marker)
-                {
-                    return (uint)Offset;
-                }
+                object Value = Values.GetValue(Index)!;
+                Fields.Append(',').Append(ValueNames[Index]).Append('=').Append(Value);
+                Used |= Value is ulong Large ? Large : unchecked((ulong)Convert.ToInt64(Value));
             }
-            return uint.MaxValue;
+            return ValueNames.Length == 0 ? TypeBits : Math.Min(64u - (uint)BitOperations.LeadingZeroCount(Used), TypeBits);
+        }
+
+        private static uint SizeOf(Type Type) => (uint)RuntimeHelpers.SizeOf(Type.TypeHandle);
+
+        // Fills one field of an otherwise zeroed Type and finds the first byte that changed, which holds for any layout.
+        private static uint OffsetOf(Type Type, FieldInfo Field)
+        {
+            Array Filled = Array.CreateInstance(Field.FieldType, 1);
+            BytesOf(Filled).Fill(1);
+            object Boxed = RuntimeHelpers.GetUninitializedObject(Type);
+            Field.SetValue(Boxed, Filled.GetValue(0));
+
+            Array Holder = Array.CreateInstance(Type, 1);
+            Holder.SetValue(Boxed, 0);
+            return (uint)BytesOf(Holder).IndexOf((byte)1);
+        }
+
+        private static Span<byte> BytesOf(Array Values)
+        {
+            return MemoryMarshal.CreateSpan(ref MemoryMarshal.GetArrayDataReference(Values), Values.Length * (int)SizeOf(Values.GetType().GetElementType()!));
         }
     }
 }

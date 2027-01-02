@@ -65,9 +65,14 @@ namespace Lumina
         void NetSerializeReal(FNetArchive& Ar, void* Value, double Step)
         {
             T& Real = *static_cast<T*>(Value);
-            if (Step <= 0.0)
+            const auto SerializeWhole = [&]
             {
                 Ar << Real;
+                if (Ar.IsReading() && Ar.bFiniteOnly && !std::isfinite(Real)) { Ar.SetHasError(true); }
+            };
+            if (Step <= 0.0)
+            {
+                SerializeWhole();
                 return;
             }
 
@@ -79,13 +84,13 @@ namespace Lumina
                 const bool bRounds = std::isfinite(Steps) && Math::Abs(Steps) < kMostSteps;
                 uint64 Packed = bRounds ? ZigZag(static_cast<int32>(Steps)) : kUnrounded;
                 Ar.SerializePacked(Packed, 32);
-                if (!bRounds) { Ar << Real; }
+                if (!bRounds) { SerializeWhole(); }
                 return;
             }
 
             uint64 Packed = 0;
             Ar.SerializePacked(Packed, 32);
-            if (Packed == kUnrounded) { Ar << Real; }
+            if (Packed == kUnrounded) { SerializeWhole(); }
             else                      { Real = static_cast<T>(UnZigZag(static_cast<uint32>(Packed)) * Step); }
         }
 

@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <bit>
+#include <limits>
+
 #include "Components/NetworkComponent.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Memory/Memcpy.h"
@@ -33,6 +36,14 @@ namespace
     constexpr uint32 kSenderOffset = offsetof(FScriptPing, Sender);
     constexpr uint32 kTargetOffset = offsetof(FScriptPing, Target);
     constexpr uint32 kClientConnection = 5u;
+
+    FScriptNetMessageLayout PingLayout()
+    {
+        FScriptNetMessageLayout Layout{ .SenderOffset = kSenderOffset };
+        Layout.Fields.Add({ kTargetOffset, 4u, EScriptNetField::Entity });
+        Layout.Fields.Add({ offsetof(FScriptPing, Payload), 4u, EScriptNetField::Unsigned });
+        return Layout;
+    }
 
     uint32 GuidOf(const ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
@@ -264,7 +275,7 @@ TEST(NetMessages, AScriptMessageArrivesWithItsSenderAndTheReceiversEntity)
 {
     const ECS::FComponentTypeID TypeID = ECS::AcquireScriptEventType(FName("cs:NetMessageTests.Ping"), sizeof(FScriptPing), alignof(FScriptPing));
     ASSERT_NE(TypeID, ECS::InvalidComponentTypeID);
-    Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(TypeID, { .SenderOffset = kSenderOffset, .EntityOffsets = { kTargetOffset } }, "Sender:UInt32;Target:FEntity;Payload:UInt32;");
+    Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(TypeID, PingLayout(), "Sender:UInt32;Target:FEntity;Payload:UInt32;");
 
     ECS::FRegistry Server;
     FNetWorldState ServerState;
@@ -385,6 +396,54 @@ TEST(NetMessages, OneAboutAnEntitySpawnedThisFrameNamesItAndHasItSentFirst)
 }
 
 // A peer could name any event type by its hash, so only real messages may be raised on arrival.
+// No distance to NaN is ever too far, so a host that took one from a client would let it past its own checks.
+TEST(NetMessages, AHostDropsAClientsMessageWithANumberThatIsNone)
+{
+    const ECS::FComponentTypeID TypeID = ECS::GetComponentTypeID<SNetLookMessage>();
+    ECS::FRegistry Registry;
+    ECS::FEventQueues Events(Registry);
+    uint64 Cursor = 0;
+    const auto Arrives = [&](float Pitch, uint32 Sender)
+    {
+        SNetLookMessage Sent;
+        Sent.Look = FVector2(0.0f, Pitch);
+        TVector<uint8> Bytes;
+        FNetArchive Writer(Bytes);
+        EXPECT_TRUE(NetMessages::Write(Writer, TypeID, &Sent));
+        FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+        NetMessages::Read(Reader, Events, Sender);
+        Events.Commit();
+        return Events.Get(TypeID).Read(Cursor).Num() == 1u;
+    };
+    EXPECT_TRUE(Arrives(12.0f, kClientConnection));
+    EXPECT_FALSE(Arrives(std::numeric_limits<float>::quiet_NaN(), kClientConnection));
+    EXPECT_FALSE(Arrives(std::numeric_limits<float>::infinity(), kClientConnection));
+    EXPECT_TRUE(Arrives(std::numeric_limits<float>::infinity(), 0u)) << "a client takes the host's word";
+}
+
+TEST(NetMessages, AHostDropsAClientsScriptMessageWithANumberThatIsNone)
+{
+    const ECS::FComponentTypeID TypeID = ECS::AcquireScriptEventType(FName("cs:NetMessageTests.Charge"), sizeof(FScriptPing), alignof(FScriptPing));
+    FScriptNetMessageLayout Layout{ .SenderOffset = kSenderOffset };
+    Layout.Fields.Add({ offsetof(FScriptPing, Payload), 4u, EScriptNetField::Real });
+    Scripting::FManagedTypeRegistry::Get().GetNetMessages().RegisterScript(TypeID, Move(Layout), "Sender:UInt32;Target:UInt32;Payload:Single;");
+
+    ECS::FRegistry Registry;
+    ECS::FEventQueues Events(Registry);
+    const auto Arrived = [&](float Charge)
+    {
+        const FScriptPing Sent{ .Payload = std::bit_cast<uint32>(Charge) };
+        TVector<uint8> Bytes;
+        FNetArchive Writer(Bytes);
+        EXPECT_TRUE(NetMessages::Write(Writer, TypeID, &Sent));
+        FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+        NetMessages::Read(Reader, Events, kClientConnection);
+        return ReadPings(Events, TypeID).Num();
+    };
+    EXPECT_EQ(Arrived(std::numeric_limits<float>::quiet_NaN()), 0);
+    EXPECT_EQ(Arrived(0.5f), 1);
+}
+
 TEST(NetMessages, AnEngineEventIsNeitherSentNorRaised)
 {
     const ECS::FComponentTypeID EngineEvent = ECS::GetComponentTypeID<SSaveGameRequestEvent>();

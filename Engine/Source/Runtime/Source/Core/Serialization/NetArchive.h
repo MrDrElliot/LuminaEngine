@@ -98,13 +98,16 @@ namespace Lumina
         }
         void LeaveStruct() { --StructDepth; }
 
+        // A reader of what a client sent fails on NaN and infinity, which a check of a distance or a range would let through.
+        bool bFiniteOnly = false;
+
         // Set by a reader that met an index whose export has not arrived yet, so the sender can be asked to send it again.
         bool bUnresolvedReference = false;
 
     private:
 
-        void   WriteUpToByte(uint32 Bits, uint32 NumBits);
-        uint32 ReadUpToByte(uint32 NumBits);
+        void   WriteBits(uint64 Bits, uint32 NumBits);
+        uint64 ReadBits(uint32 NumBits);
 
         TVector<uint8>* WriteBytes = nullptr; // writer target (null when reading)
         const uint8*    ReadBytes  = nullptr; // reader source (null when writing)
