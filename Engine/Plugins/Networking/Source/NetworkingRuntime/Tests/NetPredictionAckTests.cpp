@@ -3,6 +3,7 @@
 
 #include "Net/NetPrediction.h"
 #include "Net/NetWorldState.h"
+#include "Components/NetworkComponent.h"
 #include "FakeCharacterScene.h"
 
 using namespace Lumina;
@@ -30,7 +31,7 @@ namespace
             Scene.States[Entity] = Physics::FCharacterNetState{};
             for (uint32 Seq = 1; Seq <= MoveCount; ++Seq)
             {
-                FPredictedMove Move{ NetPrediction::MakeMoveCommand(Seq, FVector3(1.0f, 0.0f, 0.0f), 0.0f, 0), (float)Seq, {}, false };
+                FPredictedMove Move{ NetPrediction::MakeMoveCommand(Seq, FVector3(1.0f, 0.0f, 0.0f), 0.0f, 0), (float)Seq, 0.0f, {}, false };
                 Scene.SimulateCharacterStep(Entity, Physics::FCharacterMoveInput{ .Direction = FVector3(1.0f, 0.0f, 0.0f),
                     .Throttle = 1.0f, .MoveSpeed = Move.MoveSpeed }, FixedDt, false);
                 Move.bHasAfter = Scene.GetCharacterNetState(Entity, Move.After);
@@ -45,10 +46,10 @@ namespace
             return Registry.Get<ECS::Write<FNetPredictionClient>>(Entity);
         }
 
-        void Ack(uint32 Seq, const Physics::FCharacterNetState& Host)
+        void Ack(uint32 Seq, const Physics::FCharacterNetState& Host, uint32 GroundGuid = 0)
         {
             TVector<uint8> Buffer;
-            NetPrediction::WriteMoveAck(Buffer, Guid, Seq, Host);
+            NetPrediction::WriteMoveAck(Buffer, Guid, Seq, Host, GroundGuid);
             NetPrediction::ReceiveAck(Registry, State, Scene, FixedDt, Buffer.GetData(), Buffer.Num());
         }
     };
@@ -96,8 +97,8 @@ TEST(NetPredictionAck, ADisagreeingAckRewindsToTheHostAndReplaysLaterMoves)
     EXPECT_EQ(Prediction.Corrections, 1u);
 }
 
-// The moves keep the host's answer, so what was held back is still found and closed by a later ack.
-TEST(NetPredictionAck, ASmallDisagreementIsEasedInRatherThanSnappedTo)
+// Left where it was wrong, the character would mispredict every move after this one too.
+TEST(NetPredictionAck, ASmallDisagreementIsCorrectedAtOnceAndOnlyDrawnEasingIn)
 {
     FAckFixture Fixture;
     const FVector3 Before = Fixture.Scene.States[Fixture.Entity].Position;
@@ -108,10 +109,43 @@ TEST(NetPredictionAck, ASmallDisagreementIsEasedInRatherThanSnappedTo)
     Fixture.Ack(AckedSeq, Host);
 
     const FVector3 Now = Fixture.Scene.States[Fixture.Entity].Position;
-    EXPECT_NEAR(Now.x, Before.x, Epsilon);
-    EXPECT_GT(Now.z, Aside * 0.1f);
-    EXPECT_LT(Now.z, Aside * 0.6f);
-    EXPECT_NEAR(Fixture.Prediction().Pending.Last().After.Position.z, Aside, Epsilon);
+    EXPECT_NEAR(Now.x, Before.x, 1.0e-3f);
+    EXPECT_NEAR(Now.z, Aside, 1.0e-3f);
+    EXPECT_EQ(Fixture.Scene.EaseCalls, 1u);
+
+    Fixture.Ack(AckedSeq + 1, Fixture.Prediction().Pending[0].After);
+    EXPECT_EQ(Fixture.Prediction().Corrections, 1u) << "one disagreement is one correction";
+}
+
+// The two peers show a moving car in different places, and a rider belongs on it in both.
+TEST(NetPredictionAck, OnMovingGroundOnlyThePlaceOnItHasToAgree)
+{
+    constexpr uint32 CarGuid = 90;
+    FAckFixture Fixture;
+    const ECS::FEntity Car = Fixture.Registry.Create();
+    Fixture.Registry.Emplace<SNetworkComponent>(Car).NetGUID.Value = CarGuid;
+    Fixture.State.GuidTable.Register(SNetGUID{ CarGuid }, Car);
+
+    for (FPredictedMove& Move : Fixture.Prediction().Pending)
+    {
+        Move.After.Ground         = Car;
+        Move.After.GroundSpot   = FVector3(0.5f, 1.2f, 0.0f);
+        Move.After.GroundVelocity = FVector3(0.0f, 0.0f, 15.0f);
+        Move.After.Velocity       = Move.After.GroundVelocity;
+    }
+    Physics::FCharacterNetState Host;
+    Host.Position       = FVector3(40.0f, 1.2f, 3.0f);
+    Host.Ground         = Car;
+    Host.GroundSpot   = FVector3(0.5f, 1.2f, 0.0f);
+    Host.GroundVelocity = FVector3(0.0f, 0.0f, 14.0f);
+    Host.Velocity       = Host.GroundVelocity;
+    Fixture.Ack(AckedSeq, Host, CarGuid);
+    EXPECT_EQ(Fixture.Prediction().Corrections, 0u);
+
+    Host.GroundSpot.x += 0.4f;
+    Fixture.Ack(AckedSeq + 1, Host, CarGuid);
+    EXPECT_EQ(Fixture.Prediction().Corrections, 1u);
+    EXPECT_TRUE(Fixture.Scene.SimulateCalls.Last().Input.bGroundHeld) << "the car already went where it is";
 }
 
 TEST(NetPredictionAck, AnAgreeingAckOnlyTrimsConfirmedMoves)

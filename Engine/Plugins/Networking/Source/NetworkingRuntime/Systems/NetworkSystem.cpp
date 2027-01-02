@@ -240,10 +240,7 @@ namespace Lumina
             case ENetMessage::StateRequest:    ApplyStateRequest(Registry, State, Sender, Msg, MsgSize); break;
             case ENetMessage::ClientTransform: ApplyClientTransform(Registry, State, Sender, ServerNow, Msg, MsgSize); break;
             case ENetMessage::MoveCommands:
-                if (Physics::IPhysicsScene* Scene = World->GetPhysicsScene())
-                {
-                    NetPrediction::ReceiveCommands(Registry, *Scene, NetPrediction::FixedStepOf(World), Sender, Msg, MsgSize);
-                }
+                NetPrediction::ReceiveCommands(Registry, Sender, Msg, MsgSize);
                 break;
             default:
                 break;
@@ -261,7 +258,7 @@ namespace Lumina
                 return;
             }
             // A connection that has not joined could be any build or anyone, so nothing else of its is read.
-            if (bServer && !HasJoined(State, Sender))
+            if (bServer && (!HasJoined(State, Sender) || !MaySend(State, Sender, MsgSize, PlatformTime::Seconds())))
             {
                 return;
             }
@@ -328,12 +325,12 @@ namespace Lumina
 
             if (Physics::IPhysicsScene* Scene = World->GetPhysicsScene())
             {
-                Scene->SetCharacterStepHook([World](float, bool bAfter)
+                Scene->SetCharacterStepHook([World](float FixedDt, bool bAfter)
                 {
                     Physics::IPhysicsScene* StepScene = World->GetPhysicsScene();
-                    if (World->GetNetMode() == ENetMode::Client && StepScene != nullptr)
+                    if (World->GetNetMode() != ENetMode::Standalone && StepScene != nullptr)
                     {
-                        NetPrediction::OnCharacterStep(World->GetEntityRegistry(), *StepScene, bAfter);
+                        NetPrediction::OnCharacterStep(World->GetEntityRegistry(), *StepScene, FixedDt, bAfter);
                     }
                 });
             }
@@ -416,8 +413,8 @@ namespace Lumina
         Clock->Smoothing        = GetDefault<CNetworkSettings>()->GetSmoothing();
         State.StatsReceiveMsSum += (PlatformTime::Seconds() - State.StatsTickStart) * 1000.0;
 
-        RefreshNetRoles(Registry, State, bServer);
         NetPrediction::RefreshDrives(World, Registry, bServer);
+        RefreshNetRoles(Registry, State, bServer);
 
         // Smoothing back onto the transform is done by CNetInterpolationSystem, not here.
         DropFollowedPoses(Registry);

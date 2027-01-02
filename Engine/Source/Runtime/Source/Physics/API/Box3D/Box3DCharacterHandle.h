@@ -32,6 +32,11 @@ namespace Lumina
         FVector3    GroundNormal = FVector3(0.0f, 1.0f, 0.0f);
         FVector3    GroundVelocity = FVector3(0.0f);
         ECS::FEntity GroundEntity = ECS::NullEntity;
+        // The body it stands on when that can move, null on static ground.
+        b3BodyId    MovingGround{};
+        // Where on that body its feet are.
+        FVector3    GroundSpot = FVector3(0.0f);
+        bool        bGroundHeld = false;
         bool        bGrounded = false;
 
         float       StickToFloorDistance = 0.5f;
@@ -87,6 +92,12 @@ namespace Lumina
 
         // ECharacterNetDrive, which decides whether the physics loop steps this character at all.
         uint8       NetDrive = 0;
+        // The step the last command was given for.
+        uint64      CommandedStep = 0;
+
+        // How far from where it stands it is drawn, now and a step ago, fading after a correction.
+        FVector3    Slide = FVector3(0.0f);
+        FVector3    LastSlide = FVector3(0.0f);
 
         FPhysicsCharacterHandle() = default;
         FPhysicsCharacterHandle(const FPhysicsCharacterHandle&) = delete;

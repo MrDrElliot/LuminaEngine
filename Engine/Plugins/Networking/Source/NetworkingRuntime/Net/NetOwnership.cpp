@@ -63,7 +63,9 @@ namespace Lumina
             for (const ECS::FEntity Entity : Changed)
             {
                 const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
-                const ENetRole Owned  = Net.OwningConnectionId != 0 && (bServer || Net.OwningConnectionId == Self) ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy;
+                const bool     bOwned = Net.OwningConnectionId != 0 && (bServer || Net.OwningConnectionId == Self);
+                const bool     bMoves = bOwned && (Net.bOwnerMoves || NetPrediction::IsPredictedCharacter(Registry, Entity));
+                const ENetRole Owned  = bMoves ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy;
                 const ENetRole Local  = bServer ? ENetRole::Authority : Owned;
                 const ENetRole Remote = bServer ? Owned : ENetRole::Authority;
                 if (Net.LocalRole != Local || Net.RemoteRole != Remote)

@@ -204,6 +204,10 @@ namespace Lumina::Physics
         FVector3 GroundVelocity = FVector3(0.0f);
         int32    JumpCount      = 0;
         bool     bGrounded      = false;
+        bool     bCrouched      = false;
+        // What it stands on when that can move, and where on it, which still holds once that has moved on.
+        ECS::FEntity Ground     = ECS::NullEntity;
+        FVector3 GroundSpot   = FVector3(0.0f);
         float    TetherLength   = 0.0f;
         FVector3 TetherAnchor   = FVector3(0.0f);
         bool     bVaulting      = false;
@@ -211,23 +215,27 @@ namespace Lumina::Physics
         FVector3 VaultTo        = FVector3(0.0f);
     };
 
-    // One fixed step of character input. MoveSpeed of zero keeps the component's own speed.
+    // One fixed step of character input. A speed of zero keeps the component's own.
     struct FCharacterMoveInput
     {
         FVector3 Direction = FVector3(0.0f);
         float    Throttle  = 0.0f;
         float    LookYaw   = 0.0f;
         float    MoveSpeed = 0.0f;
+        float    SprintSpeed = 0.0f;
         uint32   Buttons   = 0;
         bool     bHasMove  = false;
         bool     bJump     = false;
+        bool     bCrouch   = false;
+        // What it stands on has made this step's move already, so only its own walking counts.
+        bool     bGroundHeld = false;
     };
 
     enum class ECharacterNetDrive : uint8
     {
         Simulated,       // stepped by the physics loop from its controller
         FollowTransform, // placed where its transform says, for a copy another peer controls
-        Commands,        // stepped only by SimulateCharacterStep, one step per received command
+        Commands,        // stepped by the physics loop from what CommandCharacter gave it, and not without
     };
 
     struct FPhysicsBodyState
@@ -437,7 +445,13 @@ namespace Lumina::Physics
         virtual bool GetCharacterNetState(ECS::FEntity Entity, FCharacterNetState& Out) const { return false; }
         virtual bool SetCharacterNetState(ECS::FEntity Entity, const FCharacterNetState& State) { return false; }
 
-        // One fixed step of a single character outside the physics loop. A replay discards its pushes on dynamic bodies.
+        // Input for the step about to run of a character driven by Commands. Without any it stays put, on ground that may still carry it.
+        virtual void CommandCharacter(ECS::FEntity Entity, const FCharacterMoveInput& Input) {}
+
+        // Runs Change, which may put the character elsewhere, and draws it sliding there from where it was seen.
+        virtual void EaseCharacter(ECS::FEntity Entity, TFunctionRef<void()> Change) { Change(); }
+
+        // One more fixed step of a single character, drawn as part of its last. A replay discards its pushes on dynamic bodies.
         virtual bool SimulateCharacterStep(ECS::FEntity Entity, const FCharacterMoveInput& Input, float FixedDt, bool bReplay) { return false; }
 
         virtual void SetCharacterNetDrive(ECS::FEntity Entity, ECharacterNetDrive Drive) {}

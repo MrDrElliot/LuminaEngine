@@ -17,33 +17,32 @@ namespace Lumina::NetPrediction
 {
     namespace
     {
-        // A client may run this far ahead of real time before its extra moves wait for the next frame.
+        // How much of the time a client was silent its late moves may still make up for.
         constexpr float MaxBudgetSeconds = 0.25f;
 
-        // A lagging client may run this much faster than real time while it works off budget the cap clipped.
-        constexpr float CatchUpRate = 0.5f;
+        // Two machines never count time quite alike, and a client a hair faster is not cheating.
+        constexpr float ClockDrift = 1.001f;
+
+        // Moves kept waiting against the next late packet. One already covers packets that come a frame early or late.
+        constexpr int32 SpareMoves = 1;
+        constexpr float WaitingWindowSeconds = 1.0f;
+
+        // With more waiting than this a character is shown too late to play against, so it is caught up at once.
+        constexpr float MaxWaitingSeconds = 0.15f;
+
+        // How long a client may send no moves before the host steps its character without them, or it would hang in the air and shrug off a shove.
+        constexpr float MaxSilentSeconds = 0.25f;
+
+        constexpr uint32 MoveCountBits = 6;
+        static_assert(MaxMovesPerUpload < (1u << MoveCountBits));
 
         // Older unconfirmed moves than this are dropped, which only happens when the host stops answering.
         constexpr uint32 MaxPendingMoves = 240;
 
         // Below these the client agrees with the host, since the wire carries millimeters and centimeters per second.
         constexpr float PositionTolerance = 0.02f;
+
         constexpr float VelocityTolerance = 0.1f;
-        constexpr float TetherUnits = 1000.0f;
-        constexpr uint8 kGroundedFlag = 1 << 0;
-        constexpr uint8 kVaultingFlag = 1 << 1;
-
-        // A crowd shoves the two copies slightly differently every step, and snapping to each difference shakes the view.
-        constexpr float EasedCorrection = 0.5f;
-        constexpr float EasedShare      = 0.35f;
-
-        enum ECommandBits : uint8
-        {
-            Cmd_Jump        = 1 << 0,
-            Cmd_SameMove    = 1 << 1,
-            Cmd_SameLook    = 1 << 2,
-            Cmd_SameButtons = 1 << 3,
-        };
 
         int8 QuantizeAxis(float Value)
         {
@@ -65,7 +64,7 @@ namespace Lumina::NetPrediction
             return (float)Yaw * (360.0f / 65536.0f);
         }
 
-        Physics::FCharacterMoveInput ToInput(const FNetMoveCommand& Command, float MoveSpeed)
+        Physics::FCharacterMoveInput ToInput(const FNetMoveCommand& Command, float MoveSpeed = 0.0f, float SprintSpeed = 0.0f)
         {
             Physics::FCharacterMoveInput Input;
             const FVector3 Move((float)Command.MoveX / 127.0f, 0.0f, (float)Command.MoveZ / 127.0f);
@@ -78,8 +77,10 @@ namespace Lumina::NetPrediction
             }
             Input.LookYaw   = YawDegrees(Command.Yaw);
             Input.MoveSpeed = MoveSpeed;
+            Input.SprintSpeed = SprintSpeed;
             Input.Buttons   = Command.Buttons;
             Input.bJump     = Command.bJump;
+            Input.bCrouch   = Command.bCrouch;
             return Input;
         }
 
@@ -88,56 +89,181 @@ namespace Lumina::NetPrediction
             return Registry.HasAll<SCharacterPhysicsComponent, SCharacterMovementComponent, SCharacterControllerComponent>(Entity);
         }
 
-        void WriteState(FNetArchive& Writer, const Physics::FCharacterNetState& State)
+        uint32 GuidOf(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            NetQuantize::FQuantizedVector::FromVector(State.Position).Write(Writer);
-            WriteVarUInt(Writer, ZigZag((int32)Math::Round(State.Velocity.x * 100.0f)));
-            WriteVarUInt(Writer, ZigZag((int32)Math::Round(State.Velocity.y * 100.0f)));
-            WriteVarUInt(Writer, ZigZag((int32)Math::Round(State.Velocity.z * 100.0f)));
-            uint8 Flags = (State.bGrounded ? kGroundedFlag : 0) | (State.bVaulting ? kVaultingFlag : 0);
-            Writer << Flags;
-            WriteVarUInt(Writer, (uint32)Math::Max(State.JumpCount, 0));
-            const uint32 Tether = (uint32)Math::Max((int32)Math::Round(State.TetherLength * TetherUnits), 0);
-            WriteVarUInt(Writer, Tether);
-            if (Tether > 0)
+            const SNetworkComponent* Net = Entity != ECS::NullEntity && Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
+            return Net != nullptr ? Net->NetGUID.Value : 0;
+        }
+
+        void SerializeQuantized(FNetArchive& Ar, float& Value, float Quantum)
+        {
+            uint64 Packed = Ar.IsWriting() ? ZigZag(static_cast<int32>(Math::Round(Value / Quantum))) : 0u;
+            Ar.SerializePacked(Packed, 32);
+            if (Ar.IsReading()) { Value = static_cast<float>(UnZigZag(static_cast<uint32>(Packed))) * Quantum; }
+        }
+
+        void SerializeQuantized(FNetArchive& Ar, FVector3& Value, float Quantum)
+        {
+            SerializeQuantized(Ar, Value.x, Quantum);
+            SerializeQuantized(Ar, Value.y, Quantum);
+            SerializeQuantized(Ar, Value.z, Quantum);
+        }
+
+        // On ground with an id, where it is and how fast it goes are told against that ground.
+        void SerializeState(FNetArchive& Ar, Physics::FCharacterNetState& State, uint32& GroundGuid)
+        {
+            constexpr float kMillimeter = 0.001f;
+            constexpr float kCentimeter = 0.01f;
+
+            bool bTethered = State.TetherLength > 0.0f;
+            bool bCarried  = GroundGuid != 0;
+            Ar.SerializeBit(State.bGrounded);
+            Ar.SerializeBit(State.bCrouched);
+            Ar.SerializeBit(State.bVaulting);
+            Ar.SerializeBit(bTethered);
+            Ar.SerializeBit(bCarried);
+            if (bCarried)
             {
-                NetQuantize::FQuantizedVector::FromVector(State.TetherAnchor).Write(Writer);
+                if (Ar.IsWriting()) { Net::WriteNetGuid(Ar, GroundGuid); } else { GroundGuid = Net::ReadNetGuid(Ar); }
+                State.Velocity      -= State.GroundVelocity;
+                State.GroundVelocity = FVector3(0.0f);
+            }
+            SerializeQuantized(Ar, bCarried ? State.GroundSpot : State.Position, kMillimeter);
+            SerializeQuantized(Ar, State.Velocity, kCentimeter);
+            uint64 Jumps = static_cast<uint64>(Math::Max(State.JumpCount, 0));
+            Ar.SerializePacked(Jumps, 32);
+            State.JumpCount = static_cast<int32>(Jumps);
+            if (bTethered)
+            {
+                SerializeQuantized(Ar, State.TetherLength, kMillimeter);
+                SerializeQuantized(Ar, State.TetherAnchor, kMillimeter);
             }
             if (State.bVaulting)
             {
-                NetQuantize::FQuantizedVector::FromVector(State.VaultTo).Write(Writer);
-                float Top = State.VaultTop;
-                Writer << Top;
+                SerializeQuantized(Ar, State.VaultTo, kMillimeter);
+                SerializeQuantized(Ar, State.VaultTop, kMillimeter);
             }
         }
 
-        void ReadState(FNetArchive& Reader, Physics::FCharacterNetState& State)
+        // The short way around, which for a turning view is a handful of bits.
+        void SerializeTurn(FNetArchive& Ar, uint16& Angle)
         {
-            NetQuantize::FQuantizedVector Position;
-            Position.Read(Reader);
-            State.Position = Position.ToVector();
-            State.Velocity.x = (float)UnZigZag(ReadVarUInt(Reader)) / 100.0f;
-            State.Velocity.y = (float)UnZigZag(ReadVarUInt(Reader)) / 100.0f;
-            State.Velocity.z = (float)UnZigZag(ReadVarUInt(Reader)) / 100.0f;
-            uint8 Flags = 0;
-            Reader << Flags;
-            State.bGrounded = (Flags & kGroundedFlag) != 0;
-            State.bVaulting = (Flags & kVaultingFlag) != 0;
-            State.JumpCount = (int32)ReadVarUInt(Reader);
-            const uint32 Tether = ReadVarUInt(Reader);
-            State.TetherLength = (float)Tether / TetherUnits;
-            if (Tether > 0)
+            uint64 Packed = Ar.IsWriting() ? ZigZag(static_cast<int16>(Angle)) : 0u;
+            Ar.SerializePacked(Packed, 16);
+            Angle = static_cast<uint16>(UnZigZag(static_cast<uint16>(Packed)));
+        }
+
+        // One move against the one before it, which a held key and a still mouse repeat exactly. A reader passes the one before as Move.
+        void SerializeMove(FNetArchive& Ar, FNetMoveCommand& Move, const FNetMoveCommand& Before)
+        {
+            bool bWalks   = Move.MoveX != Before.MoveX || Move.MoveZ != Before.MoveZ;
+            bool bLooks   = Move.Yaw != Before.Yaw || Move.Pitch != Before.Pitch;
+            bool bPresses = Move.Buttons != Before.Buttons || Move.bJump != Before.bJump || Move.bCrouch != Before.bCrouch;
+            bool bNews    = bWalks || bLooks || bPresses;
+            Ar.SerializeBit(bNews);
+            if (!bNews)
             {
-                NetQuantize::FQuantizedVector Anchor;
-                Anchor.Read(Reader);
-                State.TetherAnchor = Anchor.ToVector();
+                return;
             }
-            if (State.bVaulting)
+            Ar.SerializeBit(bWalks);
+            Ar.SerializeBit(bLooks);
+            Ar.SerializeBit(bPresses);
+            if (bWalks)
             {
-                NetQuantize::FQuantizedVector To;
-                To.Read(Reader);
-                State.VaultTo = To.ToVector();
-                Reader << State.VaultTop;
+                Ar.SerializeBits(&Move.MoveX, 8);
+                Ar.SerializeBits(&Move.MoveZ, 8);
+            }
+            if (bLooks)
+            {
+                uint16 Yaw   = static_cast<uint16>(Move.Yaw - Before.Yaw);
+                uint16 Pitch = static_cast<uint16>(Move.Pitch - Before.Pitch);
+                SerializeTurn(Ar, Yaw);
+                SerializeTurn(Ar, Pitch);
+                Move.Yaw   = static_cast<uint16>(Before.Yaw + Yaw);
+                Move.Pitch = static_cast<int16>(Before.Pitch + Pitch);
+            }
+            if (bPresses)
+            {
+                uint64 Buttons = Move.Buttons;
+                Ar.SerializePacked(Buttons, 32);
+                Ar.SerializeBit(Move.bJump);
+                Ar.SerializeBit(Move.bCrouch);
+                Move.Buttons = static_cast<uint32>(Buttons);
+            }
+        }
+
+        void TakeNextMove(FNetPredictionServer& Guest, SCharacterControllerComponent& Controller)
+        {
+            Guest.Last = Guest.Waiting[0];
+            Guest.Waiting.RemoveAt(0);
+
+            // Moves that slid out of the upload window are gone, so the host resyncs here and its next ack rebaselines the client.
+            if (Guest.Last.Seq > Guest.LastProcessed + 1)
+            {
+                Guest.SkippedMoves += Guest.Last.Seq - Guest.LastProcessed - 1;
+                LOG_WARN_ONCE("[Net][Predict] Host skipped moves {} to {} that fell out of the upload window", Guest.LastProcessed + 1, Guest.Last.Seq - 1);
+            }
+            Guest.LastProcessed = Guest.Last.Seq;
+            Guest.Budget        = Math::Max(Guest.Budget - 1.0f, 0.0f);
+            Guest.bStepped      = true;
+
+            Controller.LookInput.x     = YawDegrees(Guest.Last.Yaw);
+            Controller.LookInput.y     = PitchDegrees(Guest.Last.Pitch);
+            Controller.Buttons         = Guest.Last.Buttons;
+            Controller.bWantsToCrouch  = Guest.Last.bCrouch;
+        }
+
+        // Host, gives each client's character its next move for the step about to run.
+        void CommandGuest(ECS::FEntity Entity, FNetPredictionServer& Guest, SCharacterControllerComponent& Controller, Physics::IPhysicsScene& Scene, float FixedDt)
+        {
+            Guest.bStepped = false;
+            if (!Guest.Waiting.IsEmpty())
+            {
+                TakeNextMove(Guest, Controller);
+                Guest.SilentSeconds = 0.0f;
+                Scene.CommandCharacter(Entity, ToInput(Guest.Last));
+            }
+            else if (Guest.LastProcessed != 0 && (Guest.SilentSeconds += FixedDt) > MaxSilentSeconds)
+            {
+                FNetMoveCommand Idle;
+                Idle.Yaw     = Guest.Last.Yaw;
+                Idle.bCrouch = Guest.Last.bCrouch;
+                Guest.Budget = Math::Max(Guest.Budget - 1.0f, 0.0f);
+                Scene.CommandCharacter(Entity, ToInput(Idle));
+            }
+
+            Guest.Fewest         = Math::Min(Guest.Fewest, Guest.Waiting.Num());
+            Guest.WindowSeconds += FixedDt;
+            if (Guest.WindowSeconds >= WaitingWindowSeconds)
+            {
+                Guest.Surplus       = Math::Max(Guest.Fewest - SpareMoves, 0);
+                Guest.Fewest        = TNumericLimits<int32>::Max();
+                Guest.WindowSeconds = 0.0f;
+            }
+        }
+
+        // Host, after the step. Moves that came late are worked off one a step, so nobody sees the character leap.
+        void CatchGuestUp(ECS::FEntity Entity, FNetPredictionServer& Guest, SCharacterControllerComponent& Controller, Physics::IPhysicsScene& Scene, float FixedDt)
+        {
+            const int32 Most = Math::Max(static_cast<int32>(MaxWaitingSeconds / FixedDt), SpareMoves);
+            if (Guest.Budget >= 1.0f && !Guest.Waiting.IsEmpty() && (Guest.Surplus > 0 || Guest.Waiting.Num() > Most))
+            {
+                TakeNextMove(Guest, Controller);
+                Guest.Surplus = Math::Max(Guest.Surplus - 1, 0);
+                Physics::FCharacterMoveInput Input = ToInput(Guest.Last);
+                Input.bGroundHeld = true;
+                Scene.SimulateCharacterStep(Entity, Input, FixedDt, false);
+            }
+            // With no time left to step them in, they would only keep the character shown late.
+            const int32 Untimely = Guest.Budget < 1.0f ? Math::Max(Guest.Waiting.Num() - Most, Math::Min(Guest.Surplus, Guest.Waiting.Num())) : 0;
+            if (Untimely > 0)
+            {
+                Guest.Waiting.RemoveAt(0, Untimely);
+                Guest.Surplus = 0;
+            }
+            if (Guest.bStepped)
+            {
+                Guest.bAckPending = Scene.GetCharacterNetState(Entity, Guest.AckState);
             }
         }
     }
@@ -181,6 +307,8 @@ namespace Lumina::NetPrediction
         for (ECS::FEntity Entity : Lost)
         {
             Registry.Remove<FNetCharacterDrive, FNetPredictionClient>(Entity);
+            // Who moves it has changed, which its role follows.
+            (void)Registry.TryGet<ECS::Write<SNetworkComponent>>(Entity);
         }
     }
 
@@ -192,6 +320,8 @@ namespace Lumina::NetPrediction
             return;
         }
         ForgetLostCharacters(Registry);
+        const FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
+        const uint32 Self = State != nullptr ? State->LocalPeerId : 0;
 
         TVector<ECS::FEntity> Characters;
         for (ECS::FEntity Entity : Registry.View<ECS::Read<SCharacterPhysicsComponent>, ECS::Read<SNetworkComponent>>())
@@ -199,12 +329,14 @@ namespace Lumina::NetPrediction
             if (IsCharacter(Registry, Entity))
             {
                 Characters.Add(Entity);
+                if (!Registry.HasAny<FNetCharacterDrive>(Entity)) { (void)Registry.TryGet<ECS::Write<SNetworkComponent>>(Entity); }
             }
         }
 
         for (ECS::FEntity Entity : Characters)
         {
             const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
+            const bool bMine = !bServer && Self != 0 && Net.OwningConnectionId == Self;
             Physics::ECharacterNetDrive Drive;
             if (bServer)
             {
@@ -212,7 +344,7 @@ namespace Lumina::NetPrediction
             }
             else
             {
-                Drive = Net.LocalRole == ENetRole::AutonomousProxy ? Physics::ECharacterNetDrive::Simulated : Physics::ECharacterNetDrive::FollowTransform;
+                Drive = bMine ? Physics::ECharacterNetDrive::Simulated : Physics::ECharacterNetDrive::FollowTransform;
             }
 
             FNetCharacterDrive& Applied = Registry.GetOrEmplace<FNetCharacterDrive>(Entity);
@@ -227,14 +359,11 @@ namespace Lumina::NetPrediction
                 Scene->SetCharacterNetDrive(Entity, Drive);
                 Applied.Drive = (uint8)Drive;
 
-                if (!bServer && Net.LocalRole == ENetRole::AutonomousProxy)
+                if (bMine)
                 {
                     FNetPredictionClient& Prediction = Registry.EmplaceOrReplace<FNetPredictionClient>(Entity);
-                    if (const FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>())
-                    {
-                        Prediction.NextSeq   = State->NextMoveSeq;
-                        Prediction.LastAcked = State->NextMoveSeq - 1;
-                    }
+                    Prediction.NextSeq   = State->NextMoveSeq;
+                    Prediction.LastAcked = State->NextMoveSeq - 1;
                 }
                 else
                 {
@@ -258,61 +387,75 @@ namespace Lumina::NetPrediction
         {
             return;
         }
-        FNetPredictionServer& Prediction = Registry.EmplaceOrReplace<FNetPredictionServer>(Entity);
-        Prediction.OwningConnectionId = OwningConnectionId;
-        Prediction.Budget = 4.0f;
+        Registry.EmplaceOrReplace<FNetPredictionServer>(Entity).OwningConnectionId = OwningConnectionId;
     }
 
-    void OnCharacterStep(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, bool bAfter)
+    namespace
     {
-        FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
-        auto View = Registry.View<ECS::Write<FNetPredictionClient>>();
-        for (ECS::FEntity Entity : View)
+        // Client, turns what its own characters are about to step into moves, and keeps what came of each.
+        void RecordMoves(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, bool bAfter)
         {
-            FNetPredictionClient& Prediction = Registry.Get<ECS::Write<FNetPredictionClient>>(Entity);
-            SCharacterMovementComponent* Movement = Registry.TryGet<ECS::Write<SCharacterMovementComponent>>(Entity);
-            const SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Read<SCharacterControllerComponent>>(Entity);
-            if (Movement == nullptr || Controller == nullptr)
+            FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
+            auto View = Registry.View<ECS::Write<FNetPredictionClient>>();
+            for (ECS::FEntity Entity : View)
             {
-                continue;
-            }
-
-            if (bAfter)
-            {
-                if (!Prediction.Pending.IsEmpty() && !Prediction.Pending.Last().bHasAfter)
+                FNetPredictionClient& Prediction = Registry.Get<ECS::Write<FNetPredictionClient>>(Entity);
+                SCharacterMovementComponent* Movement = Registry.TryGet<ECS::Write<SCharacterMovementComponent>>(Entity);
+                const SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Read<SCharacterControllerComponent>>(Entity);
+                if (Movement == nullptr || Controller == nullptr)
                 {
-                    Prediction.Pending.Last().bHasAfter = Scene.GetCharacterNetState(Entity, Prediction.Pending.Last().After);
+                    continue;
                 }
-                continue;
-            }
 
-            FNetMoveCommand Command;
-            Command.Seq = Prediction.NextSeq++;
-            if (State != nullptr)
-            {
-                State->NextMoveSeq = Math::Max(State->NextMoveSeq, Prediction.NextSeq);
-            }
-            const FVector3 Move = Movement->bHasPendingMoveInput
-                ? Movement->PendingMoveDirection * Movement->PendingMoveThrottle : FVector3(0.0f);
-            Command.MoveX   = QuantizeAxis(Move.x);
-            Command.MoveZ   = QuantizeAxis(Move.z);
-            Command.Yaw     = QuantizeYaw(Movement->PendingLookYaw);
-            Command.Pitch   = (int16)Math::Clamp((int32)Math::Round(Controller->LookInput.y * 100.0f), -32767, 32767);
-            Command.Buttons = Controller->Buttons;
-            Command.bJump   = Movement->bPendingJump;
+                if (bAfter)
+                {
+                    if (!Prediction.Pending.IsEmpty() && !Prediction.Pending.Last().bHasAfter)
+                    {
+                        Prediction.Pending.Last().bHasAfter = Scene.GetCharacterNetState(Entity, Prediction.Pending.Last().After);
+                    }
+                    continue;
+                }
 
-            // This peer steps on what the host will receive, so the two runs agree to the bit.
-            const Physics::FCharacterMoveInput Input = ToInput(Command, Movement->MoveSpeed);
-            Movement->PendingMoveDirection = Input.Direction;
-            Movement->PendingMoveThrottle  = Input.Throttle;
-            Movement->bHasPendingMoveInput = Input.bHasMove;
-            Movement->PendingLookYaw       = Input.LookYaw;
+                FNetMoveCommand Command;
+                Command.Seq = Prediction.NextSeq++;
+                if (State != nullptr)
+                {
+                    State->NextMoveSeq = Math::Max(State->NextMoveSeq, Prediction.NextSeq);
+                }
+                const FVector3 Move = Movement->bHasPendingMoveInput
+                    ? Movement->PendingMoveDirection * Movement->PendingMoveThrottle : FVector3(0.0f);
+                Command.MoveX   = QuantizeAxis(Move.x);
+                Command.MoveZ   = QuantizeAxis(Move.z);
+                Command.Yaw     = QuantizeYaw(Movement->PendingLookYaw);
+                Command.Pitch   = (int16)Math::Clamp((int32)Math::Round(Controller->LookInput.y * 100.0f), -32767, 32767);
+                Command.Buttons = Controller->Buttons;
+                Command.bJump   = Movement->bPendingJump;
+                Command.bCrouch = Movement->bWantsToCrouch;
 
-            if (static_cast<uint32>(Prediction.Pending.Num()) >= MaxPendingMoves)
-            {
-                Prediction.Pending.RemoveAt(0);
+                // This peer steps on what the host will receive, so the two runs agree to the bit.
+                const Physics::FCharacterMoveInput Input = ToInput(Command);
+                Movement->PendingMoveDirection = Input.Direction;
+                Movement->PendingMoveThrottle  = Input.Throttle;
+                Movement->bHasPendingMoveInput = Input.bHasMove;
+                Movement->PendingLookYaw       = Input.LookYaw;
+
+                if (static_cast<uint32>(Prediction.Pending.Num()) >= MaxPendingMoves)
+                {
+                    Prediction.Pending.RemoveAt(0);
+                }
+                Prediction.Pending.Add(FPredictedMove{ Command, Movement->MoveSpeed, Movement->SprintSpeed, {}, false });
             }
-            Prediction.Pending.Add(FPredictedMove{ Command, Movement->MoveSpeed, {}, false });
+        }
+    }
+
+    void OnCharacterStep(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, float FixedDt, bool bAfter)
+    {
+        RecordMoves(Registry, Scene, bAfter);
+        for (ECS::FEntity Entity : Registry.View<ECS::Write<FNetPredictionServer>, ECS::Write<SCharacterControllerComponent>>())
+        {
+            FNetPredictionServer& Guest = Registry.Get<ECS::Write<FNetPredictionServer>>(Entity);
+            SCharacterControllerComponent& Controller = Registry.Get<ECS::Write<SCharacterControllerComponent>>(Entity);
+            bAfter ? CatchGuestUp(Entity, Guest, Controller, Scene, FixedDt) : CommandGuest(Entity, Guest, Controller, Scene, FixedDt);
         }
     }
 
@@ -323,37 +466,14 @@ namespace Lumina::NetPrediction
         Writer << Type;
         Net::WriteNetGuid(Writer, Guid);
         WriteVarUInt(Writer, Count > 0 ? Commands[0].Seq : 0);
-        WriteVarUInt(Writer, Count);
+        Writer.SerializeBits(&Count, MoveCountBits);
 
-        // Held input repeats every step, so each field is only written when it differs from the move before.
-        const FNetMoveCommand* Previous = nullptr;
+        FNetMoveCommand Before;
         for (uint32 Index = 0; Index < Count; ++Index)
         {
-            const FNetMoveCommand& Command = Commands[Index];
-            const bool bSameMove    = Previous && Previous->MoveX == Command.MoveX && Previous->MoveZ == Command.MoveZ;
-            const bool bSameLook    = Previous && Previous->Yaw == Command.Yaw && Previous->Pitch == Command.Pitch;
-            const bool bSameButtons = Previous && Previous->Buttons == Command.Buttons;
-            uint8 Bits = (Command.bJump ? Cmd_Jump : 0) | (bSameMove ? Cmd_SameMove : 0)
-                       | (bSameLook ? Cmd_SameLook : 0) | (bSameButtons ? Cmd_SameButtons : 0);
-            Writer << Bits;
-            if (!bSameMove)
-            {
-                int8 X = Command.MoveX, Z = Command.MoveZ;
-                Writer << X;
-                Writer << Z;
-            }
-            if (!bSameLook)
-            {
-                uint16 Yaw = Command.Yaw;
-                int16 Pitch = Command.Pitch;
-                Writer << Yaw;
-                Writer << Pitch;
-            }
-            if (!bSameButtons)
-            {
-                WriteVarUInt(Writer, Command.Buttons);
-            }
-            Previous = &Command;
+            FNetMoveCommand Move = Commands[Index];
+            SerializeMove(Writer, Move, Before);
+            Before = Move;
         }
     }
 
@@ -364,41 +484,23 @@ namespace Lumina::NetPrediction
         Reader << Type;
         OutGuid = Net::ReadNetGuid(Reader);
         const uint32 FirstSeq = ReadVarUInt(Reader);
-        const uint32 Count    = ReadVarUInt(Reader);
+        uint32 Count = 0;
+        Reader.SerializeBits(&Count, MoveCountBits);
         if (Reader.HasError() || Count > MaxMovesPerUpload)
         {
             return false;
         }
 
         OutCommands.Reset();
-        FNetMoveCommand Command;
-        for (uint32 Index = 0; Index < Count; ++Index)
+        FNetMoveCommand Move;
+        for (uint32 Index = 0; Index < Count && !Reader.HasError(); ++Index)
         {
-            uint8 Bits = 0;
-            Reader << Bits;
-            if (!(Bits & Cmd_SameMove))
-            {
-                Reader << Command.MoveX;
-                Reader << Command.MoveZ;
-            }
-            if (!(Bits & Cmd_SameLook))
-            {
-                Reader << Command.Yaw;
-                Reader << Command.Pitch;
-            }
-            if (!(Bits & Cmd_SameButtons))
-            {
-                Command.Buttons = ReadVarUInt(Reader);
-            }
-            Command.bJump = (Bits & Cmd_Jump) != 0;
-            Command.Seq   = FirstSeq + Index;
-            if (Reader.HasError())
-            {
-                return false;
-            }
-            OutCommands.Add(Command);
+            const FNetMoveCommand Before = Move;
+            SerializeMove(Reader, Move, Before);
+            Move.Seq = FirstSeq + Index;
+            OutCommands.Add(Move);
         }
-        return true;
+        return !Reader.HasError();
     }
 
     void SendCommands(ECS::FRegistry& Registry, FNetWorldState& State, double Now)
@@ -441,7 +543,7 @@ namespace Lumina::NetPrediction
         }
     }
 
-    void ReceiveCommands(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, float FixedDt, uint32 Sender, const uint8* Data, SIZE_T Size)
+    void ReceiveCommands(ECS::FRegistry& Registry, uint32 Sender, const uint8* Data, SIZE_T Size)
     {
         FNetWorldState* State = Registry.Ctx().Find<FNetWorldState>();
         if (State == nullptr)
@@ -462,69 +564,46 @@ namespace Lumina::NetPrediction
             return;
         }
         const SNetworkComponent* Net = Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity);
-        FNetPredictionServer* Prediction = Registry.TryGet<ECS::Write<FNetPredictionServer>>(Entity);
-        SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Write<SCharacterControllerComponent>>(Entity);
-        if (Net == nullptr || Net->OwningConnectionId != Sender || Prediction == nullptr || Controller == nullptr)
+        FNetPredictionServer* Guest = Registry.TryGet<ECS::Write<FNetPredictionServer>>(Entity);
+        if (Net == nullptr || Net->OwningConnectionId != Sender || Guest == nullptr)
         {
             return;
         }
 
+        // Each upload repeats what the host had not confirmed, so only what is newer than the last one joins the line.
         for (const FNetMoveCommand& Command : Commands)
         {
-            if (Command.Seq <= Prediction->LastProcessed)
+            if (Command.Seq > (Guest->Waiting.IsEmpty() ? Guest->LastProcessed : Guest->Waiting.Last().Seq))
             {
-                continue;
+                Guest->Waiting.Add(Command);
             }
-
-            // Moves past the budget wait for the next upload, which carries the newest MaxMovesPerUpload unconfirmed moves.
-            if (Prediction->Budget < 1.0f)
-            {
-                break;
-            }
-            Prediction->Budget -= 1.0f;
-
-            // Moves that slid out of the upload window are gone, so the host resyncs here and its next ack rebaselines the client.
-            if (Command.Seq > Prediction->LastProcessed + 1)
-            {
-                Prediction->SkippedMoves += Command.Seq - Prediction->LastProcessed - 1;
-                LOG_WARN_ONCE("[Net][Predict] Host skipped moves {} to {} that fell out of the upload window", Prediction->LastProcessed + 1, Command.Seq - 1);
-            }
-
-            Controller->LookInput.x = YawDegrees(Command.Yaw);
-            Controller->LookInput.y = PitchDegrees(Command.Pitch);
-            Controller->Buttons     = Command.Buttons;
-
-            Scene.SimulateCharacterStep(Entity, ToInput(Command, 0.0f), FixedDt, false);
-            Prediction->LastProcessed = Command.Seq;
-            Prediction->AckSeq        = Command.Seq;
-            Prediction->bAckPending   = Scene.GetCharacterNetState(Entity, Prediction->AckState);
+        }
+        if (const int32 Excess = Guest->Waiting.Num() - static_cast<int32>(MaxMovesPerUpload); Excess > 0)
+        {
+            Guest->Waiting.RemoveAt(0, Excess);
         }
     }
 
     void TickBudgets(ECS::FRegistry& Registry, float FixedDt, float DeltaTime)
     {
         const float Cap = MaxBudgetSeconds / FixedDt + 4.0f;
-        const float Refill = DeltaTime / FixedDt;
+        const float Refill = DeltaTime * ClockDrift / FixedDt;
         for (ECS::FEntity Entity : Registry.View<ECS::Write<FNetPredictionServer>>())
         {
-            FNetPredictionServer& Prediction = Registry.Get<ECS::Write<FNetPredictionServer>>(Entity);
-
-            // Refill alone matches the client's step rate, so only budget the cap clipped can drain a backlog, and never past real time.
-            const float Grant = Math::Min(Prediction.CatchUp, Refill * CatchUpRate);
-            const float Owed = Prediction.Budget + Refill + Grant;
-            Prediction.Budget  = Math::Min(Owed, Cap);
-            Prediction.CatchUp = Math::Min(Prediction.CatchUp - Grant + Owed - Prediction.Budget, (float)MaxMovesPerUpload);
+            FNetPredictionServer& Guest = Registry.Get<ECS::Write<FNetPredictionServer>>(Entity);
+            Guest.Budget = Math::Min(Guest.Budget + Refill, Cap);
         }
     }
 
-    void WriteMoveAck(TVector<uint8>& Buffer, uint32 Guid, uint32 Seq, const Physics::FCharacterNetState& State)
+    void WriteMoveAck(TVector<uint8>& Buffer, uint32 Guid, uint32 Seq, const Physics::FCharacterNetState& State, uint32 GroundGuid)
     {
         FNetArchive Writer(Buffer);
         uint8 Type = static_cast<uint8>(ENetMessage::MoveAck);
         Writer << Type;
         Net::WriteNetGuid(Writer, Guid);
         WriteVarUInt(Writer, Seq);
-        WriteState(Writer, State);
+        Physics::FCharacterNetState Told = State;
+        SerializeState(Writer, Told, GroundGuid);
     }
 
     void SendAcks(ECS::FRegistry& Registry, FNetWorldState& State, float DeltaTime)
@@ -547,7 +626,7 @@ namespace Lumina::NetPrediction
 
             TVector<uint8>& Buffer = State.ReplicationScratch.Buffer;
             Buffer.Reset();
-            WriteMoveAck(Buffer, Net.NetGUID.Value, Prediction.AckSeq, Prediction.AckState);
+            WriteMoveAck(Buffer, Net.NetGUID.Value, Prediction.LastProcessed, Prediction.AckState, GuidOf(Registry, Prediction.AckState.Ground));
             Net::SendFramed(*State.Transport, FConnectionHandle{ Net.OwningConnectionId }, Buffer.GetData(), static_cast<SIZE_T>(Buffer.Num()), 1, ESendMode::UnreliableSequenced);
         }
     }
@@ -560,7 +639,8 @@ namespace Lumina::NetPrediction
         const uint32 Guid = Net::ReadNetGuid(Reader);
         const uint32 Seq  = ReadVarUInt(Reader);
         Physics::FCharacterNetState Host;
-        ReadState(Reader, Host);
+        uint32 GroundGuid = 0;
+        SerializeState(Reader, Host, GroundGuid);
         if (Reader.HasError())
         {
             return;
@@ -589,50 +669,44 @@ namespace Lumina::NetPrediction
             return;
         }
 
+        // The host's ground may be somewhere else here, so on the same ground only the place on it counts.
         const Physics::FCharacterNetState& Predicted = Prediction->Pending[Index].After;
-        const bool bAgrees = Math::Length(Predicted.Position - Host.Position) <= PositionTolerance
-            && Math::Length(Predicted.Velocity - Host.Velocity) <= VelocityTolerance
+        const bool bCarried = GroundGuid != 0;
+        Host.Ground = bCarried ? State.GuidTable.Find(SNetGUID{ GroundGuid }) : ECS::NullEntity;
+        const bool bKnowsGround   = !bCarried || Host.Ground != ECS::NullEntity;
+        const float PositionError = Math::Length(bCarried ? Predicted.GroundSpot - Host.GroundSpot : Predicted.Position - Host.Position);
+        const float VelocityError = Math::Length(Predicted.Velocity - (bCarried ? Predicted.GroundVelocity : FVector3(0.0f)) - Host.Velocity);
+        const bool bAgrees = GuidOf(Registry, Predicted.Ground) == GroundGuid
+            && PositionError <= PositionTolerance
+            && VelocityError <= VelocityTolerance
             && Predicted.bGrounded == Host.bGrounded
+            && Predicted.bCrouched == Host.bCrouched
             && Predicted.JumpCount == Host.JumpCount
             && Math::Abs(Predicted.TetherLength - Host.TetherLength) <= PositionTolerance
             && Predicted.bVaulting == Host.bVaulting;
 
-        if (!bAgrees)
+        if (!bAgrees && bKnowsGround)
         {
             // Rewind to what the host computed, then replay every move it has not seen yet on top of it.
-            Physics::FCharacterNetState Shown;
-            const bool bShown = Scene.GetCharacterNetState(Entity, Shown);
-            Physics::FCharacterNetState Corrected = Predicted;
-            Corrected.Position  = Host.Position;
-            Corrected.Velocity  = Host.Velocity;
-            Corrected.bGrounded = Host.bGrounded;
-            Corrected.JumpCount = Host.JumpCount;
-            Corrected.TetherLength = Host.TetherLength;
-            Corrected.TetherAnchor = Host.TetherAnchor;
-            Corrected.bVaulting = Host.bVaulting;
-            Corrected.VaultTop = Host.VaultTop;
-            Corrected.VaultTo = Host.VaultTo;
-            Scene.SetCharacterNetState(Entity, Corrected);
-
-            for (int32 Later = Index + 1; Later < Prediction->Pending.Num(); ++Later)
+            Host.Rotation     = Predicted.Rotation;
+            Host.GroundNormal = Predicted.GroundNormal;
+            Scene.EaseCharacter(Entity, [&]
             {
-                FPredictedMove& Move = Prediction->Pending[Later];
-                Scene.SimulateCharacterStep(Entity, ToInput(Move.Command, Move.MoveSpeed), FixedDt, true);
-                Move.bHasAfter = Scene.GetCharacterNetState(Entity, Move.After);
-            }
-
-            Physics::FCharacterNetState Now;
-            if (bShown && Scene.GetCharacterNetState(Entity, Now) && Math::Length(Now.Position - Shown.Position) < EasedCorrection)
-            {
-                Now.Position = Math::Lerp(Shown.Position, Now.Position, EasedShare);
-                Scene.SetCharacterNetState(Entity, Now);
-            }
+                Scene.SetCharacterNetState(Entity, Host);
+                for (int32 Later = Index + 1; Later < Prediction->Pending.Num(); ++Later)
+                {
+                    FPredictedMove& Move = Prediction->Pending[Later];
+                    Physics::FCharacterMoveInput Input = ToInput(Move.Command, Move.MoveSpeed, Move.SprintSpeed);
+                    Input.bGroundHeld = true;
+                    Scene.SimulateCharacterStep(Entity, Input, FixedDt, true);
+                    Move.bHasAfter = Scene.GetCharacterNetState(Entity, Move.After);
+                }
+            });
 
             if (++Prediction->Corrections <= 5 || (Prediction->Corrections % 100) == 0)
             {
                 LOG_DISPLAY("[Net][Predict] Correction {} on move {}, off by {:.3f} m, velocity {:.3f} m/s, grounded {}/{}, jumps {}/{}",
-                    Prediction->Corrections, Seq, Math::Length(Predicted.Position - Host.Position),
-                    Math::Length(Predicted.Velocity - Host.Velocity), Predicted.bGrounded, Host.bGrounded,
+                    Prediction->Corrections, Seq, PositionError, VelocityError, Predicted.bGrounded, Host.bGrounded,
                     Predicted.JumpCount, Host.JumpCount);
             }
         }

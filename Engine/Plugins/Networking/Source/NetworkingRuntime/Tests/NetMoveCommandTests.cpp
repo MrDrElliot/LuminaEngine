@@ -58,7 +58,7 @@ namespace
 
 TEST(NetMoveCommands, ARunOfHeldAndChangingInputRoundTrips)
 {
-    const TVector<FNetMoveCommand> Sent =
+    TVector<FNetMoveCommand> Sent =
     {
         MakeCommand(FirstSeq + 0, 10, -20, 100, 5, 0x1, false),
         MakeCommand(FirstSeq + 1, 10, -20, 100, 5, 0x1, true),
@@ -68,6 +68,7 @@ TEST(NetMoveCommands, ARunOfHeldAndChangingInputRoundTrips)
         MakeCommand(FirstSeq + 5, 0, 0, 0, 32767, 0, false),
         MakeCommand(FirstSeq + 6, 0, 0, 0, 32767, 0, false),
     };
+    Sent[2].bCrouch = Sent[3].bCrouch = true;
     const TVector<uint8> Buffer = Encode(Sent);
 
     uint32 ReadGuid = 0;
@@ -84,7 +85,13 @@ TEST(NetMoveCommands, ARunOfHeldAndChangingInputRoundTrips)
         EXPECT_EQ(Received[Index].Pitch, Sent[Index].Pitch) << Index;
         EXPECT_EQ(Received[Index].Buttons, Sent[Index].Buttons) << Index;
         EXPECT_EQ(Received[Index].bJump, Sent[Index].bJump) << Index;
+        EXPECT_EQ(Received[Index].bCrouch, Sent[Index].bCrouch) << Index;
     }
+}
+
+TEST(NetMoveCommands, AMoveThatRepeatsTheLastIsOneBit)
+{
+    EXPECT_EQ(Encode(HeldInput(17)).Num(), Encode(HeldInput(1)).Num() + 2);
 }
 
 TEST(NetMoveCommands, HeldInputEncodesSmallerThanChangingInput)

@@ -53,7 +53,7 @@ namespace Lumina
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 17;
+        inline constexpr uint32 WireFormat = 18;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);

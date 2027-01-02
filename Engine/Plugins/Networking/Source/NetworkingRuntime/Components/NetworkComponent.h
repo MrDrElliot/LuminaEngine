@@ -47,6 +47,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Networking")
         bool bReplicatesMovement = true;
 
+        /** Its owner says where it is and the host believes it, so a cheater could put it anywhere. A character is moved by its owner's input without this. */
+        PROPERTY(Editable, Sync, Category = "Networking")
+        bool bOwnerMoves = false;
+
         // Destroyed when its owning connection leaves, rather than handed back to the host.
         PROPERTY(Editable, Category = "Networking")
         bool bDestroyWithOwner = false;

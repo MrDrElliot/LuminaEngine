@@ -432,7 +432,7 @@ namespace Lumina
             {
                 const bool bFollows    = Net.bReplicates && Net.bNetLoadOnClient && StreamsMovement(Registry, Entity, Net) && Registry.HasAll<STransformComponent>(Entity);
                 const bool bMovedByHost = Net.LocalRole == ENetRole::Authority
-                    && (Net.OwningConnectionId == 0 || NetPrediction::IsPredictedCharacter(Registry, Entity));
+                    && (Net.OwningConnectionId == 0 || !Net.bOwnerMoves || NetPrediction::IsPredictedCharacter(Registry, Entity));
                 if (!bFollows || bMovedByHost || Net.LocalRole == ENetRole::AutonomousProxy)
                 {
                     Dropped.Add(Entity);
@@ -564,7 +564,7 @@ namespace Lumina
             {
                 const ECS::FEntity Entity = State.GuidTable.Find(SNetGUID{ Guid });
                 const SNetworkComponent* Net = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SNetworkComponent>>(Entity) : nullptr;
-                if (Net != nullptr && Net->OwningConnectionId == Sender && StreamsMovement(Registry, Entity, *Net)
+                if (Net != nullptr && Net->OwningConnectionId == Sender && Net->bOwnerMoves && StreamsMovement(Registry, Entity, *Net)
                     && !NetPrediction::IsPredictedCharacter(Registry, Entity) && Registry.HasAll<STransformComponent>(Entity))
                 {
                     Pose.Pitch.Reset();

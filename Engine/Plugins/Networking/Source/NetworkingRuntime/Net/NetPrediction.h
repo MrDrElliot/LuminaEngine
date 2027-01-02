@@ -19,12 +19,14 @@ namespace Lumina
         int16  Pitch   = 0;     // hundredths of a degree
         uint32 Buttons = 0;
         bool   bJump   = false;
+        bool   bCrouch = false;
     };
 
     struct FPredictedMove
     {
         FNetMoveCommand               Command;
         float                         MoveSpeed = 0.0f;
+        float                         SprintSpeed = 0.0f;
         Physics::FCharacterNetState   After;
         bool                          bHasAfter = false;
     };
@@ -40,17 +42,24 @@ namespace Lumina
         uint32                  Corrections = 0;
     };
 
-    // Host, on a character a client owns. Budget caps how many steps a client may claim per second of real time.
+    // Host, on a character a client owns. Its moves are stepped one per fixed step as they were made, however unevenly they arrive.
     struct FNetPredictionServer
     {
         uint32                        OwningConnectionId = 0;
         uint32                        LastProcessed = 0;
         uint32                        SkippedMoves  = 0;
-        float                         Budget        = 0.0f;
-        float                         CatchUp       = 0.0f;     // budget the cap clipped, granted back a little per tick
+        TVector<FNetMoveCommand>      Waiting;
+        FNetMoveCommand               Last;
+        // Steps of real time not stepped yet, all that moves arriving late may be caught up with.
+        float                         Budget        = 4.0f;
+        float                         SilentSeconds = 0.0f;
+        // The fewest moves that waited at any step of the current window, and how many of those are to be worked off.
+        int32                         Fewest        = TNumericLimits<int32>::Max();
+        int32                         Surplus       = 0;
+        float                         WindowSeconds = 0.0f;
         Physics::FCharacterNetState   AckState;
-        uint32                        AckSeq        = 0;
         float                         TimeSinceAck  = 0.0f;
+        bool                          bStepped      = false;
         bool                          bAckPending   = false;
     };
 
@@ -91,14 +100,15 @@ namespace Lumina
 
         NETWORKINGRUNTIME_API float FixedStepOf(CWorld* World);
 
-        // Physics calls this around every fixed character step. The client records its own moves here.
-        NETWORKINGRUNTIME_API void OnCharacterStep(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, bool bAfter);
+        // Physics calls this around every fixed character step, where a client records its own moves and a host steps those of its clients.
+        NETWORKINGRUNTIME_API void OnCharacterStep(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, float FixedDt, bool bAfter);
 
         NETWORKINGRUNTIME_API void SendCommands(ECS::FRegistry& Registry, FNetWorldState& State, double Now);
-        NETWORKINGRUNTIME_API void ReceiveCommands(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, float FixedDt, uint32 Sender, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ReceiveCommands(ECS::FRegistry& Registry, uint32 Sender, const uint8* Data, SIZE_T Size);
 
         NETWORKINGRUNTIME_API void TickBudgets(ECS::FRegistry& Registry, float FixedDt, float DeltaTime);
-        NETWORKINGRUNTIME_API void WriteMoveAck(TVector<uint8>& Buffer, uint32 Guid, uint32 Seq, const Physics::FCharacterNetState& State);
+        // GroundGuid names State.Ground on the wire, and 0 tells where the character is in the world instead.
+        NETWORKINGRUNTIME_API void WriteMoveAck(TVector<uint8>& Buffer, uint32 Guid, uint32 Seq, const Physics::FCharacterNetState& State, uint32 GroundGuid = 0);
         NETWORKINGRUNTIME_API void SendAcks(ECS::FRegistry& Registry, FNetWorldState& State, float DeltaTime);
         NETWORKINGRUNTIME_API void ReceiveAck(ECS::FRegistry& Registry, FNetWorldState& State, Physics::IPhysicsScene& Scene, float FixedDt, const uint8* Data, SIZE_T Size);
     }

@@ -179,6 +179,8 @@ namespace Lumina
 
         // Host, closes a client's connection and tells it why.
         void RefuseClient(FNetWorldState& State, uint32 Connection, ENetLeaveReason Reason);
+        // False once a client sends more than CNetworkSettings::MaxBytesFromClient lets it, and it is kicked.
+        NETWORKINGRUNTIME_API bool MaySend(FNetWorldState& State, uint32 Connection, SIZE_T Bytes, double Now);
         void SendTransfer(FNetWorldState& State, uint32 Connection, FStringView Address);
 
         // Host, drops connections that never finished joining.

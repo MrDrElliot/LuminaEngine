@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Components/NetworkComponent.h"
+#include "Config/NetworkSettings.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Serialization/NetArchive.h"
 #include "Net/NetReplication.h"
@@ -113,6 +114,37 @@ TEST(NetJoin, AClientReadyForAMapTheHostHasLeftWaitsForTheNextOne)
 
     Host.ReceiveReady(Host.State.Schema, Host.State.MapSerial);
     EXPECT_TRUE(Host.HasJoined());
+}
+
+TEST(NetJoin, OnlyAClientThatKeepsSendingTooMuchIsKicked)
+{
+    FJoinHost Host;
+    Host.ReceiveReady(Host.State.Schema, Host.State.MapSerial);
+    const int32  Allowed    = GetDefault<CNetworkSettings>()->MaxBytesFromClient;
+    const SIZE_T PerMessage = 1024;
+    const int32  PerSecond  = Allowed / static_cast<int32>(PerMessage);
+
+    double Now = 100.0;
+    for (int32 Second = 0; Second < 60; ++Second, Now += 1.0)
+    {
+        for (int32 Index = 0; Index < PerSecond; ++Index)
+        {
+            ASSERT_TRUE(NetworkSystemInternal::MaySend(Host.State, kClient, PerMessage, Now)) << "within what it may send";
+        }
+    }
+
+    bool bServed = true;
+    for (int32 Second = 0; Second < 15 && bServed; ++Second, Now += 1.0)
+    {
+        for (int32 Index = 0; Index < PerSecond * 2 && bServed; ++Index)
+        {
+            bServed = NetworkSystemInternal::MaySend(Host.State, kClient, PerMessage, Now);
+        }
+    }
+    EXPECT_FALSE(bServed);
+    ASSERT_EQ(Host.Transport->CloseReasons.Num(), 1);
+    EXPECT_EQ(Host.Transport->CloseReasons[0], static_cast<uint32>(ENetLeaveReason::Kicked));
+    EXPECT_FALSE(Host.State.ClientViews[kClient].bJoined);
 }
 
 TEST(NetRpc, ACallOnAnEntityWithoutAnIdGoesOutOnceItHasOne)

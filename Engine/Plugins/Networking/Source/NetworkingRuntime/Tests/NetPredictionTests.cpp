@@ -1,9 +1,7 @@
 #include <gtest/gtest.h>
 #include "World/ECS/Registry.h"
 
-#include "Core/Object/ObjectCore.h"
 #include "Net/NetPrediction.h"
-#include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
 #include "FakeCharacterScene.h"
 #include "RecordingTransport.h"
@@ -24,7 +22,6 @@ namespace
         NetPrediction::RefreshServerPrediction(Registry, Entity, OwnerA);
         FNetPredictionServer& Prediction = Registry.Get<ECS::Write<FNetPredictionServer>>(Entity);
         Prediction.LastProcessed = LongSessionSeq;
-        Prediction.AckSeq = LongSessionSeq;
         Prediction.bAckPending = true;
         return Prediction;
     }
@@ -44,7 +41,6 @@ TEST(NetPrediction, ANewOwnerRestartsTheHostsMoveSequence)
     EXPECT_EQ(Prediction.LastProcessed, 0u);
     EXPECT_GT(FirstSeqFromB, Prediction.LastProcessed);
     EXPECT_FALSE(Prediction.bAckPending);
-    EXPECT_EQ(Prediction.AckSeq, 0u);
 }
 
 TEST(NetPrediction, AnUnchangedOwnerKeepsTheHostsMoveSequence)
@@ -57,7 +53,6 @@ TEST(NetPrediction, AnUnchangedOwnerKeepsTheHostsMoveSequence)
 
     const FNetPredictionServer& Prediction = Registry.Get<ECS::Read<FNetPredictionServer>>(Entity);
     EXPECT_EQ(Prediction.LastProcessed, LongSessionSeq);
-    EXPECT_EQ(Prediction.AckSeq, LongSessionSeq);
     EXPECT_TRUE(Prediction.bAckPending);
 }
 
@@ -104,10 +99,10 @@ TEST(NetPrediction, ACharacterStepRecordsOnePendingMoveWithItsResult)
     Movement.MoveSpeed            = 6.0f;
 
     FFakeCharacterScene Scene;
-    NetPrediction::OnCharacterStep(Registry, Scene, false);
+    NetPrediction::OnCharacterStep(Registry, Scene, 1.0f / 60.0f, false);
     Scene.SimulateCharacterStep(Entity, Physics::FCharacterMoveInput{ .Direction = Movement.PendingMoveDirection,
         .Throttle = Movement.PendingMoveThrottle, .MoveSpeed = Movement.MoveSpeed }, 1.0f / 60.0f, false);
-    NetPrediction::OnCharacterStep(Registry, Scene, true);
+    NetPrediction::OnCharacterStep(Registry, Scene, 1.0f / 60.0f, true);
 
     const FNetPredictionClient& Prediction = Registry.Get<ECS::Read<FNetPredictionClient>>(Entity);
     ASSERT_EQ(Prediction.Pending.Num(), 1);
@@ -119,95 +114,6 @@ TEST(NetPrediction, ACharacterStepRecordsOnePendingMoveWithItsResult)
     EXPECT_GT(Stepped.Position.x, 0.0f);
     EXPECT_EQ(Move.After.Position, Stepped.Position);
     EXPECT_EQ(Move.After.Velocity, Stepped.Velocity);
-}
-
-TEST(NetPrediction, ABacklogDeeperThanOneUploadResyncsTheHostAndRebaselinesTheClient)
-{
-    RegisterPendingTypes();
-    constexpr uint32 Guid = NetGUID_DynamicStart + 1;
-    constexpr float FixedDt = 1.0f / 60.0f;
-
-    ECS::FRegistry Registry;
-    FNetWorldState& State = Registry.Ctx().Emplace<FNetWorldState>();
-    TUniquePtr<FRecordingTransport> Recorder = MakeUnique<FRecordingTransport>();
-    FRecordingTransport* Transport = Recorder.Get();
-    State.Transport = Move(Recorder);
-
-    const ECS::FEntity Entity = Registry.Create();
-    State.GuidTable.Register(SNetGUID{ Guid }, Entity);
-    SNetworkComponent& Net = Registry.Emplace<SNetworkComponent>(Entity);
-    Net.NetGUID.Value = Guid;
-    Net.OwningConnectionId = OwnerA;
-    Registry.Emplace<SCharacterControllerComponent>(Entity);
-    Registry.Emplace<FNetPredictionClient>(Entity);
-    NetPrediction::RefreshServerPrediction(Registry, Entity, OwnerA);
-    SCharacterMovementComponent& Movement = Registry.Emplace<SCharacterMovementComponent>(Entity);
-    Movement.bHasPendingMoveInput = true;
-    Movement.PendingMoveDirection = FVector3(1.0f, 0.0f, 0.0f);
-    Movement.PendingMoveThrottle  = 1.0f;
-    Movement.MoveSpeed            = FFakeCharacterScene::DefaultMoveSpeed;
-
-    FFakeCharacterScene ClientScene;
-    FFakeCharacterScene HostScene;
-    auto ClientStep = [&]
-    {
-        NetPrediction::OnCharacterStep(Registry, ClientScene, false);
-        ClientScene.SimulateCharacterStep(Entity, Physics::FCharacterMoveInput{ .Direction = Movement.PendingMoveDirection,
-            .Throttle = Movement.PendingMoveThrottle, .MoveSpeed = Movement.MoveSpeed }, FixedDt, false);
-        NetPrediction::OnCharacterStep(Registry, ClientScene, true);
-    };
-    auto Deliver = [&]
-    {
-        for (const TVector<uint8>& Packet : Transport->Sent)
-        {
-            Net::ForEachFramedMessage(Packet.GetData(), (SIZE_T)Packet.Num(), [&](const uint8* Msg, SIZE_T Size)
-            {
-                if (Msg[0] == static_cast<uint8>(ENetMessage::MoveCommands))
-                {
-                    NetPrediction::ReceiveCommands(Registry, HostScene, FixedDt, OwnerA, Msg, Size);
-                }
-                else if (Msg[0] == static_cast<uint8>(ENetMessage::MoveAck))
-                {
-                    NetPrediction::ReceiveAck(Registry, State, ClientScene, FixedDt, Msg, Size);
-                }
-            });
-        }
-        Transport->Sent.Reset();
-    };
-    double Now = 0.0;
-    auto NetworkFrame = [&]
-    {
-        Now += FixedDt;
-        NetPrediction::SendCommands(Registry, State, Now);
-        NetPrediction::TickBudgets(Registry, FixedDt, FixedDt);
-        Deliver();
-        NetPrediction::SendAcks(Registry, State, FixedDt);
-        Deliver();
-    };
-
-    constexpr uint32 StalledMoves = NetPrediction::MaxMovesPerUpload * 2 + 6;
-    for (uint32 Step = 0; Step < StalledMoves; ++Step)
-    {
-        ClientStep();
-    }
-    for (uint32 Frame = 0; Frame < 30; ++Frame)
-    {
-        ClientStep();
-        NetworkFrame();
-    }
-    for (uint32 Frame = 0; Frame < 60; ++Frame)
-    {
-        NetworkFrame();
-    }
-
-    const FNetPredictionClient& Client = Registry.Get<ECS::Read<FNetPredictionClient>>(Entity);
-    const FNetPredictionServer& Host = Registry.Get<ECS::Read<FNetPredictionServer>>(Entity);
-    EXPECT_GE(Host.SkippedMoves, StalledMoves - NetPrediction::MaxMovesPerUpload);
-    EXPECT_EQ(Host.LastProcessed, Client.NextSeq - 1);
-    EXPECT_TRUE(Client.Pending.IsEmpty());
-    EXPECT_GT(Client.Corrections, 0u);
-    EXPECT_NEAR(ClientScene.States[Entity].Position.x, HostScene.States[Entity].Position.x, 0.02f);
-    EXPECT_NEAR(ClientScene.States[Entity].Velocity.x, HostScene.States[Entity].Velocity.x, 0.1f);
 }
 
 TEST(NetPrediction, MovesAreUploadedOncePerStepHoweverManyFramesPass)

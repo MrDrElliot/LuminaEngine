@@ -214,6 +214,7 @@ TEST(NetTransformRecord, ThePlayerStandingUpAgainDropsTheSeatItStreamed)
     Net.NetGUID            = SNetGUID{ Guid };
     Net.LocalRole          = ENetRole::Authority;
     Net.OwningConnectionId = 2;
+    Net.bOwnerMoves        = true;
     Registry.Emplace<SCharacterControllerComponent>(Rider);
     Registry.Emplace<FNetInterpolation>(Rider);
 
@@ -235,6 +236,7 @@ TEST(NetTransformRecord, TheHostTakingAnEntityBackDropsItsOldOwnersPoses)
     Net.NetGUID            = SNetGUID{ Guid };
     Net.LocalRole          = ENetRole::Authority;
     Net.OwningConnectionId = 2;
+    Net.bOwnerMoves        = true;
     Registry.Emplace<FNetInterpolation>(Crate);
 
     DropFollowedPoses(Registry);

@@ -463,7 +463,6 @@ namespace Lumina
             Changed.OwningConnectionId = ConnectionId;
 
             Net.OwningConnectionId = ConnectionId;
-            Net.RemoteRole = ConnectionId != 0 ? ENetRole::AutonomousProxy : ENetRole::SimulatedProxy;
             NetworkSystemInternal::NoteOwnerChange(Registry, *State, Entity);
             ECS::SendEventIfRead(State->Events, Changed);
         }

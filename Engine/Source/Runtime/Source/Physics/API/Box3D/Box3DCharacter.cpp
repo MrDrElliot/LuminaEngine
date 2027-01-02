@@ -32,6 +32,9 @@ namespace Lumina::Physics
         // Below this the character is treated as at rest, so slope drift is cut instead of decayed toward zero.
         constexpr float kRestSpeedSq = 0.01f * 0.01f;
 
+        // A correction any farther than this is a teleport and is drawn as one.
+        constexpr float kFarthestSlide = 1.0f;
+
         // A rope tied or shortened past taut takes up the rest at this many meters per second, never in one yank.
         constexpr float kTetherTakesUp = 3.0f;
 
@@ -333,18 +336,60 @@ namespace Lumina::Physics
         }
 
         // Entity 0 on body handle 0 packs to a null pointer, so a null test would lose the first entity's ground.
+        FVector3 MeasureGroundVelocity(const FPhysicsCharacterHandle& Character, b3Pos Point)
+        {
+            const bool bMoves = !Character.bGroundHeld && B3_IS_NON_NULL(Character.MovingGround) && b3Body_IsValid(Character.MovingGround);
+            return bMoves ? Box3DUtils::FromB3Vec3(b3Body_GetWorldPointVelocity(Character.MovingGround, Point)) : FVector3(0.0f);
+        }
+
+        b3Vec3 FeetBelow(const FPhysicsCharacterHandle& Character)
+        {
+            const b3Capsule Mover = Character.MakeMoverCapsule();
+            return b3Vec3{ 0.0f, Math::Min(Mover.center1.y, Mover.center2.y) - Mover.radius, 0.0f };
+        }
+
+        void KeepGroundSpot(FPhysicsCharacterHandle& Character)
+        {
+            if (B3_IS_NON_NULL(Character.MovingGround) && b3Body_IsValid(Character.MovingGround))
+            {
+                const b3Pos Feet = b3Add(Box3DUtils::ToB3Vec3(Character.Position), FeetBelow(Character));
+                Character.GroundSpot = Box3DUtils::FromB3Vec3(b3Body_GetLocalPoint(Character.MovingGround, Feet));
+            }
+        }
+
+        // The ground has moved by the time a character steps, so this is the speed that puts its feet back on their spot.
+        FVector3 RideGround(const FPhysicsCharacterHandle& Character, float FixedDt)
+        {
+            constexpr float kFarthestRide = 2.0f;
+            if (B3_IS_NULL(Character.MovingGround) || !b3Body_IsValid(Character.MovingGround))
+            {
+                return FVector3(0.0f);
+            }
+            const b3Pos Spot   = b3Body_GetWorldPoint(Character.MovingGround, Box3DUtils::ToB3Vec3(Character.GroundSpot));
+            const b3Vec3 Moved = b3Sub(b3SubPos(Spot, Box3DUtils::ToB3Vec3(Character.Position)), FeetBelow(Character));
+            return b3LengthSquared(Moved) < kFarthestRide * kFarthestRide ? Box3DUtils::FromB3Vec3(Moved) / FixedDt : FVector3(0.0f);
+        }
+
         void StandOn(FPhysicsCharacterHandle& Character, b3ShapeId Shape, b3Pos Point, b3Vec3 Normal)
         {
             const b3BodyId GroundBody = b3Shape_GetBody(Shape);
+            const bool bCanMove = b3Body_IsValid(GroundBody) && b3Body_GetType(GroundBody) != b3_staticBody;
             Character.GroundNormal   = Box3DUtils::FromB3Vec3(Normal);
             Character.GroundEntity   = EntityOfBody(GroundBody);
-            Character.GroundVelocity = b3Body_IsValid(GroundBody) ? Box3DUtils::FromB3Vec3(b3Body_GetWorldPointVelocity(GroundBody, Point)) : FVector3(0.0f);
+
+            // The ground ridden through this step keeps the speed it was ridden at, which is part of the character's own.
+            if (!bCanMove || !B3_ID_EQUALS(GroundBody, Character.MovingGround))
+            {
+                Character.MovingGround   = bCanMove ? GroundBody : b3_nullBodyId;
+                Character.GroundVelocity = MeasureGroundVelocity(Character, Point);
+            }
         }
 
         void LeaveGround(FPhysicsCharacterHandle& Character)
         {
             Character.GroundNormal   = FVector3(0.0f, 1.0f, 0.0f);
             Character.GroundEntity   = ECS::NullEntity;
+            Character.MovingGround   = b3_nullBodyId;
             Character.GroundVelocity = FVector3(0.0f);
         }
 
@@ -683,6 +728,26 @@ namespace Lumina::Physics
         }
 
         // A resting character runs none of the world queries below, so everything that could move it wakes it here.
+        void TakeMoveInput(SCharacterMovementComponent& Movement, const FCharacterMoveInput& Input)
+        {
+            Movement.PendingMoveDirection = Input.Direction;
+            Movement.PendingMoveThrottle  = Input.Throttle;
+            Movement.bHasPendingMoveInput = Input.bHasMove;
+            Movement.PendingLookYaw       = Input.LookYaw;
+            Movement.PendingButtons       = Input.Buttons;
+            Movement.bPendingJump         = Movement.bPendingJump || Input.bJump;
+            Movement.bWantsToCrouch       = Input.bCrouch;
+        }
+
+        void FadeSlide(FPhysicsCharacterHandle& Character, float FixedDt)
+        {
+            constexpr float kFadePerSecond = 12.0f;
+            constexpr float kUnseen        = 0.001f;
+            Character.LastSlide = Character.Slide;
+            Character.Slide    *= Math::Max(1.0f - kFadePerSecond * FixedDt, 0.0f);
+            if (Math::LengthSquared(Character.Slide) < kUnseen * kUnseen) { Character.Slide = FVector3(0.0f); }
+        }
+
         bool ShouldWakeResting(const FPhysicsCharacterHandle& Character, const SCharacterMovementComponent& Movement)
         {
             if (Movement.bHasPendingMoveInput || Movement.bPendingJump || Movement.bPendingLaunch || Movement.bPendingTeleport || Movement.TetherLength > 0.0f)
@@ -809,7 +874,7 @@ namespace Lumina::Physics
         PendingCharacterUpdates.Reset();
     }
 
-    void FBox3DPhysicsScene::UpdateCrouch(ECS::FEntity Entity, SCharacterPhysicsComponent& Physics, SCharacterMovementComponent& Movement)
+    void FBox3DPhysicsScene::UpdateCrouch(ECS::FEntity Entity, SCharacterPhysicsComponent& Physics, SCharacterMovementComponent& Movement, bool bReplay)
     {
         const bool bWantsCrouched = Movement.bWantsToCrouch && Movement.bCanCrouch;
         if (bWantsCrouched == Movement.bIsCrouched)
@@ -829,9 +894,12 @@ namespace Lumina::Physics
         ApplyCharacterShape(Character, Physics, &Movement);
         Character.bResting = false;
 
-        SCharacterCrouchEvent& Event = CrouchEvents.EmplaceGetRef();
-        Event.Entity    = Entity;
-        Event.bCrouched = bWantsCrouched;
+        if (!bReplay)
+        {
+            SCharacterCrouchEvent& Event = CrouchEvents.EmplaceGetRef();
+            Event.Entity    = Entity;
+            Event.bCrouched = bWantsCrouched;
+        }
     }
 
     void FBox3DPhysicsScene::OnCharacterComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -1389,8 +1457,17 @@ namespace Lumina::Physics
             }
             SetProxyEnabled(Character, true);
         }
-        if (Character.NetDrive == (uint8)ECharacterNetDrive::Commands)
+        const bool bCommands = Character.NetDrive == (uint8)ECharacterNetDrive::Commands;
+        if (bCommands && Character.CommandedStep != CharacterStepCounter)
         {
+            if (!bMayWriteBox3D)
+            {
+                return ECharacterPrep::Serial;
+            }
+            Physics.LastBodyPosition = Character.Position;
+            Physics.LastBodyRotation = Character.Rotation;
+            Character.Position += RideGround(Character, FixedDt) * FixedDt;
+            PlaceProxy(Character);
             return ECharacterPrep::Hold;
         }
         if (Character.NetDrive == (uint8)ECharacterNetDrive::FollowTransform)
@@ -1408,7 +1485,7 @@ namespace Lumina::Physics
 
         // Past the LOD distance a character keeps no proxy and moves every few steps, unless something it could touch is near.
         bool bNear = true;
-        if (CharacterLODRangeSq > 0.0f)
+        if (CharacterLODRangeSq > 0.0f && !bCommands)
         {
             bNear = Character.NearBodyStep != 0 && CharacterStepCounter - Character.NearBodyStep <= kNearBodyHoldSteps;
             for (int32 i = 0; i < CharacterRelevancePoints.Num() && !bNear; ++i)
@@ -1638,6 +1715,8 @@ namespace Lumina::Physics
         {
             LeaveGround(Character);
         }
+        Character.GroundVelocity = MeasureGroundVelocity(Character, Position);
+        KeepGroundSpot(Character);
         Movement.bGrounded    = Character.bGrounded;
         Movement.GroundNormal = Character.GroundNormal;
         Movement.GroundEntity = Character.GroundEntity;
@@ -1673,6 +1752,10 @@ namespace Lumina::Physics
         Out.GroundVelocity = Character.GroundVelocity;
         Out.JumpCount      = Movement->JumpCount;
         Out.bGrounded      = Character.bGrounded;
+        Out.bCrouched      = Movement->bIsCrouched;
+        const bool bOnMovingGround = B3_IS_NON_NULL(Character.MovingGround) && b3Body_IsValid(Character.MovingGround);
+        Out.Ground         = bOnMovingGround ? Character.GroundEntity : ECS::NullEntity;
+        Out.GroundSpot     = bOnMovingGround ? Character.GroundSpot : FVector3(0.0f);
         Out.TetherLength   = Movement->TetherLength;
         Out.TetherAnchor   = Movement->TetherAnchor;
         Out.bVaulting      = Movement->bVaulting;
@@ -1691,15 +1774,25 @@ namespace Lumina::Physics
             return false;
         }
         FPhysicsCharacterHandle& Character = *Physics->Character;
-        Character.Position       = State.Position;
+        const b3BodyId Ground      = State.Ground != ECS::NullEntity ? ResolveBody(FindEntityBody(State.Ground)) : b3_nullBodyId;
+        const bool bOnMovingGround = B3_IS_NON_NULL(Ground) && b3Body_IsValid(Ground);
         Character.Rotation       = State.Rotation;
-        Character.Velocity       = State.Velocity;
         Character.GroundNormal   = State.GroundNormal;
-        Character.GroundVelocity = State.GroundVelocity;
+        Character.MovingGround   = bOnMovingGround ? Ground : b3_nullBodyId;
+        Character.GroundSpot     = State.GroundSpot;
         Character.bGrounded      = State.bGrounded;
         Character.bAwaitingGround = false;
         Character.bResting        = false;
-        Movement->Velocity     = State.Velocity;
+        if (Movement->bIsCrouched != State.bCrouched)
+        {
+            Movement->bIsCrouched = State.bCrouched;
+            ApplyCharacterShape(Character, *Physics, Movement);
+        }
+        const b3Pos Feet = bOnMovingGround ? b3Body_GetWorldPoint(Ground, Box3DUtils::ToB3Vec3(State.GroundSpot)) : b3Pos{};
+        Character.Position       = bOnMovingGround ? Box3DUtils::FromB3Vec3(b3Sub(Feet, FeetBelow(Character))) : State.Position;
+        Character.GroundVelocity = bOnMovingGround ? MeasureGroundVelocity(Character, Feet) : FVector3(0.0f);
+        Character.Velocity       = State.Velocity - State.GroundVelocity + Character.GroundVelocity;
+        Movement->Velocity     = Character.Velocity;
         Movement->JumpCount    = State.JumpCount;
         Movement->bGrounded    = State.bGrounded;
         Movement->GroundNormal = State.GroundNormal;
@@ -1708,9 +1801,38 @@ namespace Lumina::Physics
         Movement->bVaulting    = State.bVaulting;
         Movement->VaultTop     = State.VaultTop;
         Movement->VaultTo      = State.VaultTo;
-        Physics->LastBodyPosition = State.Position;
+        Physics->LastBodyPosition = Character.Position;
         Physics->LastBodyRotation = State.Rotation;
         return true;
+    }
+
+    void FBox3DPhysicsScene::CommandCharacter(ECS::FEntity Entity, const FCharacterMoveInput& Input)
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        SCharacterPhysicsComponent* Physics = Registry.TryGet<SCharacterPhysicsComponent>(Entity);
+        SCharacterMovementComponent* Movement = Registry.TryGet<SCharacterMovementComponent>(Entity);
+        if (Physics != nullptr && Physics->Character && Movement != nullptr)
+        {
+            TakeMoveInput(*Movement, Input);
+            Physics->Character->CommandedStep = CharacterStepCounter + 1;
+        }
+    }
+
+    void FBox3DPhysicsScene::EaseCharacter(ECS::FEntity Entity, TFunctionRef<void()> Change)
+    {
+        SCharacterPhysicsComponent* Physics = World->GetEntityRegistry().TryGet<SCharacterPhysicsComponent>(Entity);
+        if (Physics == nullptr || !Physics->Character)
+        {
+            Change();
+            return;
+        }
+        FPhysicsCharacterHandle& Character = *Physics->Character;
+        const FVector3 Seen     = Character.Position + Character.Slide;
+        const FVector3 LastSeen = Physics->LastBodyPosition + Character.LastSlide;
+        Change();
+        const bool bSlides  = Math::Distance(Seen, Character.Position) < kFarthestSlide;
+        Character.Slide     = bSlides ? Seen - Character.Position : FVector3(0.0f);
+        Character.LastSlide = bSlides ? LastSeen - Physics->LastBodyPosition : FVector3(0.0f);
     }
 
     bool FBox3DPhysicsScene::SimulateCharacterStep(ECS::FEntity Entity, const FCharacterMoveInput& Input, float FixedDt, bool bReplay)
@@ -1723,20 +1845,24 @@ namespace Lumina::Physics
             return false;
         }
 
-        Movement->PendingMoveDirection = Input.Direction;
-        Movement->PendingMoveThrottle  = Input.Throttle;
-        Movement->bHasPendingMoveInput = Input.bHasMove;
-        Movement->PendingLookYaw       = Input.LookYaw;
-        Movement->PendingButtons       = Input.Buttons;
-        Movement->bPendingJump         = Movement->bPendingJump || Input.bJump;
+        TakeMoveInput(*Movement, Input);
 
-        const float AuthoredSpeed = Movement->MoveSpeed;
+        const float AuthoredSpeed  = Movement->MoveSpeed;
+        const float AuthoredSprint = Movement->SprintSpeed;
         if (Input.MoveSpeed > 0.0f)
         {
             Movement->MoveSpeed = Input.MoveSpeed;
         }
+        if (Input.SprintSpeed > 0.0f)
+        {
+            Movement->SprintSpeed = Input.SprintSpeed;
+        }
 
-        Physics->Character->bResting = false;
+        FPhysicsCharacterHandle& Character = *Physics->Character;
+        const FVector3 StepStart         = Physics->LastBodyPosition;
+        const FQuat    StepStartRotation = Physics->LastBodyRotation;
+        Character.bResting = false;
+        UpdateCrouch(Entity, *Physics, *Movement, bReplay);
         if (ResolveCharacterPreStep(Entity, *Physics, *Movement))
         {
             if (CharacterPushScratch.IsEmpty())
@@ -1745,8 +1871,24 @@ namespace Lumina::Physics
             }
             CharacterPushScratch[0].Clear();
 
+            const FVector3 Carried = Input.bGroundHeld ? Character.GroundVelocity : FVector3(0.0f);
+            if (Input.bGroundHeld)
+            {
+                Movement->Velocity      -= Carried;
+                Character.GroundVelocity = FVector3(0.0f);
+                Character.bGroundHeld    = true;
+            }
             StepCharacter(FCharacterWork{ Physics, Movement, Entity, 0, true }, FixedDt, 0);
-            DriveProxy(*Physics->Character, FixedDt, true);
+            if (Input.bGroundHeld)
+            {
+                // Once more as fast as the ground, or taking its speed along when this step left it.
+                Character.bGroundHeld    = false;
+                Movement->Velocity      -= Character.GroundVelocity;
+                Character.GroundVelocity = MeasureGroundVelocity(Character, b3Add(Box3DUtils::ToB3Vec3(Character.Position), FeetBelow(Character)));
+                Movement->Velocity      += Character.bGrounded ? Character.GroundVelocity : FVector3(Carried.x, 0.0f, Carried.z);
+                Character.Velocity       = Movement->Velocity;
+            }
+            DriveProxy(Character, FixedDt, true);
 
             // A replay re-walks steps whose pushes and landings already happened, so repeating them would shove and announce twice.
             if (!bReplay)
@@ -1762,8 +1904,14 @@ namespace Lumina::Physics
             }
             CharacterPushScratch[0].Clear();
         }
+        if (!bReplay)
+        {
+            Physics->LastBodyPosition = StepStart;
+            Physics->LastBodyRotation = StepStartRotation;
+        }
 
-        Movement->MoveSpeed = AuthoredSpeed;
+        Movement->MoveSpeed   = AuthoredSpeed;
+        Movement->SprintSpeed = AuthoredSprint;
         return true;
     }
 
@@ -1792,6 +1940,7 @@ namespace Lumina::Physics
         // Snapshotting each substep leaves the pose from before the last one, which is what interp blends from.
         Physics.LastBodyPosition = Character.Position;
         Physics.LastBodyRotation = Character.Rotation;
+        FadeSlide(Character, FixedDt);
 
         const bool bHasMovementInput = Movement.bHasPendingMoveInput;
         const FVector3 DesiredDirection = Movement.PendingMoveDirection;
@@ -1840,7 +1989,9 @@ namespace Lumina::Physics
             return;
         }
 
-        FVector3 HorizontalVelocity(Movement.Velocity.x, 0.0f, Movement.Velocity.z);
+        // Walking is over the ground, whose own speed is left out here and put back below as it is now.
+        FVector3 HorizontalVelocity(Movement.Velocity.x - Character.GroundVelocity.x, 0.0f, Movement.Velocity.z - Character.GroundVelocity.z);
+        Character.GroundVelocity = RideGround(Character, FixedDt);
         const float CurrentSpeed = Math::Length(HorizontalVelocity);
 
         if (bHasMovementInput)
@@ -2124,7 +2275,7 @@ namespace Lumina::Physics
         }
 
         // Only a move that left the ground is pulled back down, since settling every frame would re-seat the capsule in the floor.
-        if (GroundPlane == Constants::kIndexNone && !LedgeFloor.bHit && bWasGrounded && !bJumpedThisStep && Character.Velocity.y <= 0.0f)
+        if (GroundPlane == Constants::kIndexNone && !LedgeFloor.bHit && bWasGrounded && !bJumpedThisStep && Character.Velocity.y <= Math::Max(Character.GroundVelocity.y, 0.0f))
         {
             const b3Vec3 Drop{ 0.0f, -Character.StickToFloorDistance, 0.0f };
             const float DropFraction = b3World_CastMover(WorldId, Position, &Mover, Drop, Filter, &MoverCastFilter, &Gathered);
@@ -2277,6 +2428,7 @@ namespace Lumina::Physics
         }
 
         Character.Position = Box3DUtils::FromB3Vec3(Position);
+        KeepGroundSpot(Character);
 
         if (bMayReuseGround && !bOnOpenGround && GroundPlane != Constants::kIndexNone && bNowGrounded && CharacterStepCounter >= Character.OpenGroundStep)
         {
@@ -2305,6 +2457,7 @@ namespace Lumina::Physics
             && !bHasMovementInput
             && Math::LengthSquared(Character.Velocity) < kRestSpeedSq
             && Math::LengthSquared(Character.GroundVelocity) < kRestSpeedSq
+            && Character.LastSlide == FVector3(0.0f)
             && b3LengthSquared(b3Sub(Position, StartPosition)) < kMoveTolerance * kMoveTolerance;
 
         if (!bSettled)

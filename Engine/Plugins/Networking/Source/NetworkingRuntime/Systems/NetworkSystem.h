@@ -78,7 +78,7 @@ namespace Lumina
         // Client, gives up on stand-ins whose host copy never came, destroying them.
         NETWORKINGRUNTIME_API void ExpirePredictedSpawns(ECS::FRegistry& Registry, FNetWorldState& State, double Now);
 
-        // A client is AutonomousProxy for what it owns and SimulatedProxy for the rest, and tags what it only mirrors, uploads or has yet to freeze.
+        // A client is AutonomousProxy for what it moves itself and SimulatedProxy for the rest, and tags what it only mirrors, uploads or has yet to freeze.
         NETWORKINGRUNTIME_API void RefreshNetRoles(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer);
         NETWORKINGRUNTIME_API void ApplySpawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
         NETWORKINGRUNTIME_API void ApplyDespawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);

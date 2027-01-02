@@ -25,6 +25,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Server", ClampMin = 0, ClampMax = 50000)
         int32 MaxClientsPerAddress = 64;
 
+        // Bytes per second one client may send before the server kicks it, over ten seconds so a burst is fine. Zero is no limit.
+        PROPERTY(Editable, Category = "Server", ClampMin = 0, Units = "B/s")
+        int32 MaxBytesFromClient = 131072;
+
         // Seconds a client waits for its host to answer before it gives up and reports TimedOut.
         PROPERTY(Editable, Category = "Session", ClampMin = 1.0f, Units = "s")
         float ConnectTimeout = 10.0f;

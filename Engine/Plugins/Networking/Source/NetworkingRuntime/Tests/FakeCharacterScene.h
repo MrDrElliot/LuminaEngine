@@ -20,6 +20,7 @@ namespace Lumina
         THashMap<ECS::FEntity, Physics::FCharacterNetState> States;
         TVector<FSimulateCall>                              SimulateCalls;
         uint32                                              SetStateCalls = 0;
+        uint32                                              EaseCalls     = 0;
 
         bool GetCharacterNetState(ECS::FEntity Entity, Physics::FCharacterNetState& Out) const override
         {
@@ -43,10 +44,23 @@ namespace Lumina
         {
             const float Speed = Input.MoveSpeed != 0.0f ? Input.MoveSpeed : DefaultMoveSpeed;
             Physics::FCharacterNetState& State = States[Entity];
-            State.Velocity = Input.Direction * Input.Throttle * Speed;
+            State.bCrouched = Input.bCrouch;
+            State.Velocity = Input.Direction * Input.Throttle * Speed * (Input.bCrouch ? 0.5f : 1.0f);
             State.Position += State.Velocity * FixedDt;
             SimulateCalls.Add(FSimulateCall{ Entity, Input, bReplay });
             return true;
+        }
+
+        // The step this is for runs at once, as nothing else here would.
+        void CommandCharacter(ECS::FEntity Entity, const Physics::FCharacterMoveInput& Input) override
+        {
+            SimulateCharacterStep(Entity, Input, 1.0f / 60.0f, false);
+        }
+
+        void EaseCharacter(ECS::FEntity, TFunctionRef<void()> Change) override
+        {
+            ++EaseCalls;
+            Change();
         }
 
         void DeactivateBody(ECS::FEntity) override {}

@@ -83,6 +83,27 @@ namespace
             return Floor;
         }
 
+        static constexpr float kPlatformSpeed = 3.0f;
+
+        // A slab under the origin that a test moves along X.
+        ECS::FEntity SpawnPlatform()
+        {
+            const ECS::FEntity Platform = Registry->Create();
+            Registry->Emplace<STransformComponent>(Platform).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
+            Registry->Emplace<SRigidBodyComponent>(Platform).BodyType = EBodyType::Kinematic;
+            Registry->Emplace<SBoxColliderComponent>(Platform).HalfExtent = FVector3(4.0f, 0.5f, 4.0f);
+            return Platform;
+        }
+
+        ECS::FEntity SpawnCharacter()
+        {
+            const ECS::FEntity Character = Registry->Create();
+            Registry->Emplace<STransformComponent>(Character).SetLocation(FVector3(0.0f, 1.0f, 0.0f));
+            Registry->Emplace<SCharacterPhysicsComponent>(Character);
+            Registry->Emplace<SCharacterMovementComponent>(Character);
+            return Character;
+        }
+
         SRayCastSettings Ray(float X = 0.0f)
         {
             SRayCastSettings Query;
@@ -996,6 +1017,214 @@ TEST_F(PhysicsSceneLifecycle, CharacterLandingAndJumpReachTheDelegateAndTheQueue
     EXPECT_EQ(DelegateLandings, 2) << "coming back down from the jump is the second landing";
     EXPECT_EQ(Counter.Landings, 2);
     EXPECT_EQ(Counter.Jumps, 1) << "standing still afterwards raises nothing further";
+}
+
+// Three meters a second reached over half a second, as an elevator or a slow cart.
+TEST_F(PhysicsSceneLifecycle, ACharacterStandsStillOnAMovingPlatform)
+{
+    const ECS::FEntity Platform = SpawnPlatform();
+    const ECS::FEntity Character = SpawnCharacter();
+    for (int32 Step = 0; Step < 30; ++Step) { Scene->Update(Dt); }
+
+    float X = 0.0f, Speed = 0.0f, Worst = 0.0f;
+    for (int32 Step = 0; Step < 120; ++Step)
+    {
+        Speed = Math::Min(Speed + kPlatformSpeed * Dt / 0.5f, kPlatformSpeed);
+        X += Speed * Dt;
+        Registry->Get<ECS::Write<STransformComponent>>(Platform).SetLocation(FVector3(X, -0.5f, 0.0f));
+        Scene->Update(Dt);
+        Worst = Math::Max(Worst, Math::Abs(Registry->Get<SCharacterPhysicsComponent>(Character).Character->Position.x - X));
+    }
+    EXPECT_LT(Worst, 0.01f) << "it goes with the platform";
+    EXPECT_NEAR(Registry->Get<SCharacterMovementComponent>(Character).Velocity.x, kPlatformSpeed, 0.05f);
+    EXPECT_TRUE(Registry->Get<SCharacterMovementComponent>(Character).bGrounded);
+}
+
+// A car that turns and rocks moves its roof in an arc, which a rider carried by speed alone slides off bit by bit.
+TEST_F(PhysicsSceneLifecycle, ARiderKeepsItsPlaceOnACarThatTurnsAndRocks)
+{
+    const ECS::FEntity Car = SpawnPlatform();
+    SRigidBodyComponent& Body = Registry->Get<SRigidBodyComponent>(Car);
+    Body.BodyType = EBodyType::Dynamic;
+    Body.bUseGravity = false;
+    const ECS::FEntity Character = SpawnCharacter();
+    Registry->Get<STransformComponent>(Character).SetLocation(FVector3(1.5f, 1.0f, 0.5f));
+    for (int32 Step = 0; Step < 30; ++Step)
+    {
+        Scene->SetLinearVelocity(Car, FVector3(0.0f));
+        Scene->SetAngularVelocity(Car, FVector3(0.0f));
+        Scene->Update(Dt);
+    }
+
+    Physics::FPhysicsBodyState State;
+    const auto& Handle = *Registry->Get<SCharacterPhysicsComponent>(Character).Character;
+    const float FeetBelow = Handle.Position.y;
+    const auto Spot = [&]
+    {
+        EXPECT_TRUE(Scene->TryGetBodyState(Car, State));
+        return Math::Inverse(State.Rotation) * (Handle.Position - FVector3(0.0f, FeetBelow, 0.0f) - State.Position);
+    };
+    const FVector3 Stood = Spot();
+    float Speed = 0.0f, Worst = 0.0f;
+    for (int32 Step = 0; Step < 180; ++Step)
+    {
+        Speed += 6.0f * Dt;
+        Scene->SetLinearVelocity(Car, FVector3(Speed, 0.0f, 0.0f));
+        Scene->SetAngularVelocity(Car, FVector3(0.0f, 1.0f, 0.3f * Math::Cos(Step * Dt * 9.0f)));
+        Scene->Update(Dt);
+        const FVector3 Slipped = Spot() - Stood;
+        Worst = Math::Max(Worst, Math::Sqrt(Slipped.x * Slipped.x + Slipped.z * Slipped.z));
+    }
+    EXPECT_GT(Speed, 17.0f);
+    EXPECT_LT(Worst, 0.02f);
+    EXPECT_TRUE(Registry->Get<SCharacterMovementComponent>(Character).bGrounded);
+}
+
+// A client's character on the host goes only as far as the client's moves take it, and ground that moves still carries it.
+TEST_F(PhysicsSceneLifecycle, ACommandedCharacterTakesOneStepForEachCommand)
+{
+    SpawnFloor();
+    const ECS::FEntity Character = SpawnCharacter();
+    for (int32 Step = 0; Step < 30; ++Step) { Scene->Update(Dt); }
+    Scene->SetCharacterNetDrive(Character, Physics::ECharacterNetDrive::Commands);
+
+    Physics::FCharacterMoveInput Walk;
+    Walk.Direction = FVector3(1.0f, 0.0f, 0.0f);
+    Walk.Throttle  = 1.0f;
+    Walk.bHasMove  = true;
+    bool bCommand  = false;
+    Scene->SetCharacterStepHook([&](float, bool bAfter) { if (!bAfter && bCommand) { Scene->CommandCharacter(Character, Walk); } });
+
+    const auto& Handle = *Registry->Get<SCharacterPhysicsComponent>(Character).Character;
+    for (int32 Step = 0; Step < 20; ++Step) { Scene->Update(Dt); }
+    EXPECT_NEAR(Handle.Position.x, 0.0f, 1.0e-4f);
+
+    bCommand = true;
+    for (int32 Step = 0; Step < 60; ++Step) { Scene->Update(Dt); }
+    const float Walked = Handle.Position.x;
+    EXPECT_GT(Walked, 1.0f);
+
+    bCommand = false;
+    for (int32 Step = 0; Step < 20; ++Step) { Scene->Update(Dt); }
+    EXPECT_NEAR(Handle.Position.x, Walked, 1.0e-4f) << "no command, no step";
+}
+
+TEST_F(PhysicsSceneLifecycle, AHeldCharacterIsCarriedByItsPlatform)
+{
+    const ECS::FEntity Platform = SpawnPlatform();
+    const ECS::FEntity Character = SpawnCharacter();
+    for (int32 Step = 0; Step < 30; ++Step) { Scene->Update(Dt); }
+
+    float X = 0.0f;
+    const auto Ride = [&](int32 Steps)
+    {
+        for (int32 Step = 0; Step < Steps; ++Step)
+        {
+            X += kPlatformSpeed * Dt;
+            Registry->Get<ECS::Write<STransformComponent>>(Platform).SetLocation(FVector3(X, -0.5f, 0.0f));
+            Scene->Update(Dt);
+        }
+    };
+    const auto& Handle = *Registry->Get<SCharacterPhysicsComponent>(Character).Character;
+    Ride(30);
+    const float Aside = Handle.Position.x - X;
+    Scene->SetCharacterNetDrive(Character, Physics::ECharacterNetDrive::Commands);
+    Ride(30);
+    EXPECT_NEAR(Handle.Position.x - X, Aside, 0.01f);
+}
+
+// What a correction does on a moving car, which is rewound to no earlier pose than the one it has.
+TEST_F(PhysicsSceneLifecycle, AReplayOnMovingGroundKeepsTheCharacterWhereItStoodOnIt)
+{
+    const ECS::FEntity Platform = SpawnPlatform();
+    const ECS::FEntity Character = SpawnCharacter();
+    for (int32 Step = 0; Step < 30; ++Step) { Scene->Update(Dt); }
+
+    float X = 0.0f;
+    Physics::FCharacterNetState Earlier;
+    for (int32 Step = 0; Step < 60; ++Step)
+    {
+        X += kPlatformSpeed * Dt;
+        Registry->Get<ECS::Write<STransformComponent>>(Platform).SetLocation(FVector3(X, -0.5f, 0.0f));
+        Scene->Update(Dt);
+        if (Step == 49) { ASSERT_TRUE(Scene->GetCharacterNetState(Character, Earlier)); }
+    }
+    ASSERT_TRUE(Earlier.Ground == Platform);
+
+    const auto& Handle = *Registry->Get<SCharacterPhysicsComponent>(Character).Character;
+    const float Before = Handle.Position.x;
+    ASSERT_TRUE(Scene->SetCharacterNetState(Character, Earlier));
+    Physics::FCharacterMoveInput Stand;
+    Stand.bGroundHeld = true;
+    for (int32 Move = 0; Move < 10; ++Move) { ASSERT_TRUE(Scene->SimulateCharacterStep(Character, Stand, Dt, true)); }
+    EXPECT_NEAR(Handle.Position.x, Before, 0.02f);
+    EXPECT_NEAR(Registry->Get<SCharacterMovementComponent>(Character).Velocity.x, kPlatformSpeed, 0.05f);
+}
+
+TEST_F(PhysicsSceneLifecycle, AReplayCrouchesWithoutTellingAnybody)
+{
+    SpawnFloor();
+    const ECS::FEntity Character = SpawnCharacter();
+    for (int32 Step = 0; Step < 30; ++Step) { Scene->Update(Dt); }
+    Physics::FCharacterNetState Standing;
+    ASSERT_TRUE(Scene->GetCharacterNetState(Character, Standing));
+
+    int32 Crouches = 0;
+    Registry->Get<SCharacterMovementComponent>(Character).OnCrouchChanged.AddLambda([&](const SCharacterCrouchEvent&) { ++Crouches; });
+    Physics::FCharacterMoveInput Input;
+    Input.bCrouch = true;
+    ASSERT_TRUE(Scene->SimulateCharacterStep(Character, Input, Dt, true));
+
+    const SCharacterMovementComponent& Movement = Registry->Get<SCharacterMovementComponent>(Character);
+    const auto& Handle = *Registry->Get<SCharacterPhysicsComponent>(Character).Character;
+    EXPECT_TRUE(Movement.bIsCrouched);
+    EXPECT_FLOAT_EQ(Handle.HalfHeight, Movement.CrouchHalfHeight);
+
+    ASSERT_TRUE(Scene->SetCharacterNetState(Character, Standing));
+    EXPECT_FALSE(Movement.bIsCrouched) << "the state it goes back to was standing";
+    EXPECT_FLOAT_EQ(Handle.HalfHeight, Registry->Get<SCharacterPhysicsComponent>(Character).HalfHeight);
+    Scene->DispatchPendingEvents();
+    World->GetEvents().Advance();
+    EXPECT_EQ(Crouches, 0);
+}
+
+TEST_F(PhysicsSceneLifecycle, AnEasedChangeMovesTheCharacterAtOnceAndDrawsItSlidingThere)
+{
+    SpawnFloor();
+    const ECS::FEntity Character = SpawnCharacter();
+    for (int32 Step = 0; Step < 30; ++Step) { Scene->Update(Dt); }
+
+    constexpr float kAside = 0.3f;
+    const auto MoveAside = [&](float Distance)
+    {
+        Scene->EaseCharacter(Character, [&]
+        {
+            Physics::FCharacterNetState State;
+            Scene->GetCharacterNetState(Character, State);
+            State.Position.z += Distance;
+            Scene->SetCharacterNetState(Character, State);
+        });
+    };
+    const auto& Handle = *Registry->Get<SCharacterPhysicsComponent>(Character).Character;
+    const auto DrawnAside = [&] { return Registry->Get<STransformComponent>(Character).GetLocation().z; };
+
+    MoveAside(kAside);
+    EXPECT_NEAR(Handle.Position.z, kAside, 1.0e-4f);
+    EXPECT_NEAR(Handle.Position.z + Handle.Slide.z, 0.0f, 1.0e-4f) << "still seen where it was";
+
+    float Last = 0.0f;
+    for (int32 Step = 0; Step < 60; ++Step)
+    {
+        Scene->Update(Dt);
+        Scene->DispatchPendingEvents();
+        EXPECT_GE(DrawnAside(), Last - 1.0e-4f) << Step;
+        EXPECT_LT(DrawnAside() - Last, kAside * 0.35f) << Step;
+        Last = DrawnAside();
+    }
+    EXPECT_NEAR(Last, kAside, 2.0e-3f);
+
+    MoveAside(5.0f);
+    EXPECT_EQ(Handle.Slide, FVector3(0.0f)) << "a teleport is drawn as one";
 }
 
 TEST_F(PhysicsSceneLifecycle, CharacterSpawnedOnTheFloorDoesNotReportALanding)

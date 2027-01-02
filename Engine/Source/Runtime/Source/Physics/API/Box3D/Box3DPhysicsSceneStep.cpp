@@ -598,6 +598,8 @@ namespace Lumina::Physics
                 PreviousRotation = Math::Slerp(StartRotation, CurrentRotation, From);
                 CurrentRotation = Math::Slerp(StartRotation, CurrentRotation, To);
             }
+            PreviousPosition += Handle.LastSlide;
+            CurrentPosition  += Handle.Slide;
 
             // Look input steers the capsule rather than being simulated, so it shows the frame it arrives instead of a step later.
             const SCharacterMovementComponent* Movement = Registry.TryGet<ECS::Read<SCharacterMovementComponent>>(Entity);

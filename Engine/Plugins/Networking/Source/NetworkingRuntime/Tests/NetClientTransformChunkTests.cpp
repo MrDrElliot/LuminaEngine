@@ -31,6 +31,7 @@ namespace
         Net.NetGUID            = SNetGUID{ FirstGuid + Index };
         Net.LocalRole          = Role;
         Net.OwningConnectionId = SenderConn;
+        Net.bOwnerMoves        = true;
         Registry.Emplace<STransformComponent>(Entity).SetLocation(PoseOf(Index));
         return Entity;
     }
@@ -81,6 +82,32 @@ TEST(NetClientTransformChunk, ALargeOwnedUploadSplitsAndTheServerAppliesEveryRec
         EXPECT_NEAR(Remote->Ring.Newest().Pos.x, PoseOf(Index).x, 0.01f);
         EXPECT_NEAR(Remote->Ring.Newest().Pos.z, PoseOf(Index).z, 0.01f);
     }
+}
+
+TEST(NetClientTransformChunk, AnOwnerMovesOnlyWhatItWasLetTo)
+{
+    ECS::FRegistry Client;
+    Client.Emplace<FNetUploadedPose>(CreateOwned(Client, 0, ENetRole::AutonomousProxy));
+    TVector<uint8> Batch;
+    WriteOwnedTransforms(Client, 1.0f, Batch);
+
+    ECS::FRegistry Server;
+    FNetWorldState& State = Server.Ctx().Emplace<FNetWorldState>();
+    const ECS::FEntity Crate = CreateOwned(Server, 0, ENetRole::Authority);
+    State.GuidTable.Register(SNetGUID{ FirstGuid }, Crate);
+    const auto Receive = [&]
+    {
+        Net::ForEachFramedMessage(Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), [&](const uint8* Msg, SIZE_T Size)
+        {
+            ApplyClientTransform(Server, State, SenderConn, 1.0, Msg, Size);
+        });
+        return Server.HasAny<FNetInterpolation>(Crate);
+    };
+
+    Server.Get<ECS::Write<SNetworkComponent>>(Crate).bOwnerMoves = false;
+    EXPECT_FALSE(Receive()) << "owning it is no leave to put it anywhere";
+    Server.Get<ECS::Write<SNetworkComponent>>(Crate).bOwnerMoves = true;
+    EXPECT_TRUE(Receive());
 }
 
 TEST(NetClientTransformChunk, AnUploadRepeatsWhereItCameToRestAndThenFallsSilent)

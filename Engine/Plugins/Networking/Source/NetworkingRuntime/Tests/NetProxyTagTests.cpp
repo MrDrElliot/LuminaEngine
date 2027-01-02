@@ -33,6 +33,10 @@ TEST(NetProxyTag, FollowsTheLocalRole)
 
     Registry.Get<SNetworkComponent>(Fireball).OwningConnectionId = 5;
     NetworkSystemInternal::RefreshNetRoles(Registry, State, false);
+    EXPECT_EQ(Registry.Get<SNetworkComponent>(Fireball).LocalRole, ENetRole::SimulatedProxy) << "the host moves what it did not leave to its owner";
+
+    Registry.Get<SNetworkComponent>(Fireball).bOwnerMoves = true;
+    NetworkSystemInternal::RefreshNetRoles(Registry, State, false);
     EXPECT_EQ(Registry.Get<SNetworkComponent>(Fireball).LocalRole, ENetRole::AutonomousProxy);
     EXPECT_FALSE(Registry.HasAny<SNetProxyTag>(Fireball)) << "this client moves what it owns";
     EXPECT_FALSE(Registry.HasAny<SNetDrivenTransformTag>(Fireball));

@@ -83,6 +83,29 @@ namespace Lumina
             State.Transport->Disconnect(FConnectionHandle{ Connection }, static_cast<uint32>(Reason), false);
         }
 
+        bool MaySend(FNetWorldState& State, uint32 Connection, SIZE_T Bytes, double Now)
+        {
+            constexpr double kLongestBurstSeconds = 10.0;
+            // Reading a message costs something however small it is.
+            constexpr SIZE_T kLeastBytes = 32;
+
+            FNetClientView* View = State.ClientViews.Find(Connection);
+            const int32 Allowed  = GetDefault<CNetworkSettings>()->MaxBytesFromClient;
+            if (View == nullptr || Allowed <= 0)
+            {
+                return true;
+            }
+            View->SentAhead     = Math::Max(View->SentAhead - (Now - View->SentAheadTime), 0.0) + static_cast<double>(Math::Max(Bytes, kLeastBytes)) / Allowed;
+            View->SentAheadTime = Now;
+            if (View->SentAhead <= kLongestBurstSeconds)
+            {
+                return true;
+            }
+            LOG_WARN("[Net][Server] Kicking client {}, which keeps sending more than {} bytes a second", Connection, Allowed);
+            RefuseClient(State, Connection, ENetLeaveReason::Kicked);
+            return false;
+        }
+
         // Runs the tick after the leave event, so its readers and the scripts it fans out to still see what the player held.
         void ReleaseDepartedConnections(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State)
         {

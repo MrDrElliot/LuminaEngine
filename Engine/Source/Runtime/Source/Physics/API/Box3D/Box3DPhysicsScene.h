@@ -304,6 +304,8 @@ namespace Lumina::Physics
 
         bool GetCharacterNetState(ECS::FEntity Entity, FCharacterNetState& Out) const override;
         bool SetCharacterNetState(ECS::FEntity Entity, const FCharacterNetState& State) override;
+        void CommandCharacter(ECS::FEntity Entity, const FCharacterMoveInput& Input) override;
+        void EaseCharacter(ECS::FEntity Entity, TFunctionRef<void()> Change) override;
         bool SimulateCharacterStep(ECS::FEntity Entity, const FCharacterMoveInput& Input, float FixedDt, bool bReplay) override;
         void SetCharacterNetDrive(ECS::FEntity Entity, ECharacterNetDrive Drive) override;
 
@@ -534,7 +536,7 @@ namespace Lumina::Physics
         void DestroyBodyHandle(uint32 Handle);
         void CreateCharacter(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void ApplyPendingCharacterUpdates(ECS::FRegistry& Registry);
-        void UpdateCrouch(ECS::FEntity Entity, SCharacterPhysicsComponent& Physics, SCharacterMovementComponent& Movement);
+        void UpdateCrouch(ECS::FEntity Entity, SCharacterPhysicsComponent& Physics, SCharacterMovementComponent& Movement, bool bReplay = false);
         void ApplyBuoyancy(b3BodyId BodyId, const FVector3& SurfacePosition, const FVector3& SurfaceNormal,
             float Buoyancy, float LinearDrag, float AngularDrag, const FVector3& FluidVelocity, float DeltaTime);
         void ApplySurfaceVelocity(b3BodyId Body, const FVector3& Linear, const FVector3& Angular);

@@ -383,6 +383,10 @@ namespace Lumina
         // The client finished joining, and until then the host takes nothing from it but its request to.
         bool bJoined = false;
 
+        // Seconds of its full allowance the client has sent ahead of time.
+        double SentAhead     = 0.0;
+        double SentAheadTime = 0.0;
+
         // Clients are serviced at the send rate on staggered ticks, so each tick carries only a share of them.
         double NextServiceTime = -1.0;
         double LastServiceTime = -1.0;
