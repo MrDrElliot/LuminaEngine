@@ -1,6 +1,8 @@
 ﻿#include "RuntimePCH.h"
 #include "EnumProperty.h"
 
+#include <bit>
+
 #include "Core/Serialization/NetArchive.h"
 
 namespace Lumina
@@ -72,10 +74,22 @@ namespace Lumina
 
     void FEnumProperty::NetSerialize(FNetArchive& Ar, void* Value)
     {
-        InnerProperty->NetSerialize(Ar, Value);
+        // A negative value has every bit above it set, so an enum with one crosses at the full width of its type.
+        const uint32 TypeBits = static_cast<uint32>(InnerProperty->GetElementSize()) * 8u;
+        const uint32 Bits     = Math::Min(static_cast<uint32>(std::bit_width(Enum->GetUsedBits())), TypeBits);
+        uint64 Number = 0;
+        if (Ar.IsWriting())
+        {
+            Number = InnerProperty->GetUnsignedIntPropertyValue(Value);
+            if (Bits < TypeBits && (Number >> Bits) != 0 && !Enum->IsBitmaskEnum()) { Number = 0; }
+            Ar.SerializeBits(&Number, Bits);
+            return;
+        }
+        Ar.SerializeBits(&Number, Bits);
+        InnerProperty->SetIntPropertyValue(Value, Number);
 
         // A peer may send any number, and code that switches on the enum expects one it names.
-        if (Ar.IsReading() && !Enum->IsBitmaskEnum() && Enum->GetNameAtValue(static_cast<uint64>(InnerProperty->GetSignedIntPropertyValue(Value))).IsNone())
+        if (!Enum->IsBitmaskEnum() && Enum->GetNameAtValue(static_cast<uint64>(InnerProperty->GetSignedIntPropertyValue(Value))).IsNone())
         {
             InnerProperty->SetIntPropertyValue(Value, int64(0));
         }

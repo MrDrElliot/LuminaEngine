@@ -41,7 +41,26 @@ namespace Lumina
 
     namespace
     {
-        // As a count of steps, so a value that moved less than one reads the same and a small one takes a byte.
+        template<std::integral T>
+        void NetSerializeInteger(FNetArchive& Ar, void* Value)
+        {
+            T& Number = *static_cast<T*>(Value);
+            uint64 Packed = 0;
+            if (Ar.IsWriting())
+            {
+                if constexpr (std::is_signed_v<T>) { Packed = ZigZag(Number); }
+                else                               { Packed = Number; }
+            }
+            Ar.SerializePacked(Packed, sizeof(T) * 8);
+            if (Ar.IsReading())
+            {
+                using U = std::make_unsigned_t<T>;
+                if constexpr (std::is_signed_v<T>) { Number = UnZigZag(static_cast<U>(Packed)); }
+                else                               { Number = static_cast<U>(Packed); }
+            }
+        }
+
+        // As a count of steps, so a value that moved less than one reads the same and a small one takes few bits.
         template<typename T>
         void NetSerializeReal(FNetArchive& Ar, void* Value, double Step)
         {
@@ -52,24 +71,22 @@ namespace Lumina
                 return;
             }
 
-            constexpr uint32 kUnrounded = TNumericLimits<uint32>::Max();
+            constexpr uint64 kUnrounded = TNumericLimits<uint32>::Max();
             constexpr double kMostSteps = 1 << 30;
             if (Ar.IsWriting())
             {
                 const double Steps = std::round(static_cast<double>(Real) / Step);
-                if (std::isfinite(Steps) && Math::Abs(Steps) < kMostSteps)
-                {
-                    WriteVarUInt(Ar, ZigZag(static_cast<int32>(Steps)));
-                    return;
-                }
-                WriteVarUInt(Ar, kUnrounded);
-                Ar << Real;
+                const bool bRounds = std::isfinite(Steps) && Math::Abs(Steps) < kMostSteps;
+                uint64 Packed = bRounds ? ZigZag(static_cast<int32>(Steps)) : kUnrounded;
+                Ar.SerializePacked(Packed, 32);
+                if (!bRounds) { Ar << Real; }
                 return;
             }
 
-            const uint32 Packed = ReadVarUInt(Ar);
+            uint64 Packed = 0;
+            Ar.SerializePacked(Packed, 32);
             if (Packed == kUnrounded) { Ar << Real; }
-            else                      { Real = static_cast<T>(UnZigZag(Packed) * Step); }
+            else                      { Real = static_cast<T>(UnZigZag(static_cast<uint32>(Packed)) * Step); }
         }
 
         // TypeFlags already names the type, so the FName is looked up rather than stored on every property.
@@ -86,6 +103,13 @@ namespace Lumina
             FName Names[(size_t)EPropertyTypeFlags::Count];
         };
     }
+
+    void FInt16Property::NetSerialize(FNetArchive& Ar, void* Value)  { NetSerializeInteger<int16>(Ar, Value); }
+    void FInt32Property::NetSerialize(FNetArchive& Ar, void* Value)  { NetSerializeInteger<int32>(Ar, Value); }
+    void FInt64Property::NetSerialize(FNetArchive& Ar, void* Value)  { NetSerializeInteger<int64>(Ar, Value); }
+    void FUInt16Property::NetSerialize(FNetArchive& Ar, void* Value) { NetSerializeInteger<uint16>(Ar, Value); }
+    void FUInt32Property::NetSerialize(FNetArchive& Ar, void* Value) { NetSerializeInteger<uint32>(Ar, Value); }
+    void FUInt64Property::NetSerialize(FNetArchive& Ar, void* Value) { NetSerializeInteger<uint64>(Ar, Value); }
 
     void FFloatProperty::NetSerialize(FNetArchive& Ar, void* Value)  { NetSerializeReal<float>(Ar, Value, NetStep); }
     void FDoubleProperty::NetSerialize(FNetArchive& Ar, void* Value) { NetSerializeReal<double>(Ar, Value, NetStep); }

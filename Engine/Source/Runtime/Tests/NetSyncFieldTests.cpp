@@ -10,6 +10,7 @@ namespace LuminaNetSyncFieldTests
 {
     using Lumina::CStruct;
     using Lumina::FNetArchive;
+    using Lumina::FNetFieldValues;
     using Lumina::SSimpleAnimationComponent;
     using Lumina::TVector;
     using Lumina::uint8;
@@ -20,31 +21,25 @@ namespace LuminaNetSyncFieldTests
         return SSimpleAnimationComponent::StaticStruct();
     }
 
-    // The wire block a component contributes, which is the changed-field mask followed by those fields.
-    TVector<uint8> BuildBlock(const TVector<uint8>& Bytes, const TVector<uint32>& Offsets, const TVector<uint8>& Mask)
+    // What a component whose fields all changed contributes, which is the mask and then those fields.
+    TVector<uint8> BuildBlock(const FNetFieldValues& Values)
     {
-        TVector<uint8> Block;
-        Block.Append(Mask);
+        TVector<uint8> Mask((Values.Num() + 7u) / 8u, 0);
+        for (uint32 Field = 0; Field < Values.Num(); ++Field) { Mask[Field >> 3] |= static_cast<uint8>(1u << (Field & 7)); }
 
-        const uint32 Count = static_cast<uint32>(Offsets.Num()) - 1u;
-        for (uint32 i = 0; i < Count; ++i)
-        {
-            if (Mask[i >> 3] & (1u << (i & 7)))
-            {
-                Block.Append(Bytes.begin() + Offsets[i], Bytes.begin() + Offsets[i + 1]);
-            }
-        }
+        TVector<uint8> Block;
+        FNetArchive Writer(Block);
+        Writer.SerializeFieldMask(Mask, Values.Num());
+        for (uint32 Field = 0; Field < Values.Num(); ++Field) { Values.Write(Writer, Field); }
         return Block;
     }
 
-    TVector<uint8> AllSet(uint32 FieldCount)
+    FNetFieldValues ValuesOf(SSimpleAnimationComponent& Component)
     {
-        TVector<uint8> Mask((FieldCount + 7u) / 8u, 0);
-        for (uint32 i = 0; i < FieldCount; ++i)
-        {
-            Mask[i >> 3] |= static_cast<uint8>(1u << (i & 7));
-        }
-        return Mask;
+        FNetFieldValues Values;
+        TVector<uint8>  Unused;
+        AnimStruct()->NetSerializeSyncFlat(FNetArchive(Unused), &Component, Values);
+        return Values;
     }
 
     SSimpleAnimationComponent MakeSource()
@@ -57,54 +52,40 @@ namespace LuminaNetSyncFieldTests
         return Component;
     }
 
-    TEST(NetSyncField, OffsetsAreByteAlignedAndMonotonic)
+    TEST(NetSyncField, EachFieldBeginsOnAByteAndKnowsItsBits)
     {
-        CStruct* Struct = AnimStruct();
-        ASSERT_NE(Struct, nullptr);
-
         SSimpleAnimationComponent Source = MakeSource();
+        const FNetFieldValues Values = ValuesOf(Source);
+        ASSERT_EQ(Values.Num(), static_cast<uint32>(AnimStruct()->GetNetFields().Num()));
+        ASSERT_GT(Values.Num(), 0u);
 
-        TVector<uint8>  Bytes;
-        TVector<uint32> Offsets;
-        FNetArchive     Hooks(Bytes);
-        Struct->NetSerializeSyncFlat(Hooks, &Source, Bytes, Offsets);
-
-        ASSERT_FALSE(Offsets.IsEmpty());
-        EXPECT_EQ(Offsets[0], 0u);
-        EXPECT_EQ(Offsets.Num() - 1, static_cast<uint32>(Struct->GetNetFields().Num()));
-
-        for (int32 i = 1; i < Offsets.Num(); ++i)
+        uint32 Start = 0;
+        bool bHasBool = false;
+        for (uint32 Field = 0; Field < Values.Num(); ++Field)
         {
-            EXPECT_GE(Offsets[i], Offsets[i - 1]);
+            EXPECT_EQ(Values.StartOf(Field), Start);
+            Start += static_cast<uint32>(Values.Of(Field).Num());
+            bHasBool |= Values.BitsOf(Field) == 1u;
         }
-
-        // The reader byte-aligns after every field, so the writer's boundaries must be the buffer end.
-        EXPECT_EQ(Offsets.Last(), static_cast<uint32>(Bytes.Num()));
+        EXPECT_EQ(Start, static_cast<uint32>(Values.Bytes.Num()));
+        EXPECT_TRUE(bHasBool) << "a bool is one bit";
     }
 
     TEST(NetSyncField, RoundTripsEverySyncField)
     {
-        CStruct* Struct = AnimStruct();
-        ASSERT_NE(Struct, nullptr);
-
         SSimpleAnimationComponent Source = MakeSource();
+        const FNetFieldValues Values = ValuesOf(Source);
+        const TVector<uint8>  Block  = BuildBlock(Values);
 
-        TVector<uint8>  Bytes;
-        TVector<uint32> Offsets;
-        FNetArchive     Hooks(Bytes);
-        Struct->NetSerializeSyncFlat(Hooks, &Source, Bytes, Offsets);
-
-        const uint32 FieldCount = static_cast<uint32>(Offsets.Num()) - 1u;
-        const TVector<uint8> Mask  = AllSet(FieldCount);
-        const TVector<uint8> Block = BuildBlock(Bytes, Offsets, Mask);
-
-        // The block is mask ++ fields, so the payload starts past the mask.
-        const uint32 MaskBytes = (FieldCount + 7u) / 8u;
-        ASSERT_GE(Block.Num(), MaskBytes);
+        uint32 Bits = Values.Num();
+        for (uint32 Field = 0; Field < Values.Num(); ++Field) { Bits += Values.BitsOf(Field); }
+        EXPECT_LE(static_cast<uint32>(Block.Num()), (Bits + 1u + 7u) / 8u) << "nothing pads one field from the next";
 
         SSimpleAnimationComponent Target;
-        FNetArchive Reader(Block.GetData() + MaskBytes, Block.Num() - MaskBytes);
-        Struct->NetReadSyncMasked(Reader, &Target, Mask.GetData());
+        TVector<uint8> Mask((Values.Num() + 7u) / 8u, 0);
+        FNetArchive Reader(Block.GetData(), Block.Num());
+        Reader.SerializeFieldMask(Mask, Values.Num());
+        AnimStruct()->NetReadSyncMasked(Reader, &Target, Mask.GetData());
 
         EXPECT_FALSE(Reader.HasError());
         EXPECT_FLOAT_EQ(Target.PlaybackSpeed, Source.PlaybackSpeed);
@@ -115,58 +96,20 @@ namespace LuminaNetSyncFieldTests
         EXPECT_FLOAT_EQ(Target.CurrentTime, SSimpleAnimationComponent{}.CurrentTime);
     }
 
-    TEST(NetSyncField, UnchangedFieldsProduceIdenticalBytes)
+    TEST(NetSyncField, OnlyTheFieldThatChangedDiffers)
     {
-        CStruct* Struct = AnimStruct();
-        ASSERT_NE(Struct, nullptr);
-
         SSimpleAnimationComponent Source = MakeSource();
-
-        TVector<uint8>  FirstBytes,  SecondBytes;
-        TVector<uint32> FirstOffsets, SecondOffsets;
-
-        FNetArchive HooksA(FirstBytes);
-        Struct->NetSerializeSyncFlat(HooksA, &Source, FirstBytes, FirstOffsets);
-
-        FNetArchive HooksB(SecondBytes);
-        Struct->NetSerializeSyncFlat(HooksB, &Source, SecondBytes, SecondOffsets);
-
-        // The diff compares field spans byte-for-byte, so an unchanged struct must serialize identically.
-        EXPECT_EQ(FirstOffsets, SecondOffsets);
-        EXPECT_EQ(FirstBytes, SecondBytes);
-    }
-
-    TEST(NetSyncField, ChangingOneFieldChangesOnlyThatSpan)
-    {
-        CStruct* Struct = AnimStruct();
-        ASSERT_NE(Struct, nullptr);
-
-        SSimpleAnimationComponent Source = MakeSource();
-
-        TVector<uint8>  BaseBytes;
-        TVector<uint32> BaseOffsets;
-        FNetArchive     HooksA(BaseBytes);
-        Struct->NetSerializeSyncFlat(HooksA, &Source, BaseBytes, BaseOffsets);
-
+        const FNetFieldValues Before = ValuesOf(Source);
+        const FNetFieldValues Again  = ValuesOf(Source);
         Source.PlaybackSpeed += 1.0f;
-
-        TVector<uint8>  NextBytes;
-        TVector<uint32> NextOffsets;
-        FNetArchive     HooksB(NextBytes);
-        Struct->NetSerializeSyncFlat(HooksB, &Source, NextBytes, NextOffsets);
-
-        ASSERT_EQ(BaseOffsets, NextOffsets);
+        const FNetFieldValues After = ValuesOf(Source);
 
         uint32 Differing = 0;
-        for (uint32 i = 0; i + 1 < static_cast<uint32>(BaseOffsets.Num()); ++i)
+        for (uint32 Field = 0; Field < Before.Num(); ++Field)
         {
-            const uint32 Size = BaseOffsets[i + 1] - BaseOffsets[i];
-            if (Size != 0 && std::memcmp(BaseBytes.GetData() + BaseOffsets[i], NextBytes.GetData() + NextOffsets[i], Size) != 0)
-            {
-                ++Differing;
-            }
+            EXPECT_TRUE(Before.IsSame(Field, Again));
+            Differing += Before.IsSame(Field, After) ? 0u : 1u;
         }
-
         EXPECT_EQ(Differing, 1u);
     }
 }

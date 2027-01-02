@@ -147,7 +147,7 @@ namespace Lumina
                 SIZE_T Framed = 0;
                 Net::ForEachFramedMessage(Data, Size, [&](const uint8* Message, SIZE_T MessageSize)
                 {
-                    Framed += MessageSize + kFrameBytes;
+                    Framed += Net::FrameBytes(MessageSize) + MessageSize;
                     ReadMessage(Message, MessageSize);
                 });
 
@@ -158,8 +158,6 @@ namespace Lumina
             }
 
         private:
-
-            static constexpr SIZE_T kFrameBytes = sizeof(uint16);
 
             void Put(int64 Bits, uint32 Count)
             {
@@ -179,12 +177,11 @@ namespace Lumina
                 Put(Ar.TellBits() - Start - (Told - ToldStart), 1);
             }
 
-            void ReadField(FNetArchive& Ar, FProperty& Property, bool bWholeBytes)
+            void ReadField(FNetArchive& Ar, FProperty& Property)
             {
                 const int64 Start = Ar.TellBits();
                 const FPropertyValue Value(Property);
                 Property.NetSerialize(Ar, Value.Data());
-                if (bWholeBytes) { Ar.AlignToByte(); }
                 Key.Field = Property.GetPropertyName();
                 Put(Ar.TellBits() - Start, 1);
             }
@@ -193,10 +190,10 @@ namespace Lumina
             {
                 TVector<uint8> Mask;
                 Mask.SetNum((static_cast<int32>(Fields.Num()) + 7) / 8, uint8(0));
-                if (!Mask.IsEmpty()) { Ar.Serialize(Mask.GetData(), static_cast<int64>(Mask.Num())); }
+                Ar.SerializeFieldMask(Mask, static_cast<uint32>(Fields.Num()));
                 for (int32 Index = 0; Index < static_cast<int32>(Fields.Num()) && !Ar.HasError(); ++Index)
                 {
-                    if (Mask[Index >> 3] & (1u << (Index & 7))) { ReadField(Ar, *Fields[Index].Property, true); }
+                    if (Mask[Index >> 3] & (1u << (Index & 7))) { ReadField(Ar, *Fields[Index].Property); }
                 }
             }
 
@@ -208,12 +205,7 @@ namespace Lumina
                 {
                     return;
                 }
-                if (!Type->NetSerializeCustom(Ar, Value))
-                {
-                    Ar.AlignToByte();
-                    ReadMasked(Ar, Type->GetNetWholeFields());
-                }
-                Ar.AlignToByte();
+                if (!Type->NetSerializeCustom(Ar, Value)) { ReadMasked(Ar, Type->GetNetWholeFields()); }
                 Ops->Delete(Value);
             }
 
@@ -221,16 +213,15 @@ namespace Lumina
             {
                 ReadPart(Ar, [&]() -> FName
                 {
-                    const uint32 Encoded = ReadVarUInt(Ar);
-                    const uint32 Index   = Encoded >> Net::kNewsBits;
-                    if (Ar.HasError() || Index >= static_cast<uint32>(State.ReplTypes.ByIndex.Num()))
+                    uint32 Index = 0;
+                    Net::EComponentNews News = Net::EComponentNews::Fields;
+                    Net::SerializeNews(Ar, State.ReplTypes, Index, News);
+                    if (Ar.HasError())
                     {
-                        Ar.SetHasError(true);
                         return "Unknown";
                     }
                     const CStruct* Type = State.ReplTypes.ByIndex[Index].Struct;
                     Key.Part = Type->GetName();
-                    const Net::EComponentNews News = static_cast<Net::EComponentNews>(Encoded & ((1u << Net::kNewsBits) - 1u));
                     if (News == Net::EComponentNews::Whole)              { ReadWhole(Ar, Type); }
                     if (News != Net::EComponentNews::Removed && !bSpawn) { ReadMasked(Ar, Type->GetNetFields()); }
                     return Type->GetName();
@@ -306,7 +297,7 @@ namespace Lumina
                         bool bHere = true;
                         if (Field.Audience != ENetAudience::Everyone) { Ar.SerializeBit(bHere); }
                         if (Ar.HasError()) { break; }
-                        if (bHere) { ReadField(Ar, *Field.Property, false); }
+                        if (bHere) { ReadField(Ar, *Field.Property); }
                     }
                     return Class->GetName();
                 });
@@ -401,7 +392,7 @@ namespace Lumina
                     {
                         for (FProperty* Property : Struct->GetProperties())
                         {
-                            if (Property->IsNetSerialized() && !Ar.HasError()) { ReadField(Ar, *Property, false); }
+                            if (Property->IsNetSerialized() && !Ar.HasError()) { ReadField(Ar, *Property); }
                         }
                     }
                     Ar.Seek(Ar.TotalSize());
@@ -441,7 +432,7 @@ namespace Lumina
                     uint32 Seq = 0;
                     const SIZE_T Start = NetProperties::ReadPacketHeader(Message, Size, Seq);
                     const SIZE_T Body  = Start > 0 ? Size - Start : 0;
-                    Traffic.Add(Key, (kFrameBytes + Size - Body) * 8, 0);
+                    Traffic.Add(Key, (Net::FrameBytes(Size) + Size - Body) * 8, 0);
                     Net::ForEachFramedMessage(Message + Start, Body, [&](const uint8* Inner, SIZE_T InnerSize) { ReadMessage(Inner, InnerSize); });
                     return;
                 }
@@ -454,10 +445,9 @@ namespace Lumina
                 {
                 case ENetMessage::TransformSnapshot:
                 {
-                    uint32 Seq   = 0;
-                    double At    = 0.0;
-                    uint16 Poses = 0;
-                    Ar << Seq << At << Poses;
+                    uint32 Seq = 0;
+                    double At  = 0.0;
+                    Ar << Seq << At;
                     ReadPoses(Ar);
                     break;
                 }
@@ -479,7 +469,7 @@ namespace Lumina
 
                 Key.Part  = FName();
                 Key.Field = FName();
-                Put(Math::Max(static_cast<int64>((Size + kFrameBytes) * 8) - Told, int64(0)), 1);
+                Put(Math::Max(static_cast<int64>((Net::FrameBytes(Size) + Size) * 8) - Told, int64(0)), 1);
             }
 
             FNetTraffic&    Traffic;

@@ -380,7 +380,7 @@ namespace Lumina
 
             // A property holds the enum itself, so members change in place and every field sees them at once.
             Enum->UnderlyingType = Desc.EnumUnderlying;
-            Enum->Names.Reset();
+            Enum->Clear();
             for (const Scripting::FScriptEnumEntry& Entry : Desc.EnumEntries)
             {
                 Enum->AddEnum(Entry.Name, (uint64)Entry.Value);

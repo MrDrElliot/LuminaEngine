@@ -397,6 +397,8 @@ namespace Lumina
         explicit FInt16Property(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
     };
 
     class FInt32Property : public TProperty_Numeric<int32>
@@ -407,6 +409,8 @@ namespace Lumina
         explicit FInt32Property(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
     };
 
     class FInt64Property : public TProperty_Numeric<int64>
@@ -417,6 +421,8 @@ namespace Lumina
         explicit FInt64Property(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
     };
 
     class FUInt8Property : public TProperty_Numeric<uint8>
@@ -437,6 +443,8 @@ namespace Lumina
         explicit FUInt16Property(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
     };
 
     class FUInt32Property : public TProperty_Numeric<uint32>
@@ -447,6 +455,8 @@ namespace Lumina
         explicit FUInt32Property(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
     };
 
     // An ECS::FEntity, stored as its packed uint32 so this layer needs no ECS header.
@@ -474,6 +484,8 @@ namespace Lumina
         explicit FUInt64Property(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
     };
 
     class FFloatProperty : public TProperty_Numeric<float>

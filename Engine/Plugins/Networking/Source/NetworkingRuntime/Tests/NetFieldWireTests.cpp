@@ -1,11 +1,13 @@
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cmath>
 #include <limits>
 
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Core/Reflection/Type/Properties/EnumProperty.h"
 #include "Core/Serialization/NetArchive.h"
 #include "World/Entity/Components/VehicleComponent.h"
 
@@ -17,6 +19,14 @@ namespace
     {
         RegisterPendingTypes();
         return Struct->GetProperty(FName(Name));
+    }
+
+    uint32 BitsOf(FProperty* Field, void* Value)
+    {
+        TVector<uint8> Bytes;
+        FNetArchive Writer(Bytes);
+        Field->NetSerialize(Writer, Value);
+        return static_cast<uint32>(Writer.TellBits());
     }
 
     TVector<uint8> Write(FProperty* Field, void* Value)
@@ -33,21 +43,104 @@ namespace
         Field->NetSerialize(Reader, Value);
     }
 
-    TEST(NetFieldWire, AnEnumTakesAByteAndNeverArrivesUnnamed)
+    TEST(NetFieldWire, AnEnumTakesTheBitsOfItsLargestValueAndNeverArrivesUnnamed)
     {
         FProperty* const Steering = FieldOf(SVehicleComponent::StaticStruct(), "Steering");
         ASSERT_NE(Steering, nullptr);
+        CEnum* const Enum = static_cast<FEnumProperty*>(Steering)->GetEnum();
+        uint64 Largest = 0;
+        for (const auto& Named : Enum->Names) { Largest = Math::Max(Largest, Named.Value); }
 
         EVehicleSteering Sent = EVehicleSteering::Skid;
-        TVector<uint8> Bytes = Write(Steering, &Sent);
-        EXPECT_EQ(Bytes.Num(), 1);
+        EXPECT_EQ(BitsOf(Steering, &Sent), static_cast<uint32>(std::bit_width(Largest)));
         EVehicleSteering Got = EVehicleSteering::Wheels;
-        Read(Steering, Bytes, &Got);
+        Read(Steering, Write(Steering, &Sent), &Got);
         EXPECT_EQ(Got, EVehicleSteering::Skid);
 
-        Bytes[0] = 200;
-        Read(Steering, Bytes, &Got);
+        // Cut to the bits there are, this would read as another value.
+        EVehicleSteering Unnamed = static_cast<EVehicleSteering>(0x80 | static_cast<uint8>(EVehicleSteering::Skid));
+        Read(Steering, Write(Steering, &Unnamed), &Got);
         EXPECT_EQ(Got, static_cast<EVehicleSteering>(0));
+
+        const TVector<uint8> Hostile(1, 0xFF);
+        Read(Steering, Hostile, &Got);
+        EXPECT_FALSE(Enum->GetNameAtValue(static_cast<uint64>(Got)).IsNone());
+    }
+
+    template<typename T>
+    uint32 PackedBits(T Value)
+    {
+        uint64 Packed = 0;
+        if constexpr (std::is_signed_v<T>) { Packed = ZigZag(Value); }
+        else                               { Packed = Value; }
+        TVector<uint8> Bytes;
+        FNetArchive Writer(Bytes);
+        Writer.SerializePacked(Packed, sizeof(T) * 8);
+
+        uint64 Got = 0;
+        FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+        Reader.SerializePacked(Got, sizeof(T) * 8);
+        EXPECT_EQ(Got, Packed);
+        EXPECT_FALSE(Reader.HasError());
+        return static_cast<uint32>(Writer.TellBits());
+    }
+
+    TEST(NetFieldWire, ANumberTakesTheBitsItNeeds)
+    {
+        EXPECT_EQ(PackedBits(int32(0)), 6u);
+        EXPECT_EQ(PackedBits(int32(-1)), 6u);
+        EXPECT_EQ(PackedBits(int32(3)), 7u);
+        EXPECT_EQ(PackedBits(uint32(1000)), 5u + 9u);
+        EXPECT_EQ(PackedBits(uint16(40000)), 4u + 15u);
+        EXPECT_EQ(PackedBits(TNumericLimits<uint64>::Max()), 6u + 63u);
+        EXPECT_EQ(PackedBits(TNumericLimits<int64>::Min()), 6u + 63u);
+        for (int32 Value : { TNumericLimits<int32>::Min(), -12345, 7, TNumericLimits<int32>::Max() }) { PackedBits(Value); }
+        for (int16 Value : { TNumericLimits<int16>::Min(), int16(-1), TNumericLimits<int16>::Max() })
+        {
+            PackedBits(Value);
+            EXPECT_EQ(UnZigZag(ZigZag(Value)), Value);
+        }
+    }
+
+    TEST(NetFieldWire, AFieldMaskIsABitEachOrTheNumbersOfAFew)
+    {
+        for (const uint32 Count : { 1u, 3u, 8u, 9u, 30u, 64u, 200u })
+        {
+            for (const uint32 Step : { 1u, 2u, 7u, 300u })
+            {
+                TVector<uint8> Sent((Count + 7u) / 8u, 0), Got((Count + 7u) / 8u, 0xFF);
+                for (uint32 Field = Count - 1; Field < Count; Field -= Step) { Sent[Field >> 3] |= static_cast<uint8>(1u << (Field & 7)); }
+
+                TVector<uint8> Bytes;
+                FNetArchive Writer(Bytes);
+                Writer.SerializeFieldMask(Sent, Count);
+                EXPECT_LE(Writer.TellBits(), Count + 1);
+                if (Step == 300u && Count >= 30u) { EXPECT_LE(Writer.TellBits(), 1 + 2 * std::bit_width(Count)); }
+
+                FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+                Reader.SerializeFieldMask(Got, Count);
+                EXPECT_FALSE(Reader.HasError());
+                EXPECT_EQ(Reader.TellBits(), Writer.TellBits());
+                EXPECT_EQ(Sent, Got) << Count << " by " << Step;
+            }
+        }
+    }
+
+    TEST(NetFieldWire, AMaskThatNamesAFieldThereIsNotFails)
+    {
+        // By number, one field, number 31 of 20.
+        TVector<uint8> Bytes;
+        FNetArchive Writer(Bytes);
+        bool bByNumber = true;
+        uint32 One = 1, Number = 31;
+        Writer.SerializeBit(bByNumber);
+        Writer.SerializeBits(&One, 5);
+        Writer.SerializeBits(&Number, 5);
+
+        TVector<uint8> Mask(3, 0);
+        FNetArchive Reader(Bytes.GetData(), static_cast<SIZE_T>(Bytes.Num()));
+        Reader.SerializeFieldMask(Mask, 20);
+        EXPECT_TRUE(Reader.HasError());
     }
 
     TEST(NetFieldWire, AnEmptyListTakesAByte)
@@ -82,7 +175,7 @@ namespace
         for (float Sent : { 0.0f, 0.5f, -0.25f, 1.0f, -1.0f, 0.337f })
         {
             const TVector<uint8> Bytes = Write(Steer, &Sent);
-            EXPECT_LE(Bytes.Num(), 2) << Sent;
+            EXPECT_LE(BitsOf(Steer, &Sent), 12u) << Sent;
             float Got = 9.0f;
             Read(Steer, Bytes, &Got);
             EXPECT_NEAR(Got, Sent, 0.0051f);

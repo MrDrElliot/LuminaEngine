@@ -3,6 +3,7 @@
 #include "Core/Object/Class.h"
 #include "Core/Object/Class/StructTraits.h"
 #include "Core/Object/Field.h"
+#include "Containers/Algorithm.h"
 #include "Containers/Function.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
@@ -25,6 +26,18 @@ namespace Lumina::StructInternal
         LOG_ERROR("Archiver corrupted: property '{}' claims {} bytes with {} left", Header.Name, Header.Size, Total - DataStartPos);
         Ar.SetHasError(true);
         return false;
+    }
+
+    void ReadMasked(FNetArchive& Ar, const TVector<FNetField>& Fields, void* Data, const uint8* Mask)
+    {
+        for (int32 Index = 0; Index < Fields.Num() && !Ar.HasError(); ++Index)
+        {
+            if (Mask[Index >> 3] & (1u << (Index & 7)))
+            {
+                FProperty* const Property = Fields[Index].Property;
+                Property->NetSerialize(Ar, Property->GetValuePtr<void>(Data));
+            }
+        }
     }
 }
 
@@ -608,23 +621,33 @@ namespace Lumina
         Ar.LeaveStruct();
     }
 
-    void CStruct::NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data,
-                                             TVector<uint8>& OutBytes, TVector<uint32>& OutOffsets) const
+    bool FNetFieldValues::IsSame(uint32 Field, const FNetFieldValues& Other) const
     {
-        OutBytes.Reset();
-        OutOffsets.Reset();
-        OutOffsets.Add(0u);
+        return BitsOf(Field) == Other.BitsOf(Field) && Algo::Equal(Of(Field), Other.Of(Field));
+    }
 
-        FNetArchive Tmp(OutBytes);
-        Tmp.CopyReferenceHooks(HookSource);
+    void FNetFieldValues::AddFrom(const FNetFieldValues& Other, uint32 Field)
+    {
+        const TSpan<const uint8> Value = Other.Of(Field);
+        Ends.Add(static_cast<uint32>(Bytes.Num()) * 8u + Other.BitsOf(Field));
+        Bytes.Append(Value.GetData(), static_cast<int32>(Value.Num()));
+    }
 
+    void FNetFieldValues::Write(FNetArchive& Ar, uint32 Field) const
+    {
+        Ar.SerializeBits(const_cast<uint8*>(Of(Field).GetData()), BitsOf(Field));
+    }
+
+    void CStruct::NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data, FNetFieldValues& Out) const
+    {
+        Out.Reset();
+        FNetArchive Writer(Out.Bytes);
+        Writer.CopyReferenceHooks(HookSource);
         for (const FNetField& Field : NetFields)
         {
-            Field.Property->NetSerialize(Tmp, Field.Property->GetValuePtr<void>(Data));
-
-            // Each field ends whole-byte, which is exactly what NetReadSyncMasked skips to.
-            Tmp.AlignToByte();
-            OutOffsets.Add(static_cast<uint32>(Tmp.Tell()));
+            Writer.AlignToByte();
+            Field.Property->NetSerialize(Writer, Field.Property->GetValuePtr<void>(Data));
+            Out.Ends.Add(static_cast<uint32>(Writer.TellBits()));
         }
     }
 
@@ -639,45 +662,36 @@ namespace Lumina
         static thread_local TVector<uint8> Changed;
         static thread_local TVector<uint8> Current;
         static thread_local TVector<uint8> Default;
-        Mask.Reset();
+        const uint32 Count = static_cast<uint32>(NetWholeFields.Num());
+        Mask.Init(0, (Count + 7) / 8);
         Changed.Reset();
+        FNetArchive ChangedWriter(Changed);
 
-        uint32 Index = 0;
-        for (const FNetField& Field : NetWholeFields)
+        for (uint32 Index = 0; Index < Count; ++Index)
         {
-            FProperty* const Property = Field.Property;
-            auto Flatten = [&Ar, Property](void* Source, TVector<uint8>& Out)
+            const FNetField& Field = NetWholeFields[Index];
+            if (!Field.Reaches(To))
+            {
+                continue;
+            }
+            const auto Flatten = [&Ar, Property = Field.Property](void* Source, TVector<uint8>& Out)
             {
                 Out.Reset();
-                FNetArchive Tmp(Out);
-                Tmp.CopyReferenceHooks(Ar);
-                Property->NetSerialize(Tmp, Property->GetValuePtr<void>(Source));
-                Tmp.AlignToByte();
+                FNetArchive Writer(Out);
+                Writer.CopyReferenceHooks(Ar);
+                Property->NetSerialize(Writer, Property->GetValuePtr<void>(Source));
+                return static_cast<uint32>(Writer.TellBits());
             };
-            Flatten(Data, Current);
-            Flatten(Defaults, Default);
-
-            if ((Index >> 3) >= static_cast<uint32>(Mask.Num()))
-            {
-                Mask.Add(0);
-            }
-            if (Field.Reaches(To) && (Current.Num() != Default.Num() || Memory::Memcmp(Current.GetData(), Default.GetData(), Current.Num()) != 0))
+            const uint32 Bits = Flatten(Data, Current);
+            if (Bits != Flatten(Defaults, Default) || !Algo::Equal(Current, Default))
             {
                 Mask[Index >> 3] |= static_cast<uint8>(1u << (Index & 7));
-                Changed.Append(Current);
+                ChangedWriter.SerializeBits(Current.GetData(), Bits);
             }
-            ++Index;
         }
 
-        Ar.AlignToByte();
-        if (!Mask.IsEmpty())
-        {
-            Ar.Serialize(Mask.GetData(), static_cast<int64>(Mask.Num()));
-        }
-        if (!Changed.IsEmpty())
-        {
-            Ar.Serialize(Changed.GetData(), static_cast<int64>(Changed.Num()));
-        }
+        Ar.SerializeFieldMask(Mask, Count);
+        Ar.SerializeBits(Changed.GetData(), static_cast<uint32>(ChangedWriter.TellBits()));
     }
 
     void CStruct::NetReadAllDelta(FNetArchive& Ar, void* Data) const
@@ -688,23 +702,10 @@ namespace Lumina
         }
 
         static thread_local TVector<uint8> Mask;
-        Mask.Init(0, (NetWholeFields.Num() + 7) / 8);
-        Ar.AlignToByte();
-        if (!Mask.IsEmpty())
-        {
-            Ar.Serialize(Mask.GetData(), static_cast<int64>(Mask.Num()));
-        }
-
-        uint32 Index = 0;
-        for (const FNetField& Field : NetWholeFields)
-        {
-            if (Mask[Index >> 3] & (1u << (Index & 7)))
-            {
-                Field.Property->NetSerialize(Ar, Field.Property->GetValuePtr<void>(Data));
-                Ar.AlignToByte();
-            }
-            ++Index;
-        }
+        const uint32 Count = static_cast<uint32>(NetWholeFields.Num());
+        Mask.Init(0, (Count + 7) / 8);
+        Ar.SerializeFieldMask(Mask, Count);
+        StructInternal::ReadMasked(Ar, NetWholeFields, Data, Mask.GetData());
     }
 
     void CStruct::NetSerializeWhole(FNetArchive& Ar, void* Data, ENetRecipient To) const
@@ -729,18 +730,6 @@ namespace Lumina
 
     void CStruct::NetReadSyncMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const
     {
-        uint32 Index = 0;
-        for (const FNetField& Field : NetFields)
-        {
-            FProperty* Current = Field.Property;
-            const bool bPresent = (Mask[Index >> 3] & (1u << (Index & 7))) != 0;
-            if (bPresent)
-            {
-                Current->NetSerialize(Ar, Current->GetValuePtr<void>(Data));
-                // Writer emitted each changed field as a whole-byte buffer; skip to the next byte boundary.
-                Ar.AlignToByte();
-            }
-            ++Index;
-        }
+        StructInternal::ReadMasked(Ar, NetFields, Data, Mask);
     }
 }

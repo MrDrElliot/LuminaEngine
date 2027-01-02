@@ -116,7 +116,7 @@ namespace Lumina::Net
                 return;
             }
             const int32 Step = static_cast<int32>(Guid - Last);
-            WriteVarUInt(Ar, ((static_cast<uint32>(Step) << 1) ^ static_cast<uint32>(Step >> 31)) + 1);
+            WriteVarUInt(Ar, ZigZag(Step) + 1);
             Last = Guid;
         }
 
@@ -127,8 +127,7 @@ namespace Lumina::Net
             {
                 return 0;
             }
-            const uint32 Folded = Code - 1;
-            Last += (Folded >> 1) ^ (0u - (Folded & 1u));
+            Last += static_cast<uint32>(UnZigZag(Code - 1));
             return Last;
         }
 

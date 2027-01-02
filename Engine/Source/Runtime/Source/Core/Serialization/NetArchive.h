@@ -1,8 +1,12 @@
 #pragma once
 
+#include <concepts>
+#include <type_traits>
+
 #include "Archiver.h"
 #include "Containers/Vector.h"
 #include "Containers/Function.h"
+#include "Containers/Span.h"
 #include "Platform/GenericPlatform.h"
 
 namespace Lumina
@@ -29,13 +33,19 @@ namespace Lumina
         void  SerializeBits(void* Value, uint32 NumBits);
         void  SerializeBit(bool& bValue);
 
+        // No more bits than Value has, found by scanning for its highest and told first. TypeBits is the width of the type it came from.
+        void  SerializePacked(uint64& Value, uint32 TypeBits);
+
+        // Which of Count fields follow, as a bit for each or as the numbers of the few that do, whichever is shorter.
+        void  SerializeFieldMask(TSpan<uint8> Mask, uint32 Count);
+
         // An entity crosses as its NetGUID when this archive translates them, otherwise as its raw id.
         void  SerializeEntity(uint32& EntityId);
 
         // A name crosses as the net index it was exported under when this archive has them, otherwise as its text.
         void  SerializeName(FName& Name);
 
-        // Advances to the next byte boundary so each changed net field stays byte-addressable. Writing pads with zero bits.
+        // Advances to the next byte boundary. Writing pads with zero bits.
         void  AlignToByte();
 
         // Zero-copy reader path that returns nullptr when writing, unaligned or out of range, so the caller must fall back to Serialize.
@@ -107,7 +117,17 @@ namespace Lumina
     RUNTIME_API void   WriteVarUInt(FNetArchive& Ar, uint32 Value);
     RUNTIME_API uint32 ReadVarUInt(FNetArchive& Ar);
 
-    // Folds the sign into the lowest bit, so a small negative is a small varint too.
-    inline uint32 ZigZag(int32 Value)    { return (static_cast<uint32>(Value) << 1) ^ static_cast<uint32>(Value >> 31); }
-    inline int32  UnZigZag(uint32 Value) { return static_cast<int32>(Value >> 1) ^ -static_cast<int32>(Value & 1); }
+    // Folds the sign into the lowest bit, so a small negative takes as few bits as a small positive.
+    template<std::signed_integral T>
+    constexpr std::make_unsigned_t<T> ZigZag(T Value)
+    {
+        using U = std::make_unsigned_t<T>;
+        return static_cast<U>(static_cast<U>(static_cast<U>(Value) << 1) ^ static_cast<U>(Value >> (sizeof(T) * 8 - 1)));
+    }
+
+    template<std::unsigned_integral U>
+    constexpr std::make_signed_t<U> UnZigZag(U Value)
+    {
+        return static_cast<std::make_signed_t<U>>(static_cast<U>(Value >> 1) ^ static_cast<U>(U(0) - static_cast<U>(Value & 1)));
+    }
 }

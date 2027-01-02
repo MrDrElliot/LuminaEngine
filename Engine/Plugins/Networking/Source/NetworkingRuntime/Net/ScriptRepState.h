@@ -12,22 +12,20 @@ namespace Lumina
     // Host, what the clients were last told of each followed field of a component or script, made once it first changes.
     struct FRepFieldSnapshot
     {
-        TVector<uint8>  Bytes;
-        TVector<uint32> Offsets;   // NumFields + 1 entries
+        FNetFieldValues Values;
         TVector<uint32> Changed;   // the property change each field last took part in
 
         // The change it had to be sent whole at, 0 when its fields have been enough.
         uint32 WholeAt = 0;
 
-        // Every value as it was then.
+        // Every value as it was then, as many bits of it as are real.
         TVector<uint8> Whole;
+        uint32         WholeBits = 0;
 
         // The pool's tick for when the entity got the component, so taking it away and giving it back shows.
         uint32 AddedTick = 0;
 
-        uint32 Num() const { return Offsets.IsEmpty() ? 0u : (uint32)Offsets.Num() - 1u; }
-        uint32 FieldSize(uint32 Index) const { return Offsets[Index + 1] - Offsets[Index]; }
-        const uint8* FieldData(uint32 Index) const { return Bytes.GetData() + Offsets[Index]; }
+        uint32 Num() const { return Values.Num(); }
 
         bool IsNews(uint32 Index, const FNetField& Field, uint32 Since, ENetRecipient To) const
         {

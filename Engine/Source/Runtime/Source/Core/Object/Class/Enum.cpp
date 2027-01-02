@@ -55,8 +55,15 @@ namespace Lumina
         return BitfieldString;
     }
 
+    void CEnum::Clear()
+    {
+        Names.Reset();
+        UsedBits = 0;
+    }
+
     void CEnum::AddEnum(FName FullName, uint64 Value)
     {
+        UsedBits |= Value;
         const FString& FullString = FullName.ToString();
 
         const int32 DelimPos = FullString.FindLast(':');

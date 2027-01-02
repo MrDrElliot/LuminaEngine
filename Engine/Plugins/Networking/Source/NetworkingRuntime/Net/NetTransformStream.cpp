@@ -340,28 +340,25 @@ namespace Lumina
 
         namespace
         {
-            constexpr int32 kFrameBytes = sizeof(uint16);
+            // A packet's length goes in last, so it always takes the two bytes the largest packet needs.
+            constexpr int32 kFrameBytes = 2;
 
-            // Of a snapshot before its first run, with the count of its poses last.
-            constexpr int32 kSnapshotHeaderBytes = kFrameBytes + sizeof(uint8) + sizeof(uint32) + sizeof(double) + sizeof(uint16);
-
-            void PatchUInt16(TVector<uint8>& Bytes, int32 At, int32 Value)
+            void WriteFrameLength(uint8* At, int32 Size)
             {
-                const uint16 Written = static_cast<uint16>(Value);
-                Memory::Memcpy(Bytes.GetData() + At, &Written, sizeof(Written));
+                At[0] = static_cast<uint8>(Size) | 0x80;
+                At[1] = static_cast<uint8>(Size >> 7);
             }
         }
 
         void FNetSnapshotWriter::Begin()
         {
             Start = Outbox.Movement.Num();
-            Count = 0;
-            uint16 Unknown = 0;
-            uint8  Type    = static_cast<uint8>(ENetMessage::TransformSnapshot);
-            uint32 Seq     = NetProperties::BeginPacket(Delivery, Now).Seq;
-            double Time    = ServerTime;
+            Outbox.Movement.SetNum(Start + kFrameBytes, uint8(0));
+            uint8  Type = static_cast<uint8>(ENetMessage::TransformSnapshot);
+            uint32 Seq  = NetProperties::BeginPacket(Delivery, Now).Seq;
+            double Time = ServerTime;
             FNetArchive Writer(Outbox.Movement);
-            Writer << Unknown << Type << Seq << Time << Unknown;
+            Writer << Type << Seq << Time;
         }
 
         void FNetSnapshotWriter::Add(const FNetPoseBlock& Block, const FNetSentPoses& Told)
@@ -377,7 +374,6 @@ namespace Lumina
                 if (InPacket.IsEmpty() || InPacket.Last().Group != Told.Group) { InPacket.Add(Told); }
                 Outbox.Movement.Append(Block.Bytes.GetData() + From, Size);
                 Outbox.PosesSent += static_cast<uint32>(Run.Count);
-                Count += static_cast<uint16>(Run.Count);
                 From = Run.End;
             }
         }
@@ -391,8 +387,7 @@ namespace Lumina
         {
             if (Start >= 0)
             {
-                PatchUInt16(Outbox.Movement, Start, Outbox.Movement.Num() - Start - kFrameBytes);
-                PatchUInt16(Outbox.Movement, Start + kSnapshotHeaderBytes - static_cast<int32>(sizeof(uint16)), Count);
+                WriteFrameLength(Outbox.Movement.GetData() + Start, Outbox.Movement.Num() - Start - kFrameBytes);
                 Outbox.MovementEnds.Add(Outbox.Movement.Num());
                 Start = -1;
             }
@@ -506,7 +501,7 @@ namespace Lumina
             // A datagram each, so a lost one costs only what was in it.
             Net::ForEachFramedMessage(Batch.GetData(), static_cast<SIZE_T>(Batch.Num()), [&State](const uint8* Msg, SIZE_T Size)
             {
-                State.Transport->Send(State.ServerConnection, Msg - kFrameBytes, Size + kFrameBytes, 0, ESendMode::UnreliableSequenced);
+                Net::SendFramed(*State.Transport, State.ServerConnection, Msg, Size, 0, ESendMode::UnreliableSequenced);
             });
         }
 
@@ -594,8 +589,6 @@ namespace Lumina
             NetProperties::NoteReceived(State.PropertyAcks, Seq);
             double SampleTime = 0.0;
             Reader << SampleTime;
-            uint16 Count = 0;
-            Reader << Count;
 
             State.LatestServerTime = Math::Max(SampleTime, State.LatestServerTime);
             ReadPoseRuns(Reader, [&](uint32 Guid, FNetReceivedPose& Pose)

@@ -55,14 +55,15 @@ namespace Lumina::NetworkSystemInternal
 
             bool Send(FConnectionHandle Connection, const void* Data, SIZE_T Size, uint8, ESendMode Mode) override
             {
-                constexpr SIZE_T kTypeAt = sizeof(uint16);
                 Bytes += Size;
                 ++Packets;
-                if (Mode != ESendMode::Reliable && Size >= kTypeAt + 1 + sizeof(uint32) && Rng.RandRange(0.0f, 1.0f) >= LossShare)
+                if (Mode != ESendMode::Reliable && Rng.RandRange(0.0f, 1.0f) >= LossShare)
                 {
-                    uint32 Seq = 0;
-                    std::memcpy(&Seq, static_cast<const uint8*>(Data) + kTypeAt + 1, sizeof(Seq));
-                    Peers[static_cast<int32>(Connection.Value) - 1].Arriving.Add(Seq);
+                    Net::ForEachFramedMessage(static_cast<const uint8*>(Data), Size, [&](const uint8* Msg, SIZE_T MsgSize)
+                    {
+                        uint32 Seq = 0;
+                        if (NetProperties::ReadPacketHeader(Msg, MsgSize, Seq) != 0) { Peers[static_cast<int32>(Connection.Value) - 1].Arriving.Add(Seq); }
+                    });
                 }
                 return true;
             }
@@ -126,19 +127,18 @@ namespace Lumina::NetworkSystemInternal
                     Peer.Transport->Service(Peer.Events);
                     for (const FNetworkEvent& Event : Peer.Events)
                     {
-                        constexpr int32 kTypeAt = sizeof(uint16);
-                        if (Event.Type == ENetworkEventType::Data)
+                        if (Event.Type != ENetworkEventType::Data) { continue; }
+                        Bytes   += static_cast<uint64>(Event.Data.Num());
+                        Packets += 1;
+                        Net::ForEachFramedMessage(Event.Data.GetData(), static_cast<SIZE_T>(Event.Data.Num()), [&](const uint8* Msg, SIZE_T Size)
                         {
-                            Bytes   += static_cast<uint64>(Event.Data.Num());
-                            Packets += 1;
-                            const ENetMessage Type = static_cast<ENetMessage>(Event.Data[kTypeAt]);
-                            if (Type == ENetMessage::TransformSnapshot || Type == ENetMessage::PropertyPacket)
+                            const ENetMessage Type = static_cast<ENetMessage>(Msg[0]);
+                            uint32 Seq = 0;
+                            if ((Type == ENetMessage::TransformSnapshot || Type == ENetMessage::PropertyPacket) && NetProperties::ReadPacketHeader(Msg, Size, Seq) != 0)
                             {
-                                uint32 Seq = 0;
-                                std::memcpy(&Seq, Event.Data.GetData() + kTypeAt + 1, sizeof(Seq));
                                 NetProperties::NoteReceived(Peer.Acks, Seq);
                             }
-                        }
+                        });
                     }
                     TVector<uint8> Ack;
                     if (bConfirm && NetProperties::WriteAck(Peer.Acks, PlatformTime::Seconds(), Ack))

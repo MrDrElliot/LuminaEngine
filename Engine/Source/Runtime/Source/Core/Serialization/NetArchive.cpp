@@ -2,6 +2,7 @@
 #include "NetArchive.h"
 
 #include <algorithm>
+#include <bit>
 #include "Memory/Memcpy.h"
 
 namespace Lumina
@@ -137,6 +138,59 @@ namespace Lumina
         else
         {
             bValue = ReadUpToByte(1) != 0;
+        }
+    }
+
+    void FNetArchive::SerializePacked(uint64& Value, uint32 TypeBits)
+    {
+        uint32 Highest = IsWriting() ? static_cast<uint32>(std::bit_width(Value | 1u)) - 1u : 0u;
+        SerializeBits(&Highest, static_cast<uint32>(std::bit_width(TypeBits - 1u)));
+
+        // The highest bit is known from its place, except that 0 and 1 share the lowest.
+        if (IsReading()) { Value = 0; }
+        SerializeBits(&Value, Math::Max(Highest, 1u));
+        if (IsReading() && Highest > 0) { Value |= uint64(1) << Highest; }
+    }
+
+    void FNetArchive::SerializeFieldMask(TSpan<uint8> Mask, uint32 Count)
+    {
+        if (Count == 0)
+        {
+            return;
+        }
+        const uint32 CountBits  = static_cast<uint32>(std::bit_width(Count));
+        const uint32 NumberBits = static_cast<uint32>(std::bit_width(Count - 1u));
+
+        uint32 Left = 0;
+        bool bByNumber = false;
+        if (1u + CountBits + NumberBits < Count)
+        {
+            if (IsWriting())
+            {
+                for (const uint8 Byte : Mask) { Left += static_cast<uint32>(std::popcount(Byte)); }
+                bByNumber = CountBits + Left * NumberBits < Count;
+            }
+            SerializeBit(bByNumber);
+        }
+        if (!bByNumber)
+        {
+            SerializeBits(Mask.GetData(), Count);
+            return;
+        }
+
+        SerializeBits(&Left, CountBits);
+        if (IsReading()) { for (uint8& Byte : Mask) { Byte = 0; } }
+        for (uint32 Next = 0; Left > 0 && !HasError(); --Left)
+        {
+            if (IsWriting()) { while ((Mask[Next >> 3] & (1u << (Next & 7))) == 0) { ++Next; } }
+            uint32 Field = Next++;
+            SerializeBits(&Field, NumberBits);
+            if (Field >= Count)
+            {
+                SetHasError(true);
+                return;
+            }
+            Mask[Field >> 3] |= static_cast<uint8>(1u << (Field & 7));
         }
     }
 

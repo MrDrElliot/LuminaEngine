@@ -15,7 +15,7 @@ namespace Lumina::NetworkSystemInternal
         // The poses of every movement packet, without what numbers and dates it.
         TVector<uint8> PosesIn(const TVector<TVector<uint8>>& Packets)
         {
-            constexpr int32 kHeader = sizeof(uint8) + sizeof(uint32) + sizeof(double) + sizeof(uint16);
+            constexpr int32 kHeader = sizeof(uint8) + sizeof(uint32) + sizeof(double);
             TVector<uint8> Poses;
             for (const TVector<uint8>& Packet : Packets)
             {

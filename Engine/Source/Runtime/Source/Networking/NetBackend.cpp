@@ -28,7 +28,7 @@ namespace Lumina
     namespace NetBackendInternal
     {
         // Bump on any change to the bytes written here, which the schema cannot see for itself.
-        constexpr uint32 WireFormat = 2;
+        constexpr uint32 WireFormat = 3;
 
         enum class EPacket : uint8
         {
@@ -93,22 +93,17 @@ namespace Lumina
             return Packet;
         }
 
-        // Each field is written apart from the rest, so the receiver can tell which ones differ from what it has. One this client may not have has no size.
-        void WriteFields(FNetArchive& Writer, const CStruct& Struct, void* Data, ENetRecipient To, TVector<uint8>& Values, TVector<uint32>& Offsets)
+        // Each field is told with its length, so the receiver can tell which ones differ from what it has. One this client may not have has none.
+        void WriteFields(FNetArchive& Writer, const CStruct& Struct, void* Data, ENetRecipient To, FNetFieldValues& Values)
         {
-            Struct.NetSerializeSyncFlat(Writer, Data, Values, Offsets);
+            Struct.NetSerializeSyncFlat(Writer, Data, Values);
             const TSpan<const FNetField> Fields = Struct.GetNetFields();
             WriteVarUInt(Writer, static_cast<uint32>(Fields.Num()));
             for (int32 Field = 0; Field < Fields.Num(); ++Field)
             {
-                if (!Fields[Field].Reaches(To))
-                {
-                    WriteVarUInt(Writer, 0);
-                    continue;
-                }
-                const uint32 Size = Offsets[Field + 1] - Offsets[Field];
-                WriteVarUInt(Writer, Size + 1);
-                Writer.Serialize(Values.GetData() + Offsets[Field], Size);
+                const bool bSent = Fields[Field].Reaches(To);
+                WriteVarUInt(Writer, bSent ? Values.BitsOf(Field) + 1 : 0);
+                if (bSent) { Values.Write(Writer, Field); }
             }
         }
 
@@ -124,8 +119,9 @@ namespace Lumina
             bool Read(FNetArchive& Reader, const CStruct& Struct, void* Data)
             {
                 const TSpan<const FNetField> Fields = Struct.GetNetFields();
-                Struct.NetSerializeSyncFlat(Reader, Data, Held, HeldOffsets);
+                Struct.NetSerializeSyncFlat(Reader, Data, Held);
                 Values.Reset();
+                FNetArchive Kept(Values);
                 Names.Reset();
                 Mask.Init(0, (Fields.Num() + 7) / 8);
                 if (ReadVarUInt(Reader) != static_cast<uint32>(Fields.Num()))
@@ -139,22 +135,18 @@ namespace Lumina
                     {
                         continue;
                     }
-                    const uint32 Size  = Coded - 1;
-                    const int32  Start = Values.Num();
-                    if (Reader.HasError() || static_cast<int64>(Size) > Reader.TotalSize() - Reader.Tell())
+                    const uint32 Bits = Coded - 1;
+                    if (Reader.HasError() || static_cast<int64>(Bits) > Reader.TotalSize() * 8 - Reader.TellBits())
                     {
                         return false;
                     }
-                    Values.SetNum(Start + static_cast<int32>(Size));
-                    Reader.Serialize(Values.GetData() + Start, Size);
-
-                    const TSpan<const uint8> Sent(Values.GetData() + Start, Size);
-                    const TSpan<const uint8> Have(Held.GetData() + HeldOffsets[Field], HeldOffsets[Field + 1] - HeldOffsets[Field]);
-                    if (Algo::Equal(Sent, Have))
+                    Sent.Init(0, static_cast<int32>((Bits + 7) / 8));
+                    Reader.SerializeBits(Sent.GetData(), Bits);
+                    if (Bits == Held.BitsOf(Field) && Algo::Equal(Sent, Held.Of(Field)))
                     {
-                        Values.SetNum(Start);
                         continue;
                     }
+                    Kept.SerializeBits(Sent.GetData(), Bits);
                     Mask[Field >> 3] |= static_cast<uint8>(1u << (Field & 7));
                     const char* const Name = *Fields[Field].Property->GetPropertyName();
                     Names.Append(Name, Name + strlen(Name) + 1);
@@ -164,8 +156,8 @@ namespace Lumina
 
         private:
 
-            TVector<uint8>  Held;
-            TVector<uint32> HeldOffsets;
+            FNetFieldValues Held;
+            TVector<uint8>  Sent;
         };
 
         SNetAddress AddressOf(const FWorldContext& Context)
@@ -767,8 +759,7 @@ namespace Lumina
         WriteVarUInt(Writer, GetOwner(Entity));
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        TVector<uint8>  Values;
-        TVector<uint32> Offsets;
+        FNetFieldValues Values;
         const SEntityScriptComponent* Held = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
         const int32 NumScripts = Held != nullptr ? Held->Scripts.Num() : 0;
         WriteVarUInt(Writer, static_cast<uint32>(NumScripts));
@@ -776,7 +767,7 @@ namespace Lumina
         {
             if (CEntityScript* Script = Held->Scripts[Index].Get())
             {
-                WriteFields(Writer, *Script->GetClass(), Script, To, Values, Offsets);
+                WriteFields(Writer, *Script->GetClass(), Script, To, Values);
             }
             else
             {
@@ -790,7 +781,7 @@ namespace Lumina
             if (void* Data = SyncComponents[Index]->GetComponentOps()->GetUnmarked(Registry, Entity))
             {
                 WriteVarUInt(Writer, static_cast<uint32>(Index) + 1);
-                WriteFields(Writer, *SyncComponents[Index], Data, To, Values, Offsets);
+                WriteFields(Writer, *SyncComponents[Index], Data, To, Values);
             }
         }
         WriteVarUInt(Writer, 0);

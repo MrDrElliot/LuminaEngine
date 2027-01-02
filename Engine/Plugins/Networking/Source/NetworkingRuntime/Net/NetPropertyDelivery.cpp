@@ -151,7 +151,7 @@ namespace Lumina::NetProperties
             }
 
             // A message larger than the budget still goes, alone in its own packet.
-            if (!Body.IsEmpty() && Body.Num() + static_cast<int32>(sizeof(uint16)) + Message.Num() > kPacketBudgetBytes)
+            if (!Body.IsEmpty() && Body.Num() + static_cast<int32>(Net::FrameBytes(Message.Num())) + Message.Num() > kPacketBudgetBytes)
             {
                 Close();
             }

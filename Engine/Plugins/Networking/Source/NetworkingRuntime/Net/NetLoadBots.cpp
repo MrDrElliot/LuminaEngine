@@ -194,7 +194,7 @@ namespace Lumina
                 return;
             }
             const uint8 Type = Message[0];
-            Bot.BytesInByType[Type < FNetCountingTransport::TypeCount ? Type : 0] += MessageSize + 2;
+            Bot.BytesInByType[Type < FNetCountingTransport::TypeCount ? Type : 0] += Net::FrameBytes(MessageSize) + MessageSize;
 
             FNetArchive Reader(Message, MessageSize);
             uint8 TypeByte = 0;
@@ -230,7 +230,7 @@ namespace Lumina
                         Schema.Serialize(Writer);
                         Writer << Serial;
                         Net::SendFramed(*Bot.Transport, Bot.Server, Ready.GetData(), static_cast<SIZE_T>(Ready.Num()), 0, ESendMode::Reliable);
-                        Bot.BytesOut += Ready.Num() + 2;
+                        Bot.BytesOut += Net::FrameBytes(Ready.Num()) + Ready.Num();
                     }
                     break;
                 }
@@ -345,7 +345,7 @@ namespace Lumina
         TVector<uint8> Upload;
         NetPrediction::WriteMoveCommands(Upload, Bot.PawnGuid, Bot.Recent.GetData(), static_cast<uint32>(Bot.Recent.Num()));
         Net::SendFramed(*Bot.Transport, Bot.Server, Upload.GetData(), static_cast<SIZE_T>(Upload.Num()), 1, ESendMode::UnreliableSequenced);
-        Bot.BytesOut += Upload.Num() + 2;
+        Bot.BytesOut += Net::FrameBytes(Upload.Num()) + Upload.Num();
     }
 
     void FNetLoadBotSwarm::SendRpc(FBot& Bot, uint32 RpcId, uint8 Target, uint8 Flags, const TVector<uint8>& Payload)

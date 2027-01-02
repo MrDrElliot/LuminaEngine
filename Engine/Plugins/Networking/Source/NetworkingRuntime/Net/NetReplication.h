@@ -49,17 +49,17 @@ namespace Lumina
 
     namespace Net
     {
-        // Max bytes for one framed message, since the length prefix is 16-bit and AppendFramedMessage drops anything larger.
+        // Max bytes for one framed message. AppendFramedMessage drops anything larger.
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 16;
+        inline constexpr uint32 WireFormat = 17;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
         NETWORKINGRUNTIME_API uint32 ReadNetGuid (FNetArchive& Ar);
 
-        // What an update says of one component, in the low bits of its wire index.
+        // What an update says of one component.
         enum class EComponentNews : uint8
         {
             Fields,
@@ -67,6 +67,9 @@ namespace Lumina
             Whole,
         };
         inline constexpr uint32 kNewsBits = 2;
+
+        // Which component follows and what is told of it, in the bits that number the types both peers have. An error when there is no such type.
+        NETWORKINGRUNTIME_API void SerializeNews(FNetArchive& Ar, const FReplTypeTable& Types, uint32& WireIndex, EComponentNews& News);
 
         // What else an update tells, in the low bits of its component count.
         enum EUpdateNews : uint8
@@ -90,9 +93,9 @@ namespace Lumina
         {
             TVector<uint8>  HookBytes;
             FNetArchive     Hooks{ HookBytes };
-            TVector<uint8>  Bytes;
-            TVector<uint32> Offsets;
+            FNetFieldValues Values;
             TVector<uint8>  Whole;
+            uint32          WholeBits = 0;
 
             // Set when something referred to has no index yet, which only a differ made to mint may give it.
             bool bNeedsMint = false;
@@ -165,6 +168,9 @@ namespace Lumina
         void DrainPendingAttach(ECS::FRegistry& Registry, FNetWorldState& State, uint32 NewGuid, ECS::FEntity NewEntity);
 
         //~ Packet batching concatenates many small messages per tick into one datagram, and every packet on the wire is a batch.
+
+        // What goes before a message of Size bytes to tell how long it is, as WriteVarUInt does.
+        constexpr uint32 FrameBytes(SIZE_T Size) { return Size < 0x80 ? 1u : Size < 0x4000 ? 2u : 3u; }
 
         // Append one framed message to a batch buffer.
         NETWORKINGRUNTIME_API void AppendFramedMessage(TVector<uint8>& Batch, const uint8* Msg, SIZE_T MsgSize);

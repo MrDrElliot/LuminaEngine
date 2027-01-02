@@ -47,10 +47,6 @@ namespace Lumina::NetQuantize
             return Result;
         }
 
-        // Map signed <-> unsigned so small-magnitude values varint to few bytes.
-        uint64 ZigZag(int64 V)   { return (static_cast<uint64>(V) << 1) ^ static_cast<uint64>(V >> 63); }
-        int64  UnZigZag(uint64 V){ return static_cast<int64>(V >> 1) ^ -static_cast<int64>(V & 1); }
-
         int64 RoundToInt64(double D) { return static_cast<int64>(D < 0.0 ? D - 0.5 : D + 0.5); }
 
         // --- quaternion smallest-three constants ---

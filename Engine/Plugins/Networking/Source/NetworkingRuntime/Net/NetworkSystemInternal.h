@@ -123,7 +123,6 @@ namespace Lumina
             const double          Now;
             const double          ServerTime;
             int32                 Start = -1; // of the datagram being filled, -1 for none
-            uint16                Count = 0;  // of the poses in it
         };
 
         // Drops the poses of what this peer now moves itself, or what stopped streaming, which would pull it back to where another peer last had it.

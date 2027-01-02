@@ -1,5 +1,8 @@
 #include "RuntimePCH.h"
 #include "NetReplication.h"
+
+#include <bit>
+
 #include "World/ECS/Registry.h"
 #include "NetWorldState.h"
 #include "ScriptRepState.h"
@@ -108,19 +111,9 @@ namespace Lumina::Net
             }
         }
 
-        void WriteNews(FNetArchive& Ar, uint32 WireIndex, EComponentNews News)
+        void WriteNews(FNetArchive& Ar, const FReplTypeTable& Types, uint32 WireIndex, EComponentNews News)
         {
-            WriteVarUInt(Ar, (WireIndex << kNewsBits) | static_cast<uint32>(News));
-        }
-
-        // Every value of one component against what the reader starts from, ending on a whole byte.
-        void WriteWhole(FNetArchive& Ar, CStruct* Type, void* Data, void* Base, ENetRecipient To)
-        {
-            if (Data != nullptr)
-            {
-                Type->NetWriteAllDelta(Ar, Data, Base, To);
-                Ar.AlignToByte();
-            }
+            SerializeNews(Ar, Types, WireIndex, News);
         }
 
         // Read into a detached copy first, so the component's construct hooks see its real values. False when the bytes were bad.
@@ -134,7 +127,6 @@ namespace Lumina::Net
                 return true;
             }
             Type->NetReadAllDelta(Ar, Staged);
-            Ar.AlignToByte();
             const bool bRead = !Ar.HasError();
             void* Live = bRead ? FindComponentPtr(Registry, Entity, Type) : nullptr;
             if (Live != nullptr)
@@ -237,6 +229,19 @@ namespace Lumina::Net
         return PNet != nullptr && PNet->bReplicates && PNet->bNetLoadOnClient && PNet->NetGUID.Value != 0;
     }
 
+    void SerializeNews(FNetArchive& Ar, const FReplTypeTable& Types, uint32& WireIndex, EComponentNews& News)
+    {
+        const uint32 Count = static_cast<uint32>(Types.ByIndex.Num());
+        if (Ar.IsReading())
+        {
+            WireIndex = 0;
+            News      = EComponentNews::Fields;
+        }
+        Ar.SerializeBits(&WireIndex, static_cast<uint32>(std::bit_width(Math::Max(Count, 1u) - 1u)));
+        Ar.SerializeBits(&News, kNewsBits);
+        if (WireIndex >= Count) { Ar.SetHasError(true); }
+    }
+
     void WriteNetGuid(FNetArchive& Ar, uint32 Guid)
     {
         const uint32 Encoded = (Guid >= NetGUID_DynamicStart)
@@ -256,23 +261,6 @@ namespace Lumina::Net
         const SEntityScriptComponent* Scripts = Registry.TryGet<ECS::Read<SEntityScriptComponent>>(Entity);
         return (Scripts != nullptr && Algo::AnyOf(Scripts->Scripts, [](const TStrongObjectPtr<CEntityScript>& Script) { return Script != nullptr && Script->GetClass()->HasNetAudiences(); }))
             || Algo::AnyOf(State.ReplTypes.WithAudiences, [&](uint32 WireIndex) { return State.ReplTypes.ByIndex[WireIndex].Struct->GetComponentOps()->Has(Registry, Entity); });
-    }
-
-    namespace
-    {
-        void KeepFields(FRepFieldSnapshot& Snapshot, const TVector<uint8>& Bytes, const TVector<uint32>& Offsets)
-        {
-            Snapshot.Bytes.Reset();
-            Snapshot.Bytes.Append(Bytes.begin(), Bytes.end());
-            Snapshot.Offsets.Reset();
-            Snapshot.Offsets.Append(Offsets.begin(), Offsets.end());
-        }
-
-        bool Differs(const FRepFieldSnapshot& Snapshot, const FNetDiffer& Differ, uint32 Field)
-        {
-            const uint32 Size = Differ.Offsets[Field + 1] - Differ.Offsets[Field];
-            return Snapshot.FieldSize(Field) != Size || Memory::Memcmp(Snapshot.FieldData(Field), Differ.Bytes.GetData() + Differ.Offsets[Field], Size) != 0;
-        }
     }
 
     bool DiffComponent(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, FComponentRepState& Sent, uint32 WireIndex, bool bAsked)
@@ -301,20 +289,22 @@ namespace Lumina::Net
 
         // A tag has no storage, only its presence.
         void* const Data = Pool->GetRaw(Entity);
-        Type->NetSerializeSyncFlat(Differ.Hooks, Data, Differ.Bytes, Differ.Offsets);
+        Type->NetSerializeSyncFlat(Differ.Hooks, Data, Differ.Values);
         Differ.Whole.Reset();
-        if (bWhole)
+        Differ.WholeBits = 0;
+        if (bWhole && Data != nullptr)
         {
             FNetArchive Writer(Differ.Whole);
             Writer.CopyReferenceHooks(Differ.Hooks);
-            WriteWhole(Writer, Type, Data, State.ReplTypes.ByIndex[WireIndex].Default, ENetRecipient::Anyone);
+            Type->NetWriteAllDelta(Writer, Data, State.ReplTypes.ByIndex[WireIndex].Default);
+            Differ.WholeBits = static_cast<uint32>(Writer.TellBits());
         }
         if (Differ.bNeedsMint)
         {
             return false;
         }
 
-        const uint32 Count  = static_cast<uint32>(Differ.Offsets.Num()) - 1u;
+        const uint32 Count  = Differ.Values.Num();
         const bool   bFresh = Snapshot == nullptr || bGained;
         if (Snapshot == nullptr)
         {
@@ -325,15 +315,16 @@ namespace Lumina::Net
         Snapshot->Changed.SetNum(Count, State.PropertyChange);
         if (bWhole)
         {
-            Snapshot->WholeAt = State.PropertyChange;
-            Snapshot->Whole   = Differ.Whole;
+            Snapshot->WholeAt   = State.PropertyChange;
+            Snapshot->Whole     = Differ.Whole;
+            Snapshot->WholeBits = Differ.WholeBits;
             Sent.Removed.RemoveAll(IsThisType);
         }
 
         bool bNews = bWhole;
         for (uint32 Field = 0; Field < Count; ++Field)
         {
-            if (bFresh || Differs(*Snapshot, Differ, Field))
+            if (bFresh || !Snapshot->Values.IsSame(Field, Differ.Values))
             {
                 Snapshot->Changed[Field] = State.PropertyChange;
                 bNews = true;
@@ -341,7 +332,7 @@ namespace Lumina::Net
         }
         if (bNews)
         {
-            KeepFields(*Snapshot, Differ.Bytes, Differ.Offsets);
+            Snapshot->Values = Differ.Values;
         }
         return bNews;
     }
@@ -357,13 +348,13 @@ namespace Lumina::Net
                 continue;
             }
             Differ.bNeedsMint = false;
-            Entry.Struct->NetSerializeSyncFlat(Differ.Hooks, Pool->GetRaw(Entity), Differ.Bytes, Differ.Offsets);
+            Entry.Struct->NetSerializeSyncFlat(Differ.Hooks, Pool->GetRaw(Entity), Differ.Values);
             if (!Differ.bNeedsMint)
             {
                 FRepFieldSnapshot& Snapshot = Sent.LastSent.Add(static_cast<uint32>(WireIndex));
                 Snapshot.AddedTick = Pool->GetAddedTick(Entity);
-                Snapshot.Changed.SetNum(Differ.Offsets.Num() - 1, 0u);
-                KeepFields(Snapshot, Differ.Bytes, Differ.Offsets);
+                Snapshot.Changed.SetNum(Differ.Values.Num(), 0u);
+                Snapshot.Values = Differ.Values;
             }
         }
         Differ.bNeedsMint = false;
@@ -383,19 +374,11 @@ namespace Lumina::Net
         TVector<uint8>& Mask = State.ReplicationScratch.Mask;
         for (uint32 i = 0; i < Count; ++i)
         {
-            const uint32 Encoded = ReadVarUInt(Ar);
-            const uint32 Index = Encoded >> kNewsBits;
-            const EComponentNews News = static_cast<EComponentNews>(Encoded & ((1u << kNewsBits) - 1u));
+            uint32 Index = 0;
+            EComponentNews News = EComponentNews::Fields;
+            SerializeNews(Ar, Types, Index, News);
             if (Ar.HasError())
             {
-                return false;
-            }
-
-            if (Index >= static_cast<uint32>(Types.ByIndex.Num()))
-            {
-                // An unknown component cannot be skipped without a size prefix, so abort the entity.
-                LOG_WARN("[Net] Replication: component type index {} out of range -- aborting.", Index);
-                Ar.SetHasError(true);
                 return false;
             }
 
@@ -410,18 +393,12 @@ namespace Lumina::Net
                 return false;
             }
 
-            // The bitmask width is the struct's replicated-field count, the same on both peers.
             const uint32 N = static_cast<uint32>(St->GetNetFields().Num());
-            const uint32 MaskBytes = (N + 7) / 8;
-            Mask.Reset();
-            Mask.SetNum(MaskBytes, 0);
-            if (MaskBytes > 0)
+            Mask.Init(0, (N + 7) / 8);
+            Ar.SerializeFieldMask(Mask, N);
+            if (Ar.HasError())
             {
-                Ar.Serialize(Mask.GetData(), static_cast<int64>(MaskBytes));
-                if (Ar.HasError())
-                {
-                    return false;
-                }
+                return false;
             }
 
             // Applies only the changed fields into the live component, emplacing a default first if absent.
@@ -530,14 +507,13 @@ namespace Lumina::Net
             const bool bFresh = !Sent.ScriptLastSent.Contains(Handle);
             FRepFieldSnapshot& Snapshot = Sent.ScriptLastSent[Handle];
             Snapshot.Changed.SetNum(Fields.Num(), State.PropertyChange);
-            Script->GetClass()->NetSerializeSyncFlat(Differ.Hooks, Script, Differ.Bytes, Differ.Offsets);
+            Script->GetClass()->NetSerializeSyncFlat(Differ.Hooks, Script, Differ.Values);
 
             // Rebuilt field by field, since one that waits keeps its old bytes and so still reads as changed.
-            FRepFieldSnapshot Next;
-            Next.Offsets.Add(0u);
+            FNetFieldValues Next;
             for (int32 Field = 0; Field < Fields.Num(); ++Field)
             {
-                bool bChanged = bFresh || Differs(Snapshot, Differ, Field);
+                bool bChanged = bFresh || !Snapshot.Values.IsSame(Field, Differ.Values);
                 const double Interval = bChanged && !bFresh ? MinSendInterval(Fields[Field].Property) : 0.0;
                 if (Interval > 0.0)
                 {
@@ -551,40 +527,30 @@ namespace Lumina::Net
                 {
                     Snapshot.Changed[Field] = State.PropertyChange;
                     bNews = true;
-                    Next.Bytes.Append(Differ.Bytes.GetData() + Differ.Offsets[Field], Differ.Offsets[Field + 1] - Differ.Offsets[Field]);
                 }
-                else
-                {
-                    Next.Bytes.Append(Snapshot.FieldData(Field), Snapshot.FieldSize(Field));
-                }
-                Next.Offsets.Add(static_cast<uint32>(Next.Bytes.Num()));
+                Next.AddFrom(bChanged ? Differ.Values : Snapshot.Values, Field);
             }
-            KeepFields(Snapshot, Next.Bytes, Next.Offsets);
+            Snapshot.Values = Move(Next);
         }
         return bNews;
     }
 
     namespace
     {
-        // A field mask and the fields it names, as NetReadSyncMasked takes them, straight from the bytes the last diff kept.
+        // A field mask and the fields it names, as NetReadSyncMasked takes them, straight from what the last diff kept.
         void WriteFieldsSince(FNetArchive& Ar, const FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields, uint32 Since, ENetRecipient To)
         {
             const uint32 Count = Snapshot.Num();
-            for (uint32 First = 0; First < Count; First += 8)
-            {
-                uint8 Bits = 0;
-                for (uint32 Field = First; Field < Math::Min(First + 8, Count); ++Field)
-                {
-                    Bits |= Snapshot.IsNews(Field, Fields[Field], Since, To) ? static_cast<uint8>(1u << (Field - First)) : uint8(0);
-                }
-                Ar << Bits;
-            }
+            TInlineVector<uint8, 32> Mask;
+            Mask.SetNum((Count + 7) / 8, uint8(0));
             for (uint32 Field = 0; Field < Count; ++Field)
             {
-                if (Snapshot.FieldSize(Field) > 0 && Snapshot.IsNews(Field, Fields[Field], Since, To))
-                {
-                    Ar.Serialize(const_cast<uint8*>(Snapshot.FieldData(Field)), static_cast<int64>(Snapshot.FieldSize(Field)));
-                }
+                if (Snapshot.IsNews(Field, Fields[Field], Since, To)) { Mask[Field >> 3] |= static_cast<uint8>(1u << (Field & 7)); }
+            }
+            Ar.SerializeFieldMask(Mask, Count);
+            for (uint32 Field = 0; Field < Count; ++Field)
+            {
+                if (Mask[Field >> 3] & (1u << (Field & 7))) { Snapshot.Values.Write(Ar, Field); }
             }
         }
     }
@@ -635,17 +601,14 @@ namespace Lumina::Net
         {
             if (Removed.At > Since)
             {
-                WriteNews(Ar, Removed.WireIndex, EComponentNews::Removed);
+                WriteNews(Ar, State.ReplTypes, Removed.WireIndex, EComponentNews::Removed);
             }
         }
         ForEachComponent([&](uint32 WireIndex, const FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields)
         {
             const bool bWhole = Snapshot.WholeAt > Since;
-            WriteNews(Ar, WireIndex, bWhole ? EComponentNews::Whole : EComponentNews::Fields);
-            if (bWhole && !Snapshot.Whole.IsEmpty())
-            {
-                Ar.Serialize(const_cast<uint8*>(Snapshot.Whole.GetData()), static_cast<int64>(Snapshot.Whole.Num()));
-            }
+            WriteNews(Ar, State.ReplTypes, WireIndex, bWhole ? EComponentNews::Whole : EComponentNews::Fields);
+            if (bWhole) { Ar.SerializeBits(const_cast<uint8*>(Snapshot.Whole.GetData()), Snapshot.WholeBits); }
             WriteFieldsSince(Ar, Snapshot, Fields, Since, To);
         });
         if (bParent) { WriteNetGuid(Ar, Sent.ParentGuid); }
@@ -691,13 +654,10 @@ namespace Lumina::Net
             const TSpan<const FNetField> Fields = Class->GetNetFields();
             const uint32 N = (uint32)Fields.Num();
             Mask.Init(0, (N + 7) / 8);
-            if (!Mask.IsEmpty())
+            Ar.SerializeFieldMask(Mask, N);
+            if (Ar.HasError())
             {
-                Ar.Serialize(Mask.GetData(), static_cast<int64>(Mask.Num()));
-                if (Ar.HasError())
-                {
-                    return;
-                }
+                return;
             }
 
             Names.Reset();
@@ -885,12 +845,12 @@ namespace Lumina::Net
             WriteVarUInt(Ar, static_cast<uint32>(Components.Num() + Removed.Num()));
             for (const uint32 WireIndex : Removed)
             {
-                WriteNews(Ar, WireIndex, EComponentNews::Removed);
+                WriteNews(Ar, Types, WireIndex, EComponentNews::Removed);
             }
             for (const FSpawnComponent& Component : Components)
             {
-                WriteNews(Ar, Component.WireIndex, EComponentNews::Whole);
-                WriteWhole(Ar, Types.ByIndex[Component.WireIndex].Struct, Component.Data, Component.Base, To);
+                WriteNews(Ar, Types, Component.WireIndex, EComponentNews::Whole);
+                if (Component.Data != nullptr) { Types.ByIndex[Component.WireIndex].Struct->NetWriteAllDelta(Ar, Component.Data, Component.Base, To); }
             }
         }
         if (News & SpawnNews_Tags)
@@ -922,15 +882,15 @@ namespace Lumina::Net
         const FReplTypeTable& Types = State.ReplTypes;
         for (uint32 Left = (News & SpawnNews_Components) ? ReadVarUInt(Ar) : 0u; Left > 0; --Left)
         {
-            const uint32 Encoded = ReadVarUInt(Ar);
-            const uint32 Index   = Encoded >> kNewsBits;
-            if (Ar.HasError() || Index >= static_cast<uint32>(Types.ByIndex.Num()))
+            uint32 Index = 0;
+            EComponentNews ComponentNews = EComponentNews::Fields;
+            SerializeNews(Ar, Types, Index, ComponentNews);
+            if (Ar.HasError())
             {
-                Ar.SetHasError(true);
                 return;
             }
             CStruct* const Type = Types.ByIndex[Index].Struct;
-            if (static_cast<EComponentNews>(Encoded & ((1u << kNewsBits) - 1u)) == EComponentNews::Removed)
+            if (ComponentNews == EComponentNews::Removed)
             {
                 Types.ByIndex[Index].Ops->Remove(Registry, Entity);
                 continue;
@@ -939,7 +899,6 @@ namespace Lumina::Net
             {
                 // It is what the host wrote against, so only what differs is read over it.
                 Type->NetReadAllDelta(Ar, Live);
-                Ar.AlignToByte();
             }
             else
             {
@@ -994,9 +953,8 @@ namespace Lumina::Net
             LOG_ERROR("[Net] A message of type {} takes {} bytes and one may hold {}, so it was not sent.", Msg[0], (uint64)MsgSize, (uint64)MaxFramedMessageSize);
             return;
         }
-        const uint16 Len = static_cast<uint16>(MsgSize);
-        Batch.Add(static_cast<uint8>(Len & 0xFF));
-        Batch.Add(static_cast<uint8>((Len >> 8) & 0xFF));
+        FNetArchive Length(Batch);
+        WriteVarUInt(Length, static_cast<uint32>(MsgSize));
         Batch.Append(Msg, IntCastChecked<int32>(MsgSize));
     }
 
@@ -1044,24 +1002,24 @@ namespace Lumina::Net
     void SendFramed(INetworkTransport& Transport, FConnectionHandle Connection, const uint8* Msg, SIZE_T MsgSize, uint8 Channel, ESendMode Mode)
     {
         TVector<uint8> Framed;
-        Framed.Reserve(IntCastChecked<int32>(MsgSize + 2));
+        Framed.Reserve(IntCastChecked<int32>(FrameBytes(MsgSize) + MsgSize));
         AppendFramedMessage(Framed, Msg, MsgSize);
         Transport.Send(Connection, Framed.GetData(), static_cast<SIZE_T>(Framed.Num()), Channel, Mode);
     }
 
     void ForEachFramedMessage(const uint8* Data, SIZE_T Size, const TFunction<void(const uint8*, SIZE_T)>& Fn)
     {
-        SIZE_T Offset = 0;
-        while (Offset + 2 <= Size)
+        for (SIZE_T Offset = 0; Offset < Size; )
         {
-            const uint16 Len = static_cast<uint16>(Data[Offset]) | (static_cast<uint16>(Data[Offset + 1]) << 8);
-            Offset += 2;
-            if (Offset + Len > Size)
+            FNetArchive Length(Data + Offset, Size - Offset);
+            const SIZE_T MessageSize = ReadVarUInt(Length);
+            Offset += static_cast<SIZE_T>(Length.Tell());
+            if (Length.HasError() || MessageSize > Size - Offset)
             {
                 break; // truncated / corrupt
             }
-            Fn(Data + Offset, static_cast<SIZE_T>(Len));
-            Offset += Len;
+            Fn(Data + Offset, MessageSize);
+            Offset += MessageSize;
         }
     }
 

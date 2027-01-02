@@ -2,6 +2,7 @@
 
 #include "Containers/StaticArray.h"
 #include "Net/NetForwardingTransport.h"
+#include "Net/NetReplication.h"
 
 namespace Lumina
 {
@@ -37,17 +38,13 @@ namespace Lumina
 
     private:
 
-        // Every payload is a run of framed messages, a 16-bit length then a type byte.
         void Tally(const uint8* Data, SIZE_T Size)
         {
-            SIZE_T Offset = 0;
-            while (Offset + 3 <= Size)
+            Net::ForEachFramedMessage(Data, Size, [this](const uint8* Message, SIZE_T MessageSize)
             {
-                const SIZE_T Length = static_cast<SIZE_T>(Data[Offset]) | (static_cast<SIZE_T>(Data[Offset + 1]) << 8);
-                const uint8 Type = Data[Offset + 2];
-                BytesByType[Type < TypeCount ? Type : 0] += Length + 2;
-                Offset += Length + 2;
-            }
+                const uint8 Type = MessageSize > 0 ? Message[0] : uint8(0);
+                BytesByType[Type < TypeCount ? Type : 0] += Net::FrameBytes(MessageSize) + MessageSize;
+            });
         }
 
         TArray<uint64, TypeCount> BytesByType{};

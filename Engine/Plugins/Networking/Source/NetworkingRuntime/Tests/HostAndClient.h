@@ -212,10 +212,12 @@ namespace Lumina::NetworkSystemInternal
 
         void Confirm(uint32 Connection, const TVector<uint8>& Packet)
         {
-            uint32 Seq = 0;
-            FNetArchive Reader(Packet.GetData() + sizeof(uint16) + sizeof(uint8), sizeof(Seq));
-            Reader << Seq;
-            NetProperties::ApplyAck(HostState->ClientViews[Connection].Properties, Seq, ~0ull);
+            Net::ForEachFramedMessage(Packet.GetData(), static_cast<SIZE_T>(Packet.Num()), [&](const uint8* Msg, SIZE_T Size)
+            {
+                uint32 Seq = 0;
+                NetProperties::ReadPacketHeader(Msg, Size, Seq);
+                NetProperties::ApplyAck(HostState->ClientViews[Connection].Properties, Seq, ~0ull);
+            });
         }
 
         void Count(const TVector<uint8>& Packet)
@@ -225,12 +227,11 @@ namespace Lumina::NetworkSystemInternal
                 if (static_cast<ENetMessage>(Msg[0]) == ENetMessage::TransformSnapshot)
                 {
                     FNetArchive Reader(Msg, Size);
-                    uint8  Type  = 0;
-                    uint32 Seq   = 0;
-                    double At    = 0.0;
-                    uint16 Poses = 0;
-                    Reader << Type << Seq << At << Poses;
-                    PosesSent += Poses;
+                    uint8  Type = 0;
+                    uint32 Seq  = 0;
+                    double At   = 0.0;
+                    Reader << Type << Seq << At;
+                    EXPECT_TRUE(ReadPoseRuns(Reader, [&](uint32, FNetReceivedPose&) { ++PosesSent; }));
                 }
                 else if (static_cast<ENetMessage>(Msg[0]) == ENetMessage::PropertyPacket)
                 {

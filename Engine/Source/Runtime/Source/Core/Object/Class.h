@@ -72,13 +72,21 @@ namespace Lumina
         RUNTIME_API uint64 GetValueAtIndex(int64 Index) const { return Names[static_cast<int32>(Index)].Value; }
         
         void AddEnum(FName Name, uint64 Value);
+        void Clear();
+
+        // Every bit some value of it has, which is all a peer that knows the enum needs to be sent.
+        NODISCARD uint64 GetUsedBits() const { return UsedBits; }
+
         void ForEachEnum(const TFunction<void(const TPair<FName, uint64>&)>& Functor);
         FFixedString MakeDisplayName() const override;
         
         NODISCARD bool IsBitmaskEnum() const { return HasMeta("BitMask"); }
 
         TVector<TPair<FName, uint64>> Names;
-        
+
+    private:
+
+        uint64 UsedBits = 0;
     };
     
 
@@ -96,6 +104,28 @@ namespace Lumina
         Anyone,
         Owner,
         Other,
+    };
+
+    // A type's followed fields as they cross. Each begins on a byte of its own so that two can be compared, and knows how many of its bits are real.
+    struct FNetFieldValues
+    {
+        TVector<uint8>  Bytes;
+        TVector<uint32> Ends; // in bits
+
+        NODISCARD uint32 Num() const                  { return static_cast<uint32>(Ends.Num()); }
+        NODISCARD uint32 StartOf(uint32 Field) const  { return Field == 0 ? 0u : (Ends[Field - 1] + 7u) / 8u; }
+        NODISCARD uint32 BitsOf(uint32 Field) const   { return Ends[Field] - StartOf(Field) * 8u; }
+        NODISCARD TSpan<const uint8> Of(uint32 Field) const { return { Bytes.GetData() + StartOf(Field), static_cast<int32>((BitsOf(Field) + 7u) / 8u) }; }
+
+        void Reset()
+        {
+            Bytes.Reset();
+            Ends.Reset();
+        }
+
+        RUNTIME_API NODISCARD bool IsSame(uint32 Field, const FNetFieldValues& Other) const;
+        RUNTIME_API void AddFrom(const FNetFieldValues& Other, uint32 Field);
+        RUNTIME_API void Write(FNetArchive& Ar, uint32 Field) const;
     };
 
     struct FNetField
@@ -215,15 +245,10 @@ namespace Lumina
         // True when some field reaches only the owner or everyone else, so what a client is sent depends on who it is.
         NODISCARD bool HasNetAudiences() const { return bNetAudiences; }
 
-        /** Writer-side diff support: serialize every replicated field into one flat buffer, byte-aligned
-         *  between fields, with OutOffsets naming the boundaries so field i is [Offsets[i], Offsets[i+1]).
-         *  OutOffsets gets NumFields + 1 entries. Net-index hooks are copied from HookSource so object,
-         *  asset and name refs mint exactly as they would on the live archive. */
-        RUNTIME_API void NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data,
-                                                    TVector<uint8>& OutBytes, TVector<uint32>& OutOffsets) const;
+        // Writes every followed field into Out, to compare with what a client was told and to send from. References cross the way they do on HookSource.
+        RUNTIME_API void NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data, FNetFieldValues& Out) const;
 
-        /** Reader side: for each field whose Mask bit is set, deserialize it then byte-align (matching the
-         *  whole-byte field buffers the writer emitted). Fields whose bit is clear keep their current value. */
+        // Reads the followed fields whose Mask bit is set, and leaves the others as they are.
         RUNTIME_API void NetReadSyncMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const;
 
         // Every field To may have that differs from Defaults, behind a mask, so a spawn skips what the receiver constructs anyway.

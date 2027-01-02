@@ -26,7 +26,7 @@ namespace Lumina
 
         void Serialize(FArchive& Ar, void* Value) override;
 
-        // The number rather than the name a file keeps, since peers that may talk to each other have the same enum.
+        // The number in as few bits as its largest value has, since peers that may talk to each other have the same enum.
         void NetSerialize(FNetArchive& Ar, void* Value) override;
         void SerializeItem(IStructuredArchive::FSlot Slot, void* Value, void const* Defaults) override;
 
