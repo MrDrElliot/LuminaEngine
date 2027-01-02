@@ -16,6 +16,12 @@ using namespace Lumina;
 
 namespace
 {
+    // A second later each time, so nothing waits for its rate.
+    void ReadWorld(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records)
+    {
+        NetGraph::UpdateRecords(Registry, Settings, Records, Records.ReadAt + 1.0);
+    }
+
     ECS::FEntity MakeNetworked(ECS::FRegistry& Registry, uint32 NetGuid, const FVector3& At, uint32 OwnerConn = 0)
     {
         const ECS::FEntity Entity = Registry.Create();
@@ -105,14 +111,14 @@ TEST(NetReplicationGraph, EachRecordIsFiledWithWhatStandsAroundIt)
     MakeNetworked(Registry, 3, FVector3(-120.0f, 0.0f,  120.0f));
     MakeNetworked(Registry, 4, FVector3( 120.0f, 0.0f,  120.0f));
 
-    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ReadWorld(Registry, Settings, Records);
     ASSERT_EQ(Records.Grid.DimX, 4);
     ASSERT_EQ(Records.Grid.DimZ, 4);
     EXPECT_EQ(Records.Num(), 4u);
     ExpectFiledRight(Records);
 
     Registry.Get<ECS::Write<STransformComponent>>(Walker).Transform.SetLocation(FVector3(120.0f, 0.0f, 120.0f));
-    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ReadWorld(Registry, Settings, Records);
     ExpectFiledRight(Records);
     const FNetPlot Corner = Records.Grid.PlotAt(FVector3(120.0f, 0.0f, 120.0f));
     ASSERT_EQ(Records.Grid.Cells[Corner.Cell].Groups.Num(), 1);
@@ -120,7 +126,7 @@ TEST(NetReplicationGraph, EachRecordIsFiledWithWhatStandsAroundIt)
 
     SDefaultWorldSettings Coarser = Settings;
     Coarser.GridCellSize = 128.0f;
-    NetGraph::UpdateRecords(Registry, Coarser, Records);
+    ReadWorld(Registry, Coarser, Records);
     ASSERT_EQ(Records.Grid.DimX, 2);
     ExpectFiledRight(Records);
 }
@@ -135,14 +141,14 @@ TEST(NetReplicationGraph, ACrowdedTileSplitsAndMergesAgainOnceItThins)
     {
         Crowd.Add(MakeNetworked(Registry, NetGUID_DynamicStart + Index, FVector3(1.0f + 1.5f * static_cast<float>(Index % 10), 0.0f, 1.0f + 1.5f * static_cast<float>(Index / 10))));
     }
-    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ReadWorld(Registry, Settings, Records);
     ExpectFiledRight(Records);
     const TVector<uint32>& Groups = Records.Grid.Cells[Records.Grid.PlotAt(FVector3(1.0f, 0.0f, 1.0f)).Cell].Groups;
     const auto Standing = [&] { return Algo::CountIf(Groups, [&](uint32 Index) { return !Records.Groups[Index].Members.IsEmpty(); }); };
     EXPECT_EQ(Standing(), FNetGrid::PartsPerSide * FNetGrid::PartsPerSide);
 
     for (int32 Index = 20; Index < Crowd.Num(); ++Index) { Registry.Destroy(Crowd[Index]); }
-    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ReadWorld(Registry, Settings, Records);
     ExpectFiledRight(Records);
     EXPECT_EQ(Standing(), 1);
 
@@ -214,12 +220,12 @@ TEST(NetReplicationGraph, KeptRecordsMatchFreshOnesThroughAnyChange)
         if (Pick(3) == 0) { ECS::Utils::PropagateTransforms(Registry); }
 
         // Long gaps between updates outlive what the pools remember of their removals.
-        if (Pick(4) != 0) { NetGraph::UpdateRecords(Registry, Settings, Kept); }
+        if (Pick(4) != 0) { ReadWorld(Registry, Settings, Kept); }
         else              { Registry.RotateRemovals(); continue; }
         Registry.RotateRemovals();
 
         FNetRecords Fresh;
-        NetGraph::UpdateRecords(Registry, Settings, Fresh);
+        ReadWorld(Registry, Settings, Fresh);
         if (Pick(2) == 0) { NetGraph::ForgetTold(Kept, Kept.Tick, 0); }
         ExpectFiledRight(Kept);
         ASSERT_EQ(Kept.Num(), Fresh.Num()) << "tick " << Tick;
@@ -255,13 +261,13 @@ TEST(NetReplicationGraph, OnlyWhatMovedCountsAsMoved)
     const SDefaultWorldSettings Settings = SmallWorld();
     const ECS::FEntity Cart = MakeNetworked(Registry, 1, FVector3(10.0f, 0.0f, 0.0f));
     const ECS::FEntity Rock = MakeNetworked(Registry, 2, FVector3(20.0f, 0.0f, 0.0f));
-    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ReadWorld(Registry, Settings, Records);
     const FNetChangeSeq CartBefore = Records[Records.SlotOf(Cart)].Seq;
     const FNetChangeSeq RockBefore = Records[Records.SlotOf(Rock)].Seq;
 
     Registry.Get<ECS::Write<STransformComponent>>(Cart).Transform.SetLocation(FVector3(12.0f, 0.0f, 0.0f));
     Registry.Get<ECS::Write<STransformComponent>>(Rock).Transform.SetLocation(FVector3(20.0f, 0.0f, 0.0f));
-    NetGraph::UpdateRecords(Registry, Settings, Records);
+    ReadWorld(Registry, Settings, Records);
     EXPECT_NE(Records[Records.SlotOf(Cart)].Seq.Pose, CartBefore.Pose);
     EXPECT_EQ(Records[Records.SlotOf(Cart)].Seq.Scale, CartBefore.Scale);
     EXPECT_EQ(Records[Records.SlotOf(Rock)].Seq, RockBefore) << "written with where it already was";
@@ -276,7 +282,7 @@ TEST(NetReplicationGraph, MultiOwnedConnectionAnchorIsStableAcrossUnrelatedChurn
     MakeNetworked(Registry, NetGUID_DynamicStart + 2, FVector3(0.0f), OwnerConn);
 
     FNetRecords Records;
-    NetGraph::UpdateRecords(Registry, SDefaultWorldSettings{}, Records);
+    ReadWorld(Registry, SDefaultWorldSettings{}, Records);
 
     const uint32* Rec = Records.OwnerToRecord.Find(OwnerConn);
     ASSERT_NE(Rec, nullptr);
@@ -285,7 +291,7 @@ TEST(NetReplicationGraph, MultiOwnedConnectionAnchorIsStableAcrossUnrelatedChurn
     // Swap-removing the front slot moves the last owned entity ahead of the other one.
     Registry.Destroy(Churn);
 
-    NetGraph::UpdateRecords(Registry, SDefaultWorldSettings{}, Records);
+    ReadWorld(Registry, SDefaultWorldSettings{}, Records);
     Rec = Records.OwnerToRecord.Find(OwnerConn);
     ASSERT_NE(Rec, nullptr);
     EXPECT_EQ(Records[*Rec].Guid, AnchorGuid) << "the anchor must not flip with no change to either owned entity";
@@ -298,7 +304,7 @@ TEST(NetReplicationGraph, SingleOwnedEntityIsAlwaysItsConnectionsAnchor)
     MakeNetworked(Registry, NetGUID_DynamicStart + 1, FVector3(0.0f), OwnerConn);
 
     FNetRecords Records;
-    NetGraph::UpdateRecords(Registry, SDefaultWorldSettings{}, Records);
+    ReadWorld(Registry, SDefaultWorldSettings{}, Records);
 
     const uint32* Rec = Records.OwnerToRecord.Find(OwnerConn);
     ASSERT_NE(Rec, nullptr);

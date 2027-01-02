@@ -78,6 +78,8 @@ namespace Lumina
         NetQuantize::FQuantizedQuat   Rot;
         NetQuantize::FQuantizedVector Scale;
         FNetChangeSeq                 Seq;                         // meaningful with NETREC_Movement
+        double                        PosedAt   = 0.0;             // when it last moved as far as anyone is told, which its NetUpdateFrequency paces
+        bool                          bPoseHeld = false;           // it has moved since and waits for its rate to let that out
 
         //~ Where FNetRecords has it filed. What inherited its networking goes wherever the record it inherited it from does.
         uint32                        Group           = Constants::kIndexNoneU32;
@@ -263,6 +265,8 @@ namespace Lumina
         TVector<uint32>          Owned;
         TVector<uint32>          Touched;
         TVector<TVector<uint32>> Refile;        // per worker
+        TVector<TVector<uint32>> Held;          // per worker, what moved before its rate let it
+        double                   ReadAt = 0.0;  // when UpdateRecords last ran
         TVector<FNetPlot>        Uneven;        // in tiles that were just split or merged
         THashMap<uint32, uint32> Choosy;        // the layers of each connection that does not see all of them
         uint32                   NextSerial   = 1;
@@ -410,7 +414,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void ForgetRemoved(ECS::FRegistry& Registry, FNetRecords& Records);
 
         // Brings the records up to date with everything that changed since the last call. A connection owning several entities anchors on the NETREC_Character one, else the lowest NetGUID.
-        NETWORKINGRUNTIME_API void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records);
+        NETWORKINGRUNTIME_API void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records, double ServerTime);
 
         // The entity whose networking settings hold for Entity, the topmost of those it inherited them through.
         NETWORKINGRUNTIME_API ECS::FEntity DeciderOf(const ECS::FRegistry& Registry, ECS::FEntity Entity);

@@ -133,10 +133,6 @@ namespace Lumina
 
         //~ Networking, server-authoritative replication tuning for this world.
 
-        /** Default movement send rate (Hz) for newly replicated entities. */
-        PROPERTY(Editable, Category = "Networking", ClampMin = 0.0f)
-        float DefaultNetUpdateFrequency = 30.0f;
-
         //~ Interest management (per-client relevancy). Distances are on the XZ ground plane, in meters.
 
         /** An entity becomes relevant to a client when it crosses inside this radius of the client's pawn. */

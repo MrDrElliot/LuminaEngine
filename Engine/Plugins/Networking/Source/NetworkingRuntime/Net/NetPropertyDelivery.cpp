@@ -50,23 +50,27 @@ namespace Lumina::NetProperties
         {
             Acks.Bits |= 1ull << (Acks.Latest - Seq - 1);
         }
-        Acks.Repeats = 2;
+        Acks.bUntold = true;
     }
 
-    bool WriteAck(FNetPropertyAcks& Acks, TVector<uint8>& OutBatch)
+    bool WriteAck(FNetPropertyAcks& Acks, double Now, TVector<uint8>& OutBatch)
     {
-        if (Acks.Repeats == 0 || Acks.Latest == 0)
+        constexpr double kRepeatSeconds = 0.1;
+        if (Acks.Latest == 0 || (!Acks.bUntold && (Acks.RepeatAt == 0.0 || Now < Acks.RepeatAt)))
         {
             return false;
         }
-        --Acks.Repeats;
+        Acks.RepeatAt = Acks.bUntold ? Now + kRepeatSeconds : 0.0;
+        Acks.bUntold  = false;
 
         TVector<uint8> Msg;
         FNetArchive Writer(Msg);
         uint8 Type = static_cast<uint8>(ENetMessage::PropertyAck);
         Writer << Type;
-        Writer << Acks.Latest;
-        Writer << Acks.Bits;
+        WriteVarUInt(Writer, Acks.Latest);
+        // What is missing, which is nearly always nothing.
+        WriteVarUInt(Writer, static_cast<uint32>(~Acks.Bits));
+        WriteVarUInt(Writer, static_cast<uint32>(~Acks.Bits >> 32));
         Net::AppendFramedMessage(OutBatch, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
         return true;
     }
@@ -76,8 +80,10 @@ namespace Lumina::NetProperties
         FNetArchive Reader(Msg, Size);
         uint8 Type = 0;
         Reader << Type;
-        Reader << OutLatest;
-        Reader << OutBits;
+        OutLatest = ReadVarUInt(Reader);
+        const uint64 MissingLow  = ReadVarUInt(Reader);
+        const uint64 MissingHigh = ReadVarUInt(Reader);
+        OutBits = ~(MissingLow | (MissingHigh << 32));
         return !Reader.HasError() && OutLatest != 0;
     }
 

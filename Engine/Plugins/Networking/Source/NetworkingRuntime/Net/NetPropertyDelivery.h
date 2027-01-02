@@ -25,8 +25,11 @@ namespace Lumina
         // Packets older than this were sent before a spawn this client already holds, so applying them could undo it.
         uint32 Floor  = 0;
 
-        // Each ack goes out on two ticks, so one lost ack rarely costs a resend.
-        uint8  Repeats = 0;
+        // Something arrived that no ack has told of.
+        bool   bUntold = false;
+
+        // When the last ack goes out once more, for when it was lost and nothing later comes to make up for it. Zero once it has.
+        double RepeatAt = 0.0;
     };
 
     // An entity in a property packet, and the change the client was owed everything after.
@@ -95,7 +98,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void NoteReceived(FNetPropertyAcks& Acks, uint32 Seq);
 
         // Writes a framed PropertyAck while the last change still has repeats left, false when there is nothing to send.
-        NETWORKINGRUNTIME_API bool WriteAck(FNetPropertyAcks& Acks, TVector<uint8>& OutBatch);
+        NETWORKINGRUNTIME_API bool WriteAck(FNetPropertyAcks& Acks, double Now, TVector<uint8>& OutBatch);
         NETWORKINGRUNTIME_API bool ReadAck(const uint8* Msg, SIZE_T Size, uint32& OutLatest, uint64& OutBits);
 
         NETWORKINGRUNTIME_API void Owe(FNetPropertyDelivery& Delivery, uint32 Guid, uint32 Since, double Now);

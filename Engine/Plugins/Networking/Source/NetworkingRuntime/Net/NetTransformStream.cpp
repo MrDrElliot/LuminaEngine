@@ -25,7 +25,7 @@ namespace Lumina
         {
             switch (Tier)
             {
-            case ENetLODTier::Near: return 0.001;
+            case ENetLODTier::Near: return NetQuantize::PoseQuantum;
             case ENetLODTier::Mid:  return 0.01;
             default:                return 0.1;
             }
@@ -73,6 +73,7 @@ namespace Lumina
                 bool   bScales    = false;
                 bool   bTilted    = false; // some are not upright
                 bool   bCharacters = false;
+                bool   bPosed     = false; // some characters look up or down, crouch or jump
                 uint32 GuidBits   = 0;     // of the gaps between ids
                 uint32 GroundBits = 0;     // of X and Z
                 uint32 HeightBits = 0;
@@ -87,6 +88,7 @@ namespace Lumina
                     Ar.SerializeBit(bScales);
                     Ar.SerializeBit(bTilted);
                     Ar.SerializeBit(bCharacters);
+                    Ar.SerializeBit(bPosed);
                     Ar.SerializeBits(&GuidBits, 5);
                     Ar.SerializeBits(&GroundBits, 6);
                     Ar.SerializeBits(&HeightBits, 6);
@@ -101,6 +103,8 @@ namespace Lumina
                 return Pose.bLocal || !std::isfinite(Pose.Pos.x) || !std::isfinite(Pose.Pos.y) || !std::isfinite(Pose.Pos.z);
             }
 
+            bool IsPosed(const FTransformSendRecord& Pose) { return Pose.Pitch != 0 || Pose.MoveState != 0; }
+
             void WritePoseRun(FNetArchive& Writer, TSpan<const FTransformSendRecord> Poses, ENetLODTier Tier)
             {
                 FRunShape Shape;
@@ -114,6 +118,7 @@ namespace Lumina
                     else               { Low = Math::Min(Low, Pose.Pos); }
                     Shape.bScales     |= Pose.bScale;
                     Shape.bCharacters |= Pose.bCharacter;
+                    Shape.bPosed      |= Pose.bCharacter && IsPosed(Pose);
                     Shape.bTilted     |= Tier != ENetLODTier::Far && !IsYawOnly(Pose.Rot);
                 }
                 const FVector3 Floor = Low.x == TNumericLimits<float>::Max() ? FVector3(0.0f) : FVector3(std::floor(Low.x), std::floor(Low.y), std::floor(Low.z));
@@ -181,7 +186,9 @@ namespace Lumina
 
                     bool bCharacter = Pose.bCharacter;
                     if (Shape.bCharacters) { Writer.SerializeBit(bCharacter); }
-                    if (bCharacter)
+                    bool bPosed = bCharacter && IsPosed(Pose);
+                    if (Shape.bPosed && bCharacter) { Writer.SerializeBit(bPosed); }
+                    if (bPosed)
                     {
                         int8  Pitch     = Pose.Pitch;
                         uint8 MoveState = Pose.MoveState;
@@ -256,11 +263,16 @@ namespace Lumina
                     if (Shape.bCharacters) { Reader.SerializeBit(bCharacter); }
                     if (bCharacter)
                     {
-                        int8 Pitch = 0;
-                        bool bStanding = false;
-                        Reader.SerializeBits(&Pitch, 8);
-                        Reader.SerializeBit(bStanding);
-                        if (!bStanding) { Reader.SerializeBits(&Pose.Sample.MoveState, 8); }
+                        int8 Pitch  = 0;
+                        bool bPosed = false;
+                        if (Shape.bPosed) { Reader.SerializeBit(bPosed); }
+                        if (bPosed)
+                        {
+                            bool bStanding = false;
+                            Reader.SerializeBits(&Pitch, 8);
+                            Reader.SerializeBit(bStanding);
+                            if (!bStanding) { Reader.SerializeBits(&Pose.Sample.MoveState, 8); }
+                        }
                         Pose.Pitch = Pitch;
                     }
                     if (Reader.HasError())
@@ -300,13 +312,16 @@ namespace Lumina
 
         void WritePoseBlock(const FNetRecords& Records, uint32 RestTick, TVector<FTransformSendRecord>& Scratch, FNetPoseBlock& Block)
         {
-            const auto IsOwed = [&](uint32 At) { return At > Block.Key.Since || (At > Block.Key.RestSince && At <= RestTick); };
+            const auto IsNew   = [&](uint32 At) { return At > Block.Key.Since; };
+            const auto IsAgain = [&](uint32 At) { return At > Block.Key.RestSince && At <= RestTick; };
             Scratch.Reset();
             for (const FNetGroup::FMember& Member : Records.Groups[Block.Key.Group].Members)
             {
                 const FNetRecord& Record = Records[Member.Record];
-                const bool bScale = IsOwed(Record.Seq.Scale);
-                if ((Record.Flags & NETREC_Movement) && (bScale || IsOwed(Record.Seq.Pose)))
+                const bool bScale = IsNew(Record.Seq.Scale) || IsAgain(Record.Seq.Scale);
+                // One still on its way is told where it is soon enough without hearing its last pose again.
+                const bool bPose  = IsNew(Record.Seq.Pose) || (!Record.bPoseHeld && IsAgain(Record.Seq.Pose));
+                if ((Record.Flags & NETREC_Movement) && (bScale || bPose))
                 {
                     FTransformSendRecord& Pose = Scratch.EmplaceGetRef();
                     Pose.Guid       = Member.Guid;

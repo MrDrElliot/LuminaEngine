@@ -142,6 +142,19 @@ namespace Lumina::NetGraph
             }
         }
 
+        bool IsPoseDue(const FNetRecord& Record, float Frequency, double ServerTime, double Slack)
+        {
+            return Frequency <= 0.0f || ServerTime - Record.PosedAt >= 1.0 / Frequency - Slack;
+        }
+
+        // Things that set off together are spread over the time between their poses rather than sent in one burst each time.
+        double PacedFrom(const FNetRecord& Record, float Frequency, double ServerTime)
+        {
+            const double Period = Frequency > 0.0f ? 1.0 / Frequency : 0.0;
+            const bool   bRested = ServerTime - Record.PosedAt > 2.0 * Period;
+            return bRested ? ServerTime - Period * std::fmod(Record.Guid * 0.6180339887, 1.0) : ServerTime;
+        }
+
         // Its log is read by every client watching it before NetGraph::ForgetTold empties it.
         void StartTalking(FNetRecords& Records, uint32 Index)
         {
@@ -587,9 +600,12 @@ namespace Lumina::NetGraph
         }
     }
 
-    void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records)
+    void UpdateRecords(ECS::FRegistry& Registry, const SDefaultWorldSettings& Settings, FNetRecords& Records, double ServerTime)
     {
         LUMINA_PROFILE_SCOPE();
+        // A rate the passes do not divide into takes the nearest one.
+        const double Slack = (ServerTime - Records.ReadAt) * 0.5;
+        Records.ReadAt = ServerTime;
         ForgetRemoved(Registry, Records);
 
         if (Records.Grid.Fit(Settings))
@@ -655,6 +671,7 @@ namespace Lumina::NetGraph
         if (static_cast<uint32>(Records.Refile.Num()) < NumThreads)
         {
             Records.Refile.SetNum(NumThreads);
+            Records.Held.SetNum(NumThreads);
         }
 
         // Each worker writes its own slots and their rows in the grid, and leaves whatever has to change place to the pass after.
@@ -739,11 +756,19 @@ namespace Lumina::NetGraph
             if (Flags & NETREC_Movement)
             {
                 const bool bFirst = !(Record.Flags & NETREC_Movement);
+                const bool bMoved = Record.bPoseHeld || QRot != Record.Rot || Pitch != Record.Pitch || MoveState != Record.MoveState
+                    || NetQuantize::FQuantizedVector::FromVector(Pos, NetQuantize::PoseQuantum) != NetQuantize::FQuantizedVector::FromVector(Record.Pos, NetQuantize::PoseQuantum);
                 // Whoever gave it up had left it where it liked.
-                if (bFirst || bNewOwner || NetQuantize::FQuantizedVector::FromVector(Pos) != NetQuantize::FQuantizedVector::FromVector(Record.Pos) || QRot != Record.Rot
-                    || Pitch != Record.Pitch || MoveState != Record.MoveState)
+                const bool bAtOnce = bFirst || bNewOwner;
+                Record.bPoseHeld = bMoved && !bAtOnce && !IsPoseDue(Record, Decides.NetUpdateFrequency, ServerTime, Slack);
+                if (Record.bPoseHeld)
+                {
+                    Records.Held[Thread].Add(Slot);
+                }
+                else if (bMoved || bAtOnce)
                 {
                     Record.Seq.Pose = Records.Tick;
+                    Record.PosedAt  = PacedFrom(Record, Decides.NetUpdateFrequency, ServerTime);
                 }
                 if (bFirst || QScale != Record.Scale)
                 {
@@ -782,6 +807,11 @@ namespace Lumina::NetGraph
         LUMINA_PROFILE_VALUE("Net/RecordsRead", Touched.Num());
         Records.Touched.Reset();
 
+        for (TVector<uint32>& Waiting : Records.Held)
+        {
+            for (const uint32 Slot : Waiting) { Touch(Records, Slot); }
+            Waiting.Reset();
+        }
         for (TVector<uint32>& Moved : Records.Refile)
         {
             for (const uint32 Slot : Moved)

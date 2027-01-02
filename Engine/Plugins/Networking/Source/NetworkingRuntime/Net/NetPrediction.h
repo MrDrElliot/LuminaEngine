@@ -34,6 +34,8 @@ namespace Lumina
     {
         TVector<FPredictedMove> Pending;
         uint32                  NextSeq    = 1;
+        uint32                  LastSent   = 0;
+        double                  SentAt     = 0.0;
         uint32                  LastAcked  = 0;
         uint32                  Corrections = 0;
     };
@@ -92,7 +94,7 @@ namespace Lumina
         // Physics calls this around every fixed character step. The client records its own moves here.
         NETWORKINGRUNTIME_API void OnCharacterStep(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, bool bAfter);
 
-        NETWORKINGRUNTIME_API void SendCommands(ECS::FRegistry& Registry, FNetWorldState& State);
+        NETWORKINGRUNTIME_API void SendCommands(ECS::FRegistry& Registry, FNetWorldState& State, double Now);
         NETWORKINGRUNTIME_API void ReceiveCommands(ECS::FRegistry& Registry, Physics::IPhysicsScene& Scene, float FixedDt, uint32 Sender, const uint8* Data, SIZE_T Size);
 
         NETWORKINGRUNTIME_API void TickBudgets(ECS::FRegistry& Registry, float FixedDt, float DeltaTime);

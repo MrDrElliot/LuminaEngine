@@ -41,6 +41,37 @@ namespace Lumina
 
     namespace
     {
+        // As a count of steps, so a value that moved less than one reads the same and a small one takes a byte.
+        template<typename T>
+        void NetSerializeReal(FNetArchive& Ar, void* Value, double Step)
+        {
+            T& Real = *static_cast<T*>(Value);
+            if (Step <= 0.0)
+            {
+                Ar << Real;
+                return;
+            }
+
+            constexpr uint32 kUnrounded = TNumericLimits<uint32>::Max();
+            constexpr double kMostSteps = 1 << 30;
+            if (Ar.IsWriting())
+            {
+                const double Steps = std::round(static_cast<double>(Real) / Step);
+                if (std::isfinite(Steps) && Math::Abs(Steps) < kMostSteps)
+                {
+                    WriteVarUInt(Ar, ZigZag(static_cast<int32>(Steps)));
+                    return;
+                }
+                WriteVarUInt(Ar, kUnrounded);
+                Ar << Real;
+                return;
+            }
+
+            const uint32 Packed = ReadVarUInt(Ar);
+            if (Packed == kUnrounded) { Ar << Real; }
+            else                      { Real = static_cast<T>(UnZigZag(Packed) * Step); }
+        }
+
         // TypeFlags already names the type, so the FName is looked up rather than stored on every property.
         struct FPropertyTypeNames
         {
@@ -55,6 +86,9 @@ namespace Lumina
             FName Names[(size_t)EPropertyTypeFlags::Count];
         };
     }
+
+    void FFloatProperty::NetSerialize(FNetArchive& Ar, void* Value)  { NetSerializeReal<float>(Ar, Value, NetStep); }
+    void FDoubleProperty::NetSerialize(FNetArchive& Ar, void* Value) { NetSerializeReal<double>(Ar, Value, NetStep); }
 
     const FName& FProperty::GetTypeName() const
     {

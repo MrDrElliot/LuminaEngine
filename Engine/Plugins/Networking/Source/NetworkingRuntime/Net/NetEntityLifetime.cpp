@@ -190,12 +190,13 @@ namespace Lumina
             return State;
         }
 
-        void NoteSpawnSent(ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part)
+        void NoteSpawnSent(ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part, TVector<ECS::FEntity>& OutMet)
         {
             Part.ForEachBrought([&](ECS::FEntity Entity, int32)
             {
                 if (!Registry.HasAll<FComponentRepState>(Entity))
                 {
+                    OutMet.Add(Entity);
                     FComponentRepState& Sent = Registry.Emplace<FComponentRepState>(Entity);
                     Sent.ToldTick   = State.SyncChangeTick;
                     Sent.ParentGuid = Net::GetReplicatedParentGuid(Registry, Entity);
@@ -248,10 +249,12 @@ namespace Lumina
             ENetRecipient To, TVector<uint8>& OutMsg)
         {
             const FNetSpawnPart Part = Net::GatherSpawnPart(Registry, State, Entity);
-            NoteSpawnSent(Registry, State, Part);
+            TVector<ECS::FEntity> Met;
+            NoteSpawnSent(Registry, State, Part, Met);
             FNetArchive Writer(OutMsg);
             Net::BindWriters(Writer, State);
             WriteSpawn(Writer, Registry, State, Part, Pos, Rot, Scale, To);
+            KeepAsTold(Registry, State, Met);
         }
 
         void WriteDespawnMessage(uint32 Guid, TVector<uint8>& OutMsg)

@@ -45,16 +45,6 @@ namespace Lumina::NetPrediction
             Cmd_SameButtons = 1 << 3,
         };
 
-        uint32 ZigZag(int32 Value)
-        {
-            return ((uint32)Value << 1) ^ (uint32)(Value >> 31);
-        }
-
-        int32 UnZigZag(uint32 Value)
-        {
-            return (int32)(Value >> 1) ^ -(int32)(Value & 1);
-        }
-
         int8 QuantizeAxis(float Value)
         {
             return (int8)Math::Clamp((int32)Math::Round(Math::Clamp(Value, -1.0f, 1.0f) * 127.0f), -127, 127);
@@ -411,17 +401,28 @@ namespace Lumina::NetPrediction
         return true;
     }
 
-    void SendCommands(ECS::FRegistry& Registry, FNetWorldState& State)
+    void SendCommands(ECS::FRegistry& Registry, FNetWorldState& State, double Now)
     {
-        auto View = Registry.View<ECS::Read<FNetPredictionClient>, ECS::Read<SNetworkComponent>>();
+        // For a character that stops being simulated before the host has confirmed its last moves.
+        constexpr double kRepeatSeconds = 0.1;
+
+        auto View = Registry.View<ECS::Write<FNetPredictionClient>, ECS::Read<SNetworkComponent>>();
         for (ECS::FEntity Entity : View)
         {
-            const FNetPredictionClient& Prediction = Registry.Get<ECS::Read<FNetPredictionClient>>(Entity);
+            FNetPredictionClient& Prediction = Registry.Get<ECS::Write<FNetPredictionClient>>(Entity);
             const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
             if (Prediction.Pending.IsEmpty() || Net.NetGUID.Value == 0)
             {
                 continue;
             }
+            // Frames come faster than steps, and one without a new step has nothing the last upload did not say.
+            const uint32 Newest = Prediction.Pending.Last().Command.Seq;
+            if (Newest == Prediction.LastSent && Now - Prediction.SentAt < kRepeatSeconds)
+            {
+                continue;
+            }
+            Prediction.LastSent = Newest;
+            Prediction.SentAt   = Now;
 
             const uint32 Count = Math::Min((uint32)Prediction.Pending.Num(), MaxMovesPerUpload);
 

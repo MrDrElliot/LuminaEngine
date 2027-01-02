@@ -239,3 +239,32 @@ TEST(NetHostToClient, WhatTheOwnerWorksOutItselfIsKeptFromItAlone)
     Pair.Tick(3);
     EXPECT_FLOAT_EQ(Shown(), 0.5f);
 }
+
+TEST(NetHostToClient, TheFirstChangeOfWhatTendsToChangeTellsOnlyThat)
+{
+    FHostAndClient Scene;
+    const auto Spawn = [&Scene]
+    {
+        const ECS::FEntity Entity = Scene.Add(FVector3(3.0f, 0.0f, 0.0f));
+        Scene.Host.Emplace<SProjectileComponent>(Entity).Radius = 1.5f;
+        Scene.Tick(10);
+        return Entity;
+    };
+    const auto BytesToChange = [&Scene](ECS::FEntity Entity)
+    {
+        Scene.Host.Get<ECS::Write<SProjectileComponent>>(Entity).GravityScale = 0.25f;
+        uint32 Bytes = 0;
+        for (int32 Tick = 0; Tick < 10; ++Tick)
+        {
+            Scene.Tick();
+            for (const TVector<uint8>& Packet : Scene.SentToClient) { Bytes += static_cast<uint32>(Packet.Num()); }
+        }
+        return Bytes;
+    };
+    const uint32 Learning = BytesToChange(Spawn());
+    const ECS::FEntity Later = Spawn();
+    const uint32 Learned  = BytesToChange(Later);
+    EXPECT_LT(Learned, Learning) << "the first of its kind told every field";
+    EXPECT_FLOAT_EQ(Scene.Client.Get<ECS::Read<SProjectileComponent>>(Scene.OnClient(Later)).GravityScale, 0.25f);
+    EXPECT_FLOAT_EQ(Scene.Client.Get<ECS::Read<SProjectileComponent>>(Scene.OnClient(Later)).Radius, 1.5f);
+}

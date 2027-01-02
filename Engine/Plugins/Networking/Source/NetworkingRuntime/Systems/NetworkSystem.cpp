@@ -147,10 +147,10 @@ namespace Lumina
                 if (State.bClientConnected)
                 {
                     SendOwnedTransforms(Registry, State, Context.GetDeltaTime());
-                    NetPrediction::SendCommands(Registry, State);
+                    NetPrediction::SendCommands(Registry, State, PlatformTime::Seconds());
 
                     TVector<uint8> Ack;
-                    if (NetProperties::WriteAck(State.PropertyAcks, Ack))
+                    if (NetProperties::WriteAck(State.PropertyAcks, PlatformTime::Seconds(), Ack))
                     {
                         State.Transport->Send(State.ServerConnection, Ack.GetData(), static_cast<SIZE_T>(Ack.Num()), NetPropertyChannel, ESendMode::UnreliableSequenced);
                     }

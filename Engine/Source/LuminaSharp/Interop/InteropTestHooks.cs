@@ -1374,7 +1374,7 @@ internal static unsafe class InteropTestHooks
 
     private static string ComponentName<T>() where T : struct, IComponent<T> => T.NativeName;
 
-    // Failure bits for Sync on a component (replicated), a component setting Change or Rate, a plain struct, Quantize without Sync and a Change handler of the wrong shape (all refused), and an CEntityScript (kept).
+    // Failure bits for Sync on a component (replicated), a component setting Change or Rate, a plain struct, Quantize without Sync and a Change handler of the wrong shape (all refused), an CEntityScript (kept), and a component setting Quantize on a float (kept) and on an int (refused).
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static int Test_CompileComponentSync()
@@ -1426,6 +1426,24 @@ internal static unsafe class InteropTestHooks
                 [Property(Sync, Rate = 10)] public float Health;
             }
             """;
+        const string ComponentWithQuantize = """
+            using Lumina;
+            using LuminaSharp;
+            [Reflect]
+            public partial struct SyncQuantizeData : IComponent<SyncQuantizeData>
+            {
+                [Property(Sync, Quantize = 0.1)] public float Warmth;
+            }
+            """;
+        const string QuantizeOnWholeNumber = """
+            using Lumina;
+            using LuminaSharp;
+            [Reflect]
+            public partial struct SyncQuantizeCount : IComponent<SyncQuantizeCount>
+            {
+                [Property(Sync, Quantize = 2)] public int Shells;
+            }
+            """;
         const string QuantizeWithoutSync = """
             using Lumina;
             using LuminaSharp;
@@ -1456,6 +1474,8 @@ internal static unsafe class InteropTestHooks
         Failures |= ScriptProbe.Compile("SyncRateProbe", ComponentWithRate) == null ? 0 : 32;
         Failures |= ScriptProbe.Compile("SyncQuantizeProbe", QuantizeWithoutSync) == null ? 0 : 64;
         Failures |= ScriptProbe.Compile("SyncHandlerProbe", WrongChangeHandler) == null ? 0 : 128;
+        Failures |= ScriptProbe.Compile("SyncQuantizeDataProbe", ComponentWithQuantize) != null ? 0 : 256;
+        Failures |= ScriptProbe.Compile("SyncQuantizeCountProbe", QuantizeOnWholeNumber) == null ? 0 : 512;
         return Failures;
     }
 

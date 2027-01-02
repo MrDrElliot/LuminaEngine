@@ -274,13 +274,12 @@ namespace Lumina
                 Key.Entity = Traffic.EntityKind(Registry, State, Guid);
                 BindReferences(Ar);
 
-                uint16 Components = 0;
-                Ar << Components;
-                for (; Components > 0 && !Ar.HasError(); --Components) { ReadComponent(Ar, false); }
-                Net::ReadNetGuid(Ar);
+                const uint32 Header = ReadVarUInt(Ar);
+                for (uint32 Left = Header >> Net::kUpdateNewsBits; Left > 0 && !Ar.HasError(); --Left) { ReadComponent(Ar, false); }
+                if (Header & Net::UpdateNews_Parent) { Net::ReadNetGuid(Ar); }
 
                 const TSpan<const TStrongObjectPtr<CEntityScript>> Scripts = ScriptsOf(Registry, State.GuidTable.Find(SNetGUID{ Guid }));
-                for (uint32 Left = ReadVarUInt(Ar); Left > 0 && !Ar.HasError(); --Left)
+                for (uint32 Left = (Header & Net::UpdateNews_Scripts) ? ReadVarUInt(Ar) : 0u; Left > 0 && !Ar.HasError(); --Left)
                 {
                     ReadPart(Ar, [&]() -> FName
                     {

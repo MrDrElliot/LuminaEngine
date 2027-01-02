@@ -184,6 +184,9 @@ namespace Lumina
 
             // What a component sent whole is written against, null for a tag.
             void*                Default = nullptr;
+
+            // Host, one has changed since clients were first told of it, so what others like it were told is worth keeping.
+            mutable bool         bChanges = false;
         };
 
         // Sorted by name, so peers that agree on the schema agree on the order and the wire carries an index.

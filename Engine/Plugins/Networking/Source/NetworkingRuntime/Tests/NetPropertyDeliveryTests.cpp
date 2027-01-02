@@ -132,6 +132,41 @@ TEST(NetPropertyDelivery, AcksReportTheNewestAndTheGapsBeforeIt)
     EXPECT_EQ(Acks.Bits, 0u) << "65 back is past the window";
 }
 
+TEST(NetPropertyDelivery, WhatArrivedIsAcknowledgedOnceAndOnceMoreIfNothingFollows)
+{
+    FNetPropertyAcks Acks;
+    TVector<uint8>   Ack;
+    EXPECT_FALSE(NetProperties::WriteAck(Acks, 1.0, Ack)) << "nothing came";
+
+    for (uint32 Seq : { 1u, 2u, 4u, 300u }) { NetProperties::NoteReceived(Acks, Seq); }
+    EXPECT_TRUE(NetProperties::WriteAck(Acks, 1.0, Ack));
+    EXPECT_FALSE(NetProperties::WriteAck(Acks, 1.05, Ack));
+    Ack.Reset();
+    EXPECT_TRUE(NetProperties::WriteAck(Acks, 1.11, Ack)) << "the first may have been lost";
+    EXPECT_FALSE(NetProperties::WriteAck(Acks, 9.0, Ack));
+
+    NetProperties::NoteReceived(Acks, 301);
+    Ack.Reset();
+    EXPECT_TRUE(NetProperties::WriteAck(Acks, 9.0, Ack));
+    Net::ForEachFramedMessage(Ack.GetData(), static_cast<SIZE_T>(Ack.Num()), [&](const uint8* Msg, SIZE_T Size)
+    {
+        uint32 Latest = 0;
+        uint64 Bits   = 0;
+        EXPECT_TRUE(NetProperties::ReadAck(Msg, Size, Latest, Bits));
+        EXPECT_EQ(Latest, 301u);
+        EXPECT_EQ(Bits, Acks.Bits);
+    });
+}
+
+TEST(NetPropertyDelivery, NothingMissingMakesAShortAck)
+{
+    FNetPropertyAcks Acks;
+    for (uint32 Seq = 1; Seq <= 100; ++Seq) { NetProperties::NoteReceived(Acks, Seq); }
+    TVector<uint8> Ack;
+    ASSERT_TRUE(NetProperties::WriteAck(Acks, 1.0, Ack));
+    EXPECT_LE(Ack.Num(), 6);
+}
+
 TEST(NetPropertyDelivery, PacketsStayUnderADatagramAndRememberWhatTheyCarried)
 {
     FNetPropertyDelivery Delivery;

@@ -228,10 +228,17 @@ namespace
         const bool bQuantize = FindMetadata(Property.Metadata, "Quantize") != nullptr;
         const bool bRate     = FindMetadata(Property.Metadata, "Rate") != nullptr;
         const bool bFromOwner = Sync != nullptr && *Sync == "FromOwner";
+        const bool bOnStruct  = Struct.Type == FReflectedType::EType::Structure;
+
+        // A struct's values are rounded as they are written, whether the field names Sync or follows with its whole component.
+        if (bOnStruct && bQuantize && PropertyKind(Property) != EPropertyTypeFlags::Float && PropertyKind(Property) != EPropertyTypeFlags::Double)
+        {
+            Fail("sets Quantize on a struct field that is not a float or a double, and only those are rounded.");
+        }
 
         if (Sync == nullptr)
         {
-            if (bQuantize || bRate || Validate != nullptr)
+            if ((bQuantize && !bOnStruct) || bRate || Validate != nullptr)
             {
                 Fail("sets Quantize, Rate or Validate without Sync, and only a Sync field runs them.");
             }
@@ -250,9 +257,9 @@ namespace
             return;
         }
 
-        if (Struct.Type == FReflectedType::EType::Structure)
+        if (bOnStruct)
         {
-            if (bFromOwner || Change != nullptr || Validate != nullptr || bQuantize || bRate)
+            if (bFromOwner || Change != nullptr || Validate != nullptr || bRate)
             {
                 Fail("sets a Sync option on a struct field, which only an CEntityScript's Sync field runs. A component field replicates its value from the host as it is.");
             }

@@ -870,7 +870,7 @@ TEST_F(FFrameMarshalTest, SyncReplicatesAComponentFieldAndRefusesScriptOnlyOptio
     auto* Compile = (int32(*)())DotNet::ResolveManagedExport("Test_CompileComponentSync");
     ASSERT_NE(Compile, nullptr);
 
-    // Bits are Sync flag, unsynced flag, Change refused, plain struct refused, script kept, component Rate, unsynced Quantize and a wrong Change handler refused.
+    // Bits are Sync flag, unsynced flag, Change refused, plain struct refused, script kept, component Rate, unsynced Quantize and a wrong Change handler refused, and Quantize on a component's float kept and its int refused.
     const int32 Failures = Compile();
     EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
 }

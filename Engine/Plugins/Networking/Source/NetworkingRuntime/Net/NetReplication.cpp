@@ -318,6 +318,7 @@ namespace Lumina::Net
         const bool   bFresh = Snapshot == nullptr || bGained;
         if (Snapshot == nullptr)
         {
+            if (!bGained) { std::atomic_ref<bool>(State.ReplTypes.ByIndex[WireIndex].bChanges).store(true, std::memory_order_relaxed); }
             Snapshot = &Sent.LastSent.Add(WireIndex);
         }
         Snapshot->AddedTick = AddedTick;
@@ -345,11 +346,34 @@ namespace Lumina::Net
         return bNews;
     }
 
-    void ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity)
+    void KeepAsTold(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, FComponentRepState& Sent)
+    {
+        for (int32 WireIndex = 0; WireIndex < State.ReplTypes.ByIndex.Num(); ++WireIndex)
+        {
+            const FReplTypeTable::FEntry& Entry = State.ReplTypes.ByIndex[WireIndex];
+            const ECS::FSparseSet* const  Pool  = Entry.bChanges ? Registry.FindStorage(static_cast<ECS::FComponentTypeID>(Entry.Ops->TypeId)) : nullptr;
+            if (Pool == nullptr || !Pool->Contains(Entity))
+            {
+                continue;
+            }
+            Differ.bNeedsMint = false;
+            Entry.Struct->NetSerializeSyncFlat(Differ.Hooks, Pool->GetRaw(Entity), Differ.Bytes, Differ.Offsets);
+            if (!Differ.bNeedsMint)
+            {
+                FRepFieldSnapshot& Snapshot = Sent.LastSent.Add(static_cast<uint32>(WireIndex));
+                Snapshot.AddedTick = Pool->GetAddedTick(Entity);
+                Snapshot.Changed.SetNum(Differ.Offsets.Num() - 1, 0u);
+                KeepFields(Snapshot, Differ.Bytes, Differ.Offsets);
+            }
+        }
+        Differ.bNeedsMint = false;
+    }
+
+    bool ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity)
     {
         LUMINA_PROFILE_SCOPE();
-        uint16 Count = 0;
-        Ar << Count;
+        const uint32 Header = ReadVarUInt(Ar);
+        const uint32 Count  = Header >> kUpdateNewsBits;
 
         // Patched after the loop so an OnRep handler sees every other component already applied.
         TVector<CStruct*>& Applied = State.ReplicationScratch.AppliedTypes;
@@ -357,14 +381,14 @@ namespace Lumina::Net
 
         const FReplTypeTable& Types = State.ReplTypes;
         TVector<uint8>& Mask = State.ReplicationScratch.Mask;
-        for (uint16 i = 0; i < Count; ++i)
+        for (uint32 i = 0; i < Count; ++i)
         {
             const uint32 Encoded = ReadVarUInt(Ar);
             const uint32 Index = Encoded >> kNewsBits;
             const EComponentNews News = static_cast<EComponentNews>(Encoded & ((1u << kNewsBits) - 1u));
             if (Ar.HasError())
             {
-                return;
+                return false;
             }
 
             if (Index >= static_cast<uint32>(Types.ByIndex.Num()))
@@ -372,7 +396,7 @@ namespace Lumina::Net
                 // An unknown component cannot be skipped without a size prefix, so abort the entity.
                 LOG_WARN("[Net] Replication: component type index {} out of range -- aborting.", Index);
                 Ar.SetHasError(true);
-                return;
+                return false;
             }
 
             CStruct* St = Types.ByIndex[Index].Struct;
@@ -383,7 +407,7 @@ namespace Lumina::Net
             }
             if (News == EComponentNews::Whole && !ReadWhole(Ar, Registry, Entity, St, false))
             {
-                return;
+                return false;
             }
 
             // The bitmask width is the struct's replicated-field count, the same on both peers.
@@ -396,7 +420,7 @@ namespace Lumina::Net
                 Ar.Serialize(Mask.GetData(), static_cast<int64>(MaskBytes));
                 if (Ar.HasError())
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -412,7 +436,7 @@ namespace Lumina::Net
             if (N > 0 && Ptr == nullptr)
             {
                 Ar.SetHasError(true); // couldn't materialize, stream would desync
-                return;
+                return false;
             }
             if (Ptr != nullptr)
             {
@@ -431,9 +455,12 @@ namespace Lumina::Net
             Type->GetComponentOps()->Patch(Registry, Entity);
         }
 
-        // Always read to stay aligned, then resolved and reparented.
-        const uint32 ParentGuid = ReadNetGuid(Ar);
-        ApplyReplicatedParent(Registry, Entity, ParentGuid);
+        if (Header & UpdateNews_Parent)
+        {
+            const uint32 ParentGuid = ReadNetGuid(Ar);
+            if (Registry.IsValid(Entity)) { ApplyReplicatedParent(Registry, Entity, ParentGuid); }
+        }
+        return (Header & UpdateNews_Scripts) != 0 && !Ar.HasError();
     }
 
     namespace
@@ -589,7 +616,7 @@ namespace Lumina::Net
             }
         };
 
-        uint16 Components = 0;
+        uint32 Components = 0;
         uint32 Scripts    = 0;
         ForEachComponent([&Components](auto&&...) { ++Components; });
         ForEachScript([&Scripts](auto&&...) { ++Scripts; });
@@ -597,12 +624,13 @@ namespace Lumina::Net
         {
             Components += Removed.At > Since ? 1 : 0;
         }
-        if (Components == 0 && Scripts == 0 && Sent.ParentAt <= Since)
+        const bool bParent = Sent.ParentAt > Since;
+        if (Components == 0 && Scripts == 0 && !bParent)
         {
             return false;
         }
 
-        Ar << Components;
+        WriteVarUInt(Ar, (Components << kUpdateNewsBits) | (bParent ? UpdateNews_Parent : 0u) | (Scripts > 0 ? UpdateNews_Scripts : 0u));
         for (const FComponentRepState::FRemoved& Removed : Sent.Removed)
         {
             if (Removed.At > Since)
@@ -620,9 +648,9 @@ namespace Lumina::Net
             }
             WriteFieldsSince(Ar, Snapshot, Fields, Since, To);
         });
-        WriteNetGuid(Ar, Sent.ParentGuid);
+        if (bParent) { WriteNetGuid(Ar, Sent.ParentGuid); }
 
-        WriteVarUInt(Ar, Scripts);
+        if (Scripts > 0) { WriteVarUInt(Ar, Scripts); }
         ForEachScript([&](uint32 Index, const FRepFieldSnapshot& Snapshot, TSpan<const FNetField> Fields)
         {
             WriteVarUInt(Ar, Index);

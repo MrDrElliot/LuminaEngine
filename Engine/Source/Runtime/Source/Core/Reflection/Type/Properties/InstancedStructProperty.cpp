@@ -123,7 +123,7 @@ namespace Lumina
         {
             CStruct* Type = Instance->GetScriptStruct();
             FName StructKey = Type ? StructIdentity(Type) : NAME_None;
-            Ar << StructKey;
+            Ar.SerializeName(StructKey);
             if (Type != nullptr)
             {
                 Type->NetSerializeAll(Ar, Instance->GetMutableMemory());
@@ -132,7 +132,7 @@ namespace Lumina
         }
 
         FName StructKey;
-        Ar << StructKey;
+        Ar.SerializeName(StructKey);
         CStruct* Type = StructKey.IsNone() ? nullptr : ResolveInstancedStructType(GetMetaStruct(), StructKey);
         if (Type == nullptr)
         {

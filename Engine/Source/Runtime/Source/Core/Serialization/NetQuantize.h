@@ -11,6 +11,7 @@ namespace Lumina
     namespace NetQuantize
     {
         inline constexpr double PositionQuantum = 0.001;  // 1 mm
+        inline constexpr double PoseQuantum     = 0.004;  // of what moves close by, finer than an eye follows
         inline constexpr double ScaleQuantum    = 0.0001; // scale precision
 
         // Per-axis int64 in quantum units, since int32 would overflow past about 2.1 km at 1 mm.

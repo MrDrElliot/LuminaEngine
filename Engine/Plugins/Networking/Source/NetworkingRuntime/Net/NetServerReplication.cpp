@@ -77,7 +77,7 @@ namespace Lumina::NetworkSystemInternal
             FNetRecords& Records = State.Records;
             Records.LevelStarts.Reset();
             for (const FNetSubLevel& Level : State.SubLevels) { Records.LevelStarts.Add(Level.Base); }
-            NetGraph::UpdateRecords(Registry, Settings, Records);
+            NetGraph::UpdateRecords(Registry, Settings, Records, ServerTime);
 
             State.RecentTicks.Emplace(Records.Tick, ServerTime);
             int32 Rested = 0;
@@ -96,6 +96,7 @@ namespace Lumina::NetworkSystemInternal
                 bool            bNeedsMint = false;
             };
             TVector<FSpawn> Spawns;
+            TVector<ECS::FEntity> Met;
 
             // A carrier's spawn can bring along what it carries, which then needs none of its own.
             for (const bool bCarried : { false, true })
@@ -108,7 +109,7 @@ namespace Lumina::NetworkSystemInternal
                         continue;
                     }
                     FSpawn& Spawn = Spawns.EmplaceGetRef(Block, Net::GatherSpawnPart(Registry, State, Record.Entity));
-                    NoteSpawnSent(Registry, State, Spawn.Part);
+                    NoteSpawnSent(Registry, State, Spawn.Part, Met);
                     Spawn.Part.ForEachBrought([&](ECS::FEntity Entity, int32)
                     {
                         const uint32 Brought = Records.SlotOf(Entity);
@@ -144,6 +145,7 @@ namespace Lumina::NetworkSystemInternal
                     Write(Spawn, Writer);
                 }
             }
+            KeepAsTold(Registry, State, Met);
         }
 
         void WriteBlocks(ECS::FRegistry& Registry, FNetWorldState& State)

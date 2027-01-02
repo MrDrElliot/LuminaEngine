@@ -30,6 +30,52 @@ namespace Lumina::NetworkSystemInternal
         EXPECT_NEAR(PosesPerSecond(110.0f), Settings.TierFarRate, 1.0);
     }
 
+    TEST(NetTransformSend, AnEntitysOwnRateHoldsNoMatterHowCloseItIs)
+    {
+        for (const float Frequency : { 15.0f, 10.0f, 4.0f })
+        {
+            FHostAndClient Scene;
+            const ECS::FEntity Mover = Scene.Add(FVector3(10.0f, 0.0f, 0.0f));
+            Scene.Host.Get<ECS::Write<SNetworkComponent>>(Mover).NetUpdateFrequency = Frequency;
+            Scene.Tick(kSecond);
+            Scene.PosesSent = 0;
+            for (int32 Tick = 1; Tick <= 4 * kSecond; ++Tick)
+            {
+                Scene.MoveTo(Mover, FVector3(10.0f, 0.0f, 0.02f * static_cast<float>(Tick)));
+                Scene.Tick();
+            }
+            EXPECT_NEAR(Scene.PosesSent / 4.0, Frequency, 1.0);
+
+            Scene.Tick(kSecond);
+            EXPECT_NEAR(Scene.ShownAt(Mover).z, 4.8f, 0.003f) << "where it stopped is told once its rate allows";
+            Scene.PosesSent = 0;
+            Scene.Tick(2 * kSecond);
+            EXPECT_EQ(Scene.PosesSent, 0u);
+        }
+    }
+
+    TEST(NetTransformSend, ACrowdThatSetsOffTogetherIsSpreadOverItsRate)
+    {
+        FHostAndClient Scene;
+        TVector<ECS::FEntity> Crowd;
+        for (int32 Index = 0; Index < 60; ++Index)
+        {
+            Crowd.Add(Scene.Add(FVector3(4.0f + Index * 0.2f, 0.0f, 0.0f)));
+            Scene.Host.Get<ECS::Write<SNetworkComponent>>(Crowd.Last()).NetUpdateFrequency = 5.0f;
+        }
+        Scene.Tick(2 * kSecond);
+
+        uint32 Most = 0;
+        for (int32 Tick = 1; Tick <= 2 * kSecond; ++Tick)
+        {
+            for (int32 Index = 0; Index < Crowd.Num(); ++Index) { Scene.MoveTo(Crowd[Index], FVector3(4.0f + Index * 0.2f, 0.0f, 0.02f * Tick)); }
+            Scene.PosesSent = 0;
+            Scene.Tick();
+            if (Tick > kSecond / 2) { Most = Math::Max(Most, Scene.PosesSent); }
+        }
+        EXPECT_LE(Most, 20u) << "60 at 5 a second make 10 for each of 30 turns";
+    }
+
     TEST(NetTransformSend, WhereSomethingStopsIsToldAtEveryDistanceAndThenNoMore)
     {
         for (const float Distance : { 10.0f, 60.0f, 110.0f })

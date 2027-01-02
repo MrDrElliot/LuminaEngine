@@ -195,6 +195,11 @@ internal static class ScriptPropertyRewriter
                     Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Component)] '{MemberName}' is on a script struct, which has no entity to find the component on.");
                     continue;
                 }
+                if (QuantizesWholeNumber(Member.Symbol, Member.Type))
+                {
+                    Errors.Add($"{FilePath}({Line(Member.At)}): [Property] '{MemberName}' sets Quantize, which on a struct only a float or a double is rounded by.");
+                    continue;
+                }
                 if (HasSpecifier(Member.Symbol, ScriptMemberRules.Sync))
                 {
                     if (!bComponentOwner)
@@ -893,6 +898,14 @@ internal static class ScriptPropertyRewriter
             return true;
         }
 
+        // A component's values are rounded as they are written, which only a real number has a use for.
+        private static bool QuantizesWholeNumber(ISymbol Symbol, ITypeSymbol Type)
+        {
+            AttributeData? Property = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute);
+            return Property != null && ScriptPropertyClassifier.NamedArgument(Property, "Quantize") != null
+                && Type.SpecialType is not (SpecialType.System_Single or SpecialType.System_Double);
+        }
+
         // The Sync options only an CEntityScript runs, or null when the field sets none of them.
         private static string? ScriptOnlySyncOption(ISymbol Symbol)
         {
@@ -901,7 +914,7 @@ internal static class ScriptPropertyRewriter
             {
                 return "Sync = ESyncFlags.FromOwner";
             }
-            foreach (string Option in new[] { "Change", "Validate", "Quantize", "Rate" })
+            foreach (string Option in new[] { "Change", "Validate", "Rate" })
             {
                 if (ScriptPropertyClassifier.NamedArgument(Property, Option) != null)
                 {
@@ -921,7 +934,7 @@ internal static class ScriptPropertyRewriter
             }
             foreach (string Option in new[] { "Validate", "Quantize", "Rate" })
             {
-                if (ScriptPropertyClassifier.NamedArgument(Property, Option) != null)
+                if (ScriptPropertyClassifier.NamedArgument(Property, Option) != null && !(Option == "Quantize" && Symbol.ContainingType.IsValueType))
                 {
                     return Option;
                 }

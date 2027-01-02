@@ -219,6 +219,11 @@ namespace Lumina
             {
                 continue;
             }
+            if (const double Step = Property->GetMetadataNumber("Quantize").Get(0.0); Step > 0.0)
+            {
+                if (Property->GetType() == EPropertyTypeFlags::Float)       { static_cast<FFloatProperty*>(Property)->NetStep  = Step; }
+                else if (Property->GetType() == EPropertyTypeFlags::Double) { static_cast<FDoubleProperty*>(Property)->NetStep = Step; }
+            }
             const ENetAudience Audience = NetAudienceOf(Property);
             NetWholeFields.Emplace(Property, Audience);
             if (IsFollowed(Property) || (bFollows && !Property->IsSync()))

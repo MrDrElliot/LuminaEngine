@@ -174,9 +174,11 @@ TEST(NetPrediction, ABacklogDeeperThanOneUploadResyncsTheHostAndRebaselinesTheCl
         }
         Transport->Sent.Reset();
     };
+    double Now = 0.0;
     auto NetworkFrame = [&]
     {
-        NetPrediction::SendCommands(Registry, State);
+        Now += FixedDt;
+        NetPrediction::SendCommands(Registry, State, Now);
         NetPrediction::TickBudgets(Registry, FixedDt, FixedDt);
         Deliver();
         NetPrediction::SendAcks(Registry, State, FixedDt);
@@ -206,4 +208,28 @@ TEST(NetPrediction, ABacklogDeeperThanOneUploadResyncsTheHostAndRebaselinesTheCl
     EXPECT_GT(Client.Corrections, 0u);
     EXPECT_NEAR(ClientScene.States[Entity].Position.x, HostScene.States[Entity].Position.x, 0.02f);
     EXPECT_NEAR(ClientScene.States[Entity].Velocity.x, HostScene.States[Entity].Velocity.x, 0.1f);
+}
+
+TEST(NetPrediction, MovesAreUploadedOncePerStepHoweverManyFramesPass)
+{
+    ECS::FRegistry Registry;
+    FNetWorldState State;
+    TUniquePtr<FRecordingTransport> Recorder = MakeUnique<FRecordingTransport>();
+    const FRecordingTransport& Transport = *Recorder;
+    State.Transport = Move(Recorder);
+
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<SNetworkComponent>(Entity).NetGUID.Value = NetGUID_DynamicStart + 1;
+    FNetPredictionClient& Prediction = Registry.Emplace<FNetPredictionClient>(Entity);
+    Prediction.Pending.AddGetRef({}).Command.Seq = 1;
+
+    for (int32 Frame = 1; Frame <= 20; ++Frame) { NetPrediction::SendCommands(Registry, State, Frame * 0.004); }
+    EXPECT_EQ(Transport.Sent.Num(), 1);
+
+    Prediction.Pending.AddGetRef({}).Command.Seq = 2;
+    NetPrediction::SendCommands(Registry, State, 0.084);
+    EXPECT_EQ(Transport.Sent.Num(), 2);
+
+    NetPrediction::SendCommands(Registry, State, 0.2);
+    EXPECT_EQ(Transport.Sent.Num(), 3) << "nothing new came, and the host may have missed the last";
 }

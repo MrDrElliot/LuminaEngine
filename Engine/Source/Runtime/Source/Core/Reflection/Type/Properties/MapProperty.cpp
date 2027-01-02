@@ -31,8 +31,7 @@ namespace Lumina
     {
         if (Ar.IsWriting())
         {
-            uint32 WireCount = static_cast<uint32>(Num(Value));
-            Ar.SerializeBits(&WireCount, 32);
+            WriteVarUInt(Ar, static_cast<uint32>(Num(Value)));
             ForEach(Value, [&](const void* Key, void* Val)
             {
                 KeyProperty->NetSerialize(Ar, const_cast<void*>(Key));
@@ -41,8 +40,7 @@ namespace Lumina
         }
         else
         {
-            uint32 WireCount = 0;
-            Ar.SerializeBits(&WireCount, 32);
+            const uint32 WireCount = ReadVarUInt(Ar);
             if (!Ar.CanHoldCount(WireCount))
             {
                 LOG_ERROR("Map property '{}' was sent {} entries, more than the packet holds; failing the archive.", Name, WireCount);

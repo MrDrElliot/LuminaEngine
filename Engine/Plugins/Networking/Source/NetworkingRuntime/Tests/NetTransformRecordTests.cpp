@@ -123,7 +123,7 @@ TEST(NetTransformRecord, ACrowdOfEveryKindComesBackInOrderAndInPlace)
 
         const TVector<FReadBack> Back = RoundTrip(Crowd, Tier);
         ASSERT_EQ(Back.Num(), Crowd.Num());
-        const float Error = Tier == ENetLODTier::Near ? 0.001f : Tier == ENetLODTier::Mid ? 0.006f : 0.051f;
+        const float Error = Tier == ENetLODTier::Near ? 0.0021f : Tier == ENetLODTier::Mid ? 0.006f : 0.051f;
         for (int32 Index = 0; Index < Crowd.Num(); ++Index)
         {
             EXPECT_EQ(Back[Index].Guid, Crowd[Index].Guid);
@@ -133,6 +133,27 @@ TEST(NetTransformRecord, ACrowdOfEveryKindComesBackInOrderAndInPlace)
             EXPECT_EQ(Back[Index].Pose.Pitch.IsSet(), Crowd[Index].bCharacter);
         }
     }
+}
+
+TEST(NetTransformRecord, LevelStandingCharactersCostNothingForIt)
+{
+    const auto BytesFor = [](bool bCharacter, int8 Pitch)
+    {
+        TVector<FTransformSendRecord> Records;
+        for (uint32 Index = 0; Index < 32; ++Index)
+        {
+            FTransformSendRecord& Record = Records.AddGetRef(MakeRecord(YawQuat(static_cast<float>(Index))));
+            Record.Guid       = Guid + Index;
+            Record.bCharacter = bCharacter;
+            Record.Pitch      = Index == 7 ? Pitch : int8(0);
+        }
+        TVector<uint8>       Bytes;
+        TVector<FNetPoseRun> Runs;
+        WritePoseRuns(Records, ENetLODTier::Near, Bytes, Runs);
+        return Bytes.Num();
+    };
+    EXPECT_LE(BytesFor(true, 0), BytesFor(false, 0) + 4);
+    EXPECT_LE(BytesFor(true, 20), BytesFor(true, 0) + 6) << "one that looks up costs a bit for each of the others";
 }
 
 // A peer can send anything at all.

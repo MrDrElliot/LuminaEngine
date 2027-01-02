@@ -152,7 +152,7 @@ TEST_F(NetSyncChanges, GatheringWhereEverythingIsMarksNothingChanged)
     Tell(Networked);
 
     FNetRecords Records;
-    NetGraph::UpdateRecords(Server, SDefaultWorldSettings{}, Records);
+    NetGraph::UpdateRecords(Server, SDefaultWorldSettings{}, Records, 1.0);
     NetworkSystemInternal::MarkSyncChanges(Server, State);
     EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked));
 }

@@ -51,8 +51,8 @@ namespace Lumina
         PROPERTY(Editable, Category = "Networking")
         bool bDestroyWithOwner = false;
 
-        /** How many times per second this entity's movement is sent (caps the send rate; clients interpolate
-         *  between updates). <= 0 sends every tick. A Sync field, so the owning client throttles its sends to match. */
+        /** The most times a second this entity's movement is sent, by the host and by a client that owns it. Clients
+         *  smooth over the time between, so a crowd at 15 looks as it does at 30. <= 0 sends as often as the server does. */
         PROPERTY(Editable, Sync, Category = "Networking")
         float NetUpdateFrequency = 60.0f;
 

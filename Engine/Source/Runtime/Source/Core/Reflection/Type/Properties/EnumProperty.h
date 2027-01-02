@@ -25,6 +25,9 @@ namespace Lumina
         FORCEINLINE CEnum* GetEnum() const { return Enum; }
 
         void Serialize(FArchive& Ar, void* Value) override;
+
+        // The number rather than the name a file keeps, since peers that may talk to each other have the same enum.
+        void NetSerialize(FNetArchive& Ar, void* Value) override;
         void SerializeItem(IStructuredArchive::FSlot Slot, void* Value, void const* Defaults) override;
 
         // Not a TProperty, so its ElementSize is never set and the base memcpy and memcmp would be zero-length no-ops. Delegates to the inner property.

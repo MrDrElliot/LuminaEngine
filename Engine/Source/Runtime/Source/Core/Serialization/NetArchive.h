@@ -106,4 +106,8 @@ namespace Lumina
     // LEB128 varint over the archive byte path; 1 byte for values < 128.
     RUNTIME_API void   WriteVarUInt(FNetArchive& Ar, uint32 Value);
     RUNTIME_API uint32 ReadVarUInt(FNetArchive& Ar);
+
+    // Folds the sign into the lowest bit, so a small negative is a small varint too.
+    inline uint32 ZigZag(int32 Value)    { return (static_cast<uint32>(Value) << 1) ^ static_cast<uint32>(Value >> 31); }
+    inline int32  UnZigZag(uint32 Value) { return static_cast<int32>(Value >> 1) ^ -static_cast<int32>(Value & 1); }
 }

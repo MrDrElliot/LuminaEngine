@@ -153,7 +153,7 @@ namespace Lumina
         }
 
         TVector<uint8> Ack;
-        if (Bot.bConnected && NetProperties::WriteAck(Bot.PropertyAcks, Ack))
+        if (Bot.bConnected && NetProperties::WriteAck(Bot.PropertyAcks, Now, Ack))
         {
             Bot.Transport->Send(Bot.Server, Ack.GetData(), static_cast<SIZE_T>(Ack.Num()), NetPropertyChannel, ESendMode::UnreliableSequenced);
             Bot.BytesOut += Ack.Num();

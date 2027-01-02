@@ -49,30 +49,31 @@ namespace Lumina
         PROPERTY(Editable, Category = "Wheel")
         ECS::FEntity Visual = ECS::NullEntity;
 
-        PROPERTY(ReadOnly, Category = "Wheel|State")
+        // What each peer works out for itself every step, so none of it is saved or sent.
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State")
         bool bGrounded = false;
 
         // 0 with the suspension fully extended, 1 fully compressed.
-        PROPERTY(ReadOnly, Category = "Wheel|State")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State")
         float Compression = 0.0f;
 
-        PROPERTY(ReadOnly, Category = "Wheel|State")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State")
         FVector3 ContactPoint = FVector3(0.0f);
 
-        PROPERTY(ReadOnly, Category = "Wheel|State")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State")
         FVector3 ContactNormal = FVector3(0.0f, 1.0f, 0.0f);
 
-        PROPERTY(ReadOnly, Category = "Wheel|State")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State")
         ECS::FEntity GroundEntity = ECS::NullEntity;
 
         // Speed the tire slides at once its grip is exceeded, for skid marks and tire squeal.
-        PROPERTY(ReadOnly, Category = "Wheel|State", Units = "m/s")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State", Units = "m/s")
         float SlipSpeed = 0.0f;
 
-        PROPERTY(ReadOnly, Category = "Wheel|State", Units = "deg")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State", Units = "deg")
         float SteerAngle = 0.0f;
 
-        PROPERTY(ReadOnly, Category = "Wheel|State", Units = "deg")
+        PROPERTY(ReadOnly, NoSerialize, Category = "Wheel|State", Units = "deg")
         float SpinAngle = 0.0f;
 
         float PreviousCompressionLength = 0.0f;
@@ -153,14 +154,14 @@ namespace Lumina
         float SkidTurnRate = 70.0f;
 
         // Forward drive, -1 to 1.
-        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f, Sync = SkipOwner)
+        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f, Sync = SkipOwner, Quantize = 0.01)
         float Throttle = 0.0f;
 
         // Positive steers right, -1 to 1.
-        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f, Sync = SkipOwner)
+        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = -1.0f, ClampMax = 1.0f, Sync = SkipOwner, Quantize = 0.01)
         float Steer = 0.0f;
 
-        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = 0.0f, ClampMax = 1.0f, Sync = SkipOwner)
+        PROPERTY(Editable, Category = "Vehicle|Input", ClampMin = 0.0f, ClampMax = 1.0f, Sync = SkipOwner, Quantize = 0.01)
         float Brake = 0.0f;
 
         PROPERTY(Editable, Category = "Vehicle|Input", Sync = SkipOwner)
@@ -175,6 +176,9 @@ namespace Lumina
 
         // Set once a Wheels overflow past the physics wheel limit has been logged, so it only warns once.
         bool bExcessWheelsWarned = false;
+
+        // The steering a copy that stands still was last posed at, unset while its wheels may still have to move.
+        TOptional<float> RestingSteer;
 
         FUNCTION()
         bool IsGrounded() const { return GroundedWheels > 0; }

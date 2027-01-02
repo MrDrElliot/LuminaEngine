@@ -1,6 +1,8 @@
 ﻿#include "RuntimePCH.h"
 #include "EnumProperty.h"
 
+#include "Core/Serialization/NetArchive.h"
+
 namespace Lumina
 {
     namespace
@@ -65,6 +67,17 @@ namespace Lumina
                 FName EnumName = Enum->GetNameAtValue(IntValue);
                 Ar << EnumName;
             }
+        }
+    }
+
+    void FEnumProperty::NetSerialize(FNetArchive& Ar, void* Value)
+    {
+        InnerProperty->NetSerialize(Ar, Value);
+
+        // A peer may send any number, and code that switches on the enum expects one it names.
+        if (Ar.IsReading() && !Enum->IsBitmaskEnum() && Enum->GetNameAtValue(static_cast<uint64>(InnerProperty->GetSignedIntPropertyValue(Value))).IsNone())
+        {
+            InnerProperty->SetIntPropertyValue(Value, int64(0));
         }
     }
 

@@ -25,7 +25,10 @@ namespace Lumina
             const FVector3& Scale, ENetRecipient To);
 
         // Starts the record of what clients were told about everything the spawn brings, which has to be before it is written.
-        void NoteSpawnSent(ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part);
+        void NoteSpawnSent(ECS::FRegistry& Registry, const FNetWorldState& State, const FNetSpawnPart& Part, TVector<ECS::FEntity>& OutMet);
+
+        // Host, remembers what a spawn just told of components that tend to change, so their first change need not repeat the rest.
+        void KeepAsTold(ECS::FRegistry& Registry, FNetWorldState& State, TSpan<const ECS::FEntity> Entities);
 
         // Client, an id has its entity, so the states that named it can be asked for again.
         void NoteArrival(FNetWorldState& State, uint32 Guid);

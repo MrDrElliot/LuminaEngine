@@ -141,7 +141,7 @@ namespace Lumina::NetworkSystemInternal
                         }
                     }
                     TVector<uint8> Ack;
-                    if (bConfirm && NetProperties::WriteAck(Peer.Acks, Ack))
+                    if (bConfirm && NetProperties::WriteAck(Peer.Acks, PlatformTime::Seconds(), Ack))
                     {
                         Peer.Transport->Send(Peer.Host, Ack.GetData(), static_cast<SIZE_T>(Ack.Num()), 0, ESendMode::Unreliable);
                         Peer.Transport->Flush();

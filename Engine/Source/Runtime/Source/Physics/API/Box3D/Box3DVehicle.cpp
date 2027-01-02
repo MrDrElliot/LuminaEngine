@@ -18,6 +18,12 @@ namespace Lumina::Physics
         // Below this the vehicle counts as stopped, so negative throttle reverses and an idle vehicle holds on a slope.
         constexpr float StoppedSpeed = 0.5f;
 
+        // Below this a vehicle something else moves stands still, in meters and radians a second.
+        constexpr float StillSpeed = 0.01f;
+
+        // Sideways speed grip does not cancel, past which a wheel that only follows counts as sliding.
+        constexpr float SlidingSpeed = 0.5f;
+
         // Short of canceling all sideways speed in one step, which would ring against the next step's correction.
         constexpr float LateralResponse = 0.9f;
 
@@ -88,16 +94,18 @@ namespace Lumina::Physics
         const bool bDrawWheels = World->GetDebugDraw(ESceneOverlay::Collision) != nullptr;
         const bool bPermissive = Box3DUtils::UsesPermissiveCollisionFilter();
 
-        Registry.View<SVehicleComponent, SRigidBodyComponent>().ForEach([&](ECS::FEntity Entity, SVehicleComponent& Vehicle, const SRigidBodyComponent& RigidBody)
+        Registry.View<ECS::Write<SVehicleComponent>, ECS::Read<SRigidBodyComponent>>().ForEach([&](ECS::FEntity Entity, ECS::TMut<SVehicleComponent> Driven, const SRigidBodyComponent& RigidBody)
         {
             const b3BodyId Body = ResolveBody(FindEntityBody(Entity));
-            if (!b3Body_IsValid(Body) || b3Body_GetType(Body) != b3_dynamicBody || Vehicle.Wheels.IsEmpty())
+            if (!b3Body_IsValid(Body) || b3Body_GetType(Body) == b3_staticBody || Driven->Wheels.IsEmpty())
             {
                 return;
             }
 
-            const bool bHasInput = Math::Abs(Vehicle.Throttle) > 0.01f || Math::Abs(Vehicle.Steer) > 0.01f;
-            if (!b3Body_IsAwake(Body))
+            // Something else moves it, such as the host, so its wheels only follow the ground it passes over.
+            const bool bFollows = b3Body_GetType(Body) == b3_kinematicBody;
+            const bool bHasInput = Math::Abs(Driven->Throttle) > 0.01f || Math::Abs(Driven->Steer) > 0.01f;
+            if (!bFollows && !b3Body_IsAwake(Body))
             {
                 if (!bHasInput)
                 {
@@ -105,12 +113,19 @@ namespace Lumina::Physics
                 }
                 b3Body_SetAwake(Body, true);
             }
-
-            const float Mass = b3Body_GetMass(Body);
-            if (Mass <= 0.0f)
+            const bool bStill = bFollows && Math::LengthSquared(FromB3(b3Body_GetLinearVelocity(Body))) < StillSpeed * StillSpeed
+                && Math::LengthSquared(FromB3(b3Body_GetAngularVelocity(Body))) < StillSpeed * StillSpeed;
+            if (bStill && Driven->RestingSteer.IsSet() && *Driven->RestingSteer == Driven->Steer)
             {
                 return;
             }
+
+            const float Mass = b3Body_GetMass(Body);
+            if (Mass <= 0.0f && !bFollows)
+            {
+                return;
+            }
+            SVehicleComponent& Vehicle = Driven.GetMut();
 
             const FVector3 Up       = FromB3(b3Body_GetWorldVector(Body, b3Vec3{ 0.0f, 1.0f, 0.0f }));
             const FVector3 Forward  = FromB3(b3Body_GetWorldVector(Body, b3Vec3{ 0.0f, 0.0f, 1.0f }));
@@ -158,6 +173,7 @@ namespace Lumina::Physics
             // Every wheel reports ground first, since how the weight splits depends on how many are down.
             int32 Grounded = 0;
             int32 DrivenGrounded = 0;
+            bool bSteered = true;
             FWheelRay Rays[MaxWheels];
             for (int32 Index = 0; Index < WheelCount; ++Index)
             {
@@ -181,6 +197,7 @@ namespace Lumina::Physics
 
                 const float WheelSteer = Wheel.bSteer ? TargetSteer * (Wheel.Position.z < 0.0f ? -1.0f : 1.0f) : 0.0f;
                 Wheel.SteerAngle += Math::Clamp(WheelSteer - Wheel.SteerAngle, -SteerStep, SteerStep);
+                bSteered &= Wheel.SteerAngle == WheelSteer;
 
                 if (bDrawWheels)
                 {
@@ -191,6 +208,8 @@ namespace Lumina::Physics
             }
 
             Vehicle.GroundedWheels = Grounded;
+            if (bStill && bSteered) { Vehicle.RestingSteer = Vehicle.Steer; }
+            else                    { Vehicle.RestingSteer.Reset(); }
             const float MassShare = Grounded > 0 ? Mass / (float)Grounded : Mass;
             const float DownforceShare = Grounded > 0 ? Vehicle.Downforce * Speed * Speed / (float)Grounded : 0.0f;
 
@@ -252,6 +271,14 @@ namespace Lumina::Physics
                 const float LongSpeed = Math::Dot(PointVelocity, Heading);
                 const float LatSpeed = Math::Dot(PointVelocity, Side);
 
+                Wheel.SpinVelocity = bLocked ? 0.0f : LongSpeed / Wheel.Radius;
+                Wheel.SpinAngle = Math::Mod(Wheel.SpinAngle + Math::Degrees(Wheel.SpinVelocity) * FixedDt, 360.0f);
+                if (bFollows)
+                {
+                    Wheel.SlipSpeed = Math::Abs(LatSpeed) > SlidingSpeed ? Math::Abs(LatSpeed) : 0.0f;
+                    continue;
+                }
+
                 float LongForce = 0.0f;
                 if (Wheel.bDrive && DrivenGrounded > 0 && !bLocked)
                 {
@@ -298,9 +325,6 @@ namespace Lumina::Physics
                 {
                     b3Body_ApplyForce(Ground, ToB3(-(SuspensionForce + TireForce)), Ray.Point, true);
                 }
-
-                Wheel.SpinVelocity = bLocked ? 0.0f : LongSpeed / Wheel.Radius;
-                Wheel.SpinAngle = Math::Mod(Wheel.SpinAngle + Math::Degrees(Wheel.SpinVelocity) * FixedDt, 360.0f);
             }
         });
     }
@@ -309,14 +333,14 @@ namespace Lumina::Physics
     {
         ECS::FRegistry& Registry = World->GetEntityRegistry();
 
-        Registry.View<SVehicleComponent>().ForEach([&](ECS::FEntity, const SVehicleComponent& Vehicle)
+        Registry.View<ECS::Read<SVehicleComponent>>().ForEach([&](ECS::FEntity, const SVehicleComponent& Vehicle)
         {
             const int32 WheelCount = Math::Min(Vehicle.Wheels.Num(), MaxWheels);
             for (int32 Index = 0; Index < WheelCount; ++Index)
             {
                 const SVehicleWheel& Wheel = Vehicle.Wheels[Index];
                 const ECS::FEntity Visual = Wheel.Visual;
-                STransformComponent* Transform = Visual != ECS::NullEntity ? Registry.TryGet<STransformComponent>(Visual) : nullptr;
+                const STransformComponent* Transform = Visual != ECS::NullEntity ? Registry.TryGet<ECS::Read<STransformComponent>>(Visual) : nullptr;
                 if (Transform == nullptr)
                 {
                     continue;
@@ -329,7 +353,10 @@ namespace Lumina::Physics
                 FTransform Local = Transform->Transform;
                 Local.SetLocation(Wheel.Position - FVector3(0.0f, Length, 0.0f));
                 Local.SetRotation(Steer * Spin);
-                Transform->SetTransform(Local);
+                if (Local.GetLocation() != Transform->GetLocation() || Local.GetRotation() != Transform->GetRotation())
+                {
+                    Registry.Get<ECS::Write<STransformComponent>>(Visual).SetTransform(Local);
+                }
             }
         });
     }

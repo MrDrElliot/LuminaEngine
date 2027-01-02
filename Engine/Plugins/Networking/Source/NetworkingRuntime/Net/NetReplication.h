@@ -53,7 +53,7 @@ namespace Lumina
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
         // Bump on any change to the bytes written by hand, such as a message's layout, which the schema cannot see for itself.
-        inline constexpr uint32 WireFormat = 15;
+        inline constexpr uint32 WireFormat = 16;
 
         // Compact NetGUID codec that moves the dynamic flag to the LSB so both ranges varint to 1-2 bytes. Every wire NetGUID goes through this pair.
         void   WriteNetGuid(FNetArchive& Ar, uint32 Guid);
@@ -67,6 +67,14 @@ namespace Lumina
             Whole,
         };
         inline constexpr uint32 kNewsBits = 2;
+
+        // What else an update tells, in the low bits of its component count.
+        enum EUpdateNews : uint8
+        {
+            UpdateNews_Parent  = 1 << 0,
+            UpdateNews_Scripts = 1 << 1,
+        };
+        inline constexpr uint32 kUpdateNewsBits = 2;
 
         // Which parts of a spawned entity follow, a bit each.
         enum ESpawnNews : uint8
@@ -137,8 +145,11 @@ namespace Lumina
         // A parent guid of 0 detaches, and an unspawned parent is retried when it spawns.
         void ApplyReplicatedParent(ECS::FRegistry& Registry, ECS::FEntity Child, uint32 ParentGuid);
 
-        // Client, recreate/refresh components on Entity, then apply the replicated attachment link.
-        NETWORKINGRUNTIME_API void ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
+        // Host, notes what clients were just told of the components that tend to change, in a differ that only looks up.
+        void KeepAsTold(FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity, FComponentRepState& Sent);
+
+        // Client, recreate/refresh components on Entity, then apply the replicated attachment link. True when script fields follow.
+        NETWORKINGRUNTIME_API bool ReadEntityComponents(FNetArchive& Ar, ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity);
 
         // The components, parent and script fields that changed after Since, as the last diff saw them. False when none of it is To's to hear. Only copies, so any thread may write any client's.
         NETWORKINGRUNTIME_API bool WriteEntitySince(FNetArchive& Ar, ECS::FRegistry& Registry, const FNetWorldState& State, ECS::FEntity Entity,

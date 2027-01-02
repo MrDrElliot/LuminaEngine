@@ -537,8 +537,7 @@ namespace Lumina
         if (Ar.IsWriting())
         {
             const int32 Count = Num(Value);
-            uint32 WireCount = static_cast<uint32>(Count);
-            Ar.SerializeBits(&WireCount, 32);
+            WriteVarUInt(Ar, static_cast<uint32>(Count));
             for (int32 i = 0; i < Count; ++i)
             {
                 Inner->NetSerialize(Ar, GetAt(Value, i));
@@ -546,8 +545,7 @@ namespace Lumina
         }
         else
         {
-            uint32 WireCount = 0;
-            Ar.SerializeBits(&WireCount, 32);
+            const uint32 WireCount = ReadVarUInt(Ar);
             if (!Ar.CanHoldCount(WireCount))
             {
                 LOG_ERROR("Array property '{}' was sent {} elements, more than the packet holds; failing the archive.", Name, WireCount);

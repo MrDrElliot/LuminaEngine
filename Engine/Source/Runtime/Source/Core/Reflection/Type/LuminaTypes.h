@@ -484,6 +484,11 @@ namespace Lumina
         explicit FFloatProperty(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
+
+        // The step it is rounded to on the network, from PROPERTY(Quantize = ...), or zero to send every bit.
+        double NetStep = 0.0;
     };
 
     class FDoubleProperty : public TProperty_Numeric<double>
@@ -494,6 +499,11 @@ namespace Lumina
         explicit FDoubleProperty(const FPropertyDesc& InDesc)
             : Super(InDesc)
         {}
+
+        RUNTIME_API void NetSerialize(FNetArchive& Ar, void* Value) override;
+
+        // The step it is rounded to on the network, from PROPERTY(Quantize = ...), or zero to send every bit.
+        double NetStep = 0.0;
     };
 
     

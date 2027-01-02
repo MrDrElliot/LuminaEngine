@@ -126,6 +126,18 @@ namespace Lumina
                 }
             }
 
+            constexpr uint32 kEntitiesPerJob = 16;
+
+            // One for each thread that may compare.
+            void FitDiffers(FNetWorldState& State)
+            {
+                for (int32 Thread = State.Differs.Num(), Threads = Jobs::IsRuntimeRunning() ? static_cast<int32>(Jobs::GetNumThreadSlots()) : 1; Thread < Threads; ++Thread)
+                {
+                    State.Differs.Add(MakeUnique<Net::FNetDiffer>());
+                    Net::BindLooking(State.Differs[Thread]->Hooks, State, State.Differs[Thread]->bNeedsMint);
+                }
+            }
+
             // Leaves named only what needs an index minted.
             void DiffNamed(Net::FNetDiffer& Differ, ECS::FRegistry& Registry, const FNetWorldState& State, FNetDirtyEntity& Item)
             {
@@ -182,13 +194,8 @@ namespace Lumina
                 State.Minter = MakeUnique<Net::FNetDiffer>();
                 Net::BindMinting(*State.Minter, State);
             }
-            for (int32 Thread = State.Differs.Num(), Threads = Jobs::IsRuntimeRunning() ? static_cast<int32>(Jobs::GetNumThreadSlots()) : 1; Thread < Threads; ++Thread)
-            {
-                State.Differs.Add(MakeUnique<Net::FNetDiffer>());
-                Net::BindLooking(State.Differs[Thread]->Hooks, State, State.Differs[Thread]->bNeedsMint);
-            }
+            FitDiffers(State);
 
-            constexpr uint32 kEntitiesPerJob = 16;
             Jobs::ParallelForOrSerial(static_cast<uint32>(Dirty.Num()), 2 * kEntitiesPerJob, [&](const Jobs::FRange& Range)
             {
                 for (uint32 Index = Range.Start; Index < Range.End; ++Index)
@@ -227,6 +234,23 @@ namespace Lumina
             LUMINA_PROFILE_VALUE("Net/ChangedEntities", State.ChangedGuids.Num());
         }
 
+        void KeepAsTold(ECS::FRegistry& Registry, FNetWorldState& State, TSpan<const ECS::FEntity> Entities)
+        {
+            if (Entities.IsEmpty() || Algo::NoneOf(State.ReplTypes.ByIndex, [](const FReplTypeTable::FEntry& Entry) { return Entry.bChanges; }))
+            {
+                return;
+            }
+            FitDiffers(State);
+            Jobs::ParallelForOrSerial(static_cast<uint32>(Entities.Num()), 2 * kEntitiesPerJob, [&](const Jobs::FRange& Range)
+            {
+                for (uint32 Index = Range.Start; Index < Range.End; ++Index)
+                {
+                    const ECS::FEntity Entity = Entities[static_cast<int32>(Index)];
+                    Net::KeepAsTold(*State.Differs[Range.Thread], Registry, State, Entity, Registry.Get<ECS::Write<FComponentRepState>>(Entity));
+                }
+            }, kEntitiesPerJob);
+        }
+
         // False when the entity has not spawned here yet or a reference's export has not arrived, so the host should send it again.
         bool ApplyPropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size)
         {
@@ -250,8 +274,8 @@ namespace Lumina
             }
 
             Net::BindReaders(Reader, State);
-            Net::ReadEntityComponents(Reader, Registry, State, Entity);
-            if (!Reader.HasError() && Registry.IsValid(Entity))
+            const bool bScripts = Net::ReadEntityComponents(Reader, Registry, State, Entity);
+            if (bScripts && Registry.IsValid(Entity))
             {
                 Net::ReadEntityScripts(Reader, Registry, Entity);
             }

@@ -198,7 +198,7 @@ namespace Lumina::NetworkSystemInternal
             ReleaseHeldPoses(Client, *ClientState);
 
             TVector<uint8> Ack;
-            if (NetProperties::WriteAck(ClientState->PropertyAcks, Ack))
+            if (NetProperties::WriteAck(ClientState->PropertyAcks, Time, Ack))
             {
                 Net::ForEachFramedMessage(Ack.GetData(), static_cast<SIZE_T>(Ack.Num()), [&](const uint8* Msg, SIZE_T Size)
                 {
