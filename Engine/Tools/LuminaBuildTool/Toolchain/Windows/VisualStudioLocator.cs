@@ -35,6 +35,11 @@ public sealed class MsvcInstallation
 /// <summary>Finds an installed Visual Studio C++ toolset.</summary>
 public static class VisualStudioLocator
 {
+    // Names the toolset to build with, whole or in part, such as 14.51.
+    public const string VersionVariable = "LUMINA_MSVC_VERSION";
+
+    private const string ReportedFaultyVersion = "14.52";
+
     private static MsvcInstallation? Cached;
 
     public static MsvcInstallation Locate()
@@ -55,21 +60,42 @@ public static class VisualStudioLocator
 
         Candidates.AddRange(EnumerateWellKnownInstallRoots());
 
+        string? Wanted = Environment.GetEnvironmentVariable(VersionVariable)?.Trim();
+        string? Prompted = Environment.GetEnvironmentVariable("VCToolsInstallDir");
+
         foreach (string InstallPath in Candidates)
         {
-            MsvcInstallation? Installation = TryCreate(InstallPath);
+            MsvcInstallation? Installation = TryCreate(InstallPath, Wanted, Prompted);
 
             if (Installation is not null)
             {
                 Log.Verbose("Using {0} at '{1}'", Installation, Installation.InstallationPath);
+
+                if (IsToolset(Installation.ToolsVersion, ReportedFaultyVersion))
+                {
+                    Log.Warning(
+                        "MSVC {0} is reported to build a Reflector that does not work. If generating reflection fails, add the "
+                        + "MSVC 14.51 build tools in the Visual Studio Installer and set {1}=14.51.",
+                        ReportedFaultyVersion, VersionVariable);
+                }
+
                 Cached = Installation;
                 return Installation;
             }
         }
 
+        if (!string.IsNullOrEmpty(Wanted))
+        {
+            string[] Installed = Candidates.SelectMany(EnumerateToolsets).Distinct().ToArray();
+
+            throw new BuildException(
+                $"{VersionVariable} asks for MSVC {Wanted}, which is not installed. "
+                + (Installed.Length == 0 ? "No other toolset is either." : $"Installed are {string.Join(", ", Installed)}."));
+        }
+
         throw new BuildException(
             "No Visual Studio C++ toolset was found. Install the 'Desktop development with C++' "
-            + "workload, or set VCToolsInstallDir to a valid MSVC toolset.");
+            + "workload, or set VCToolsInstallDir to a toolset outside Program Files.");
     }
 
     private static string? QueryVsWhere()
@@ -155,29 +181,17 @@ public static class VisualStudioLocator
         }
     }
 
-    private static MsvcInstallation? TryCreate(string InstallationPath)
+    private static MsvcInstallation? TryCreate(string InstallationPath, string? Wanted, string? Prompted)
     {
-        string MsvcRoot = Path.Combine(InstallationPath, "VC", "Tools", "MSVC");
-
-        if (!Directory.Exists(MsvcRoot))
-        {
-            return null;
-        }
-
-        string? ToolsVersion = ReadDefaultToolsVersion(InstallationPath, MsvcRoot) ?? PickNewestToolset(MsvcRoot);
+        string? ToolsVersion = PickToolset(InstallationPath, Wanted, Prompted);
 
         if (ToolsVersion is null)
         {
             return null;
         }
 
-        string ToolsRoot = Path.Combine(MsvcRoot, ToolsVersion);
-        string BinDirectory = Path.Combine(ToolsRoot, "bin", "Hostx64", "x64");
-
-        if (!File.Exists(Path.Combine(BinDirectory, "cl.exe")))
-        {
-            return null;
-        }
+        string ToolsRoot = Path.Combine(GetMsvcRoot(InstallationPath), ToolsVersion);
+        string BinDirectory = GetBinDirectory(ToolsRoot);
 
         return new MsvcInstallation
         {
@@ -189,6 +203,30 @@ public static class VisualStudioLocator
             BinDirectory = BinDirectory,
         };
     }
+
+    private static string GetMsvcRoot(string InstallationPath) => Path.Combine(InstallationPath, "VC", "Tools", "MSVC");
+
+    private static string GetBinDirectory(string ToolsRoot) => Path.Combine(ToolsRoot, "bin", "Hostx64", "x64");
+
+    // The one asked for, else the one a developer prompt was opened with, else the installation's default.
+    internal static string? PickToolset(string InstallationPath, string? Wanted, string? Prompted)
+    {
+        string[] Installed = EnumerateToolsets(InstallationPath).ToArray();
+
+        if (!string.IsNullOrEmpty(Wanted))
+        {
+            return Installed.FirstOrDefault(Name => IsToolset(Name, Wanted));
+        }
+
+        string MsvcRoot = GetMsvcRoot(InstallationPath);
+        string? FromPrompt = string.IsNullOrEmpty(Prompted) ? null : Path.GetRelativePath(MsvcRoot, Path.TrimEndingDirectorySeparator(Prompted));
+        string?[] Preferred = { FromPrompt, ReadDefaultToolsVersion(InstallationPath, MsvcRoot) };
+
+        return Preferred.FirstOrDefault(Name => Installed.Contains(Name, StringComparer.OrdinalIgnoreCase)) ?? Installed.FirstOrDefault();
+    }
+
+    // 14.51 names every 14.51.x and not 14.5.
+    private static bool IsToolset(string Version, string Wanted) => (Version + ".").StartsWith(Wanted + ".", StringComparison.Ordinal);
 
     /// <summary>Honors the installation's pinned default toolset so builds match what the IDE uses.</summary>
     private static string? ReadDefaultToolsVersion(string InstallationPath, string MsvcRoot)
@@ -206,14 +244,17 @@ public static class VisualStudioLocator
         return Version.Length > 0 && Directory.Exists(Path.Combine(MsvcRoot, Version)) ? Version : null;
     }
 
-    private static string? PickNewestToolset(string MsvcRoot)
+    // Newest first, leaving out the folders an uninstalled toolset leaves behind.
+    private static IEnumerable<string> EnumerateToolsets(string InstallationPath)
     {
-        return Directory.EnumerateDirectories(MsvcRoot)
-            .Select(Path.GetFileName)
-            .Where(Name => Name is not null)
-            .Select(Name => Name!)
-            .OrderByDescending(WindowsSdkLocator.ParseVersion)
-            .FirstOrDefault();
+        string MsvcRoot = GetMsvcRoot(InstallationPath);
+
+        return !Directory.Exists(MsvcRoot)
+            ? Enumerable.Empty<string>()
+            : Directory.EnumerateDirectories(MsvcRoot)
+                .Where(Toolset => File.Exists(Path.Combine(GetBinDirectory(Toolset), "cl.exe")))
+                .Select(Toolset => Path.GetFileName(Toolset))
+                .OrderByDescending(WindowsSdkLocator.ParseVersion);
     }
 
     /// <summary>Product version of the installed IDE, which is what a solution file's version fields carry.</summary>

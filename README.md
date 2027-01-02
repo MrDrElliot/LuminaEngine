@@ -230,6 +230,11 @@ threshold, which is how to see the rejection dialog on hardware that passes.
   and ".NET desktop development" workloads
 - **.NET 10 SDK** (x64)
 
+> [!WARNING]
+> MSVC **14.52**, which comes with Visual Studio 18.12, is reported to build a
+> Reflector that does not work. If generating reflection fails, see
+> [Troubleshooting](#windows-1) for building with 14.51 instead.
+
 > [!IMPORTANT]
 > The engine's C# layer (LuminaSharp) targets **`net10.0`**. Only Visual Studio
 > **18.0+ (2026)** can build that target, VS 2022 (17.x) fails with
@@ -488,6 +493,10 @@ The same flags work with `./LuminaBuild.sh` on Linux.
 >   Studio is older than 18.0 (2026). Install VS 2026, the standalone .NET 10
 >   SDK alone will **not** fix this, because VS builds with its own bundled
 >   MSBuild. Run `Setup.bat` (or `BuildScripts\CheckPrerequisites.ps1`) to verify.
+> - **Generating reflection fails with MSVC 14.52?** Add the MSVC 14.51 build
+>   tools for x64/x86 under "Individual components" in the Visual Studio
+>   Installer, run `setx LUMINA_MSVC_VERSION 14.51`, and reopen your terminal and
+>   Visual Studio. Every build uses that toolset until you clear the variable.
 > - **"Application control policy blocked this file"?** Disable Windows 11
 >   Smart App Control.
 > - **"C# scripting disabled: bundled .NET runtime not found"?** `External/`

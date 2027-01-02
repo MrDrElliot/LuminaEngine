@@ -134,6 +134,10 @@ public static class HelpMode
             A profile is stale once the source moves; rerun the cycle rather than trusting it.
               -Verbose / -Trace         More diagnostic output
 
+            Environment variables:
+              LUMINA_MSVC_VERSION       MSVC toolset to build with on Windows, such as 14.51
+                                        (default: the one Visual Studio builds with)
+
             Feature switches (default in Engine/Build/BuildConfiguration.json):
               -Tracy=<mode>             auto | on | off
               -Validation=<mode>        auto | on | off

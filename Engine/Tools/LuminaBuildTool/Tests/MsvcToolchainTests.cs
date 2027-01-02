@@ -20,6 +20,54 @@ public sealed class MsvcToolchainTests : IDisposable
         return FilePath;
     }
 
+    private string ToolsetDirectory(string Version) => Path.Combine(TempDirectory, "VC", "Tools", "MSVC", Version);
+
+    private void InstallToolsets(string Default, params string[] Versions)
+    {
+        foreach (string Version in Versions)
+        {
+            string Bin = Path.Combine(ToolsetDirectory(Version), "bin", "Hostx64", "x64");
+            Directory.CreateDirectory(Bin);
+            File.WriteAllText(Path.Combine(Bin, "cl.exe"), string.Empty);
+        }
+        string Build = Path.Combine(TempDirectory, "VC", "Auxiliary", "Build");
+        Directory.CreateDirectory(Build);
+        File.WriteAllText(Path.Combine(Build, "Microsoft.VCToolsVersion.default.txt"), Default + "\r\n");
+    }
+
+    [Theory]
+    [InlineData(null, "14.52.37025")]
+    [InlineData("", "14.52.37025")]
+    [InlineData("14.51", "14.51.36300")]
+    [InlineData("14.51.36231", "14.51.36231")]
+    [InlineData("14.5", null)]
+    [InlineData("14.44", null)]
+    public void PickToolset_TakesTheOneAskedForOverTheDefault(string? Wanted, string? Expected)
+    {
+        InstallToolsets("14.52.37025", "14.51.36231", "14.51.36300", "14.52.37025");
+        Directory.CreateDirectory(ToolsetDirectory("14.44.35207"));
+
+        Assert.Equal(Expected, VisualStudioLocator.PickToolset(TempDirectory, Wanted, Prompted: null));
+    }
+
+    [Fact]
+    public void PickToolset_TakesTheOneItsDeveloperPromptWasOpenedWith()
+    {
+        InstallToolsets("14.52.37025", "14.51.36231", "14.52.37025");
+
+        Assert.Equal("14.51.36231", VisualStudioLocator.PickToolset(TempDirectory, null, ToolsetDirectory("14.51.36231") + "\\"));
+        Assert.Equal("14.52.37025", VisualStudioLocator.PickToolset(TempDirectory, "14.52", ToolsetDirectory("14.51.36231") + "\\"));
+        Assert.Equal("14.52.37025", VisualStudioLocator.PickToolset(TempDirectory, null, @"C:\AnotherStudio\VC\Tools\MSVC\14.51.36231\"));
+    }
+
+    [Fact]
+    public void PickToolset_TakesTheNewestWhenTheDefaultIsGone()
+    {
+        InstallToolsets("14.50.1", "14.9.1", "14.51.36231");
+
+        Assert.Equal("14.51.36231", VisualStudioLocator.PickToolset(TempDirectory, null, null));
+    }
+
     [Theory]
     [InlineData(400, 60, true)]
     [InlineData(80, 60, false)]
